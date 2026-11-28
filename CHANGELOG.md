@@ -8,7 +8,7 @@
 
 ### Fixed
 
-## 0.1.0 — unreleased baseline
+## 0.1.0 — 2026-11-28
 
 ### Across platforms
 
