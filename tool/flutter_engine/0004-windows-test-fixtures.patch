@@ -1,0 +1,518 @@
+diff --git a/engine/src/flutter/shell/platform/windows/testing/windows_test_context.h b/engine/src/flutter/shell/platform/windows/testing/windows_test_context.h
+--- a/engine/src/flutter/shell/platform/windows/testing/windows_test_context.h
++++ b/engine/src/flutter/shell/platform/windows/testing/windows_test_context.h
+@@ -60,7 +60,7 @@
+  private:
+   std::wstring assets_path_;
+   std::wstring icu_data_path_ = L"icudtl.dat";
+-  std::wstring aot_library_path_ = L"aot.so";
++  std::wstring aot_library_path_;
+   std::vector<fml::closure> isolate_create_callbacks_;
+   std::shared_ptr<TestDartNativeResolver> native_resolver_;
+ 
+diff --git a/engine/src/flutter/shell/platform/windows/testing/windows_test_context.cc b/engine/src/flutter/shell/platform/windows/testing/windows_test_context.cc
+--- a/engine/src/flutter/shell/platform/windows/testing/windows_test_context.cc
++++ b/engine/src/flutter/shell/platform/windows/testing/windows_test_context.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "flutter/shell/platform/windows/testing/windows_test_context.h"
+ 
++#include <filesystem>
++
+ #include "flutter/fml/platform/win/wstring_conversion.h"
+ 
+ namespace flutter {
+@@ -12,6 +14,13 @@
+ WindowsTestContext::WindowsTestContext(std::string_view assets_path)
+     : assets_path_(fml::Utf8ToWideString(assets_path)),
+       native_resolver_(std::make_shared<TestDartNativeResolver>()) {
++  // test_fixtures generates an ELF snapshot beside the kernel assets in AOT
++  // modes. Bind the actual fixture location instead of a process-relative name.
++  if (!assets_path_.empty()) {
++    aot_library_path_ =
++        (std::filesystem::absolute(assets_path_) / L"app_elf_snapshot.so")
++            .wstring();
++  }
+   isolate_create_callbacks_.push_back(
+       [weak_resolver =
+            std::weak_ptr<TestDartNativeResolver>{native_resolver_}]() {
+diff --git a/engine/src/flutter/shell/platform/windows/testing/windows_test_config_builder.cc b/engine/src/flutter/shell/platform/windows/testing/windows_test_config_builder.cc
+--- a/engine/src/flutter/shell/platform/windows/testing/windows_test_config_builder.cc
++++ b/engine/src/flutter/shell/platform/windows/testing/windows_test_config_builder.cc
+@@ -58,6 +58,7 @@
+   FlutterDesktopEngineProperties engine_properties = {};
+   engine_properties.assets_path = context_.GetAssetsPath().c_str();
+   engine_properties.icu_data_path = context_.GetIcuDataPath().c_str();
++  engine_properties.aot_library_path = context_.GetAotLibraryPath().c_str();
+ 
+   // Set Dart entrypoint.
+   engine_properties.dart_entrypoint = dart_entrypoint_.c_str();
+diff --git a/engine/src/flutter/shell/platform/windows/testing/test_keyboard.cc b/engine/src/flutter/shell/platform/windows/testing/test_keyboard.cc
+--- a/engine/src/flutter/shell/platform/windows/testing/test_keyboard.cc
++++ b/engine/src/flutter/shell/platform/windows/testing/test_keyboard.cc
+@@ -173,6 +173,9 @@
+   // The following mocks allows RunWithEntrypoint to be run, which creates a
+   // non-empty FlutterEngine and enables SendKeyEvent.
+ 
++  // Run below fabricates an engine handle; it never starts a Dart VM in any
++  // mode. Keep its AOT decision inside the same mock boundary.
++  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   modifier.embedder_api().Run =
+       [](size_t version, const FlutterRendererConfig* config,
+          const FlutterProjectArgs* args, void* user_data,
+diff --git a/engine/src/flutter/shell/platform/windows/accessibility_bridge_windows_unittests.cc b/engine/src/flutter/shell/platform/windows/accessibility_bridge_windows_unittests.cc
+--- a/engine/src/flutter/shell/platform/windows/accessibility_bridge_windows_unittests.cc
++++ b/engine/src/flutter/shell/platform/windows/accessibility_bridge_windows_unittests.cc
+@@ -10,6 +10,7 @@
+ 
+ #include <vector>
+ 
++#include "flutter/fml/logging.h"
+ #include "flutter/fml/macros.h"
+ #include "flutter/shell/platform/embedder/embedder.h"
+ #include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
+@@ -128,7 +129,7 @@
+   MockEmbedderApiForKeyboard(modifier,
+                              std::make_shared<MockKeyResponseController>());
+ 
+-  engine->Run();
++  FML_CHECK(engine->Run()) << "Mock Windows test engine failed to start.";
+   return engine;
+ }
+ 
+diff --git a/engine/src/flutter/shell/platform/windows/flutter_windows_view_unittests.cc b/engine/src/flutter/shell/platform/windows/flutter_windows_view_unittests.cc
+--- a/engine/src/flutter/shell/platform/windows/flutter_windows_view_unittests.cc
++++ b/engine/src/flutter/shell/platform/windows/flutter_windows_view_unittests.cc
+@@ -162,7 +162,7 @@
+ 
+   MockEmbedderApiForKeyboard(modifier, key_response_controller);
+ 
+-  engine->Run();
++  FML_CHECK(engine->Run()) << "Mock Windows test engine failed to start.";
+   return engine;
+ }
+ 
+diff --git a/engine/src/flutter/shell/platform/windows/flutter_windows_engine_unittests.cc b/engine/src/flutter/shell/platform/windows/flutter_windows_engine_unittests.cc
+--- a/engine/src/flutter/shell/platform/windows/flutter_windows_engine_unittests.cc
++++ b/engine/src/flutter/shell/platform/windows/flutter_windows_engine_unittests.cc
+@@ -59,7 +59,6 @@
+   std::unique_ptr<FlutterWindowsEngine> engine = builder.Build();
+ 
+   EngineModifier modifier(engine.get());
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+ 
+   ASSERT_TRUE(engine->Run());
+   ASSERT_EQ(engine->view(kImplicitViewId), nullptr);
+@@ -197,6 +196,8 @@
+ 
+   // The engine should be run with expected configuration values.
+   bool run_called = false;
++  // This test replaces Run completely, without starting a Dart VM.
++  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   modifier.embedder_api().Run = MOCK_ENGINE_PROC(
+       Run, ([&run_called, engine_instance = engine.get()](
+                 size_t version, const FlutterRendererConfig* config,
+@@ -283,7 +284,7 @@
+   // Set the EGL manager to !nullptr to test ANGLE rendering.
+   modifier.SetEGLManager(std::make_unique<egl::MockManager>());
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   EXPECT_TRUE(run_called);
+   EXPECT_TRUE(update_locales_called);
+@@ -339,6 +340,8 @@
+ 
+   // The engine should be run with expected configuration values.
+   bool run_called = false;
++  // This test replaces Run completely, without starting a Dart VM.
++  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   modifier.embedder_api().Run = MOCK_ENGINE_PROC(
+       Run, ([&run_called, engine_instance = engine.get()](
+                 size_t version, const FlutterRendererConfig* config,
+@@ -368,7 +371,7 @@
+   // Set the EGL manager to nullptr to test software fallback path.
+   modifier.SetEGLManager(nullptr);
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   EXPECT_TRUE(run_called);
+ 
+@@ -440,6 +443,8 @@
+                        ([](auto engine, auto message) { return kSuccess; }));
+ 
+   bool run_called = false;
++  // This test replaces Run completely, without starting a Dart VM.
++  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   modifier.embedder_api().Run = MOCK_ENGINE_PROC(
+       Run, ([&run_called, engine_instance = engine.get()](
+                 size_t version, const FlutterRendererConfig* config,
+@@ -467,7 +472,7 @@
+   // Set the EGL manager to !nullptr to test ANGLE rendering.
+   modifier.SetEGLManager(std::make_unique<egl::MockManager>());
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   EXPECT_TRUE(run_called);
+ 
+@@ -502,6 +507,8 @@
+                        ([](auto engine, auto message) { return kSuccess; }));
+ 
+   bool run_called = false;
++  // This test replaces Run completely, without starting a Dart VM.
++  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   modifier.embedder_api().Run = MOCK_ENGINE_PROC(
+       Run, ([&run_called](size_t version, const FlutterRendererConfig* config,
+                           const FlutterProjectArgs* args, void* user_data,
+@@ -528,7 +535,7 @@
+   // Set the EGL manager to !nullptr to test ANGLE rendering.
+   modifier.SetEGLManager(std::make_unique<egl::MockManager>());
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   EXPECT_TRUE(run_called);
+ 
+@@ -558,6 +565,8 @@
+                        ([](auto engine, auto message) { return kSuccess; }));
+ 
+   std::vector<std::string> switches;
++  // Run returns a fake engine handle without starting a Dart VM.
++  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   modifier.embedder_api().Run = MOCK_ENGINE_PROC(
+       Run, ([&switches](size_t version, const FlutterRendererConfig* config,
+                         const FlutterProjectArgs* args, void* user_data,
+@@ -638,6 +647,8 @@
+                        ([](auto engine, auto message) { return kSuccess; }));
+ 
+   bool run_called = false;
++  // This test replaces Run completely, without starting a Dart VM.
++  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   modifier.embedder_api().Run = MOCK_ENGINE_PROC(
+       Run, ([&run_called](size_t version, const FlutterRendererConfig* config,
+                           const FlutterProjectArgs* args, void* user_data,
+@@ -658,7 +669,7 @@
+   // Set the EGL manager to !nullptr to test ANGLE rendering.
+   modifier.SetEGLManager(std::make_unique<egl::MockManager>());
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   EXPECT_TRUE(run_called);
+ 
+@@ -692,6 +703,8 @@
+                        ([](auto engine, auto message) { return kSuccess; }));
+ 
+   bool run_called = false;
++  // This test replaces Run completely, without starting a Dart VM.
++  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   modifier.embedder_api().Run = MOCK_ENGINE_PROC(
+       Run, ([&run_called](size_t version, const FlutterRendererConfig* config,
+                           const FlutterProjectArgs* args, void* user_data,
+@@ -712,7 +725,7 @@
+   // Set the EGL manager to !nullptr to test ANGLE rendering.
+   modifier.SetEGLManager(std::make_unique<egl::MockManager>());
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   EXPECT_TRUE(run_called);
+ 
+@@ -747,6 +760,8 @@
+                        ([](auto engine, auto message) { return kSuccess; }));
+ 
+   bool run_called = false;
++  // This test replaces Run completely, without starting a Dart VM.
++  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   modifier.embedder_api().Run = MOCK_ENGINE_PROC(
+       Run, ([&run_called](size_t version, const FlutterRendererConfig* config,
+                           const FlutterProjectArgs* args, void* user_data,
+@@ -765,7 +780,7 @@
+         return kSuccess;
+       }));
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   EXPECT_TRUE(run_called);
+ 
+@@ -799,6 +814,8 @@
+                        ([](auto engine, auto message) { return kSuccess; }));
+ 
+   bool run_called = false;
++  // This test replaces Run completely, without starting a Dart VM.
++  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   modifier.embedder_api().Run = MOCK_ENGINE_PROC(
+       Run, ([&run_called](size_t version, const FlutterRendererConfig* config,
+                           const FlutterProjectArgs* args, void* user_data,
+@@ -817,7 +834,7 @@
+         return kSuccess;
+       }));
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   EXPECT_TRUE(run_called);
+ 
+@@ -857,12 +874,11 @@
+ 
+   std::unique_ptr<FlutterWindowsEngine> engine = builder.Build();
+   EngineModifier modifier(engine.get());
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+ 
+   auto binary_messenger =
+       std::make_unique<BinaryMessengerImpl>(engine->messenger());
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+   bool did_call_callback = false;
+   bool did_call_reply = false;
+   bool did_call_dart_reply = false;
+@@ -903,12 +919,11 @@
+   std::unique_ptr<FlutterWindowsEngine> engine = builder.Build();
+ 
+   EngineModifier modifier(engine.get());
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+ 
+   auto binary_messenger =
+       std::make_unique<BinaryMessengerImpl>(engine->messenger());
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+   bool did_call_callback = false;
+   bool did_call_reply = false;
+   bool did_call_dart_reply = false;
+@@ -1059,7 +1074,7 @@
+   MockEmbedderApiForKeyboard(modifier,
+                              std::make_shared<MockKeyResponseController>());
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   // Verify that destruction handlers don't overwrite each other.
+   int result1 = 0;
+@@ -1329,7 +1344,6 @@
+ 
+   EngineModifier modifier(engine.get());
+   modifier.SetImplicitView(&view);
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   auto handler = std::make_unique<MockWindowsLifecycleManager>(engine.get());
+   EXPECT_CALL(*handler, Quit)
+       .WillOnce([&finished](std::optional<HWND> hwnd,
+@@ -1341,7 +1355,7 @@
+ 
+   engine->lifecycle_manager()->BeginProcessingExit();
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   engine->window_proc_delegate_manager()->OnTopLevelWindowProc(0, WM_CLOSE, 0,
+                                                                0);
+@@ -1365,7 +1379,6 @@
+ 
+   EngineModifier modifier(engine.get());
+   modifier.SetImplicitView(&view);
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   auto handler = std::make_unique<MockWindowsLifecycleManager>(engine.get());
+   EXPECT_CALL(*handler, IsLastWindowOfProcess).WillRepeatedly(Return(true));
+   EXPECT_CALL(*handler, Quit).Times(0);
+@@ -1387,7 +1400,7 @@
+         reply(reinterpret_cast<uint8_t*>(response), 0);
+       });
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   engine->window_proc_delegate_manager()->OnTopLevelWindowProc(0, WM_CLOSE, 0,
+                                                                0);
+@@ -1412,7 +1425,6 @@
+ 
+   EngineModifier modifier(engine.get());
+   modifier.SetImplicitView(&view);
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   auto handler = std::make_unique<MockWindowsLifecycleManager>(engine.get());
+   EXPECT_CALL(*handler, IsLastWindowOfProcess).WillOnce(Return(true));
+   EXPECT_CALL(*handler, Quit)
+@@ -1431,7 +1443,7 @@
+   modifier.SetLifecycleManager(std::move(handler));
+   engine->lifecycle_manager()->BeginProcessingExit();
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   // This delegate will be registered after the lifecycle manager, so it will be
+   // called only when a message is not consumed by the lifecycle manager. This
+@@ -1471,7 +1483,6 @@
+ 
+   EngineModifier modifier(engine.get());
+   modifier.SetImplicitView(&view);
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   auto handler = std::make_unique<MockWindowsLifecycleManager>(engine.get());
+   EXPECT_CALL(*handler, IsLastWindowOfProcess).WillOnce([&finished]() {
+     finished = true;
+@@ -1482,7 +1493,7 @@
+   modifier.SetLifecycleManager(std::move(handler));
+   engine->lifecycle_manager()->BeginProcessingExit();
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   engine->window_proc_delegate_manager()->OnTopLevelWindowProc(0, WM_CLOSE, 0,
+                                                                0);
+@@ -1502,7 +1513,6 @@
+ 
+   EngineModifier modifier(engine.get());
+   modifier.SetImplicitView(&view);
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   auto handler = std::make_unique<MockWindowsLifecycleManager>(engine.get());
+   EXPECT_CALL(*handler, IsLastWindowOfProcess).Times(0);
+   modifier.SetLifecycleManager(std::move(handler));
+@@ -1521,7 +1531,6 @@
+ 
+   EngineModifier modifier(engine.get());
+   modifier.SetImplicitView(&view);
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   auto handler = std::make_unique<MockWindowsLifecycleManager>(engine.get());
+   EXPECT_CALL(*handler, IsLastWindowOfProcess).WillOnce(Return(false));
+   modifier.SetLifecycleManager(std::move(handler));
+@@ -1541,7 +1550,6 @@
+ 
+   EngineModifier modifier(engine.get());
+   modifier.SetImplicitView(&view);
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   auto handler = std::make_unique<MockWindowsLifecycleManager>(engine.get());
+   EXPECT_CALL(*handler, IsLastWindowOfProcess).WillOnce(Return(false));
+   modifier.SetLifecycleManager(std::move(handler));
+@@ -1560,8 +1568,7 @@
+ 
+   EngineModifier modifier(engine.get());
+   modifier.SetImplicitView(&view);
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   engine->window_proc_delegate_manager()->OnTopLevelWindowProc(
+       (HWND)1, WM_SIZE, SIZE_RESTORED, 0);
+@@ -1614,9 +1621,8 @@
+ 
+   EngineModifier modifier(engine.get());
+   modifier.SetImplicitView(&view);
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   // Sets lifecycle state to resumed.
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   // Ensure HWND(1) is in the set of visible windows before hiding it.
+   engine->ProcessExternalWindowMessage(reinterpret_cast<HWND>(1), WM_SHOWWINDOW,
+@@ -1645,9 +1651,8 @@
+ 
+   EngineModifier modifier(engine.get());
+   modifier.SetImplicitView(&view);
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   // Sets lifecycle state to resumed.
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   // Show both top-level and Flutter window.
+   engine->window_proc_delegate_manager()->OnTopLevelWindowProc(
+@@ -1686,7 +1691,6 @@
+ 
+   EngineModifier modifier(engine.get());
+   modifier.SetImplicitView(&view);
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   auto handler = std::make_unique<MockWindowsLifecycleManager>(engine.get());
+   EXPECT_CALL(*handler, SetLifecycleState)
+       .WillRepeatedly([handler_ptr = handler.get()](AppLifecycleState state) {
+@@ -1708,7 +1712,7 @@
+         reply(reinterpret_cast<uint8_t*>(response), 0);
+       });
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   // Test that setting the state before enabling lifecycle does nothing.
+   HWND hwnd = reinterpret_cast<HWND>(1);
+@@ -1739,7 +1743,6 @@
+ 
+   EngineModifier modifier(engine.get());
+   modifier.SetImplicitView(&view);
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   auto handler = std::make_unique<MockWindowsLifecycleManager>(engine.get());
+   EXPECT_CALL(*handler, SetLifecycleState)
+       .WillRepeatedly([handler_ptr = handler.get()](AppLifecycleState state) {
+@@ -1760,7 +1763,7 @@
+         reply(reinterpret_cast<uint8_t*>(response), 0);
+       });
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   while (!enabled_lifecycle) {
+     engine->task_runner()->ProcessTasks();
+@@ -1786,14 +1789,13 @@
+ 
+   EngineModifier modifier(engine.get());
+   modifier.SetImplicitView(&view);
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+ 
+   bool lifecycle_began = false;
+   auto handler = std::make_unique<MockWindowsLifecycleManager>(engine.get());
+   handler->begin_processing_callback = [&]() { lifecycle_began = true; };
+   modifier.SetLifecycleManager(std::move(handler));
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   while (!lifecycle_began) {
+     engine->task_runner()->ProcessTasks();
+@@ -1806,7 +1808,6 @@
+   auto engine = builder.Build();
+ 
+   EngineModifier modifier{engine.get()};
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+ 
+   bool received_call = false;
+ 
+@@ -1818,7 +1819,7 @@
+       });
+   modifier.SetPlatformViewPlugin(std::move(manager));
+ 
+-  engine->Run();
++  ASSERT_TRUE(engine->Run());
+ 
+   while (!received_call) {
+     engine->task_runner()->ProcessTasks();
+@@ -1831,7 +1832,6 @@
+ 
+   EngineModifier modifier{engine.get()};
+ 
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   modifier.embedder_api().AddView = MOCK_ENGINE_PROC(
+       AddView,
+       [](FLUTTER_API_SYMBOL(FlutterEngine) engine,
+@@ -1867,7 +1867,6 @@
+ 
+   EngineModifier modifier{engine.get()};
+ 
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+   modifier.embedder_api().RemoveView = MOCK_ENGINE_PROC(
+       RemoveView,
+       [](FLUTTER_API_SYMBOL(FlutterEngine) engine,
+@@ -1891,6 +1890,7 @@
+   context.AddFfiNativeFunction("Signal", native_entry);
+ 
+   EnginePtr engine{builder.RunHeadless()};
++  ASSERT_NE(engine, nullptr);
+   while (!ui_thread_id) {
+     PumpMessage();
+   }
+@@ -2012,7 +2012,6 @@
+ 
+   auto windows_engine = reinterpret_cast<FlutterWindowsEngine*>(engine.get());
+   EngineModifier modifier{windows_engine};
+-  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
+ 
+   // We want to avoid adding an implicit view as the first view
+   modifier.SetNextViewId(kImplicitViewId + 1);

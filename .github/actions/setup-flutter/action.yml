@@ -1,0 +1,68 @@
+name: Set up pinned Flutter
+description: Download and verify the pinned Flutter SDK before extracting it
+runs:
+  using: composite
+  steps:
+    - name: Download and verify Flutter SDK
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        # Update the archive paths and SHA-256 digests from Flutter's official
+        # release manifests when changing tool/flutter_version.json.
+        case "$RUNNER_OS/$RUNNER_ARCH" in
+          Linux/X64)
+            archive_path=stable/linux/flutter_linux_3.50.1-stable.tar.xz
+            expected_sha=4ad17fc8462fbcef2ba19ff4a78c0a16b7147fde1add8578e267ea62cdb92678
+            ;;
+          macOS/ARM64)
+            archive_path=stable/macos/flutter_macos_arm64_3.50.1-stable.zip
+            expected_sha=872883d49965e0cc1d8e477d2d87f2f45930d13f94b34889e53783586f04c715
+            ;;
+          Windows/X64)
+            archive_path=stable/windows/flutter_windows_3.50.1-stable.zip
+            expected_sha=33c1e3d4dd08f1136ddb9c7976cfd2b0ab20296f1565b78ba176a4cbb4e140eb
+            ;;
+          *)
+            echo "Unsupported Flutter runner: $RUNNER_OS/$RUNNER_ARCH" >&2
+            exit 1
+            ;;
+        esac
+
+        runner_temp="$RUNNER_TEMP"
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          runner_temp="$(cygpath -au "$runner_temp")"
+        fi
+        sdk_dir="$(mktemp -d "$runner_temp/lineup-flutter.XXXXXX")"
+        archive="$sdk_dir/${archive_path##*/}"
+        trap 'rm -f "$archive"' EXIT
+        curl --fail --location --retry 5 \
+          "https://storage.googleapis.com/flutter_infra_release/releases/$archive_path" \
+          --output "$archive"
+        if [[ "$RUNNER_OS" == macOS ]]; then
+          checksum="$(shasum -a 256 < "$archive")"
+        else
+          checksum="$(sha256sum < "$archive")"
+        fi
+        if [[ "${checksum%% *}" != "$expected_sha" ]]; then
+          echo "Flutter SDK SHA-256 mismatch for $archive_path" >&2
+          exit 1
+        fi
+
+        case "$archive" in
+          *.zip) unzip -q "$archive" -d "$sdk_dir" ;;
+          *.tar.xz) tar xf "$archive" -C "$sdk_dir" ;;
+        esac
+
+        flutter_root="$sdk_dir/flutter"
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          flutter_root="$(cygpath -aw "$flutter_root")"
+          pub_cache="$(cygpath -aw "${PUB_CACHE:-$LOCALAPPDATA\\Pub\\Cache}")"
+          printf '%s\n' "$flutter_root\\bin" "$flutter_root\\bin\\cache\\dart-sdk\\bin" \
+            "$pub_cache\\bin" >> "$GITHUB_PATH"
+        else
+          pub_cache="${PUB_CACHE:-$HOME/.pub-cache}"
+          printf '%s\n' "$flutter_root/bin" "$flutter_root/bin/cache/dart-sdk/bin" \
+            "$pub_cache/bin" >> "$GITHUB_PATH"
+        fi
+        printf 'FLUTTER_ROOT=%s\nPUB_CACHE=%s\n' "$flutter_root" "$pub_cache" >> "$GITHUB_ENV"

@@ -1,0 +1,286 @@
+#Requires -Version 7.4
+
+[CmdletBinding()]
+param(
+  [string] $BuildDirectory = 'build/windows/x64/runner/Release',
+  [string] $Destination
+)
+
+$ErrorActionPreference = 'Stop'
+$repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+$metadata = Import-PowerShellDataFile -LiteralPath (Join-Path $repository 'tool/windows/build-metadata.psd1')
+function Throw-PackageFailure {
+  param(
+    [Parameter(Mandatory)] [string] $Id,
+    [Parameter(Mandatory)] [string] $Message
+  )
+  $exception = [InvalidOperationException]::new($Message)
+  $exception.Data['LineupPackageFailure'] = $Id
+  throw $exception
+}
+. (Join-Path $PSScriptRoot 'build-inputs.ps1')
+
+$packageInput = Get-LineupPackageInput -BuildDirectory $BuildDirectory -Destination $Destination
+$pubspecVersion = $packageInput.Version
+$BuildDirectory = $packageInput.BuildDirectory
+$Destination = $packageInput.Destination
+$packageRoot = [IO.Path]::GetFullPath((Join-Path $repository 'build/package'))
+if (-not (Test-Path -LiteralPath $BuildDirectory)) { throw 'Release build directory does not exist.' }
+if (Test-Path -LiteralPath $Destination) { throw "Package destination already exists: $Destination" }
+
+$sourceCommit = & {
+  $PSNativeCommandUseErrorActionPreference = $false
+  $output = @(git -C $repository rev-parse --verify HEAD)
+  if ($LASTEXITCODE -or $output.Count -ne 1 -or [string]::IsNullOrWhiteSpace($output[0])) {
+    throw 'git rev-parse failed while computing source provenance.'
+  }
+  $output[0].Trim()
+}
+$sourceDirty = & {
+  $PSNativeCommandUseErrorActionPreference = $false
+
+  git -C $repository diff --quiet
+  $worktreeExit = $LASTEXITCODE
+  if ($worktreeExit -gt 1) { throw "git diff failed with exit code $worktreeExit." }
+
+  git -C $repository diff --cached --quiet
+  $indexExit = $LASTEXITCODE
+  if ($indexExit -gt 1) { throw "git diff --cached failed with exit code $indexExit." }
+
+  $untracked = @(git -C $repository ls-files --others --exclude-standard)
+  if ($LASTEXITCODE) { throw 'git ls-files failed while computing source provenance.' }
+
+  $worktreeExit -eq 1 -or $indexExit -eq 1 -or $untracked.Count -ne 0
+}
+if ($sourceDirty) {
+  Throw-PackageFailure 'dirty-source' 'Refusing to create a release package from a dirty source tree. Commit or stash all tracked and untracked changes first.'
+}
+Assert-NoTrackedSymlinks -Repository $repository -FailureReporter {
+  param([string] $Message)
+  Throw-PackageFailure 'tracked-symlink' $Message
+}
+
+$buildMarkerPath = Join-Path $BuildDirectory 'LINEUP-BUILD-PROVENANCE.json'
+if (-not (Test-Path -LiteralPath $buildMarkerPath -PathType Leaf)) {
+  Throw-PackageFailure 'build-provenance-missing' 'Release build provenance is missing. Create the build with tool/windows/build-release.ps1.'
+}
+try {
+  $buildMarker = Get-Content -Raw -LiteralPath $buildMarkerPath | ConvertFrom-Json
+} catch {
+  Throw-PackageFailure 'build-provenance-mismatch' 'Release build provenance is not valid JSON.'
+}
+if ($buildMarker.schemaVersion -ne 2) {
+  Throw-PackageFailure 'build-provenance-mismatch' 'Release build provenance requires schema 2. Rebuild with tool/windows/build-release.ps1.'
+}
+function Get-BuildMarkerValue {
+  param([Parameter(Mandatory)] [string] $Name)
+
+  $property = $buildMarker.PSObject.Properties[$Name]
+  if (-not $property -or -not ($property.Value -is [string]) -or
+    [string]::IsNullOrWhiteSpace($property.Value)) {
+    Throw-PackageFailure 'build-provenance-mismatch' "Release build provenance is missing $Name."
+  }
+  $property.Value
+}
+$buildSourceCommit = Get-BuildMarkerValue 'sourceCommit'
+$buildFlutterFramework = Get-BuildMarkerValue 'flutterFramework'
+$buildFlutterEngine = Get-BuildMarkerValue 'flutterEngine'
+$expectedBuildProvenance = @{
+  sourceCommit = $sourceCommit
+  flutterFramework = $metadata.FlutterFrameworkRevision
+  flutterEngine = $metadata.FlutterEngineRevision
+}
+foreach ($entry in $expectedBuildProvenance.GetEnumerator()) {
+  if ((Get-BuildMarkerValue $entry.Key) -ne $entry.Value) {
+    Throw-PackageFailure 'build-provenance-mismatch' "Release build provenance does not match $($entry.Key)."
+  }
+}
+
+try { Assert-WindowsEngineReceipt -Receipt $buildMarker.combinedEngine } catch {
+  Throw-PackageFailure 'build-provenance-mismatch' $_.Exception.Message
+}
+
+$markedArtifacts = [System.Collections.Generic.Dictionary[string, string]]::new(
+  [System.StringComparer]::OrdinalIgnoreCase
+)
+foreach ($artifact in @($buildMarker.artifacts)) {
+  if (-not $artifact -or -not ($artifact.path -is [string]) -or
+    [string]::IsNullOrWhiteSpace($artifact.path) -or
+    -not ($artifact.sha256 -is [string]) -or
+    $artifact.sha256 -notmatch '^[A-Fa-f0-9]{64}$' -or
+    [IO.Path]::IsPathRooted($artifact.path) -or
+    $artifact.path.Contains('\') -or
+    ($artifact.path -split '/') -contains '..' -or
+    ($artifact.path -split '/') -contains '.') {
+    Throw-PackageFailure 'build-provenance-mismatch' 'Release build provenance contains an invalid artifact entry.'
+  }
+  if (-not $markedArtifacts.TryAdd($artifact.path, $artifact.sha256.ToUpperInvariant())) {
+    Throw-PackageFailure 'build-provenance-mismatch' "Release build provenance repeats $($artifact.path)."
+  }
+}
+$buildInputs = @(Get-BuildInputs $BuildDirectory -FailureReporter {
+    param([string] $Message)
+    Throw-PackageFailure 'build-artifact-mismatch' $Message
+  })
+if ($markedArtifacts.Count -ne $buildInputs.Count) {
+  Throw-PackageFailure 'build-artifact-mismatch' 'Release build contents do not match the artifact-bound provenance marker.'
+}
+foreach ($relative in $buildInputs) {
+  if (-not $markedArtifacts.ContainsKey($relative)) {
+    Throw-PackageFailure 'build-artifact-mismatch' "Release build provenance does not include $relative."
+  }
+  $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $BuildDirectory $relative)).Hash.ToUpperInvariant()
+  if ($actualHash -ne $markedArtifacts[$relative]) {
+    Throw-PackageFailure 'build-artifact-mismatch' "Release build artifact changed after provenance was recorded: $relative."
+  }
+}
+
+if ($markedArtifacts['flutter_windows.dll'] -ne $buildMarker.combinedEngine.binarySha256) {
+  Throw-PackageFailure 'build-provenance-mismatch' 'Bundled engine DLL does not match the combined engine receipt.'
+}
+
+$engineReceiptPath = Join-Path $BuildDirectory 'data/lineup-engine-receipt.json'
+try {
+  $artifactReceipt = Get-Content -Raw -LiteralPath $engineReceiptPath | ConvertFrom-Json -ErrorAction Stop
+  if (($artifactReceipt | ConvertTo-Json -Depth 10 -Compress) -cne
+    ($buildMarker.combinedEngine | ConvertTo-Json -Depth 10 -Compress)) { throw 'Receipt differs.' }
+} catch {
+  Throw-PackageFailure 'build-provenance-mismatch' 'Combined engine receipt differs from its hashed build artifact.'
+}
+
+$runtime = Join-Path $BuildDirectory 'libmpv-2.dll'
+$pinnedMpvDllHash = '7E8292C962C2F96C43A122DF7836F4C901A95FF9B59B9B55A43A71859E42DD89'
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $runtime).Hash.ToUpperInvariant() -ne $pinnedMpvDllHash) {
+  throw 'Release build does not contain the pinned LGPL libmpv runtime.'
+}
+if (-not $env:LINEUP_MPV_ROOT -or
+  -not (Test-Path -LiteralPath (Join-Path $env:LINEUP_MPV_ROOT 'licenses'))) {
+  throw 'LINEUP_MPV_ROOT must point to the prepared production runtime.'
+}
+$provenancePath = Join-Path $env:LINEUP_MPV_ROOT 'lineup-mpv-provenance.cmake'
+if (-not (Test-Path -LiteralPath $provenancePath)) {
+  throw 'Prepared production runtime provenance is missing.'
+}
+$provenance = Get-Content -LiteralPath $provenancePath
+function Get-ProvenanceValue {
+  param([Parameter(Mandatory)] [string] $Name)
+  foreach ($line in $provenance) {
+    if ($line -match ('^set\(' + [regex]::Escape($Name) + ' "([^"]+)"\)$')) {
+      return $Matches[1]
+    }
+  }
+  throw "Prepared production runtime provenance is missing $Name."
+}
+$provenanceDllHash = (Get-ProvenanceValue 'LINEUP_MPV_DLL_SHA256').ToUpperInvariant()
+if ($provenanceDllHash -ne $pinnedMpvDllHash) {
+  throw 'Prepared production runtime provenance does not match the pinned libmpv runtime.'
+}
+$expectedProvenance = @{
+  LINEUP_MPV_DISTRIBUTION = 'production'
+  LINEUP_MPV_LICENSE = 'LGPL-2.1-or-later'
+  LINEUP_MPV_ASSET_SHA256 = 'C5A583DCDD9106BC125C6A69A9533FA1445193AE7082A56EFDA62D37F7EDC775'
+}
+foreach ($entry in $expectedProvenance.GetEnumerator()) {
+  if ((Get-ProvenanceValue $entry.Key) -ne $entry.Value) {
+    throw "Prepared production runtime provenance does not match $($entry.Key)."
+  }
+}
+$descriptiveRevisions = @{
+  LINEUP_MPV_VERSION = $metadata.MpvVersion
+  LINEUP_MPV_FFMPEG_VERSION = $metadata.FfmpegVersion
+  LINEUP_MPV_LIBPLACEBO_VERSION = $metadata.LibplaceboVersion
+}
+foreach ($entry in $descriptiveRevisions.GetEnumerator()) {
+  if ((Get-ProvenanceValue $entry.Key) -ne $entry.Value) {
+    throw "Prepared production runtime provenance does not match $($entry.Key)."
+  }
+}
+$noticeManifest = Join-Path $repository 'third_party/libmpv/notice-hashes.psd1'
+$licenseHashes = Import-PowerShellDataFile -LiteralPath $noticeManifest
+if ((Get-ProvenanceValue 'LINEUP_MPV_NOTICE_MANIFEST_SHA256') -ne
+  (Get-FileHash -Algorithm SHA256 -LiteralPath $noticeManifest).Hash) {
+  Throw-PackageFailure 'runtime-license-mismatch' 'Prepared production runtime notice manifest differs. Prepare libmpv again.'
+}
+foreach ($entry in $licenseHashes.GetEnumerator()) {
+  $license = Join-Path $env:LINEUP_MPV_ROOT "licenses/$($entry.Key)"
+  if (-not (Test-Path -LiteralPath $license -PathType Leaf) -or
+    (Get-FileHash -Algorithm SHA256 -LiteralPath $license).Hash -ne $entry.Value) {
+    Throw-PackageFailure 'runtime-license-mismatch' "Prepared production runtime license does not match $($entry.Key)."
+  }
+}
+
+$destinationReparsePoint = Get-ReparsePointPathWithin -Path $Destination -Boundary $packageRoot
+if ($destinationReparsePoint) {
+  Throw-PackageFailure 'package-path-reparse' "Package destination traverses a reparse point: $destinationReparsePoint"
+}
+[IO.Directory]::CreateDirectory($Destination) | Out-Null
+foreach ($file in @(
+    'lineup_desktop.exe',
+    'flutter_windows.dll',
+    'flutter_secure_storage_windows_plugin.dll',
+    'libmpv-2.dll'
+  )) {
+  Copy-Item -LiteralPath (Join-Path $BuildDirectory $file) -Destination $Destination
+}
+$nativeAssets = Join-Path $BuildDirectory 'native_assets.json'
+if (Test-Path -LiteralPath $nativeAssets -PathType Leaf) {
+  Copy-Item -LiteralPath $nativeAssets -Destination $Destination
+}
+Copy-Item -LiteralPath (Join-Path $BuildDirectory 'data') -Destination $Destination -Recurse
+Copy-Item -LiteralPath $buildMarkerPath -Destination (Join-Path $Destination 'BUILD-PROVENANCE.json')
+
+# Resolve from CMake's actual compiler identity, not PATH or the latest VS install.
+. (Join-Path $PSScriptRoot 'crt-inputs.ps1')
+$crtSelection = Get-LineupCrtSelection -CmakeDirectory ([IO.Path]::GetFullPath((Join-Path $BuildDirectory '../..')))
+$vcVersions = @(Copy-LineupVerifiedCrt -Selection $crtSelection -Destination $Destination)
+
+$licenses = Join-Path $Destination 'licenses'
+[IO.Directory]::CreateDirectory($licenses) | Out-Null
+Copy-Item -LiteralPath (Join-Path $repository 'LICENSE') -Destination (Join-Path $licenses 'Lineup-Desktop-Apache-2.0.txt')
+Copy-Item -LiteralPath (Join-Path $repository 'tool/flutter_engine/NOTICE') -Destination (Join-Path $licenses 'Flutter-engine-patch-NOTICE.txt')
+Copy-Item -LiteralPath (Join-Path $repository 'docs/windows-runtime.md') -Destination (Join-Path $licenses 'Windows-runtime-provenance.md')
+foreach ($file in $licenseHashes.Keys) {
+  Copy-Item -LiteralPath (Join-Path $env:LINEUP_MPV_ROOT "licenses/$file") -Destination $licenses
+}
+
+@(
+  "Lineup Desktop $pubspecVersion Windows x64",
+  "source-commit=$buildSourceCommit",
+  "source-dirty=$($sourceDirty.ToString().ToLowerInvariant())",
+  "flutter-framework=$buildFlutterFramework",
+  "flutter-engine=$buildFlutterEngine",
+  "combined-engine=$($buildMarker.combinedEngine | ConvertTo-Json -Depth 10 -Compress)",
+  "mpv=$($metadata.MpvVersion)",
+  "ffmpeg=$($metadata.FfmpegVersion)",
+  "libplacebo=$($metadata.LibplaceboVersion)",
+  'system-requirement=vulkan-1.dll supplied by a current GPU driver or Vulkan Runtime',
+  "msvc-toolset=$($crtSelection.Toolset)",
+  "msvc-redist=$($crtSelection.Version)",
+  $vcVersions
+) | Set-Content -LiteralPath (Join-Path $Destination 'BUILD-INFO.txt') -Encoding ascii
+@(
+  'Lineup Desktop requires Windows 10 or 11 x64.',
+  'Install a current GPU driver that supplies the Khronos Vulkan loader (vulkan-1.dll).',
+  'The pinned libmpv build imports that loader even though Lineup selects D3D11 output.',
+  'A reachable Plex Media Server and a Plex account are required for library playback.'
+) | Set-Content -LiteralPath (Join-Path $Destination 'SYSTEM-REQUIREMENTS.txt') -Encoding ascii
+
+$forbidden = Get-ChildItem -LiteralPath $Destination -Recurse -File | Where-Object {
+  $_.Name -eq 'dartjni.dll' -or
+  $_.Extension -in '.pdb', '.lib', '.exp', '.def' -or
+  $_.Name -match '(?i)credential|token|private.*media'
+}
+if ($forbidden) { throw "Package contains forbidden files: $($forbidden.FullName -join ', ')" }
+
+$manifest = Get-ChildItem -LiteralPath $Destination -Recurse -File |
+  Sort-Object FullName |
+  ForEach-Object {
+    $relative = $_.FullName.Substring($Destination.Length + 1).Replace('\', '/')
+    "$((Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash)  $relative"
+  }
+$manifest | Set-Content -LiteralPath (Join-Path $Destination 'PACKAGE-MANIFEST.sha256') -Encoding ascii
+
+$archive = "$Destination.zip"
+if (Test-Path -LiteralPath $archive) { throw "Package archive already exists: $archive" }
+Compress-Archive -LiteralPath $Destination -DestinationPath $archive -CompressionLevel Optimal
+Write-Host "Created $archive"

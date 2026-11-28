@@ -1,0 +1,76 @@
+Exact macOS runtime source inventory
+
+Source archives and Git snapshots accompany the candidate separately.
+Integrity pins below identify source inputs, not signed package hashes.
+
+MPV 0.42.0-229-gd32c910be
+https://github.com/mpv-player/mpv.git
+Git commit: d32c910be63d1dd325c7b3efeaa09c3c4c8d51ce
+
+FFMPEG 9.1
+https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+SHA-256: 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+
+LIBPLACEBO 7.387.0
+https://code.videolan.org/videolan/libplacebo.git
+Git commit: 275f7dea27924cdd34ab2e6c20e448b6bc4fab65
+
+GLSLANG 16.6.0
+https://github.com/KhronosGroup/glslang/archive/refs/tags/16.6.0.tar.gz
+SHA-256: 9c09b901149c729df745057dafa815278aaa101b84d2b6e14f16a42de52f97f2
+
+MOLTENVK 1.4.2
+https://github.com/KhronosGroup/MoltenVK.git
+Git commit: db66022459ffb663aa2b50f6b018bc2e124f5edf
+
+OPENSSL 3.5.9
+https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz
+SHA-256: 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
+
+CURL 8.23.0
+https://curl.se/download/curl-8.23.0.tar.bz2
+SHA-256: 95b22eb32bf6d1fa6e3e9463bdb61cece3efc56d86576a9b3cbd428246a6d854
+
+LCMS2 2.20
+https://github.com/mm2/Little-CMS/releases/download/lcms2.20/lcms2-2.20.tar.gz
+SHA-256: 18ff5504fa9cc8a2b1f3591180d90ead16c8a2ea78e530523b46eab70e1ca6b9
+
+DAV1D 1.5.5
+https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz
+SHA-256: ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e
+
+FREETYPE 2.15.0
+https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz
+SHA-256: 93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5
+
+FRIBIDI 1.0.18
+https://github.com/fribidi/fribidi/releases/download/v1.0.18/fribidi-1.0.18.tar.xz
+SHA-256: 1de5e8073d035388b71d0b2d452b1da1f8caeea8a7702997b401fe1b6250727f
+
+HARFBUZZ 15.2.0
+https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz
+SHA-256: e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb
+
+LIBASS 0.17.5
+https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz
+SHA-256: 2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc
+
+MoltenVK nested dependencies (including build-only inputs):
+Vulkan-Headers: https://github.com/KhronosGroup/Vulkan-Headers/tree/e3b1eec08173d6b825cd3ac88c885a63b621504a
+SPIRV-Cross: https://github.com/KhronosGroup/SPIRV-Cross/tree/6c09849fe88c48eaed08413aa022aaa136a3a057
+SPIRV-Headers: https://github.com/KhronosGroup/SPIRV-Headers/tree/29981f65241605e08b0ede4cfeb999fe3b723c6a
+SPIRV-Tools: https://github.com/KhronosGroup/SPIRV-Tools/tree/0d6fd73ca73830ccab5fa1f00ed5ed40124e2c55
+Vulkan-Tools: https://github.com/KhronosGroup/Vulkan-Tools/tree/8c66b352925cb771f793a4d3220b1321ae0febf1
+Volk: https://github.com/zeux/volk/tree/776893306c5d3b22b6185b5d4a258b81d94572bf
+cereal: https://github.com/USCiLab/cereal/tree/a56bad8bbb770ee266e930c95d37fff2a5be7fea
+
+libplacebo nested sources:
+https://code.videolan.org/videolan/libplacebo/-/tree/275f7dea27924cdd34ab2e6c20e448b6bc4fab65/3rdparty
+fast_float and other recursive submodule commits are pinned by this exact parent tree.
+The companion manifest records each resolved submodule commit and archive hash.
+
+Flutter source:
+https://github.com/flutter/flutter/tree/ae9b586f34a8443573f82ef57c3bf914a908cbf7
+Flutter DEPS and the selected engine receipt pin its full evaluated Git dependency graph.
+The companion contains baseline source snapshots plus the macOS patches and build recipe.
+Its manifest binds these to the selected engine and final candidate; no stock-engine claim is made.

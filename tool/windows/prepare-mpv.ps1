@@ -1,0 +1,141 @@
+#Requires -Version 7.4
+
+[CmdletBinding()]
+param(
+  [Parameter(Mandatory)] [string] $Destination
+)
+
+$ErrorActionPreference = 'Stop'
+
+function Invoke-DownloadWithRetry {
+  param([string] $Uri, [string] $OutFile)
+
+  for ($attempt = 1; $attempt -le 3; $attempt++) {
+    try {
+      Invoke-WebRequest `
+        -Uri $Uri `
+        -OutFile $OutFile `
+        -ConnectionTimeoutSeconds 30 `
+        -OperationTimeoutSeconds 30 `
+        -ErrorAction Stop
+      return
+    } catch {
+      if ($attempt -eq 3) { throw }
+      Start-Sleep -Seconds (1 -shl ($attempt - 1))
+    }
+  }
+}
+
+$repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+$metadata = Import-PowerShellDataFile -LiteralPath (Join-Path $repository 'tool/windows/build-metadata.psd1')
+$asset = 'mpv-dev-lgpl-x86_64-20261125-git-d32c910be6.7z'
+$sha256 = 'C5A583DCDD9106BC125C6A69A9533FA1445193AE7082A56EFDA62D37F7EDC775'
+$url = "https://github.com/TJZine/LineupDesktop/releases/download/runtime-mpv-20261125-d32c910be6/$asset"
+$Destination = [IO.Path]::GetFullPath($Destination)
+if (Test-Path -LiteralPath $Destination) {
+  if (Get-ChildItem -LiteralPath $Destination -Force | Select-Object -First 1) {
+    throw "Preparation destination must be new or empty: $Destination"
+  }
+} else {
+  [IO.Directory]::CreateDirectory($Destination) | Out-Null
+}
+$temporaryDirectory = if ($env:RUNNER_TEMP) {
+  $env:RUNNER_TEMP
+} else {
+  [IO.Path]::GetTempPath()
+}
+$archive = Join-Path $temporaryDirectory $asset
+
+Invoke-DownloadWithRetry -Uri $url -OutFile $archive
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash -ne $sha256) {
+  throw "SHA-256 mismatch for $asset."
+}
+
+$sevenZip = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source
+if (-not $sevenZip) {
+  $installedSevenZip = Join-Path $env:ProgramFiles '7-Zip\7z.exe'
+  if (Test-Path -LiteralPath $installedSevenZip) { $sevenZip = $installedSevenZip }
+}
+if (-not $sevenZip) { throw '7z.exe is required to extract the pinned mpv asset.' }
+& $sevenZip x -y "-o$Destination" $archive | Out-Null
+if ($LASTEXITCODE) { throw 'Could not extract the pinned mpv asset.' }
+
+$root = $Destination
+$header = Join-Path $root 'include/mpv/client.h'
+$dll = Join-Path $root 'libmpv-2.dll'
+if (-not (Test-Path -LiteralPath $header) -or -not (Test-Path -LiteralPath $dll)) {
+  throw 'The verified archive did not contain the expected libmpv header and DLL.'
+}
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $header).Hash -ne
+  'BA4E134B75AD48CCDA90C56292B04A5222B815795682BFB946300AB6EDBBB12A' -or
+  (Get-FileHash -Algorithm SHA256 -LiteralPath $dll).Hash -ne
+  '7E8292C962C2F96C43A122DF7836F4C901A95FF9B59B9B55A43A71859E42DD89') {
+  throw 'The verified archive contents do not match the pinned Lineup runtime.'
+}
+
+$licenseDirectory = Join-Path $root 'licenses'
+[IO.Directory]::CreateDirectory($licenseDirectory) | Out-Null
+$licenseSourceDirectory = Join-Path $repository 'third_party/libmpv/licenses'
+$noticeManifest = Join-Path $repository 'third_party/libmpv/notice-hashes.psd1'
+$licenseHashes = Import-PowerShellDataFile -LiteralPath $noticeManifest
+foreach ($entry in $licenseHashes.GetEnumerator()) {
+  $source = Join-Path $licenseSourceDirectory $entry.Key
+  $path = Join-Path $licenseDirectory $entry.Key
+  if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+    throw "Pinned license source is missing: $($entry.Key)."
+  }
+  if ((Get-FileHash -Algorithm SHA256 -LiteralPath $source).Hash -ne $entry.Value) {
+    throw "SHA-256 mismatch for pinned license source: $($entry.Key)."
+  }
+  Copy-Item -LiteralPath $source -Destination $path
+  if ((Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash -ne $entry.Value) {
+    throw "SHA-256 mismatch for $($entry.Key)."
+  }
+}
+
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+if (-not (Test-Path -LiteralPath $vswhere)) {
+  throw 'Visual Studio Installer vswhere.exe was not found.'
+}
+$vsOutput = @(& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)
+$vsExit = $LASTEXITCODE
+$vs = $vsOutput | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1
+if ($vsExit -or -not $vs) {
+  throw 'Visual Studio with the MSVC x64 tools component was not found.'
+}
+$toolsRoot = Join-Path $vs.Trim() 'VC/Tools/MSVC'
+if (-not (Test-Path -LiteralPath $toolsRoot)) {
+  throw "MSVC tools directory was not found: $toolsRoot"
+}
+$tools = Get-ChildItem -LiteralPath $toolsRoot -Directory |
+  Sort-Object { [version]$_.Name } -Descending |
+  Select-Object -First 1
+if (-not $tools) { throw 'No installed MSVC toolset was found.' }
+$lib = Join-Path $tools.FullName 'bin/Hostx64/x64/lib.exe'
+$dumpbin = Join-Path $tools.FullName 'bin/Hostx64/x64/dumpbin.exe'
+if (-not (Test-Path -LiteralPath $lib) -or -not (Test-Path -LiteralPath $dumpbin)) {
+  throw 'MSVC x64 lib.exe and dumpbin.exe are required.'
+}
+
+$exports = & $dumpbin /exports $dll | ForEach-Object {
+  if ($_ -match '^\s*\d+\s+[0-9A-F]+\s+[0-9A-F]+\s+(.+)$') { $Matches[1].Trim() }
+} | Where-Object { $_ -and $_ -notmatch '^\[' }
+if (-not $exports) { throw 'Could not read libmpv DLL exports.' }
+$def = Join-Path $root 'libmpv-2.def'
+@('LIBRARY libmpv-2.dll', 'EXPORTS') + $exports | Set-Content -LiteralPath $def -NoNewline:$false -Encoding ascii
+& $lib "/def:$def" /machine:x64 "/out:$root/libmpv.lib" | Out-Null
+if ($LASTEXITCODE) { throw 'Could not create the MSVC libmpv import library.' }
+
+$provenance = Join-Path $root 'lineup-mpv-provenance.cmake'
+@(
+  'set(LINEUP_MPV_DISTRIBUTION "production")',
+  'set(LINEUP_MPV_LICENSE "LGPL-2.1-or-later")',
+  "set(LINEUP_MPV_VERSION `"$($metadata.MpvVersion)`")",
+  "set(LINEUP_MPV_FFMPEG_VERSION `"$($metadata.FfmpegVersion)`")",
+  "set(LINEUP_MPV_LIBPLACEBO_VERSION `"$($metadata.LibplaceboVersion)`")",
+  "set(LINEUP_MPV_ASSET_SHA256 `"$sha256`")",
+  "set(LINEUP_MPV_DLL_SHA256 `"$((Get-FileHash -Algorithm SHA256 -LiteralPath $dll).Hash)`")",
+  "set(LINEUP_MPV_IMPORT_LIBRARY_SHA256 `"$((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $root 'libmpv.lib')).Hash)`")",
+  "set(LINEUP_MPV_NOTICE_MANIFEST_SHA256 `"$((Get-FileHash -Algorithm SHA256 -LiteralPath $noticeManifest).Hash)`")"
+) | Set-Content -LiteralPath $provenance -Encoding ascii
+Write-Host "Prepared verified LGPL libmpv production files at $root"

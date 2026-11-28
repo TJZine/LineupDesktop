@@ -1,0 +1,86 @@
+import 'dart:io';
+import 'dart:ui';
+
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, debugPrintSynchronously, kReleaseMode;
+import 'package:material_ui/material_ui.dart';
+
+import 'app/lineup_app.dart';
+import 'app/lineup_controller.dart';
+import 'persistence/app_store.dart';
+import 'platform/device_profile.dart';
+import 'playback/native_player_factory.dart';
+import 'plex/plex_client.dart';
+
+@pragma('vm:entry-point')
+void nativeRunnerLifecycleTestMain() {
+  runApp(const SizedBox.shrink());
+}
+
+void main(List<String> arguments) {
+  configureRuntimeErrors();
+  WidgetsFlutterBinding.ensureInitialized();
+  final profile = DeviceProfile.fallbackFor(defaultTargetPlatform);
+  configureImageCache(PaintingBinding.instance.imageCache, isTv: profile.isTv);
+
+  String? mediaArgument;
+  for (final argument
+      in Platform.isAndroid && kReleaseMode ? const <String>[] : arguments) {
+    if (argument.startsWith('--media=')) {
+      mediaArgument = argument.substring('--media='.length);
+      break;
+    }
+  }
+  runApp(
+    LineupStartup(
+      profile: profile,
+      createBootstrap: () async {
+        final store = await FileAppStore.create();
+        final clientIdentifier = await store.clientIdentifier();
+        return LineupBootstrap(
+          controller: LineupController(
+            store: store,
+            credentials: const KeychainCredentialStore(),
+            plex: PlexClient(clientIdentifier: clientIdentifier),
+          ),
+          player: createPlatformNativePlayer(
+            isWindows: Platform.isWindows,
+            isMacOS: Platform.isMacOS,
+            isAndroid: Platform.isAndroid,
+          ),
+          initialMediaPath: mediaArgument,
+        );
+      },
+    ),
+  );
+}
+
+/// Must run before bindings/plugins can emit diagnostic output.
+void configureRuntimeErrors({bool release = kReleaseMode}) {
+  if (release) {
+    debugPrint = (String? message, {int? wrapWidth}) {};
+  }
+  FlutterError.onError = (details) {
+    if (release) {
+      debugPrintSynchronously('Lineup: framework_error');
+    } else {
+      FlutterError.presentError(details);
+    }
+  };
+  ErrorWidget.builder = (_) => const LineupRuntimeFailure();
+
+  PlatformDispatcher.instance.onError = (error, stack) {
+    if (release) {
+      debugPrintSynchronously('Lineup: unhandled_error');
+      return true;
+    }
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: error,
+        stack: stack,
+        library: 'Lineup Desktop',
+      ),
+    );
+    return true;
+  };
+}

@@ -1,0 +1,46 @@
+From: Lineup Desktop contributors
+Subject: [PATCH] windows: require opt-in DirectComposition presentation
+
+Adapted for Flutter 3.50.1 / engine 4d35714800b9266b6693a58e1225ecd7e9e45ed7
+from edde746/flutter-plezy commit e721699fd4857afcd5a3414dccc55edc24c6680f.
+See NOTICE for the applicable BSD-3-Clause terms.
+
+diff --git a/engine/src/flutter/shell/platform/windows/egl/manager.cc b/engine/src/flutter/shell/platform/windows/egl/manager.cc
+--- a/engine/src/flutter/shell/platform/windows/egl/manager.cc
++++ b/engine/src/flutter/shell/platform/windows/egl/manager.cc
+@@ -389,6 +389,12 @@ std::unique_ptr<WindowSurface> Manager::CreateWindowSurface(HWND hwnd,
+     return nullptr;
+   }
+ 
++  const bool use_direct_composition =
++      ::GetEnvironmentVariableW(L"FLUTTER_WINDOWS_DCOMP", nullptr, 0) > 0;
++  if (use_direct_composition) {
++    ::SetEnvironmentVariableW(L"LINEUP_FLUTTER_DCOMP_ACTIVE", nullptr);
++  }
++
+   // Disable ANGLE's automatic surface resizing and provide an explicit size.
+   // The surface will need to be destroyed and re-created if the HWND is
+   // resized.
+@@ -402,6 +408,10 @@ std::unique_ptr<WindowSurface> Manager::CreateWindowSurface(HWND hwnd,
+     surface_attributes.push_back(surface_orientation_);
+   }
+ 
++  if (use_direct_composition) {
++    surface_attributes.push_back(EGL_DIRECT_COMPOSITION_ANGLE);
++    surface_attributes.push_back(EGL_TRUE);
++  }
+   surface_attributes.push_back(EGL_NONE);
+ 
+   auto const surface = ::eglCreateWindowSurface(
+@@ -411,6 +421,11 @@ std::unique_ptr<WindowSurface> Manager::CreateWindowSurface(HWND hwnd,
+     LogEGLError("Surface creation failed.");
+     return nullptr;
+   }
++  if (use_direct_composition) {
++    ::SetEnvironmentVariableW(
++        L"LINEUP_FLUTTER_DCOMP_ACTIVE",
++        L"4d35714800b9266b6693a58e1225ecd7e9e45ed7");
++  }
+ 
+   return std::make_unique<WindowSurface>(display_, render_context_->GetHandle(),
+                                          surface, width, height);
