@@ -384,7 +384,7 @@ release commit. Include only the intended platforms' asset and checksum pairs.
 If a platform fails acceptance, remove only its assets from the draft. Retire
 the version if no platform ships.
 
-```sh
+```bash
 (
   set -e
   release_tag=RELEASE_TAG
