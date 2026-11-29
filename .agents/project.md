@@ -12,6 +12,8 @@ authorized redesign.
 ## Branches and releases
 
 Target feature, fix, and chore PRs at `pre-release` and squash-merge them.
+GitHub's default branch is `main`, so always pass the base explicitly
+(`--base pre-release`).
 Only release PRs from `pre-release` target `main`. For the release back-merge,
 branch `sync/main-X.Y.Z` from current `pre-release`, merge the exact release SHA
 into it, then open a PR into `pre-release`. This is the only PR that uses a
