@@ -12,6 +12,7 @@ updates:
       interval: weekly
   - package-ecosystem: github-actions
     directory: /
+    target-branch: pre-release
     schedule:
       interval: monthly
     groups:

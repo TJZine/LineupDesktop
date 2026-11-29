@@ -28,7 +28,8 @@ explicitly `false`. The patched-engine/package build may skip only when both
 release-input outputs are explicitly `false`.
 
 The separate **Verify release source** check uses the workflow and script on the
-default branch. It requires PRs to `main` to come from this repository's
+default branch, `main`, so a change to the check takes effect at the next
+release. It requires PRs to `main` to come from this repository's
 `pre-release` branch and rechecks edited PRs. The check catches branch selection
 mistakes. Another workflow could report the same check name, so enforcement
 against hostile PRs depends on the maintainer, who alone can merge.

@@ -20,8 +20,13 @@ observation. Neither historical branch is a compatibility target.
 
 ## Branches and releases
 
-`pre-release` is GitHub's default branch and the integration branch. Squash-merge
-feature, fix, and chore PRs into it. Every user-facing PR into `pre-release`
+`main` is GitHub's default branch, so visitors see the latest release and its
+history. `pre-release` is the integration branch. Squash-merge feature, fix, and
+chore PRs into it. GitHub proposes `main` as a new PR's base, so choose
+`pre-release` explicitly, for example `gh pr create --base pre-release`.
+Dependabot reads its configuration from `main` and sends GitHub Actions version
+updates to `pre-release`. Security update PRs always target `main`; retarget
+them to `pre-release` before review. Every user-facing PR into `pre-release`
 adds a line under **Unreleased** in the [changelog](../CHANGELOG.md). Internal
 changes require no changelog entry.
 
@@ -851,8 +856,9 @@ not select them. Manual dispatch or an unavailable comparison base selects both.
 Pushes to `main`, `pre-release`, and `platform/**` branches run CI automatically.
 Other branches need a PR or an explicitly authorized manual run for hosted proof.
 Security also runs on pushes to `main` and `pre-release`. Only pushes to those
-two branches can write the Android build's Gradle dependency cache. GitHub uses
-`pre-release` as the default branch for code scanning.
+two branches can write the Android build's Gradle dependency cache. PRs into
+`pre-release` restore it from their base branch. Code scanning tracks `main`, the
+default branch, and compares PR analyses with their `pre-release` base.
 
 The engine-test matrix has separate Debug and Release jobs, each with its own
 sync, fresh unittest-enabled recipe build and 180-minute budget. Each runs full
