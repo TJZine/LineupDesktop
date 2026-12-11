@@ -419,9 +419,12 @@ responsibility. A retry receives a new ID.
 ### Track requests
 
 `selectTrack` uses the current positive `loadId` plus a monotonically increasing
-positive `requestId`. Native completion must echo both IDs. Completion means
-that the native command ran, not that mpv's observed `track-list` confirms the
-requested selection. A replacement load invalidates pending track requests.
+positive `requestId`. Native completion must echo both IDs. A selection needs
+command success and a matching track observation. An uncontested selection
+of the current track can succeed without a new event. After a rapid reversal,
+a matching cached snapshot can end the wait quietly at the deadline but
+cannot establish confirmation or hide a command failure. A replacement load
+invalidates pending track requests.
 
 ### Native generations
 

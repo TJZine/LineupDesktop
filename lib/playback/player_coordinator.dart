@@ -290,7 +290,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   int _controlGeneration = 0;
   int _playbackIntentRevision = 0;
   bool _userPaused = false;
-  int _trackSelectionGeneration = 0;
   int _seekGeneration = 0;
   int? _pendingExplicitSeekGeneration;
   int _fullscreenEpoch = 0;
@@ -721,17 +720,10 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       _telemetry = const PlayerTelemetry();
       _tracks = const [];
     }
-    if (_trackConfirmation.type case final type?) {
-      final confirmed =
-          type == PlayerTrackType.subtitle && _trackConfirmation.id == null
-          ? !_tracks.any((track) => track.type == type && track.selected)
-          : _tracks.any(
-              (track) =>
-                  track.type == type &&
-                  track.id == _trackConfirmation.id &&
-                  track.selected,
-            );
-      if (confirmed) {
+    if (event.tracksUpdated && _trackConfirmation.type != null) {
+      _trackConfirmation.observed = _trackConfirmation.matches(_tracks);
+      // Only a successful command can enter the confirmation wait.
+      if (_trackConfirmation.observed && _trackConfirmation.timer != null) {
         _clearTrackSelection();
       }
     }
@@ -1975,31 +1967,36 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           !_tracks.any((t) => t.type == PlayerTrackType.subtitle && t.selected);
       _clearSubtitleCues();
     }
-    final trackSelectionGeneration = ++_trackSelectionGeneration;
     final tuneGeneration = _tuneGeneration;
     final loadGeneration = _activeLoadGeneration;
-    _clearTrackSelection();
-    _trackConfirmation = _TrackConfirmation(type: type, id: id);
+    final selection = _TrackConfirmation(type: type, id: id);
+    // A genuine no-op may never emit a track update. During a reversal the
+    // same cached snapshot predates the intervening request.
+    selection.observed =
+        _trackConfirmation.type == null && selection.matches(_tracks);
+    _trackConfirmation.timer?.cancel();
+    _trackConfirmation = selection;
+    bool ownsSelection() =>
+        !_disposed &&
+        identical(_trackConfirmation, selection) &&
+        tuneGeneration == _tuneGeneration &&
+        loadGeneration == _activeLoadGeneration;
     notifyListeners();
     try {
       await player.selectTrack(type, id);
-      if (!_ownsTrackSelection(
-            trackSelectionGeneration,
-            tuneGeneration,
-            loadGeneration,
-          ) ||
-          _trackConfirmation.type != type ||
-          _trackConfirmation.id != id) {
+      if (!ownsSelection()) return;
+      if (selection.observed) {
+        _clearTrackSelection();
+        notifyListeners();
         return;
       }
-      _trackConfirmation.timer = Timer(_trackConfirmationTimeout, () {
-        if (!_ownsTrackSelection(
-              trackSelectionGeneration,
-              tuneGeneration,
-              loadGeneration,
-            ) ||
-            _trackConfirmation.type != type ||
-            _trackConfirmation.id != id) {
+      selection.timer = Timer(_trackConfirmationTimeout, () {
+        if (!ownsSelection()) return;
+        // A coalesced reversal can leave the selection unchanged without
+        // confirming it. End the wait quietly if the snapshot still matches.
+        if (selection.matches(_tracks)) {
+          _clearTrackSelection();
+          notifyListeners();
           return;
         }
         _clearTrackSelection(error: 'Could not change this track. Try again.');
@@ -2031,13 +2028,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         _receiveSubtitleCues();
       }
 
-      if (_ownsTrackSelection(
-            trackSelectionGeneration,
-            tuneGeneration,
-            loadGeneration,
-          ) &&
-          _trackConfirmation.type == type &&
-          _trackConfirmation.id == id) {
+      if (ownsSelection()) {
         _clearTrackSelection(error: 'Could not change this track. Try again.');
         _recordPlaybackFailure(
           error,
@@ -2049,16 +2040,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
   }
-
-  bool _ownsTrackSelection(
-    int selectionGeneration,
-    int tuneGeneration,
-    int? loadGeneration,
-  ) =>
-      !_disposed &&
-      selectionGeneration == _trackSelectionGeneration &&
-      tuneGeneration == _tuneGeneration &&
-      loadGeneration == _activeLoadGeneration;
 
   void _clearTrackSelection({String? error}) {
     _trackConfirmation.timer?.cancel();
@@ -2703,7 +2684,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
 
   void _retirePlaybackIntent() {
     _displayMatching.cancelLoad();
-    ++_trackSelectionGeneration;
     _clearTrackSelection();
     _activeLoad = null;
     _resolvingProgram = null;
@@ -2865,6 +2845,14 @@ final class _TrackConfirmation {
   final int? id;
   final String? error;
   Timer? timer;
+  bool observed = false;
+
+  bool matches(List<PlayerTrack> tracks) =>
+      type == PlayerTrackType.subtitle && id == null
+      ? !tracks.any((track) => track.type == type && track.selected)
+      : tracks.any(
+          (track) => track.type == type && track.id == id && track.selected,
+        );
 }
 
 class _PlaybackLoad {

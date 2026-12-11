@@ -11073,6 +11073,7 @@ class _Native implements NativePlayer {
         duration: duration,
         telemetry: telemetry,
         tracks: _tracks,
+        tracksUpdated: true,
         generation: lastLoadGeneration,
       ),
     );

@@ -5035,6 +5035,62 @@ void main() {
     expect(coordinator.overlay, PlayerOverlay.none);
   });
 
+  test(
+    'a track reversal still reports its command failure after observations',
+    () async {
+      final player = _BlockingControlPlayer();
+      final f = _ContinuationFixture(player: player);
+      addTearDown(f.close);
+      void observe(int id) {
+        player.tracks = [
+          PlayerTrack(id: id, type: PlayerTrackType.audio, selected: true),
+        ];
+        player.emitStatus(PlayerState.playing, tracksUpdated: true);
+      }
+
+      observe(1);
+      await pumpEventQueue();
+      final first = f.coordinator.selectTrack(PlayerTrackType.audio, 2);
+      final reversal = f.coordinator.selectTrack(PlayerTrackType.audio, 1);
+      player.emitStatus(PlayerState.playing);
+      await pumpEventQueue();
+      expect(f.coordinator.pendingTrackId, 1);
+      observe(2);
+      observe(1);
+      await pumpEventQueue();
+      expect(f.coordinator.pendingTrackId, 1);
+      player.releaseSelect.completeError(const PlayerUnavailable('Failed'));
+      await Future.wait([first, reversal]);
+      expect(f.coordinator.pendingTrackType, isNull);
+      expect(f.coordinator.trackSelectionError, isNotNull);
+    },
+  );
+
+  testWidgets(
+    'an uncontested no-op ends immediately but a reversal waits for an observation',
+    (tester) async {
+      final f = _ContinuationFixture();
+      addTearDown(f.close);
+      f.player.tracks = const [
+        PlayerTrack(id: 1, type: PlayerTrackType.audio, selected: true),
+      ];
+      f.player.emitStatus(PlayerState.playing, tracksUpdated: true);
+      await tester.pump();
+      await f.coordinator.selectTrack(PlayerTrackType.audio, 1);
+      expect(f.coordinator.pendingTrackType, isNull);
+      expect(f.coordinator.trackSelectionError, isNull);
+
+      await f.coordinator.selectTrack(PlayerTrackType.audio, 2);
+      await f.coordinator.selectTrack(PlayerTrackType.audio, 1);
+      f.player.emitStatus(PlayerState.playing);
+      await tester.pump(const Duration(seconds: 4));
+      expect(f.coordinator.pendingTrackId, 1);
+      await tester.pump(const Duration(seconds: 1));
+      expect(f.coordinator.pendingTrackType, isNull);
+      expect(f.coordinator.trackSelectionError, isNull);
+    },
+  );
+
   test('rapid track intent waits for the latest native confirmation', () async {
     final lineup = _TestLineup();
     final guide = GuideController(
@@ -5067,7 +5123,7 @@ void main() {
       PlayerTrack(id: 1, type: PlayerTrackType.audio, selected: true),
       PlayerTrack(id: 2, type: PlayerTrackType.audio, selected: false),
     ];
-    player.emitStatus(PlayerState.playing);
+    player.emitStatus(PlayerState.playing, tracksUpdated: true);
     await pumpEventQueue();
     expect(coordinator.pendingTrackId, 2);
 
@@ -5075,7 +5131,7 @@ void main() {
       PlayerTrack(id: 1, type: PlayerTrackType.audio, selected: false),
       PlayerTrack(id: 2, type: PlayerTrackType.audio, selected: true),
     ];
-    player.emitStatus(PlayerState.playing);
+    player.emitStatus(PlayerState.playing, tracksUpdated: true);
     await pumpEventQueue();
     expect(coordinator.pendingTrackType, isNull);
   });
@@ -5138,8 +5194,9 @@ void main() {
     player.tracks = const [
       PlayerTrack(id: 1, type: PlayerTrackType.audio, selected: true),
     ];
-    player.emitStatus(PlayerState.playing);
+    player.emitStatus(PlayerState.playing, tracksUpdated: true);
     await tester.pump();
+    expect(coordinator.pendingTrackType, isNull);
     await tester.pump(const Duration(seconds: 5));
 
     expect(coordinator.pendingTrackType, isNull);
