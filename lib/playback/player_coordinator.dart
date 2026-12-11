@@ -755,7 +755,11 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
               load.target ?? load.resumePosition,
               Future.sync(recover),
             );
-            if (!load.pending) {
+            if (load.pending) {
+              // Recovery can fail before readiness settles. Observe it now;
+              // _completePartLoad still awaits and handles the same result.
+              recovery.result.ignore();
+            } else {
               unawaited(_settleActiveAuthorization(recovery));
             }
             return;
