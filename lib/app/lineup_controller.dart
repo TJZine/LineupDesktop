@@ -292,6 +292,8 @@ class LineupController extends ChangeNotifier {
       _availablePlaylists = List.unmodifiable(
         value.map((playlist) => playlist.immutableCopy()),
       );
+  bool _writingAccountToken = false;
+  bool get canRenewPin => !_writingAccountToken;
   PlexPin? _activePin;
   PlexPin? get activePin => _activePin;
   bool get pinExpired => _activePin != null && _isPinExpired(_activePin!);
@@ -622,6 +624,7 @@ class LineupController extends ChangeNotifier {
       await cancelLinking();
       return;
     }
+    if (!canRenewPin) return;
     _retireScope();
     final operation = _invalidateOperation();
     _pinTimer?.cancel();
@@ -722,13 +725,15 @@ class LineupController extends ChangeNotifier {
       if (operation != _epoch) return;
       final homeUsers = await plex.homeUsers(token);
       if (operation != _epoch) return;
+      // Renewal has no cleanup step. Cancel and logout can still queue a clear.
+      final write = _credentialOperations.then((_) async {
+        if (_isCurrent(operation)) await credentials.writeAccountToken(token);
+      });
+      _credentialOperations = write.catchError((_) {});
+      _writingAccountToken = true;
+      notifyListeners();
       try {
-        if (!await _writeCredential(
-          operation,
-          () => credentials.writeAccountToken(token),
-        )) {
-          return;
-        }
+        await write;
       } catch (_) {
         if (operation != _epoch) return;
         _secureCancellationRequired = true;
@@ -736,6 +741,11 @@ class LineupController extends ChangeNotifier {
         diagnostics.add(DiagnosticEvent.credentialWriteFailed, {
           'code': 'credential-write-failed',
         });
+      } finally {
+        _writingAccountToken = false;
+      }
+      if (!_isCurrent(operation)) return;
+      if (_secureCancellationRequired) {
         notifyListeners();
         return;
       }
@@ -2838,21 +2848,6 @@ class LineupController extends ChangeNotifier {
     });
     _stateOperations = queued.then<void>((_) {}, onError: (_, _) {});
     return queued;
-  }
-
-  Future<bool> _writeCredential(
-    int operation,
-    Future<void> Function() write,
-  ) async {
-    var current = false;
-    final next = _credentialOperations.then((_) async {
-      if (operation != _epoch) return;
-      await write();
-      current = operation == _epoch;
-    });
-    _credentialOperations = next.catchError((_) {});
-    await next;
-    return current;
   }
 
   Future<void> _clearCredentials() {

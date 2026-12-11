@@ -721,8 +721,8 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
           )
         : FilledButton(
             focusNode: _linkActionFocus,
-            autofocus: !controller.busy,
-            onPressed: controller.busy
+            autofocus: !controller.busy && controller.canRenewPin,
+            onPressed: controller.busy || !controller.canRenewPin
                 ? null
                 : controller.secureCancellationRequired
                 ? controller.cancelLinking

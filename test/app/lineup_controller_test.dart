@@ -9886,64 +9886,66 @@ void main() {
     expect(controller.stage, SetupStage.welcome);
   });
 
-  test(
-    'failed PIN cancellation stays retryable without hiding a late token',
-    () async {
-      final credentials = _BlockingFailOnceClearCredentials();
-      final plex = _FakePlex()
-        ..pinResult = PlexPin(
-          id: 8,
-          code: 'WXYZ',
-          expiresAt: DateTime.now().add(const Duration(minutes: 1)),
-        )
-        ..pollHandler = (_) async {
-          return 'late-token';
-        }
-        ..cancelPinFailure = const PlexException(
-          'cancel-failed',
-          'opaque-secret-sentinel',
-        );
-      final controller = LineupController(
-        store: _MemoryStore(),
-        credentials: credentials,
-        plex: plex,
-        pinPollInterval: const Duration(milliseconds: 1),
+  test('PIN writes block renewal but allow cancellation and retry', () async {
+    final credentials = _BlockingFailOnceClearCredentials();
+    final plex = _FakePlex()
+      ..pinResult = PlexPin(
+        id: 8,
+        code: 'WXYZ',
+        expiresAt: DateTime.now().add(const Duration(minutes: 1)),
+      )
+      ..pollHandler = (_) async {
+        return 'late-token';
+      }
+      ..cancelPinFailure = const PlexException(
+        'cancel-failed',
+        'opaque-secret-sentinel',
       );
-      controller.diagnostics.enabled = true;
-      addTearDown(controller.dispose);
+    final controller = LineupController(
+      store: _MemoryStore(),
+      credentials: credentials,
+      plex: plex,
+      pinPollInterval: const Duration(milliseconds: 1),
+    );
+    controller.diagnostics.enabled = true;
+    addTearDown(controller.dispose);
 
-      await controller.startLinking();
-      await credentials.writeStarted.future;
-      final cancelled = controller.cancelLinking();
-      credentials.finishWrite.complete();
+    await controller.startLinking();
+    await credentials.writeStarted.future;
+    expect(controller.busy, isFalse);
+    expect(controller.canRenewPin, isFalse);
+    await controller.startLinking();
+    expect(plex.createPinCalls, 1);
+    final cancelled = controller.cancelLinking();
+    credentials.finishWrite.complete();
 
-      expect(await cancelled, isFalse);
-      expect(controller.stage, SetupStage.linking);
-      expect(controller.error, contains('securely cancel'));
-      expect(controller.error, isNot(contains('late-token')));
-      expect(credentials.accountToken, 'late-token');
-      expect(plex.cancelPinCalls, 1);
-      expect(controller.diagnostics.entries.map((entry) => entry.message), [
-        'Credential cleanup failed',
-        'PIN cancellation failed',
-      ]);
-      expect(controller.diagnostics.entries.map((entry) => entry.context), [
-        {'code': 'credential-cleanup-failed'},
-        {'code': 'unexpected'},
-      ]);
-      expect(
-        controller.diagnostics.entries
-            .map((entry) => '${entry.message}${entry.context}')
-            .join(),
-        isNot(contains('opaque-secret-sentinel')),
-      );
+    expect(await cancelled, isFalse);
+    expect(controller.canRenewPin, isTrue);
+    expect(controller.stage, SetupStage.linking);
+    expect(controller.error, contains('securely cancel'));
+    expect(controller.error, isNot(contains('late-token')));
+    expect(credentials.accountToken, 'late-token');
+    expect(plex.cancelPinCalls, 1);
+    expect(controller.diagnostics.entries.map((entry) => entry.message), [
+      'Credential cleanup failed',
+      'PIN cancellation failed',
+    ]);
+    expect(controller.diagnostics.entries.map((entry) => entry.context), [
+      {'code': 'credential-cleanup-failed'},
+      {'code': 'unexpected'},
+    ]);
+    expect(
+      controller.diagnostics.entries
+          .map((entry) => '${entry.message}${entry.context}')
+          .join(),
+      isNot(contains('opaque-secret-sentinel')),
+    );
 
-      expect(await controller.cancelLinking(), isTrue);
-      expect(controller.stage, SetupStage.welcome);
-      expect(credentials.accountToken, isNull);
-      expect(plex.cancelPinCalls, 2);
-    },
-  );
+    expect(await controller.cancelLinking(), isTrue);
+    expect(controller.stage, SetupStage.welcome);
+    expect(credentials.accountToken, isNull);
+    expect(plex.cancelPinCalls, 2);
+  });
 
   test(
     'credential cleanup failure keeps the session and gives safe recovery',
