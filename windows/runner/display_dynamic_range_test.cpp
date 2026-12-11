@@ -456,6 +456,27 @@ void TargetLossAndChange() {
 }
 void TargetSessionReportEdges() {
   constexpr int64_t revision = 7;
+  Fixture retired;
+  retired.Request(revision, true, DisplayState::hdr);
+  retired.api.displays[a.id].state = DisplayState::unknown;
+  retired.api.mapping = {b, nullptr};
+  retired.engine.Poll(true);
+  for (auto state : {DisplayState::unknown, DisplayState::unknown, DisplayState::hdr}) {
+    retired.api.displays[a.id].state = state;
+    retired.reports.clear();
+    retired.engine.Poll(true);
+    Check(!retired.reports.empty(), "active target is still reported");
+    for (const auto& report : retired.reports) {
+      Check(report.revision == revision && Text(report.session, "active") &&
+                report.route == DisplayRoute::advanced_color &&
+                Text(report.outcome, "matched") && !report.wrote,
+            "retired target recovery cannot publish as the active target");
+    }
+  }
+  Check(retired.api.displays[a.id].state == DisplayState::sdr &&
+            !retired.engine.HasOwnership() && retired.guardian->disarms == 1,
+        "retired target is restored and disarmed when it returns");
+
   for (bool owned : {false, true}) {
     Fixture moved;
     moved.Request(revision, true,
