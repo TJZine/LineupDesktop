@@ -8714,6 +8714,37 @@ void main() {
     },
   );
 
+  test('explicit cross-part seek wins during initial readiness', () async {
+    final player = _BlockingEventPlayer();
+    final f = _ContinuationFixture(
+      player: player,
+      parts: _parts(
+        first: const Duration(seconds: 60),
+        second: const Duration(seconds: 60),
+      ),
+    );
+    addTearDown(f.close);
+    f.now = f.now.add(const Duration(seconds: 30));
+    bool? settled;
+    final tune = f.coordinator
+        .tune('channel-b')
+        .then((result) => settled = result);
+    await player.firstLoadStarted.future;
+    await f.coordinator.seekTo(const Duration(seconds: 90));
+    await pumpEventQueue();
+    final beforeObsoleteLoadReturns = settled;
+    player.releaseFirstLoad.complete();
+    expect(await tune, isTrue);
+    expect(beforeObsoleteLoadReturns, isTrue);
+    await pumpEventQueue();
+    expect(player.loads.last.path, '/part-2.mkv');
+    expect(player.seeks, [const Duration(seconds: 30)]);
+    expect(player.seekModes.single, SeekMode.exact);
+    expect(player.stops, 0);
+    expect(f.coordinator.error, isNull);
+    expect(f.coordinator.currentProgram!.scheduled.item.id, 'short-0');
+  });
+
   test('known cross-part seek loads a fresh native generation', () async {
     final lineup = _TestLineup(
       playbackParts: _parts(

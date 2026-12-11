@@ -294,6 +294,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   int? _pendingExplicitSeekGeneration;
   int _fullscreenEpoch = 0;
   int _nativeLoadGeneration = 0;
+  _TuneLoad? _preparingTuneLoad;
   _PlaybackLoad? _activeLoad;
   int? get _activeLoadGeneration => _activeLoad?.generation;
   bool get _awaitingTuneLoad => _tuning && _activeLoad == null;
@@ -1174,6 +1175,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     _resolvingProgram = program;
+    final tuneLoad = _TuneLoad(generation);
     LineupPlaybackRequest? request;
     LineupPlaybackRequest? replaced;
     _ActiveProgram? active;
@@ -1204,12 +1206,17 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       request = lineup.playbackFor(program.scheduled.item.id);
       replaced = _active?.request;
       final elapsed = _clock().difference(program.scheduled.start);
-      request = await _loadPlayback(
-        request,
-        initialPosition: !fromBeginning && elapsed > const Duration(seconds: 2)
-            ? elapsed
-            : null,
+      _preparingTuneLoad = tuneLoad;
+      request = await tuneLoad.waitFor(
+        _loadPlayback(
+          request,
+          initialPosition:
+              !fromBeginning && elapsed > const Duration(seconds: 2)
+              ? elapsed
+              : null,
+        ),
       );
+      _preparingTuneLoad = null;
       _invalidateAuthorizationRecovery();
       if (replaced != null) _releaseActive(ifRequest: replaced);
       if (generation != _tuneGeneration) {
@@ -1261,6 +1268,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       }
       return await fail(error);
     } finally {
+      if (identical(_preparingTuneLoad, tuneLoad)) _preparingTuneLoad = null;
       if (generation == _tuneGeneration) _resolvingProgram = null;
     }
   }
@@ -1373,10 +1381,10 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     return load;
   }
 
-  Future<LineupPlaybackRequest> _loadPlayback(
+  Future<LineupPlaybackRequest?> _loadPlayback(
     LineupPlaybackRequest request, {
     Duration? initialPosition,
-  }) async {
+  }) {
     _partDurations
       ..clear()
       ..addEntries([
@@ -1387,16 +1395,12 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final target = initialPosition == null
         ? null
         : _partForPosition(request, initialPosition);
-    final loaded = await _loadPartAtPosition(
+    return _loadPartAtPosition(
       request,
       target?.$1 ?? 0,
       target?.$2,
       seekMode: SeekMode.keyframes,
     );
-    if (loaded == null) {
-      throw const PlayerUnavailable('Playback load was superseded.');
-    }
-    return loaded;
   }
 
   Future<LineupPlaybackRequest?> _loadPartAtPosition(
@@ -1914,10 +1918,14 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       if (playback != null && target != null && load != null) {
         load.seekMode = SeekMode.exact;
         if (target.$1 != load.partIndex) {
-          if (await _loadPartAtPosition(playback, target.$1, target.$2) ==
-              null) {
-            return;
+          final operation = _loadPartAtPosition(playback, target.$1, target.$2);
+          final tuneLoad = _preparingTuneLoad;
+          if (tuneLoad != null &&
+              tuneLoad.generation == tuneGeneration &&
+              _ownsSeek(seekGeneration, tuneGeneration)) {
+            tuneLoad.adopt(operation);
           }
+          if (await operation == null) return;
         } else if (load.pending || _authorizationRecovery != null) {
           load.target = target.$2;
           final recovery = _authorizationRecovery;
@@ -2857,6 +2865,41 @@ final class _TrackConfirmation {
       : tracks.any(
           (track) => track.type == type && track.id == id && track.selected,
         );
+}
+
+/// The scheduled tune still owns the program when an explicit cross-part seek
+/// takes over its native load. The old readiness or seek may still be pending.
+class _TuneLoad {
+  _TuneLoad(this.generation);
+
+  final int generation;
+  Future<LineupPlaybackRequest?>? replacement;
+  Completer<void> _changed = Completer<void>();
+
+  void adopt(Future<LineupPlaybackRequest?> operation) {
+    replacement = operation;
+    _changed.complete();
+    _changed = Completer<void>();
+  }
+
+  Future<LineupPlaybackRequest> waitFor(
+    Future<LineupPlaybackRequest?> scheduled,
+  ) async {
+    while (true) {
+      final current = replacement;
+      try {
+        final request = await Future.any([
+          current ?? scheduled,
+          _changed.future.then<LineupPlaybackRequest?>((_) => null),
+        ]);
+        if (!identical(current, replacement)) continue;
+        if (request == null) throw const _PlaybackSuperseded();
+        return request;
+      } catch (_) {
+        if (identical(current, replacement)) rethrow;
+      }
+    }
+  }
 }
 
 class _PlaybackLoad {
