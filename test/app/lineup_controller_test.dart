@@ -3552,6 +3552,11 @@ void main() {
     expect(calls, {'first': 1, 'second': 2});
     expect(controller.selectedLibraryIds, {'first'});
     expect(await controller.commitLibraryScan({'first', 'second'}), isTrue);
+    expect(
+      plex.playbackItems,
+      isEmpty,
+      reason: 'No legacy schedules need playback descriptors during commit.',
+    );
     expect(controller.availableMedia.map((item) => item.id), [
       'first',
       'second',
@@ -9001,15 +9006,17 @@ void main() {
     () async {
       final mediaInputs = <List<PlexMediaItem>>[];
       final playlistInputs = <List<PlexPlaylist>>[];
+      late ScheduleWorker worker;
       final plex = _FakePlex();
       final controller = LineupController(
         store: _MemoryStore(),
-        credentials: _MemoryCredentials(),
+        credentials: _MemoryCredentials(accountToken: 'account-token'),
         plex: plex,
         scheduleWorkerFactory: (media, playlists) {
           mediaInputs.add(media);
           playlistInputs.add(playlists);
-          return ScheduleWorker(media, playlists);
+          worker = ScheduleWorker(media, playlists);
+          return worker;
         },
         scenario: LineupScenario(
           connection: _server('server').connections.single,
@@ -9018,6 +9025,7 @@ void main() {
       );
       addTearDown(controller.dispose);
       final channel = _channel('stable');
+      await controller.initialize();
 
       final exposed = controller.playableInventory;
       final exposedAgain = controller.playableInventory;
@@ -9085,6 +9093,11 @@ void main() {
         _throwsScheduleFailure(ScheduleFailureReason.noContent),
       );
       expect(mediaInputs, hasLength(5));
+
+      const child = PlexHomeUser(id: 'child', name: 'Child', protected: false);
+      expect(await controller.selectProfile(child), isTrue);
+      await expectLater(worker.build(channel), throwsStateError);
+      expect(controller.playableInventory.byId, isEmpty);
     },
   );
 

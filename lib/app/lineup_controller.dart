@@ -506,8 +506,6 @@ class LineupController extends ChangeNotifier {
   PersistedState _persisted = PersistedState.empty;
   Timer? _pinTimer;
   int? _busyOperation;
-  List<PlexMediaItem>? _scheduleWorkerMedia;
-  List<PlexPlaylist>? _scheduleWorkerPlaylists;
   ScheduleWorker? _scheduleWorker;
   Uri? _playableEndpoint;
   List<PlexMediaItem>? _playableSourceMedia;
@@ -937,24 +935,9 @@ class LineupController extends ChangeNotifier {
 
   void _publishProfileSelection(_ProfileSelection selection) {
     _persisted = selection.state;
-    _retireScope();
-    _profilePickerOrigin = null;
+    _clearProfileRuntime();
     _profile = selection.profile;
     _profileToken = selection.token;
-    _serverAccess = const {};
-    _pmsToken = null;
-    _invalidatePmsRefresh();
-    _publishServer = null;
-    _publishServers = const [];
-    _connection = null;
-    _serverSelectionCanCancel = false;
-    _serverPickerOrigin = null;
-    _publishLibraries = const [];
-    _publishEmptyLineup();
-    _publishAvailableMedia = const [];
-    _publishAvailablePlaylists = const [];
-    _resetSetupDiscovery();
-    _contentGeneration++;
   }
 
   Future<void> _discover(
@@ -1149,8 +1132,7 @@ class LineupController extends ChangeNotifier {
     _connection = selection.connection;
     _pmsToken = committedAccess.token;
     _publishLibraries = selection.libraries;
-    _publishAvailableMedia = const [];
-    _publishAvailablePlaylists = const [];
+    _clearInventory();
     _publishLineup(selection.lineup);
     _stage = SetupStage.channelSetup;
     _channelSetupCanCancel = false;
@@ -1258,32 +1240,18 @@ class LineupController extends ChangeNotifier {
           candidate.evidence,
           libraryIds: candidate.libraryIds,
         );
-        final media = candidate.media;
-        final inventory = _buildPlayableInventory(media, candidate.playlists);
         final previous = channels;
-        final migrated = _migratedLegacyChannels(
-          _scheduleClock().toUtc(),
-          inventory: inventory,
+        final lineup = ScopedLineup(
+          libraryIds: candidate.libraryIds,
+          channels: _migratedLegacyChannels(candidate),
+          channelOrder: channelOrder,
+          currentChannelId: currentChannelId,
         );
-        await _commitLineup(
-          ScopedLineup(
-            libraryIds: candidate.libraryIds,
-            channels: migrated,
-            channelOrder: channelOrder,
-            currentChannelId: currentChannelId,
-          ),
-        );
+        await _commitLineup(lineup);
         if (!_isCurrentMutationScope(scope)) return;
-        _publishAvailableMedia = media;
+        _publishAvailableMedia = candidate.media;
         _publishAvailablePlaylists = candidate.playlists;
-        _publishLineup(
-          ScopedLineup(
-            libraryIds: candidate.libraryIds,
-            channels: migrated,
-            channelOrder: channelOrder,
-            currentChannelId: currentChannelId,
-          ),
-        );
+        _publishLineup(lineup);
         _recordChannelChanges(previous);
         _scan.didCommit(candidate);
         _firstLibrariesEntry = null;
@@ -1660,11 +1628,7 @@ class LineupController extends ChangeNotifier {
         // Once the save commits, publish its matching scope even if another
         // operation arrived during the write. Later writes use this snapshot.
         _persisted = next;
-        _clearServerRuntime();
-        _publishServers = const [];
-        _serverAccess = const {};
-        _profile = null;
-        _profileToken = null;
+        _clearProfileRuntime();
         _error = null;
         _stage = SetupStage.profiles;
       }),
@@ -2151,12 +2115,9 @@ class LineupController extends ChangeNotifier {
       return Future.error(StateError('Schedule worker is disposed'));
     }
     _ensurePlayableInventory();
-    if (!identical(_scheduleWorkerMedia, _playableMedia) ||
-        !identical(_scheduleWorkerPlaylists, _playablePlaylists)) {
-      _scheduleWorker?.dispose();
-      _scheduleWorkerMedia = _playableMedia;
-      _scheduleWorkerPlaylists = _playablePlaylists;
-      _scheduleWorker = null;
+    if (!identical(_scheduleWorker?.media, _playableMedia) ||
+        !identical(_scheduleWorker?.playlists, _playablePlaylists)) {
+      _retireScheduleWorker();
     }
     final worker = _scheduleWorker ??= _scheduleWorkerFactory(
       _playableMedia,
@@ -2269,16 +2230,14 @@ class LineupController extends ChangeNotifier {
     );
   }
 
-  List<Channel> _migratedLegacyChannels(
-    DateTime now, {
-    ({
-      List<PlexMediaItem> media,
-      List<PlexPlaylist> playlists,
-      Map<String, PlexMediaItem> byId,
-    })?
-    inventory,
-  }) {
-    final resolved = inventory ?? playableInventory;
+  List<Channel> _migratedLegacyChannels([_ScanCommitCandidate? candidate]) {
+    if (!channels.any((channel) => channel.scheduleVersion == 1)) {
+      return channels;
+    }
+    final now = _scheduleClock().toUtc();
+    final resolved = candidate == null
+        ? playableInventory
+        : _buildPlayableInventory(candidate.media, candidate.playlists);
     return List.unmodifiable([
       for (final channel in channels)
         if (channel.scheduleVersion != 1)
@@ -2313,28 +2272,20 @@ class LineupController extends ChangeNotifier {
     final scope = _mutationScope;
     await _queueStateOperation(operation, () async {
       final old = channels;
-      final migrated = _migratedLegacyChannels(_scheduleClock().toUtc());
+      final migrated = _migratedLegacyChannels();
       if (Iterable<int>.generate(old.length)
           .every((index) => identical(old[index], migrated[index]))) {
         return;
       }
-      await _commitLineup(
-        ScopedLineup(
-          libraryIds: selectedLibraryIds,
-          channels: migrated,
-          channelOrder: channelOrder,
-          currentChannelId: currentChannelId,
-        ),
+      final lineup = ScopedLineup(
+        libraryIds: selectedLibraryIds,
+        channels: migrated,
+        channelOrder: channelOrder,
+        currentChannelId: currentChannelId,
       );
+      await _commitLineup(lineup);
       if (_isCurrentMutationScope(scope)) {
-        _publishLineup(
-          ScopedLineup(
-            libraryIds: selectedLibraryIds,
-            channels: migrated,
-            channelOrder: channelOrder,
-            currentChannelId: currentChannelId,
-          ),
-        );
+        _publishLineup(lineup);
         _recordChannelChanges(old);
       }
     });
@@ -2401,6 +2352,18 @@ class LineupController extends ChangeNotifier {
     return (media: nextMedia, playlists: nextPlaylists, byId: nextById);
   }
 
+  void _retireScheduleWorker() {
+    _scheduleWorker?.dispose();
+    _scheduleWorker = null;
+  }
+
+  void _clearInventory() {
+    _retireScheduleWorker();
+    _availableMedia = const [];
+    _availablePlaylists = const [];
+    _ensurePlayableInventory();
+  }
+
   void _ensurePlayableInventory() {
     final endpoint = connection?.uri;
     if (_playableEndpoint == endpoint &&
@@ -2408,27 +2371,13 @@ class LineupController extends ChangeNotifier {
         identical(_playableSourcePlaylists, availablePlaylists)) {
       return;
     }
-    if (endpoint == null) {
-      const nextMedia = <PlexMediaItem>[];
-      const nextPlaylists = <PlexPlaylist>[];
-      _playableMedia = nextMedia;
-      _playablePlaylists = nextPlaylists;
-      _playableById = const {};
-      _playableSourceMedia = availableMedia;
-      _playableSourcePlaylists = availablePlaylists;
-      _playableEndpoint = endpoint;
-      return;
-    }
     final inventory = _buildPlayableInventory(
       availableMedia,
       availablePlaylists,
     );
-    final nextMedia = inventory.media;
-    final nextPlaylists = inventory.playlists;
-    final nextById = inventory.byId;
-    _playableMedia = nextMedia;
-    _playablePlaylists = nextPlaylists;
-    _playableById = nextById;
+    _playableMedia = inventory.media;
+    _playablePlaylists = inventory.playlists;
+    _playableById = inventory.byId;
     _playableSourceMedia = availableMedia;
     _playableSourcePlaylists = availablePlaylists;
     _playableEndpoint = endpoint;
@@ -2735,12 +2684,7 @@ class LineupController extends ChangeNotifier {
       _publishServer = null;
       _connection = null;
       _publishLibraries = const [];
-      _publishAvailableMedia = const [];
-      _publishAvailablePlaylists = const [];
-      _scheduleWorker?.dispose();
-      _scheduleWorker = null;
-      _scheduleWorkerMedia = null;
-      _scheduleWorkerPlaylists = null;
+      _clearInventory();
       _publishEmptyLineup();
       _channelSetupCanCancel = false;
       _profileSelectionCanCancel = false;
@@ -2919,6 +2863,15 @@ class LineupController extends ChangeNotifier {
     return next;
   }
 
+  void _clearProfileRuntime() {
+    _clearServerRuntime();
+    _publishServers = const [];
+    _serverAccess = const {};
+    _serverSelectionCanCancel = false;
+    _profile = null;
+    _profileToken = null;
+  }
+
   void _clearServerRuntime() {
     _retireScope();
     _publishServer = null;
@@ -2928,13 +2881,8 @@ class LineupController extends ChangeNotifier {
     _invalidatePmsRefresh();
     _publishLibraries = const [];
     _publishEmptyLineup();
-    _publishAvailableMedia = const [];
-    _publishAvailablePlaylists = const [];
+    _clearInventory();
     _resetSetupDiscovery();
-    _scheduleWorker?.dispose();
-    _scheduleWorker = null;
-    _scheduleWorkerMedia = null;
-    _scheduleWorkerPlaylists = null;
     _contentGeneration++;
   }
 
@@ -3225,7 +3173,7 @@ class LineupController extends ChangeNotifier {
     _pinTimer?.cancel();
     _busyOperation = null;
     _busy = false;
-    _scheduleWorker?.dispose();
+    _retireScheduleWorker();
     _serverAccess = const {};
     _pmsToken = null;
     _clearServerTarget();
