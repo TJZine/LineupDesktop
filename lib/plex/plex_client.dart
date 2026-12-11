@@ -1211,7 +1211,7 @@ class PlexClient {
       budget?.retain(metadata.length);
       for (final raw in metadata) {
         if (raw is Map) {
-          for (final key in ['Genre', 'Collection']) {
+          for (final key in const ['Genre', 'Collection', 'Director', 'Role']) {
             final tags = raw[key];
             if (tags is List) budget?.retain(tags.length);
           }
