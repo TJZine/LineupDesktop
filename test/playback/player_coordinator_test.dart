@@ -4867,7 +4867,7 @@ void main() {
     expect(coordinator.fullscreen, isFalse);
   });
 
-  test('scope cleanup does not notify after disposal', () async {
+  test('slow fullscreen exit permits the next scope stop and stays quiet after disposal', () async {
     final lineup = _TestLineup()..diagnostics.enabled = true;
     final guide = GuideController(
       lineup: lineup,
@@ -4888,6 +4888,10 @@ void main() {
     await coordinator.toggleFullscreen();
     lineup.changeContentScope();
     await nativePlayer.fullscreenStarted.future;
+    expect(nativePlayer.stops, 1);
+    expect(await coordinator.tune('channel-b'), isTrue);
+    lineup.changeContentScope();
+    expect(nativePlayer.stops, 2);
     coordinator.dispose();
     nativePlayer.releaseFullscreen.complete();
     await Future<void>.delayed(Duration.zero);

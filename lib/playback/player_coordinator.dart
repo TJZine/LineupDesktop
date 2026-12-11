@@ -316,9 +316,8 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   String? get authorizationTransitionError => _authorizationTransitionError;
   bool get _authorizationPlaybackBlocked =>
       _authorizationTransitionPending || _authorizationStopUnconfirmed;
-  Future<void> _scopeCleanup = Future.value();
   Future<void> _fullscreenOperations = Future.value();
-  bool _scopeCleanupPending = false;
+  bool _scopeStopPending = false;
   bool _disposed = false;
   bool _publishing = false;
   bool _republish = false;
@@ -546,7 +545,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     final busy =
-        !_scopeCleanupPending &&
+        !_scopeStopPending &&
         _error == null &&
         (displayHoldActive || _tuning || _status.state == PlayerState.loading);
     final identity = busy
@@ -580,7 +579,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         fullscreen: _fullscreen,
         intent:
             hasPlaybackIntent &&
-            (!_scopeCleanupPending) &&
+            !_scopeStopPending &&
             (_nativeStopOperation == null || _tuning),
         playerVisible: _playerDestinationVisible,
         fullGuide: _overlay == PlayerOverlay.fullGuide,
@@ -980,7 +979,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         _ownsLoad(load) &&
         !_tuning &&
         _error == null &&
-        !_scopeCleanupPending &&
+        !_scopeStopPending &&
         _nativeStopOperation == null &&
         _authorizationRecovery == null &&
         _advancingGeneration == null &&
@@ -1856,11 +1855,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     _resetScopeState();
     final nativeStop = _beginNativeStop(force: true)!;
     // Presentation cleanup cannot establish or invalidate media cessation.
-    unawaited(
-      _queueFullscreenReset().catchError((Object error) {
-        if (!_disposed) _recordPlaybackFailure(error, operation: 'fullscreen');
-      }),
-    );
+    _queueFullscreenReset();
     notifyListeners();
     try {
       try {
@@ -2538,44 +2533,16 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       _contentGeneration = lineup.contentGeneration;
       ++_controlGeneration;
       ++_seekGeneration;
-      final fullscreenCleanup = _queueFullscreenReset();
-      if (_active != null || _tuning || _nativeCleanupRequired) {
+      _queueFullscreenReset();
+      final stopPlayback = _active != null || _tuning || _nativeCleanupRequired;
+      if (stopPlayback) {
         _nextTuneGeneration();
         _tuning = false;
         _canRetry = false;
         _invalidateAuthorizationRecovery();
-        _resetScopeState();
-        if (!_scopeCleanupPending) {
-          _scopeCleanupPending = true;
-          final nativeStop = _beginNativeStop(force: true)!;
-          _scopeCleanup = _stopForScopeChange(fullscreenCleanup, nativeStop)
-              .catchError((Object error) {
-                if (!_disposed) {
-                  _recordPlaybackFailure(error, operation: 'scope_cleanup');
-                }
-              })
-              .whenComplete(() => _scopeCleanupPending = false);
-        } else {
-          final previousCleanup = _scopeCleanup;
-          _scopeCleanup = Future.wait([previousCleanup, fullscreenCleanup])
-              .then<void>((_) {})
-              .catchError((Object error) {
-                if (!_disposed) {
-                  _recordPlaybackFailure(error, operation: 'scope_cleanup');
-                }
-              });
-        }
-      } else {
-        _resetScopeState();
-        final previousCleanup = _scopeCleanup;
-        _scopeCleanup = Future.wait([previousCleanup, fullscreenCleanup])
-            .then<void>((_) {})
-            .catchError((Object error) {
-              if (!_disposed) {
-                _recordPlaybackFailure(error, operation: 'scope_cleanup');
-              }
-            });
       }
+      _resetScopeState();
+      if (stopPlayback && !_scopeStopPending) _stopForScopeChange();
     }
     if (_osdAutoHideSeconds != lineup.settings.osdAutoHideSeconds) {
       _osdAutoHideSeconds = lineup.settings.osdAutoHideSeconds;
@@ -2625,32 +2592,40 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _stopForScopeChange(
-    Future<void> fullscreen,
-    Future<void> nativeStop,
-  ) async {
-    final stop = _tuneOperations.then((_) async {
-      await nativeStop;
-      if (!_disposed) {
-        _status = const PlayerStatus(
-          state: PlayerState.stopped,
-          message: 'Stopped',
-        );
+  void _stopForScopeChange() {
+    // Serialize only media cleanup with tunes. A fullscreen exit can still
+    // be pending when a new tune needs its own stop.
+    _scopeStopPending = true;
+    final nativeStop = _beginNativeStop(force: true)!;
+    _tuneOperations = _tuneOperations.then((_) async {
+      try {
+        await nativeStop;
+        if (!_disposed) {
+          _status = const PlayerStatus(
+            state: PlayerState.stopped,
+            message: 'Stopped',
+          );
+        }
+      } catch (error) {
+        if (!_disposed) {
+          _recordPlaybackFailure(error, operation: 'scope_cleanup');
+        }
+      } finally {
+        _scopeStopPending = false;
       }
     });
-    _tuneOperations = stop.catchError((_) {});
-    await fullscreen;
-    await stop;
   }
 
-  Future<void> _queueFullscreenReset() {
+  void _queueFullscreenReset() {
     ++_fullscreenEpoch;
     _fullscreen = false;
-    final operation = _fullscreenOperations.then(
-      (_) => player.setFullscreen(false),
-    );
-    _fullscreenOperations = operation.catchError((_) {});
-    return operation;
+    _fullscreenOperations = _fullscreenOperations
+        .then((_) => player.setFullscreen(false))
+        .catchError((Object error) {
+          if (!_disposed) {
+            _recordPlaybackFailure(error, operation: 'fullscreen');
+          }
+        });
   }
 
   void _resetScopeState() {
@@ -2816,7 +2791,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     _cancelPendingChannelStep();
     _clearTransientStatus();
     if (_disposed) return;
-    final fullscreenReset = _queueFullscreenReset();
+    _queueFullscreenReset();
     _disposed = true;
     subtitleAppearance.removeListener(_subtitleAppearanceChanged);
     _releaseSubtitleAppearance();
@@ -2846,7 +2821,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     _clearTrackSelection();
     _releaseActive();
     _resolvingProgram = null;
-    unawaited(fullscreenReset.catchError((_) {}));
     super.dispose();
   }
 
