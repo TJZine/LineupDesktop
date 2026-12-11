@@ -1765,7 +1765,7 @@ void main() {
               target == 70 ? '/part-2.mkv' : '/part-1.mkv',
             );
             expect(p.seeks.last, Duration(seconds: target == 70 ? 10 : 20));
-            expect(p.pausedStarts.last, paused || fullscreen);
+            expect(p.loadStartPaused.last, paused || fullscreen);
             if (fullscreen) {
               expect(f.coordinator.displayHoldActive, isTrue);
               p.decode();
@@ -1792,7 +1792,7 @@ void main() {
           }
           // A new tune joins live, even when the previous program was paused.
           expect(await f.coordinator.tune('channel-0'), isTrue);
-          expect(p.pausedStarts.last, fullscreen);
+          expect(p.loadStartPaused.last, fullscreen);
           if (fullscreen) {
             p.decode();
             p.report(DisplayMatchingOutcome.matched);
@@ -1884,10 +1884,10 @@ void main() {
         final pause = f.coordinator.pause();
         if (replacement == 'part') {
           await f.coordinator.seekTo(const Duration(seconds: 20));
-          expect(p.pausedStarts.last, isTrue);
+          expect(p.loadStartPaused.last, isTrue);
         } else {
           expect(await f.coordinator.tune('channel-0'), isTrue);
-          expect(p.pausedStarts.last, isFalse);
+          expect(p.loadStartPaused.last, isFalse);
         }
         p.releaseSecondLoad.complete();
         await Future.wait([seek, pause]);
@@ -1999,7 +1999,7 @@ void main() {
       await f.coordinator.loadInitialMedia(
         Uri.parse('https://synthetic.test/local'),
       );
-      expect(p.pausedStarts, [true]);
+      expect(p.loadStartPaused, [true]);
       expect(f.coordinator.displayHoldActive, isTrue);
       expect(f.coordinator.status.state, PlayerState.paused);
       f.coordinator.showMiniGuide();
@@ -2132,7 +2132,7 @@ void main() {
         await f.coordinator.tune('channel-b');
         expect(p.seeks, isEmpty);
         expect(p.loadStartPositions, [const Duration(seconds: 30)]);
-        expect(p.pausedStarts, [true]);
+        expect(p.loadStartPaused, [true]);
         if (userPaused) await f.coordinator.pause();
         p.position = const Duration(seconds: 28);
         p.decode();
@@ -2250,7 +2250,7 @@ void main() {
       await f.coordinator.loadInitialMedia(
         Uri.parse('https://synthetic.test/local'),
       );
-      expect(p.pausedStarts, [false]);
+      expect(p.loadStartPaused, [false]);
       p.decode();
       await tester.pump();
       if (trigger == 'fullscreen') await f.coordinator.toggleFullscreen();
@@ -2290,7 +2290,7 @@ void main() {
     f.now = f.now.add(const Duration(seconds: 120));
     f.endNaturally();
     await tester.pump();
-    expect(p.pausedStarts, [true, true]);
+    expect(p.loadStartPaused, [true, true]);
     expect(f.coordinator.currentProgram!.scheduled.item.id, 'short-1');
     expect(f.coordinator.displayHoldActive, isTrue);
     expect(f.coordinator.overlay, PlayerOverlay.fullGuide);
@@ -2307,7 +2307,7 @@ void main() {
     await tester.pump();
     expect(f.coordinator.currentProgram!.scheduled.item.id, 'short-2');
     expect(p.seeks, isEmpty);
-    expect(p.pausedStarts, [true, true, true]);
+    expect(p.loadStartPaused, [true, true, true]);
     f.coordinator.dispose();
   });
 
@@ -2351,7 +2351,7 @@ void main() {
       await c.toggleFullscreen();
       await c.tune('channel-b');
       if (path == 'audio') {
-        expect(p.pausedStarts, [true]);
+        expect(p.loadStartPaused, [true]);
         expect(p.plays, 1);
         expect(c.displayHoldActive, isFalse);
         c.dispose();
@@ -2384,7 +2384,7 @@ void main() {
       }
       await tester.pump();
       if (path == 'part' || path == 'recovery' || path == 'tune') {
-        expect(p.pausedStarts, [true, true]);
+        expect(p.loadStartPaused, [true, true]);
         expect(c.displayHoldActive, isTrue);
         if (path == 'tune') expect(p.plays, 0);
       } else {
@@ -2429,7 +2429,7 @@ void main() {
       expect(p.loads, hasLength(1));
       lineup.finishRecovery.complete();
       await tester.pump();
-      expect(p.pausedStarts, [true, true]);
+      expect(p.loadStartPaused, [true, true]);
       expect(c.displayHoldActive, isTrue);
       c.dispose();
     },
@@ -2457,7 +2457,7 @@ void main() {
       httpStatus: 401,
     );
     await tester.pump();
-    expect(p.pausedStarts, [true, true]);
+    expect(p.loadStartPaused, [true, true]);
     expect(c.displayHoldActive, isFalse);
     await tester.pump(const Duration(seconds: 6));
     expect(p.plays, 0);
@@ -10089,24 +10089,7 @@ class _ContinuationStatePlayer extends _EventPlayer {
   }
 
   @override
-  Future<void> load(
-    Uri media, {
-    String? plexToken,
-    int? generation,
-    bool startPaused = false,
-    Duration? startPosition,
-    LoadKind kind = LoadKind.direct,
-    NativeSessionPlaylist? sessionPlaylist,
-  }) async {
-    await super.load(
-      media,
-      plexToken: plexToken,
-      generation: generation,
-      startPaused: startPaused,
-      startPosition: startPosition,
-      kind: kind,
-      sessionPlaylist: sessionPlaylist,
-    );
+  Future<void> afterLoad(int? generation) async {
     if (loads.length != 2) return;
     for (final state in [PlayerState.loading, PlayerState.paused, firstReady]) {
       emitStatus(state, generation: generation);
@@ -10473,6 +10456,30 @@ class _Player extends FakeNativePlayer {
         position: const Duration(minutes: 10),
         duration: const Duration(hours: 1),
       );
+
+  @override
+  Future<void> load(
+    Uri media, {
+    String? plexToken,
+    int? generation,
+    bool startPaused = false,
+    Duration? startPosition,
+    LoadKind kind = LoadKind.direct,
+    NativeSessionPlaylist? sessionPlaylist,
+  }) async {
+    await super.load(
+      media,
+      plexToken: plexToken,
+      generation: generation,
+      startPaused: startPaused,
+      startPosition: startPosition,
+      kind: kind,
+      sessionPlaylist: sessionPlaylist,
+    );
+    return afterLoad(generation);
+  }
+
+  Future<void> afterLoad(int? generation) async {}
 }
 
 class _CancellingPlayer extends _Player {
@@ -10508,24 +10515,7 @@ mixin _BlocksFirstLoad on _Player {
   final releaseFirstLoad = Completer<void>();
 
   @override
-  Future<void> load(
-    Uri media, {
-    String? plexToken,
-    int? generation,
-    bool startPaused = false,
-    Duration? startPosition,
-    LoadKind kind = LoadKind.direct,
-    NativeSessionPlaylist? sessionPlaylist,
-  }) async {
-    await super.load(
-      media,
-      plexToken: plexToken,
-      generation: generation,
-      startPaused: startPaused,
-      startPosition: startPosition,
-      kind: kind,
-      sessionPlaylist: sessionPlaylist,
-    );
+  Future<void> afterLoad(int? generation) async {
     if (loads.length == 1) {
       firstLoadStarted.complete();
       await releaseFirstLoad.future;
@@ -10583,24 +10573,7 @@ class _BlockingStopEventPlayer extends _EventPlayer {
   final releaseStop = Completer<void>();
 
   @override
-  Future<void> load(
-    Uri media, {
-    String? plexToken,
-    int? generation,
-    bool startPaused = false,
-    Duration? startPosition,
-    LoadKind kind = LoadKind.direct,
-    NativeSessionPlaylist? sessionPlaylist,
-  }) async {
-    await super.load(
-      media,
-      plexToken: plexToken,
-      generation: generation,
-      startPaused: startPaused,
-      startPosition: startPosition,
-      kind: kind,
-      sessionPlaylist: sessionPlaylist,
-    );
+  Future<void> afterLoad(int? generation) async {
     emitStatus(PlayerState.playing, generation: generation);
   }
 
@@ -10624,24 +10597,7 @@ class _PreemptibleLoadPlayer extends _EventPlayer {
   bool loadSettled = false;
 
   @override
-  Future<void> load(
-    Uri media, {
-    String? plexToken,
-    int? generation,
-    bool startPaused = false,
-    Duration? startPosition,
-    LoadKind kind = LoadKind.direct,
-    NativeSessionPlaylist? sessionPlaylist,
-  }) async {
-    await super.load(
-      media,
-      plexToken: plexToken,
-      generation: generation,
-      startPaused: startPaused,
-      startPosition: startPosition,
-      kind: kind,
-      sessionPlaylist: sessionPlaylist,
-    );
+  Future<void> afterLoad(int? generation) async {
     calls.add('load');
     if (loads.length != 1) return;
     final pending = _pendingLoad = Completer<void>();
@@ -10673,24 +10629,7 @@ class _LoadFailurePlayer extends _Player {
   final Object failure;
 
   @override
-  Future<void> load(
-    Uri media, {
-    String? plexToken,
-    int? generation,
-    bool startPaused = false,
-    Duration? startPosition,
-    LoadKind kind = LoadKind.direct,
-    NativeSessionPlaylist? sessionPlaylist,
-  }) async {
-    await super.load(
-      media,
-      plexToken: plexToken,
-      generation: generation,
-      startPaused: startPaused,
-      startPosition: startPosition,
-      kind: kind,
-      sessionPlaylist: sessionPlaylist,
-    );
+  Future<void> afterLoad(int? generation) async {
     Error.throwWithStackTrace(failure, StackTrace.current);
   }
 }
@@ -10790,24 +10729,7 @@ class _SecondLoadFailurePlayer extends _EventPlayer {
   }
 
   @override
-  Future<void> load(
-    Uri media, {
-    String? plexToken,
-    int? generation,
-    bool startPaused = false,
-    Duration? startPosition,
-    LoadKind kind = LoadKind.direct,
-    NativeSessionPlaylist? sessionPlaylist,
-  }) async {
-    await super.load(
-      media,
-      plexToken: plexToken,
-      generation: generation,
-      startPaused: startPaused,
-      startPosition: startPosition,
-      kind: kind,
-      sessionPlaylist: sessionPlaylist,
-    );
+  Future<void> afterLoad(int? generation) async {
     if (loads.length == 2 && !failSeek) {
       Error.throwWithStackTrace(failure, StackTrace.current);
     }
@@ -10827,24 +10749,7 @@ class _BlockingSecondLoadPlayer extends _EventPlayer {
   final releaseSecondLoad = Completer<void>();
 
   @override
-  Future<void> load(
-    Uri media, {
-    String? plexToken,
-    int? generation,
-    bool startPaused = false,
-    Duration? startPosition,
-    LoadKind kind = LoadKind.direct,
-    NativeSessionPlaylist? sessionPlaylist,
-  }) async {
-    await super.load(
-      media,
-      plexToken: plexToken,
-      generation: generation,
-      startPaused: startPaused,
-      startPosition: startPosition,
-      kind: kind,
-      sessionPlaylist: sessionPlaylist,
-    );
+  Future<void> afterLoad(int? generation) async {
     if (loads.length != 2) return;
     secondLoadStarted.complete();
     await releaseSecondLoad.future;
@@ -10856,24 +10761,7 @@ class _BlockingFailingSecondLoadPlayer extends _EventPlayer {
   final releaseSecondLoad = Completer<void>();
 
   @override
-  Future<void> load(
-    Uri media, {
-    String? plexToken,
-    int? generation,
-    bool startPaused = false,
-    Duration? startPosition,
-    LoadKind kind = LoadKind.direct,
-    NativeSessionPlaylist? sessionPlaylist,
-  }) async {
-    await super.load(
-      media,
-      plexToken: plexToken,
-      generation: generation,
-      startPaused: startPaused,
-      startPosition: startPosition,
-      kind: kind,
-      sessionPlaylist: sessionPlaylist,
-    );
+  Future<void> afterLoad(int? generation) async {
     if (loads.length != 2) return;
     secondLoadStarted.complete();
     await releaseSecondLoad.future;
@@ -10893,24 +10781,7 @@ class _SynchronousAuthorizationPlayer extends _EventPlayer {
   final int? httpStatus;
 
   @override
-  Future<void> load(
-    Uri media, {
-    String? plexToken,
-    int? generation,
-    bool startPaused = false,
-    Duration? startPosition,
-    LoadKind kind = LoadKind.direct,
-    NativeSessionPlaylist? sessionPlaylist,
-  }) async {
-    await super.load(
-      media,
-      plexToken: plexToken,
-      generation: generation,
-      startPaused: startPaused,
-      startPosition: startPosition,
-      kind: kind,
-      sessionPlaylist: sessionPlaylist,
-    );
+  Future<void> afterLoad(int? generation) async {
     if (loads.length > failures) return;
     emitError(
       recoverable: true,
@@ -10926,24 +10797,7 @@ class _AsyncInitialAuthorizationPlayer extends _EventPlayer {
   _AsyncInitialAuthorizationPlayer() : super(sync: false);
 
   @override
-  Future<void> load(
-    Uri media, {
-    String? plexToken,
-    int? generation,
-    bool startPaused = false,
-    Duration? startPosition,
-    LoadKind kind = LoadKind.direct,
-    NativeSessionPlaylist? sessionPlaylist,
-  }) async {
-    await super.load(
-      media,
-      plexToken: plexToken,
-      generation: generation,
-      startPaused: startPaused,
-      startPosition: startPosition,
-      kind: kind,
-      sessionPlaylist: sessionPlaylist,
-    );
+  Future<void> afterLoad(int? generation) async {
     if (loads.length != 1) return;
     emitError(
       recoverable: true,
@@ -10959,24 +10813,7 @@ class _SuccessfulPartAuthorizationPlayer extends _EventPlayer {
   _SuccessfulPartAuthorizationPlayer({super.sync = true});
 
   @override
-  Future<void> load(
-    Uri media, {
-    String? plexToken,
-    int? generation,
-    bool startPaused = false,
-    Duration? startPosition,
-    LoadKind kind = LoadKind.direct,
-    NativeSessionPlaylist? sessionPlaylist,
-  }) async {
-    await super.load(
-      media,
-      plexToken: plexToken,
-      generation: generation,
-      startPaused: startPaused,
-      startPosition: startPosition,
-      kind: kind,
-      sessionPlaylist: sessionPlaylist,
-    );
+  Future<void> afterLoad(int? generation) async {
     if (loads.length != 2) return;
     position = const Duration(minutes: 7);
     _events.add(
@@ -11002,24 +10839,7 @@ class _PartAuthorizationFailurePlayer extends _EventPlayer {
   _PartAuthorizationFailurePlayer() : super(sync: true);
 
   @override
-  Future<void> load(
-    Uri media, {
-    String? plexToken,
-    int? generation,
-    bool startPaused = false,
-    Duration? startPosition,
-    LoadKind kind = LoadKind.direct,
-    NativeSessionPlaylist? sessionPlaylist,
-  }) async {
-    await super.load(
-      media,
-      plexToken: plexToken,
-      generation: generation,
-      startPaused: startPaused,
-      startPosition: startPosition,
-      kind: kind,
-      sessionPlaylist: sessionPlaylist,
-    );
+  Future<void> afterLoad(int? generation) async {
     if (loads.length != 2) return;
     emitError(
       recoverable: true,
@@ -11034,24 +10854,8 @@ class _PartAuthorizationFailurePlayer extends _EventPlayer {
 class _FailingPartAuthorizationRetryPlayer
     extends _PartAuthorizationFailurePlayer {
   @override
-  Future<void> load(
-    Uri media, {
-    String? plexToken,
-    int? generation,
-    bool startPaused = false,
-    Duration? startPosition,
-    LoadKind kind = LoadKind.direct,
-    NativeSessionPlaylist? sessionPlaylist,
-  }) async {
-    await super.load(
-      media,
-      plexToken: plexToken,
-      generation: generation,
-      startPaused: startPaused,
-      startPosition: startPosition,
-      kind: kind,
-      sessionPlaylist: sessionPlaylist,
-    );
+  Future<void> afterLoad(int? generation) async {
+    await super.afterLoad(generation);
     if (loads.length == 3) throw StateError('authorization retry failed');
   }
 }
@@ -11064,24 +10868,8 @@ class _BlockingFailingPartAuthorizationRetryPlayer
   final releaseRetryLoad = Completer<void>();
 
   @override
-  Future<void> load(
-    Uri media, {
-    String? plexToken,
-    int? generation,
-    bool startPaused = false,
-    Duration? startPosition,
-    LoadKind kind = LoadKind.direct,
-    NativeSessionPlaylist? sessionPlaylist,
-  }) async {
-    await super.load(
-      media,
-      plexToken: plexToken,
-      generation: generation,
-      startPaused: startPaused,
-      startPosition: startPosition,
-      kind: kind,
-      sessionPlaylist: sessionPlaylist,
-    );
+  Future<void> afterLoad(int? generation) async {
+    await super.afterLoad(generation);
     if (loads.length != 3) return;
     retryLoadStarted.complete();
     await releaseRetryLoad.future;
@@ -11266,7 +11054,6 @@ class _DisplayPlayer extends _EventPlayer {
   final bool audioOnly;
   final bool deferTracks;
   final bool failReplacementBeforeReady;
-  final pausedStarts = <bool>[];
   final requests = <DisplayMatchingRequest>[];
   final _reports = StreamController<DisplayMatchingReport>.broadcast(
     sync: true,
@@ -11283,25 +11070,7 @@ class _DisplayPlayer extends _EventPlayer {
   }
 
   @override
-  Future<void> load(
-    Uri media, {
-    String? plexToken,
-    int? generation,
-    bool startPaused = false,
-    Duration? startPosition,
-    LoadKind kind = LoadKind.direct,
-    NativeSessionPlaylist? sessionPlaylist,
-  }) async {
-    await super.load(
-      media,
-      plexToken: plexToken,
-      generation: generation,
-      startPaused: startPaused,
-      startPosition: startPosition,
-      kind: kind,
-      sessionPlaylist: sessionPlaylist,
-    );
-    pausedStarts.add(startPaused);
+  Future<void> afterLoad(int? generation) async {
     if (failReplacementBeforeReady && loads.length == 2) {
       emitError(generation: generation, failureCode: 'mpv_error');
       throw const PlayerUnavailable('Synthetic replacement error');
@@ -11315,7 +11084,7 @@ class _DisplayPlayer extends _EventPlayer {
           ];
     emitStatus(PlayerState.loading, generation: generation);
     emitStatus(
-      startPaused ? PlayerState.paused : PlayerState.playing,
+      loadStartPaused.last ? PlayerState.paused : PlayerState.playing,
       generation: generation,
       tracksUpdated: !deferTracks,
     );
@@ -11329,7 +11098,7 @@ class _DisplayPlayer extends _EventPlayer {
       targetPixelFormat: 'rgb10a2',
     );
     emitStatus(
-      pausedStarts.last ? PlayerState.paused : PlayerState.playing,
+      loadStartPaused.last ? PlayerState.paused : PlayerState.playing,
       generation: loadGenerations.last,
     );
   }
@@ -11384,24 +11153,8 @@ class _BlockingDisplayPlayer extends _DisplayPlayer {
   final releaseSecondLoad = Completer<void>();
 
   @override
-  Future<void> load(
-    Uri media, {
-    String? plexToken,
-    int? generation,
-    bool startPaused = false,
-    Duration? startPosition,
-    LoadKind kind = LoadKind.direct,
-    NativeSessionPlaylist? sessionPlaylist,
-  }) async {
-    await super.load(
-      media,
-      plexToken: plexToken,
-      generation: generation,
-      startPaused: startPaused,
-      startPosition: startPosition,
-      kind: kind,
-      sessionPlaylist: sessionPlaylist,
-    );
+  Future<void> afterLoad(int? generation) async {
+    await super.afterLoad(generation);
     if (loads.length != 2) return;
     secondLoadStarted.complete();
     await releaseSecondLoad.future;
