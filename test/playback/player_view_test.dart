@@ -10601,26 +10601,20 @@ class _Lineup extends LineupController {
     return castHandler?.call(itemId);
   }
 
-  _Lineup(
+  factory _Lineup(
     int channelCount, {
     LineupScenario? scenario,
     bool richProgram = false,
     bool preferClearLogos = true,
     bool dvrControlsEnabled = false,
-    this.failArtwork = false,
-    this.artworkBytes,
-    this.blockArtwork = false,
+    bool failArtwork = false,
+    Uint8List? artworkBytes,
+    bool blockArtwork = false,
     bool shortPrograms = false,
     bool longNextTitle = false,
     ChannelItem? richItemOverride,
     DateTime? anchorNow,
-  }) : super(
-         store: MemoryAppStore(clientId: 'test'),
-         credentials: MemoryCredentialStore(),
-         plex: PlexClient(
-           clientIdentifier: 'lineup-desktop-test-abcdefghijklmnopqrst',
-         ),
-       ) {
+  }) {
     final initialChannels = List.generate(
       channelCount,
       (index) => Channel(
@@ -10660,7 +10654,10 @@ class _Lineup extends LineupController {
       growable: false,
     );
 
-    installScenario(
+    return _Lineup._(
+      failArtwork,
+      artworkBytes,
+      blockArtwork,
       (scenario ?? const LineupScenario()).withDefaults(
         LineupScenario(
           channels: initialChannels,
@@ -10674,6 +10671,20 @@ class _Lineup extends LineupController {
       ),
     );
   }
+
+  _Lineup._(
+    this.failArtwork,
+    this.artworkBytes,
+    this.blockArtwork,
+    LineupScenario scenario,
+  ) : super(
+        store: MemoryAppStore(clientId: 'test'),
+        credentials: MemoryCredentialStore(),
+        plex: PlexClient(
+          clientIdentifier: 'lineup-desktop-test-abcdefghijklmnopqrst',
+        ),
+        scenario: scenario,
+      );
 
   final artworkRequests = <Uri>[];
   final portraitSizes = <Uri, ({int? width, int? height})>{};

@@ -165,39 +165,25 @@ class LineupController extends ChangeNotifier {
        _scheduleClock = scheduleClock ?? DateTime.now,
        _clock = clock ?? DateTime.now,
        _ownsDiagnostics = diagnostics == null {
-    if (scenario != null) installScenario(scenario);
+    if (scenario != null) _installScenario(scenario);
   }
-
-  bool _scenarioInstalled = false;
-  bool _scenarioOpen = true;
 
   @visibleForTesting
   LineupFixtureActor get fixtureActor => LineupFixtureActor._(this);
 
-  /// Installs a credential-free starting scenario before this controller runs.
-  /// Later changes must use commands; this boundary cannot reset live lifetimes.
-  @visibleForTesting
-  void installScenario(LineupScenario scenario) {
-    if (!_scenarioOpen ||
-        _scenarioInstalled ||
-        _epoch != 0 ||
-        _mutationScope != 0 ||
-        _disposed ||
-        _nextChannelRevision != 0) {
-      throw StateError('A scenario requires a fresh inactive controller');
-    }
+  void _installScenario(LineupScenario scenario) {
     final channelValues = scenario.channels ?? const <Channel>[];
-    final libraryValues = scenario.libraries ?? const <PlexLibrary>[];
+    final libraryIds = {
+      for (final library in scenario.libraries ?? const <PlexLibrary>[])
+        library.id,
+    };
     if (scenario.currentChannelId != null &&
         !channelValues.any(
           (channel) => channel.id == scenario.currentChannelId,
         )) {
       throw ArgumentError('Current channel must belong to the lineup');
     }
-    if (!libraryValues
-        .map((library) => library.id)
-        .toSet()
-        .containsAll(scenario.selectedLibraryIds ?? const {})) {
+    if (!libraryIds.containsAll(scenario.selectedLibraryIds ?? const {})) {
       throw ArgumentError('Selected libraries must belong to the inventory');
     }
     if (scenario.profileSelectionOrigin != null &&
@@ -206,21 +192,17 @@ class LineupController extends ChangeNotifier {
             scenario.stage != SetupStage.servers) {
       throw ArgumentError('Picker origin requires its picker');
     }
-    if (!libraryValues
-        .map((library) => library.id)
-        .toSet()
-        .containsAll(
-          (scenario.scanFacts ?? const <String, LibraryScanFact>{}).keys,
-        )) {
+    if (!libraryIds.containsAll(
+      (scenario.scanFacts ?? const <String, LibraryScanFact>{}).keys,
+    )) {
       throw ArgumentError('Scan rows must belong to the inventory');
     }
-    _scenarioInstalled = true;
     _settings = scenario.settings ?? const LineupSettings();
-    diagnostics.enabled = settings.diagnosticsEnabled;
+    diagnostics.enabled = _settings.diagnosticsEnabled;
     _publishLineup(
       ScopedLineup(
         libraryIds: scenario.selectedLibraryIds ?? const {},
-        channels: scenario.channels ?? const [],
+        channels: channelValues,
         currentChannelId: scenario.currentChannelId,
       ),
     );
@@ -249,17 +231,17 @@ class LineupController extends ChangeNotifier {
     _secureCancellationRequired = scenario.secureCancellationRequired ?? false;
     _error = scenario.error;
     _startupRecoveryNotice = scenario.startupRecoveryNotice;
-    if (scenario.server != null ||
-        availableMedia.isNotEmpty ||
-        availablePlaylists.isNotEmpty) {
+    if (_server != null ||
+        _availableMedia.isNotEmpty ||
+        _availablePlaylists.isNotEmpty) {
       _contentGeneration = 1;
     }
     _scan.installScenario(
       scenario.scanFacts ?? const {},
       scenario.libraryScanStatus ?? LibraryScanStatus.idle,
       _mutationScope,
-      profile?.id,
-      server?.id,
+      _profile?.id,
+      _server?.id,
     );
   }
 
@@ -568,7 +550,6 @@ class LineupController extends ChangeNotifier {
   Map<String, LibraryScanFact> get libraryScanFacts => _scan.facts;
 
   Future<void> initialize() async {
-    _scenarioOpen = false;
     _retireScope();
     final operation = _invalidateOperation();
     final loadResult = await store.load();
@@ -1694,7 +1675,6 @@ class LineupController extends ChangeNotifier {
   }
 
   Future<void> enterChannelSetup() async {
-    _scenarioOpen = false;
     _firstLibrariesEntry = null;
     _channelSetupCanCancel = stage == SetupStage.ready;
     _stage = SetupStage.channelSetup;
@@ -1712,7 +1692,6 @@ class LineupController extends ChangeNotifier {
   }
 
   void showProfiles() {
-    _scenarioOpen = false;
     _profilePickerOrigin = switch (stage) {
       SetupStage.ready => const _PickerOrigin(stage: SetupStage.ready),
       SetupStage.servers => const _PickerOrigin(stage: SetupStage.servers),
@@ -1748,7 +1727,6 @@ class LineupController extends ChangeNotifier {
 
   /// Opens the server picker while preserving its exact return destination.
   void showServers() {
-    _scenarioOpen = false;
     if (!canSwitchServer) return;
     if (stage != SetupStage.servers) {
       _serverPickerOrigin = server == null
@@ -2058,7 +2036,6 @@ class LineupController extends ChangeNotifier {
 
   void completeChannelSetup() {
     if (stage != SetupStage.channelSetup) return;
-    _scenarioOpen = false;
     _firstLibrariesEntry = null;
     _channelSetupCanCancel = false;
     _error = null;
@@ -2173,7 +2150,6 @@ class LineupController extends ChangeNotifier {
     if (_disposed) {
       return Future.error(StateError('Schedule worker is disposed'));
     }
-    _scenarioOpen = false;
     _ensurePlayableInventory();
     if (!identical(_scheduleWorkerMedia, _playableMedia) ||
         !identical(_scheduleWorkerPlaylists, _playablePlaylists)) {
@@ -2712,7 +2688,6 @@ class LineupController extends ChangeNotifier {
   }
 
   Future<bool> logout() {
-    _scenarioOpen = false;
     final active = _logoutFuture;
     if (active != null) return active;
     final next = Future<bool>.microtask(_performLogout)
@@ -2885,7 +2860,6 @@ class LineupController extends ChangeNotifier {
   }
 
   void _retireScope() {
-    _scenarioOpen = false;
     _mutationScope++;
     _mutationEligibility++;
     _retireAuthorizationScope();
@@ -2913,7 +2887,6 @@ class LineupController extends ChangeNotifier {
       !_disposed && scope == _authorizationScope;
 
   Future<void> _queueGlobalStateOperation(Future<void> Function() body) {
-    _scenarioOpen = false;
     final queued = _stateOperations.then((_) async {
       if (_disposed) throw StateError('Controller was disposed');
       await body();
@@ -3223,7 +3196,6 @@ class LineupController extends ChangeNotifier {
     _firstLibrariesBackError = null;
     _selectionPreparation?.complete();
     _selectionPreparation = null;
-    _scenarioOpen = false;
     _restoringSavedLineup = false;
     _scan.cancelIo();
     return operation;

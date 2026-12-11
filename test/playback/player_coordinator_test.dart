@@ -10175,7 +10175,12 @@ class _TestLineup extends LineupController {
          plex: PlexClient(
            clientIdentifier: 'lineup-desktop-test-abcdefghijklmnopqrst',
          ),
-       ) {
+         scenario: (scenario ?? const LineupScenario()).withDefaults(
+           _defaults(count),
+         ),
+       );
+
+  static LineupScenario _defaults(int count) {
     final initialChannels = List.generate(count, (index) {
       final id = index == 1 ? 'channel-b' : 'channel-$index';
       return Channel(
@@ -10195,14 +10200,10 @@ class _TestLineup extends LineupController {
       );
     });
 
-    installScenario(
-      (scenario ?? const LineupScenario()).withDefaults(
-        LineupScenario(
-          channels: initialChannels,
-          currentChannelId: initialChannels.first.id,
-          stage: SetupStage.ready,
-        ),
-      ),
+    return LineupScenario(
+      channels: initialChannels,
+      currentChannelId: initialChannels.first.id,
+      stage: SetupStage.ready,
     );
   }
 

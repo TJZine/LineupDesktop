@@ -88,19 +88,16 @@ class FixtureController extends LineupController {
           clientIdentifier: 'lineup-desktop-test-abcdefghijklmnopqrst',
           httpClient: testPlexHttpClient(),
         ),
-      ) {
-    installScenario(
-      (scenario ?? const LineupScenario()).withDefaults(
-        LineupScenario(
-          connection: PlexConnection(
-            uri: Uri.parse('https://synthetic.invalid'),
-            local: true,
-            relay: false,
+        scenario: (scenario ?? const LineupScenario()).withDefaults(
+          LineupScenario(
+            connection: PlexConnection(
+              uri: Uri.parse('https://synthetic.invalid'),
+              local: true,
+              relay: false,
+            ),
           ),
         ),
-      ),
-    );
-  }
+      );
 
   final MemoryAppStore fixtureStore;
   final bool restoreOnInitialize;

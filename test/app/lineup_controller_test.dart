@@ -1566,51 +1566,6 @@ void main() {
     );
   }
 
-  test(
-    'pending first logout closes scenario eligibility before its microtask',
-    () async {
-      final credentials = _BlockingClearCredentials();
-      final controller = LineupController(
-        store: _MemoryStore(),
-        credentials: credentials,
-        plex: _FakePlex(),
-      );
-      addTearDown(controller.dispose);
-      final loggingOut = controller.logout();
-      expect(
-        () => controller.installScenario(const LineupScenario()),
-        throwsStateError,
-      );
-      await credentials.clearStarted.future;
-      credentials.finishClear.complete();
-      expect(await loggingOut, isTrue);
-    },
-  );
-
-  test(
-    'first schedule work closes scenario eligibility before worker startup',
-    () async {
-      final controller = LineupController(
-        store: _MemoryStore(),
-        credentials: _MemoryCredentials(),
-        plex: _FakePlex(),
-      );
-      addTearDown(controller.dispose);
-      final scheduling = controller.loadScheduleFor(
-        _manualChannel('schedule', 'Schedule'),
-      );
-      final completed = expectLater(
-        scheduling,
-        _throwsScheduleFailure(ScheduleFailureReason.noContent),
-      );
-      expect(
-        () => controller.installScenario(const LineupScenario()),
-        throwsStateError,
-      );
-      await completed;
-    },
-  );
-
   for (final identity in ['connection', 'server', 'profile']) {
     test(
       '$identity actor rejects active scan and retires a cancelled late result',
@@ -1932,102 +1887,27 @@ void main() {
       identical(controller.availablePlaylists, committedPlaylists),
       isTrue,
     );
-    expect(
-      () => controller.installScenario(const LineupScenario()),
-      throwsStateError,
-    );
-  });
-
-  test(
-    'scenario installation cannot bypass a pending first operation',
-    () async {
-      final store = _ControlledSaveStore()..blockNext();
-      final controller = LineupController(
-        store: store,
-        credentials: _MemoryCredentials(),
-        plex: _FakePlex(),
-      );
-      addTearDown(controller.dispose);
-      final saving = controller.updateSettings(
-        (settings) => settings.copyWith(nowWatchingBanner: false),
-      );
-      expect(
-        () => controller.installScenario(const LineupScenario()),
-        throwsStateError,
-      );
-      await store.blockedSaveStarted.future;
-      store.releaseBlockedSave();
-      await saving;
-      expect(
-        () => controller.installScenario(const LineupScenario()),
-        throwsStateError,
-      );
-    },
-  );
-
-  test('an actor publication permanently closes scenario eligibility', () {
-    for (final publish in <void Function(LineupController)>[
-      (controller) =>
-          controller.fixtureActor.publishInventory(media: [_playableMovie]),
-      (controller) => controller.fixtureActor.discoverLibraries(const [
-        PlexLibrary(id: 'movies', title: 'Movies', type: PlexLibraryType.movie),
-      ]),
-      (controller) =>
-          controller.fixtureActor.discoverServers([_server('server')]),
-      (controller) => controller.fixtureActor.publishSettings(
-        const LineupSettings(reduceMotion: true),
-      ),
-      (controller) =>
-          controller.fixtureActor.replaceChannels([_channel('actor')]),
-      (controller) => controller.fixtureActor.present(
-        const LineupPresentation(stage: SetupStage.ready),
-      ),
-    ]) {
-      final controller = LineupController(
-        store: _MemoryStore(),
-        credentials: _MemoryCredentials(),
-        plex: _FakePlex(),
-      );
-      addTearDown(controller.dispose);
-      publish(controller);
-      final generation = controller.contentGeneration;
-      expect(
-        () => controller.installScenario(const LineupScenario()),
-        throwsStateError,
-      );
-      expect(controller.contentGeneration, generation);
-    }
   });
 
   test('a seed rejects invalid selection and picker relationships', () {
-    final controller = LineupController(
+    LineupController create(LineupScenario scenario) => LineupController(
       store: _MemoryStore(),
       credentials: _MemoryCredentials(),
       plex: _FakePlex(),
+      scenario: scenario,
     );
+    for (final scenario in const [
+      LineupScenario(currentChannelId: 'missing'),
+      LineupScenario(selectedLibraryIds: {'missing'}),
+      LineupScenario(
+        stage: SetupStage.ready,
+        profileSelectionOrigin: SetupStage.ready,
+      ),
+    ]) {
+      expect(() => create(scenario), throwsArgumentError);
+    }
+    final controller = create(const LineupScenario(stage: SetupStage.ready));
     addTearDown(controller.dispose);
-    expect(
-      () => controller.installScenario(
-        const LineupScenario(currentChannelId: 'missing'),
-      ),
-      throwsArgumentError,
-    );
-    expect(
-      () => controller.installScenario(
-        const LineupScenario(selectedLibraryIds: {'missing'}),
-      ),
-      throwsArgumentError,
-    );
-    expect(
-      () => controller.installScenario(
-        const LineupScenario(
-          stage: SetupStage.ready,
-          profileSelectionOrigin: SetupStage.ready,
-        ),
-      ),
-      throwsArgumentError,
-    );
-    controller.installScenario(const LineupScenario(stage: SetupStage.ready));
     controller.showProfiles();
     expect(controller.profileSelectionOriginStage, SetupStage.ready);
   });
