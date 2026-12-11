@@ -739,6 +739,7 @@ class LineupController extends ChangeNotifier {
         notifyListeners();
         return;
       }
+      _clearProfileRuntime();
       _account = validated;
       _accountToken = token;
       _publishProfiles = homeUsers;

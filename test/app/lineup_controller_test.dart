@@ -8426,6 +8426,61 @@ void main() {
     );
   }
 
+  test(
+    'relink after failed discovery scopes a new server to the new account',
+    () async {
+      const owner = PlexHomeUser(id: 'owner', name: 'Owner', protected: false);
+      final store = _MemoryStore(
+        const PersistedState(
+          profileId: 'owner',
+          selectedServerByProfile: {'owner': 'original'},
+        ),
+      );
+      final plex = _FakePlex()
+        ..homeUsersResult = const [owner]
+        ..discoverServersHandler = (_) async => throw const PlexException(
+          'network-unavailable',
+          'Discovery failed.',
+        );
+      final controller = LineupController(
+        store: store,
+        credentials: _MemoryCredentials(accountToken: 'original-token'),
+        plex: plex,
+        pinPollInterval: const Duration(milliseconds: 1),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.initialize();
+      expect(controller.stage, SetupStage.welcome);
+      expect(controller.profile, owner);
+
+      plex
+        ..accountResult = const PlexAccount(id: 'new', name: 'New', email: '')
+        ..homeUsersResult = const []
+        ..discoverServersHandler = null
+        ..serversResult = [_server('replacement')]
+        ..pinResult = PlexPin(
+          id: 12,
+          code: 'SAFE',
+          expiresAt: DateTime.now().add(const Duration(minutes: 1)),
+        )
+        ..pollHandler = (_) async => 'new-token';
+      await controller.startLinking();
+      await _waitForTestState(
+        () => controller.activePin == null && !controller.busy,
+        description: 'new account discovery after relinking',
+      );
+
+      expect(controller.profile, isNull);
+      expect(controller.server?.id, 'replacement');
+      expect(store.state.profileId, isNull);
+      expect(store.state.selectedServerByProfile, {
+        'owner': 'original',
+        'new': 'replacement',
+      });
+    },
+  );
+
   test('post-auth discovery failure keeps authenticated state and offers server retry', () async {
     final server = _server('server');
     var discoveries = 0;
