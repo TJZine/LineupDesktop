@@ -63,7 +63,6 @@ class FaultHandler(fixture.Handler):
 @contextlib.contextmanager
 def listener(context=None, handler=fixture.Handler):
     server = ObservedServer(("127.0.0.1", 0), handler)
-    server.failed = False
     server.context = context
     server.authenticated = True
     server.requests = []
@@ -178,7 +177,8 @@ class FixtureControls(unittest.TestCase):
             def wrap_socket(self, *_args, **_kwargs):
                 raise self.error
 
-        for error, category in ((RuntimeError(fixture.TOKEN), "RuntimeError"),
+        for error, category in ((TimeoutError(fixture.TOKEN), "TimeoutError"),
+                                (RuntimeError(fixture.TOKEN), "RuntimeError"),
                                 (ssl.SSLError(1, fixture.TOKEN), "SSLError")):
             with self.subTest(category=category), listener(FaultContext(error)) as server:
                 with socket.create_connection(server.server_address, timeout=3) as client:
@@ -355,6 +355,7 @@ class SessionPayloadControls(unittest.TestCase):
 
     def test_session_namespace_is_token_free_and_only_child_redirects(self):
         with listener() as server:
+            server.allow_session = True
             init = fixture.SESSION_PREFIX + "/session-init.mp4"
             redirected = fixture.SESSION_PREFIX + "/session-redirect-init.mp4"
             variant = fixture.SESSION_PREFIX + "/index.m3u8"
@@ -452,6 +453,7 @@ class SessionPayloadControls(unittest.TestCase):
         self.assertIn(b"\nattack.m3u8\n", playlist)
         self.assertNotIn(origin.encode(), playlist) # Native outer scope validation succeeds.
         with listener() as server:
+            server.allow_session = True
             server.track_bodies = True
             bodies = {fixture.SESSION_PREFIX + "/nested-init.mp4": initialization,
                       fixture.SESSION_PREFIX + "/attack.m3u8": media}

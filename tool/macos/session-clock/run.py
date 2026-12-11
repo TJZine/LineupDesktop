@@ -116,7 +116,7 @@ def prepare(runtime, flutter, fixture, output):
             raise HarnessFailure('native_playlist_parse_failed')
         parse_checks += 1
     sources = [*Path(__file__).parent.glob('*.*'),
-        REPO / 'tool/macos/authenticated-reference/run.py',
+        REPO / 'tool/macos/authenticated-reference/run.py', REPO / 'tool/reference_fixture.py',
         REPO / 'tool/macos/authenticated-reference/session_policy_test.h',
         Path(fixture).resolve().parent / 'e7c_fragment_timing.py',
         *[REPO / 'macos/Runner/NativePlayer' / name for name in

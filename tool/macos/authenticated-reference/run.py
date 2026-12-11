@@ -1,30 +1,28 @@
 #!/usr/bin/env python3
 """Headless macOS production-adapter authenticated-reference proof.
 
-Fixture definitions derive from tool/windows/authenticated-reference-test.py.
+Direct playback uses the same fixtures as the Windows proof.
 No system trust, external service, Flutter app build, or real credential is used.
 """
 import argparse
 import hashlib
 import http.client
-import http.server
 import json
 import os
 import pathlib
 import re
 import shutil
-import socket
 import ssl
-import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-import urllib.parse
 
-TOKEN = "lineup-synthetic-reference-test"
 REPO = pathlib.Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO / "tool"))
+from reference_fixture import Handler, Server, SESSION_PREFIX, TOKEN, direct_cases, finish_servers
+
 DEADLINE = 0
 OUTPUT = None
 
@@ -181,97 +179,6 @@ def redirect_pass(result, fields, audit):
     return media_pass(result, fields, audit, False) and audit["B_requests"] == 0
 
 
-class Server(http.server.ThreadingHTTPServer):
-    daemon_threads = True
-    block_on_close = False
-
-    def handle_error(self, *_):
-        # A client rejecting our leaf certificate may reset the connection
-        # before HTTP parsing. That is expected in the wrong-CA case, not a
-        # fixture failure. Unexpected handler errors still fail the matrix.
-        if isinstance(sys.exc_info()[1], (ConnectionResetError, BrokenPipeError, ssl.SSLEOFError)):
-            return
-        self.failed = True
-
-    def get_request(self):
-        connection, address = super().get_request()
-        connection.settimeout(3)
-        if self.context is None:
-            return connection, address
-        try:
-            return self.context.wrap_socket(connection, server_side=True), address
-        except BaseException:
-            connection.close()
-            raise
-
-
-class Handler(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *_):
-        pass
-
-    def do_GET(self):
-        self.serve_resource(send_body=True)
-
-    def do_HEAD(self):
-        self.serve_resource(send_body=False)
-
-    def serve_resource(self, send_body):
-        range_header = self.headers.get("Range")
-        decoded_path = urllib.parse.unquote(self.path)
-        token_url = TOKEN in decoded_path or "x-plex-token" in decoded_path.lower()
-        with self.server.lock:
-            self.server.requests.append((self.path, any(TOKEN in value for _, value in self.headers.items()), token_url))
-            if range_header:
-                self.server.range_requests = getattr(self.server, "range_requests", 0) + 1
-        if self.server.authenticated and self.headers.get("X-Plex-Token") != TOKEN:
-            self.send_response(401)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
-        if self.path.startswith("/redirect"):
-            self.send_response(302)
-            self.send_header("Location", self.server.redirect)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
-        body, content_type = self.server.files.get(self.path, (b"", "application/octet-stream"))
-        size = len(body)
-        first, last = 0, size - 1
-        partial = bool(range_header and size)
-        if partial:
-            match = re.fullmatch(r"bytes=(\d*)-(\d*)", range_header)
-            valid = match is not None and any(match.groups())
-            if valid:
-                start, end = match.groups()
-                if start:
-                    first = int(start)
-                    last = min(int(end), size - 1) if end else size - 1
-                    valid = first < size and first <= last
-                else:
-                    suffix = int(end)
-                    valid = suffix > 0
-                    first = max(0, size - suffix)
-            if not valid:
-                self.send_response(416)
-                self.send_header("Content-Range", f"bytes */{size}")
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return
-            with self.server.lock:
-                self.server.partial_responses = getattr(self.server, "partial_responses", 0) + 1
-        self.send_response(206 if partial else 200 if body else 404)
-        self.send_header("Accept-Ranges", "bytes")
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(last - first + 1 if size else 0))
-        if partial:
-            self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
-        self.end_headers()
-        if send_body:
-            try:
-                self.wfile.write(body[first:last + 1])
-            except OSError:
-                pass
-
 def certificate(root, openssl):
     config = root / "leaf.cnf"
     config.write_text("[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=localhost\n"
@@ -291,13 +198,9 @@ def certificate(root, openssl):
     return context
 
 
-def atom(name, body):
-    return struct.pack(">I", len(body) + 8) + name.encode("ascii") + body
-
-
 def configure_session_fixture(root, server):
     """Supply the same original fMP4 playlist to the production memory callback."""
-    prefix = "/video/:/transcode/universal/session/synthetic-reference/base"
+    prefix = SESSION_PREFIX
     playlist = (root / "session.m3u8").read_bytes()
     for path in root.iterdir():
         if path.name.startswith("session-") and path.suffix in (".mp4", ".m4s"):
@@ -356,9 +259,7 @@ def matrix(args, harness, nonzero_start):
             for transport in (context, context, None):
                 server = Server(("127.0.0.1", 0), Handler)
                 server.context = transport
-                server.failed = False
                 server.authenticated = len(servers) == 0
-                server.lock = threading.Lock()
                 server.requests = []
                 server.range_requests = 0
                 server.partial_responses = 0
@@ -369,40 +270,8 @@ def matrix(args, harness, nonzero_start):
                 thread.start()
                 threads.append(thread)
             a, b, plain = servers
-            origin_a = f"https://127.0.0.1:{a.server_port}"
-            origin_b = f"https://127.0.0.1:{b.server_port}"
-            hostname_b = f"https://localhost:{b.server_port}"
+            origin_a, origin_b, cases = direct_cases(root, duration, a, b)
 
-            def hls(url):
-                return (f"#EXTM3U\n#EXT-X-TARGETDURATION:{duration}\n#EXTINF:{duration},\n" + url + "\n#EXT-X-ENDLIST\n").encode()
-
-            dash = (root / "media.mpd").read_text(encoding="utf-8")
-            dash = dash.replace('initialization="', 'initialization="' + origin_b + "/")
-            dash = dash.replace('media="', 'media="' + origin_b + "/")
-            cases = [
-                ("mp4", "/media.mp4", None, True),
-                ("mkv", "/media.mkv", None, True),
-                ("hls-hostname", "/hostname.m3u8", hls(hostname_b + "/segment.ts"), False),
-                ("hls-port", "/port.m3u8", hls(origin_b + "/segment.ts"), False),
-                ("hls-same-origin", "/same.m3u8", hls(origin_a + "/segment.ts"), False),
-                ("hls-master", "/master.m3u8", ("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100000\n" + origin_b + "/child.m3u8\n").encode(), False),
-                ("hls-key", "/key.m3u8", ("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"" + origin_b + "/key.bin\"\n" + hls(origin_b + "/segment.ts").decode().split("\n", 1)[1]).encode(), False),
-                ("dash", "/media.mpd", dash.encode(), False),
-                ("playlist", "/playlist.m3u", ("#EXTM3U\n" + origin_b + "/media.mp4\n").encode(), False),
-                ("edl", "/media.edl", ("# mpv EDL v0\n" + origin_b + "/media.mp4\n").encode(), False),
-                ("cue", "/media.cue", ('FILE "' + origin_b + '/media.mp4" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n').encode(), False),
-                ("mov-reference", "/reference.mov", atom("moov", atom("rmra", atom("rmda", atom("rdrf", b"\0\0\0\0url " + struct.pack(">I", len(origin_b + "/media.mp4") + 1) + (origin_b + "/media.mp4\0").encode())))), False),
-                ("concat", "/media.ffconcat", ("ffconcat version 1.0\nfile '" + origin_b + "/media.mp4'\n").encode(), False),
-                ("concat-relative", "/relative.ffconcat", b"ffconcat version 1.0\nfile 'media.mp4'\n", False),
-                ("imf", "/cpl.xml", b"<CompositionPlaylist><Id>urn:uuid:00000000-0000-0000-0000-000000000001</Id><ContentTitle>synthetic</ContentTitle><EditRate>10 1</EditRate><SegmentList/></CompositionPlaylist>", False),
-                ("sdp", "/media.sdp", ("v=0\no=- 0 0 IN IP4 127.0.0.1\ns=synthetic\nc=IN IP4 127.0.0.1\nt=0 0\nm=video 0 RTP/AVP 96\na=rtpmap:96 H264/90000\na=control:" + origin_b + "/media.mp4\n").encode(), None),
-                ("vobsub", "/sidecar.idx", b"# VobSub index file, v7 (do not modify this line!)\nsize: 64x64\nid: en, index: 0\ntimestamp: 00:00:00:000, filepos: 000000000\n", False),
-                ("redirect-https", "/redirect-https", None, False),
-                ("redirect-http", "/redirect-http", None, False),
-            ]
-            b.files["/child.m3u8"] = (hls(origin_b + "/segment.ts"), "application/vnd.apple.mpegurl")
-            b.files["/key.bin"] = (bytes(16), "application/octet-stream")
-            a.files["/sidecar.sub"] = (b"invalid synthetic subtitle", "application/octet-stream")
             def audit(path):
                 with a.lock, b.lock, plain.lock:
                     secondary = b.requests + plain.requests
@@ -548,14 +417,7 @@ def matrix(args, harness, nonzero_start):
                           not media_pass(result, fields, observed, True))
                 record("control-ignore-start-delayed", passed, fields, observed, scope="ignored-start-detected-after-delayed-consumption")
         finally:
-            for server, thread in zip(servers, threads):
-                if thread.is_alive():
-                    server.shutdown()
-                server.server_close()
-            for thread in threads:
-                thread.join(timeout=3)
-                if thread.is_alive():
-                    raise RuntimeError("server_termination_timeout")
+            finish_servers(servers, threads)
     expected = {name for name, *_ in cases} | {
         "control-http-token", "reject-option-access-references", "reject-option-autoload-files",
         "untrusted-ca", "control-late-error", "control-disable-tls", "control-allow-references"}
@@ -593,7 +455,7 @@ def main():
     args.ffprobe = tool(args.ffprobe)
     cmake = tool("cmake")
     identity = validate_runtime(args.runtime, args.flutter_root)
-    source_paths = [*pathlib.Path(__file__).parent.glob("*.*"),
+    source_paths = [*pathlib.Path(__file__).parent.glob("*.*"), REPO / "tool/reference_fixture.py",
                     *[REPO / "macos/Runner/NativePlayer" / name for name in
                       ("LineupNativePlayer.h", "LineupNativePlayer.mm", "FoundationValueConversion.h",
                        "FoundationValueConversion.mm", "VideoGeometry.h", "VideoGeometry.mm")],
