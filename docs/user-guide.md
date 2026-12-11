@@ -1,8 +1,7 @@
 # Lineup Desktop User Guide
 
-**Status:** Pre-release guidance for Windows and Android TV/Fire TV testers.
-When a public build is available, use only the assets on the official
-[GitHub Releases](https://github.com/TJZine/LineupDesktop/releases) page.
+Download official Windows and Android TV builds from
+[GitHub Releases](https://github.com/TJZine/LineupDesktop/releases).
 
 Lineup Desktop builds scheduled virtual television channels from a Plex library
 and presents them through a desktop Guide and Player. This guide describes the

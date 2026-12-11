@@ -13,15 +13,11 @@
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="Apache 2.0 license">
   </a>
-  <img src="https://img.shields.io/badge/status-pre--release-orange.svg" alt="Pre-release status">
 </p>
 
-> [!IMPORTANT]
-> Lineup Desktop is under active development. Use the official
-> [GitHub Releases](https://github.com/TJZine/LineupDesktop/releases) page for
-> any public build. If no application release is listed, no public build is
-> available yet. See [the reconciled backlog](docs/open-obligations.md) for the
-> remaining Windows and Android release acceptance work.
+Get Lineup from [GitHub Releases](https://github.com/TJZine/LineupDesktop/releases).
+The [changelog](CHANGELOG.md) describes the Windows and Android TV releases
+and the limitations of each platform.
 
 Lineup Desktop turns a Plex library into a deterministic, television-style
 lineup. It combines channel creation, a responsive electronic program guide,
@@ -46,9 +42,9 @@ the native media/platform boundary deliberately narrow.
 
 | Platform | Current status |
 | --- | --- |
-| Windows 10/11 x64 | Primary desktop target. The public-release path is an unsigned portable ZIP. Use a current GPU driver or Vulkan Runtime providing `vulkan-1.dll`. Final real-hardware and release acceptance remains pending. |
-| macOS, Apple Silicon | Native libmpv playback, Guide/PiP, HDR presentation and Mac integration are implemented for development/private testing. The supported minimum is macOS 14 Sonoma; the preserved beta candidate still builds with a macOS 12 deployment target, and runtime coverage is recorded on macOS 27. Sonoma hardware validation and signed distribution remain open. |
-| Android TV / Google TV / Android-based Fire TV | Sideloaded APK for Android 9+ on ARM (`armeabi-v7a` and `arm64-v8a`) with a Kotlin Media3 player adapter and a D-pad interface following the [TV UI decisions](docs/design/tv-ui-decisions.md). Vega OS Fire TV devices cannot run APKs. Direct Play and couch acceptance remain platform gates. See [Android runtime](docs/android-runtime.md). |
+| Windows 10/11 x64 | Unsigned portable ZIP. Requires a current GPU driver or Vulkan Runtime providing `vulkan-1.dll`. Smart App Control blocks the unsigned app when enabled. |
+| macOS, Apple Silicon | Development and private testing. The supported minimum is macOS 14 Sonoma. Physical minimum-version validation and signed distribution remain open. |
+| Android TV / Google TV / Android-based Fire TV | Sideload the Android 9+ ARM APK. Direct Play depends on the device's decoders. Vega OS Fire TVs cannot run APKs. See [Android runtime](docs/android-runtime.md). |
 | Apple TV | Feasibility research only; no tvOS implementation. |
 | Linux | Not currently targeted. |
 
@@ -161,12 +157,9 @@ Electron/TypeScript/C# source is preserved on `electron-ui` at the immutable
 `bfaee636748f2a0d442f3690b7ba5262d32ff17c` baseline. `initial-build` is a
 later Flutter-replatform milestone; neither branch is a compatibility target.
 
-The [single unfinished-work register](docs/open-obligations.md) separates known
-repairs, verification gaps, investigations, new features and release engineering.
-It includes Windows patched-engine/lifecycle/package acceptance, macOS signed
-distribution and older-OS compatibility, and explicitly deferred human checks.
-The [Opus 5.5 handoff](docs/handoffs/opus-5-5-core-readiness-handoff.md) describes
-core stabilization and bounded TV-platform feasibility work.
+See [Release acceptance](docs/release-acceptance.md) for platform checks and
+[Open obligations](docs/open-obligations.md) for outstanding investigations
+and dated evidence.
 
 ## License
 

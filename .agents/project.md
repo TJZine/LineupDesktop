@@ -58,30 +58,30 @@ them report completion or blockers back to this orchestrator chat."
 
 ## Current planning and verification status
 
-October 22 macOS support decision: the maintainer selected macOS 14 Sonoma as
-the supported minimum OS family. V-06 native default-runtime validation remains
-open; the preserved `8c98fb80` candidate keeps its exact 12.0 deployment/build
-identities. A Sonoma pass does not prove every later OS. Further VM graphics work
-is stopped and the VM environment removed. Preparation is explicitly limited to
-the native installer and test files for now: no volume, installation, reboot or
-startup-disk change. Live Cancel/Retry remains pending and V-07 unverified.
-See the [register](../docs/open-obligations.md) and
+[Lineup 0.1.0](../CHANGELOG.md) shipped on November 28, 2026 for Windows and
+Android TV. Use [release acceptance](../docs/release-acceptance.md) for
+package-specific checks. The [register](../docs/open-obligations.md) retains
+dated evidence and outstanding investigations.
+
+macOS remains a private Apple Silicon build. The supported minimum OS family
+is macOS 14 Sonoma. The preserved `8c98fb80` candidate has a 12.0 deployment
+target. Native default-runtime validation (V-06), live scan Cancel/Retry and
+V-07 remain open for that candidate. VM graphics work stopped. Preparation
+remains limited to the native installer and test files, with no volume,
+installation, reboot or startup-disk change. See the
 [port decision](../docs/macos-port-plan.md#3-decisions).
 
-The [Plex transcoding plan](../docs/plex-transcoding-implementation-plan.md)
-records product decisions settled on October 3, 2026 and bounded P0
-observations. Production implementation remains pending. Its P1 foundation
-can proceed before P0b only under a separate implementation assignment;
-stream selection, subtitle/master rules, and final session-start acceptance
-remain P0b-dependent. P3 requires completed P1 and P2. Use the plan's P1
-dependency boundary and package table for the exact eligible scope. Settings
-design agreement, protected Player proposals, and confirmation of the Remote
-default before P4 remain required. The plan's headless observations do not
-establish integrated Lineup support or physical acceptance. Workflow
-maintenance does not implement the plan, approve UI changes, or authorize a
-product package. Preserve recorded source/runtime identities and limits. A
-historical independent-review recommendation describes that assessment; it
-is not a permanent ban on a future focused review.
+The released playback path is Direct Play. The Plex client and
+[native session protocol](../docs/native-player-protocol.md#plex-session-loads-and-media-capabilities)
+support session preparation and playback mechanisms. The
+[transcoding plan](../docs/plex-transcoding-implementation-plan.md) records
+design decisions and dependencies. Preserve its approval requirements for
+Settings, protected Player changes and Remote defaults. Preserve the P0b
+evidence requirement for stream selection, subtitle and master rules and
+session-start acceptance, and the P1 and P2 dependencies for P3. Check the
+target branch for integration and runtime evidence before claiming support.
+Preserve recorded source and runtime identities and their limits. Workflow
+maintenance does not authorize product changes or distribution.
 
 The authenticated-reference positive controls now require both playback
 progress and absence of a later rejection. Earlier passes of weaker assertions
