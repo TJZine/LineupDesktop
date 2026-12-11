@@ -1300,12 +1300,6 @@ class GuideController extends ChangeNotifier {
     final lineupChanged =
         contentChanged ||
         (!identical(old, next) && !_listEqualsBy(old, next, _channelEquals));
-    final schedulesChanged = contentChanged || !_sameSchedulesById(old, next);
-    final rowOrderChanged = !_listEqualsBy(
-      old,
-      next,
-      (a, b) => a.id == b.id && a.number == b.number && a.name == b.name,
-    );
     final settingsChanged = _settings.guideHours != lineup.settings.guideHours;
     _channels = next;
     _settings = lineup.settings;
@@ -1343,6 +1337,12 @@ class GuideController extends ChangeNotifier {
       if (!_visibleIndexById.containsKey(_selected?.channelId)) {
         _selected = null;
       }
+      final schedulesChanged = contentChanged || !_sameSchedulesById(old, next);
+      final rowOrderChanged = !_listEqualsBy(
+        old,
+        next,
+        (a, b) => a.id == b.id && a.number == b.number && a.name == b.name,
+      );
       if (schedulesChanged || rowOrderChanged || settingsChanged) {
         _reloadRows(clearSchedules: schedulesChanged);
       } else {
@@ -1500,15 +1500,19 @@ class _ArtworkRequest {
 }
 
 bool _channelEquals(Channel left, Channel right) =>
+    identical(left, right) ||
     left.id == right.id &&
-    left.number == right.number &&
-    left.name == right.name &&
-    left.builderKey == right.builderKey &&
-    left.kind == right.kind &&
-    left.favorite == right.favorite &&
-    left.sourceLibrariesIncomplete == right.sourceLibrariesIncomplete &&
-    canonicalChannelValueEquals(left.sourceLibraries, right.sourceLibraries) &&
-    canonicalScheduleIdentity(left) == canonicalScheduleIdentity(right);
+        left.number == right.number &&
+        left.name == right.name &&
+        left.builderKey == right.builderKey &&
+        left.kind == right.kind &&
+        left.favorite == right.favorite &&
+        left.sourceLibrariesIncomplete == right.sourceLibrariesIncomplete &&
+        canonicalChannelValueEquals(
+          left.sourceLibraries,
+          right.sourceLibraries,
+        ) &&
+        canonicalScheduleIdentity(left) == canonicalScheduleIdentity(right);
 
 bool _isLoadInProgress(GuideLoadState state) => switch (state) {
   GuideLoadState.loading || GuideLoadState.retrying => true,
@@ -1517,12 +1521,14 @@ bool _isLoadInProgress(GuideLoadState state) => switch (state) {
 
 bool _sameSchedulesById(List<Channel> left, List<Channel> right) {
   if (left.length != right.length) return false;
-  final identities = {
-    for (final channel in left) channel.id: canonicalScheduleIdentity(channel),
-  };
-  return right.every(
-    (channel) => identities[channel.id] == canonicalScheduleIdentity(channel),
-  );
+  final byId = {for (final channel in left) channel.id: channel};
+  return right.every((channel) {
+    final previous = byId[channel.id];
+    return identical(previous, channel) ||
+        (previous != null &&
+            canonicalScheduleIdentity(previous) ==
+                canonicalScheduleIdentity(channel));
+  });
 }
 
 bool _listEqualsBy<T>(List<T> left, List<T> right, bool Function(T, T) equals) {
