@@ -748,11 +748,9 @@ When diagnostics are enabled, a completed or failed library scan can add the
 numeric **Library scan budget usage** entry with `bytes`, `entries`, `requests`,
 and `elapsedMs`. The entry measures admitted scan work.
 
-The application stores diagnostic context only from a small allowlist of
-bounded structured facts; arbitrary exception and native message text is not
-recorded. It also redacts known credentials, authorization headers,
-token-bearing URLs, and private paths as defense in depth. Diagnostics may
-still describe private activity, so review them before sharing anything:
+Diagnostics use fixed event messages and a limited set of structured facts.
+The app excludes raw exceptions and native error text and filters facts again
+for export. Records can still describe private activity. Before sharing them,
 
 1. Inspect every line and screenshot.
 2. Remove private media titles or account details that are not needed.

@@ -394,12 +394,12 @@ below the transparent `FlutterView`. The Objective-C++ adapter owns a
   is retained as `state.json` inside its operation-owned directory. Missing state
   starts empty; transient read or quarantine failures stop startup instead of
   silently replacing data.
-- Diagnostic producers supply fixed area/message text and normalized structured
-  facts, excluding raw exceptions, native messages, credentials, and media
-  descriptors. `Diagnostics.add` filters context keys, string syntax/length,
-  and numeric bounds; it does not determine whether an otherwise valid string
-  is secret. Its message redaction is defense in depth, not permission to log
-  arbitrary text. Diagnostics remain opt-in, clear when disabled, and retain
+- Diagnostic producers select an event with a fixed area and message. They
+  exclude raw exceptions, native messages, credentials and media descriptors.
+  `Diagnostics.add` filters context keys, string syntax and numeric bounds.
+  Producers must still exclude secrets that would fit those bounds. Export
+  independently checks the event pair and permitted facts. Diagnostics are
+  opt-in, clear when disabled, and retain
   at most 250 entries. See [storage filtering](../lib/diagnostics/diagnostics.dart),
   [logger tests](../test/diagnostics/diagnostics_test.dart), and producer tests in
   [the controller suite](../test/app/lineup_controller_test.dart).

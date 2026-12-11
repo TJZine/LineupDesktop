@@ -147,9 +147,8 @@ unpinned components; follow the exact Windows procedure in
 ## Security and privacy
 
 Plex credentials are kept outside ordinary application state and durable JSON.
-Diagnostics are bounded and redact credentials, authorization headers,
-token-bearing URLs, and private paths at their owner. Even so, review every log
-or screenshot before sharing it.
+Diagnostics record fixed messages and a limited set of structured facts.
+Review every log or screenshot before sharing it.
 
 Report security issues privately using [SECURITY.md](SECURITY.md). Do not post
 Plex tokens, authentication headers, tokenized URLs, private media metadata, or

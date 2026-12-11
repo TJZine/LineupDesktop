@@ -130,7 +130,7 @@ class Diagnostics extends ChangeNotifier {
       DiagnosticEntry(
         DateTime.now().toUtc(),
         event.area,
-        redact(event.message),
+        event.message,
         Map.unmodifiable(safe),
       ),
     );
@@ -261,32 +261,6 @@ class Diagnostics extends ChangeNotifier {
     _recognized(_rendererFormats, telemetry?.targetPixelFormat) ??
         'Unavailable',
   ].join(' · ');
-
-  static String redact(String input) => input
-      .replaceAllMapped(
-        RegExp(
-          r'("?\bAuthorization"?\s*[:=]\s*)((?:Bearer|Basic)\s+)?("[^"]*"|[^\s,&}]+)',
-          caseSensitive: false,
-        ),
-        (match) => '${match[1]}${match[2] ?? ''}[REDACTED]',
-      )
-      .replaceAllMapped(
-        RegExp(r'\b(Bearer|Basic)\s+\S+', caseSensitive: false),
-        (match) => '${match[1]} [REDACTED]',
-      )
-      .replaceAllMapped(
-        RegExp(
-          r'("?(?:X-Plex-Token|authToken|token|password|pin)"?\s*[:=]\s*)("[^"]*"|[^\s,&}]+)',
-          caseSensitive: false,
-        ),
-        (match) => '${match[1]}[REDACTED]',
-      )
-      .replaceAll(RegExp(r'https?://[^\s]+', caseSensitive: false), '[URL]')
-      .replaceAll(RegExp(r'(?:/[\w .-]+){2,}'), '[PATH]')
-      .replaceAll(
-        RegExp(r'\b[A-Z]:\\[^\r\n]+', caseSensitive: false),
-        '[PATH]',
-      );
 
   // One definition per key, with intentionally distinct storage/export rules.
   static const _contextPolicies = <String, _ContextPolicy>{
