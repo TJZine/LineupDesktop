@@ -1586,17 +1586,12 @@ void SessionLoads(PlayerCore& core) {
     return ValueMap{{"uri", Value(uri)}, {"loadId", Value(int64_t{501})},
                     {"kind", Value("plexSession")}};
   };
-  for (const auto* uri : {"http://media.invalid/index.m3u8", "https:///index.m3u8",
-                          "https://user@media.invalid/index.m3u8",
-                          "https://:443/index.m3u8",
-                          "https://media.invalid/index.m3u8?X-PLEX-TOKEN=synthetic",
-                          "https://media.invalid/index.m3u8?%58-Plex-Token=synthetic"}) {
-    Reply reply;
-    Call(core, "load", reply, request(uri));
-    Check(reply.errors == 1 && reply.error == "invalid_argument",
-          "unsafe session URI rejected before queueing");
-  }
-  auto arguments = request("https://media.invalid/index.m3u8");
+  const std::string variant = "https://media.invalid/video/:/transcode/universal/session/opaque/base/index.m3u8";
+  const std::string base = variant.substr(0, variant.rfind('/') + 1);
+  const std::string text = "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-MAP:URI=\"" + base + "init.mp4\"\n#EXTINF:10,private-title\n" + base + "0.m4s\n#EXT-X-ENDLIST\n";
+  auto valid = request(variant);
+  valid["sessionPlaylist"] = ValueMap{{"text", Value(text)}, {"offsetMicroseconds", Value(int64_t{0})}};
+  auto arguments = valid;
   arguments["plexToken"] = Value("synthetic-session-token");
   Reply token;
   Record(token, *core.HandleCommand("load", &arguments));
@@ -1611,23 +1606,15 @@ void SessionLoads(PlayerCore& core) {
     Call(core, "load", reply, bad);
     Check(reply.errors == 1 && reply.error == "invalid_argument", "unknown load kind rejected");
   }
-  for (const auto& start : {Value(0.0), Value(600.0), Value()}) {
-    auto positioned = request("https://media.invalid/index.m3u8");
-    positioned["startSeconds"] = start;
-    Reply reply;
-    Call(core, "load", reply, positioned);
-    Check(reply.errors == 1 && reply.error == "invalid_argument",
-          "session startSeconds is forbidden even when zero or null");
-  }
-  const std::string variant = "https://media.invalid/video/:/transcode/universal/session/opaque/base/index.m3u8";
-  const std::string base = variant.substr(0, variant.rfind('/') + 1);
-  const std::string text = "#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-MAP:URI=\"" + base + "init.mp4\"\n#EXTINF:10,private-title\n" + base + "0.m4s\n#EXT-X-ENDLIST\n";
-  auto valid = request(variant);
-  valid["sessionPlaylist"] = ValueMap{{"text", Value(text)}, {"offsetMicroseconds", Value(int64_t{0})}};
-  for (const auto& start : {Value(0.0), Value(600.0), Value()}) {
-    auto positioned = valid; positioned["startPosition"] = start;
-    Reply reply; Call(core, "load", reply, positioned);
-    Check(reply.errors == 1 && reply.error == "invalid_argument", "session startPosition is forbidden including zero/null");
+  for (const auto* field : {"startSeconds", "startPosition"}) {
+    for (const auto& start : {Value(0.0), Value(600.0), Value()}) {
+      auto positioned = valid;
+      positioned[field] = start;
+      Reply reply;
+      Call(core, "load", reply, positioned);
+      Check(reply.errors == 1 && reply.error == "invalid_argument",
+            "session start fields are forbidden even when zero or null");
+    }
   }
   Reply absent; Call(core, "load", absent, request(variant));
   Check(absent.error == "invalid_argument", "session requires complete validated playlist");

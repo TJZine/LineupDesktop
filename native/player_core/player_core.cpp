@@ -74,55 +74,6 @@ bool IsHttpsUri(std::string_view uri) {
   return authority_start < uri.size() && authority_end != authority_start;
 }
 
-bool IsSafeSessionUri(std::string_view uri) {
-  if (!IsHttpsUri(uri)) return false;
-  const size_t authority_start = uri.find("://") + 3;
-  const size_t authority_end = uri.find_first_of("/?#", authority_start);
-  const auto authority = uri.substr(authority_start, authority_end - authority_start);
-  if (authority.empty() || authority.find('@') != std::string_view::npos) return false;
-  const auto host_end = authority.front() == '[' ? authority.find(']') + 1
-                                                : authority.find(':');
-  const auto host = authority.substr(0, host_end);
-  if (host.empty() || host == "[]" ||
-      (authority.front() == '[' && host_end <= 2)) return false;
-  for (const unsigned char byte : uri) {
-    if (byte <= 0x20 || byte == 0x7f || byte == '\\') return false;
-  }
-  const size_t query = uri.find('?');
-  if (query == std::string_view::npos) return true;
-  const size_t fragment = uri.find('#');
-  if (fragment != std::string_view::npos && fragment < query) return true;
-  auto remaining = uri.substr(query + 1, fragment - query - 1);
-  while (!remaining.empty()) {
-    const auto end = remaining.find('&');
-    const auto parameter = remaining.substr(0, end);
-    const auto raw_key = parameter.substr(0, parameter.find('='));
-    std::string key;
-    for (size_t i = 0; i < raw_key.size(); ++i) {
-      if (raw_key[i] == '%') {
-        if (i + 2 >= raw_key.size()) return false;
-        const auto hex = [](char byte) -> int {
-          if (byte >= '0' && byte <= '9') return byte - '0';
-          if (byte >= 'a' && byte <= 'f') return byte - 'a' + 10;
-          if (byte >= 'A' && byte <= 'F') return byte - 'A' + 10;
-          return -1;
-        };
-        const int high = hex(raw_key[i + 1]);
-        const int low = hex(raw_key[i + 2]);
-        if (high < 0 || low < 0) return false;
-        key += static_cast<char>(high * 16 + low);
-        i += 2;
-      } else {
-        key += raw_key[i];
-      }
-    }
-    if (AsciiLower(key) == "x-plex-token") return false;
-    if (end == std::string_view::npos) break;
-    remaining.remove_prefix(end + 1);
-  }
-  return true;
-}
-
 bool IsValidPlexToken(std::string_view value) {
   if (value.empty() || value.size() > kMaxPlexTokenBytes) {
     return false;
@@ -859,8 +810,8 @@ CallResult PlayerCore::HandleLoad(ValueMap* arguments) {
   const bool token_supplied =
       token_value && !std::holds_alternative<std::monostate>(*token_value);
   const auto* plex_token = FindString(arguments, "plexToken");
-  if (plex_session && (token_supplied || Find(*arguments, "startSeconds") || Find(*arguments, "startPosition") ||
-                       !IsSafeSessionUri(*uri))) {
+  if (plex_session && (token_supplied || Find(*arguments, "startSeconds") ||
+                       Find(*arguments, "startPosition"))) {
     return CallResult::Failure("invalid_argument", "The Plex session load is invalid.");
   }
   if (token_supplied &&

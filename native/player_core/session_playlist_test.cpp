@@ -55,6 +55,16 @@ void Parser() {
   auto relative = SessionPlaylist::Parse(Original(true), variant, 9000000);
   Check(!!relative, "real PMS flat relative references accepted after original validation");
   uri = owner.Activate(relative); Check(ReadAll(owner, *uri) == output, "relative resources normalize to exact HTTPS identities");
+  for (const auto& bad : {
+           Replace(variant, "https://", "http://"),
+           Replace(variant, "fixture.invalid:443", ""),
+           Replace(variant, "fixture.invalid", "user@fixture.invalid"),
+           Replace(variant, "fixture.invalid", ""),
+           variant + "?X-PLEX-TOKEN=synthetic",
+           variant + "?%58-Plex-Token=synthetic"}) {
+    Check(!SessionPlaylist::Parse(Original(true), bad, 9000000),
+          "unsafe session URI rejected with an otherwise valid playlist");
+  }
   for (const auto& bad : std::vector<std::string>{
          "file:///private/canary", "http://fixture.invalid/a", "https://elsewhere.invalid/a",
          "//elsewhere.invalid/a", "../0.m4s", "./0.m4s", "%30.m4s", "0.m4s?X-Plex-Token=canary",
