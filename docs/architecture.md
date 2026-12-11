@@ -326,7 +326,8 @@ below the transparent `FlutterView`. The Objective-C++ adapter owns a
   exposing it through public models, persisted state, URLs, or diagnostics.
   Cast portraits use the selected PMS photo transcoder with physical dimensions
   and the PMS credential in a header. Accepted durable portrait sources are
-  bounded HTTP/HTTPS URLs without user info or fragments, or queryless PMS paths
+  bounded HTTP/HTTPS URLs without user info, fragments or a decoded
+  `X-Plex-Token` query key, or queryless PMS paths
   without authority or traversal. The app never fetches those external sources
   directly; other artwork retains its existing PMS-path restrictions. Portrait
   failures use the existing fallback and bounded source/failure diagnostics

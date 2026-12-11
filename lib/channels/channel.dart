@@ -480,10 +480,18 @@ Uri? canonicalPlexCastPortrait(Uri? value) {
     return null;
   }
   if (value.isAbsolute) {
-    return (value.scheme == 'http' || value.scheme == 'https') &&
-            value.host.isNotEmpty
-        ? value
-        : null;
+    if ((value.scheme != 'http' && value.scheme != 'https') ||
+        value.host.isEmpty) {
+      return null;
+    }
+    try {
+      for (final key in value.queryParameters.keys) {
+        if (key.toLowerCase() == 'x-plex-token') return null;
+      }
+    } on FormatException {
+      return null;
+    }
+    return value;
   }
   if (value.hasAuthority ||
       value.hasQuery ||
