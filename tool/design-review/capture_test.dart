@@ -529,19 +529,6 @@ final Map<String, Scene> _scenes = {
     await _playerMaterialShots(tester, shot, f, 'timer-active');
   },
   'player-states': (tester, shot) async {
-    final f = _readyFixture(
-      playerState: const PlayerStatus(
-        state: PlayerState.buffering,
-        message: 'Buffering',
-      ),
-      scenario: LineupScenario(
-        settings: const LineupSettings(reduceMotion: true),
-      ),
-    );
-    await _pump(tester, f.build());
-    await _open(tester, 'Player');
-    await _playerMaterialShots(tester, shot, f, 'buffering');
-    await tester.pumpWidget(const SizedBox.shrink());
     final failed = _readyFixture(
       playerState: const PlayerStatus(
         state: PlayerState.paused,

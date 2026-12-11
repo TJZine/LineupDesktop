@@ -732,13 +732,13 @@ void main() {
       expect(fixture.player.position, const Duration(minutes: 11));
       expect(rebuilt, isEmpty);
       fixture.native.emitState(
-        PlayerState.buffering,
+        PlayerState.loading,
         at: const Duration(minutes: 11),
       );
       await tester.pump();
       await tester.pump();
       expect(rebuilt, contains('PlayerView'));
-      expect(find.bySemanticsLabel('Buffering playback'), findsOneWidget);
+      expect(find.bySemanticsLabel('Preparing playback'), findsOneWidget);
       fixture.native.emitState(
         PlayerState.playing,
         at: const Duration(minutes: 11),
@@ -1052,7 +1052,7 @@ void main() {
     await fixture.player.tune('channel');
     fixture.native.emitState(PlayerState.playing);
     await tester.pumpAndSettle();
-    fixture.native.emitState(PlayerState.buffering);
+    fixture.native.emitState(PlayerState.loading);
     await tester.pump();
     await tester.pump(const Duration(seconds: 2));
     expect(fixture.player.busyLabel, isNotNull);
@@ -2985,12 +2985,7 @@ void main() {
         expect(await fixture.player.tune('channel'), isTrue);
         expect(
           fixture.player.watchingChannelId,
-          const {
-                PlayerState.playing,
-                PlayerState.paused,
-                PlayerState.buffering,
-                PlayerState.seeking,
-              }.contains(state)
+          const {PlayerState.playing, PlayerState.paused}.contains(state)
               ? 'channel'
               : null,
           reason: '$state',
@@ -4983,10 +4978,10 @@ void main() {
     fixture.dispose();
   });
 
-  testWidgets('preparing takes precedence over buffering while tuning', (
+  testWidgets('preparing remains visible during a pending tune', (
     tester,
   ) async {
-    final fixture = _Fixture(PlayerState.buffering, blockLoad: true);
+    final fixture = _Fixture(PlayerState.loading, blockLoad: true);
     var disposed = false;
     void disposeFixture() {
       if (disposed) return;
@@ -5010,7 +5005,6 @@ void main() {
     );
 
     expect(find.bySemanticsLabel('Preparing playback'), findsOneWidget);
-    expect(find.bySemanticsLabel('Buffering playback'), findsNothing);
 
     fixture.native.completeLoad();
     await tuning;
@@ -5081,7 +5075,7 @@ void main() {
   testWidgets('playback errors replace timed overlays and loading states', (
     tester,
   ) async {
-    final fixture = _Fixture(PlayerState.buffering, failLoad: true);
+    final fixture = _Fixture(PlayerState.loading, failLoad: true);
     fixture.player.showMiniGuide();
     await fixture.player.loadInitialMedia(Uri.parse('lineup-test://failure'));
 
@@ -5104,7 +5098,6 @@ void main() {
     expect(find.byKey(const Key('mini-guide-shelf')), findsNothing);
     expect(find.byKey(const Key('player-osd-surface')), findsNothing);
     expect(find.bySemanticsLabel('Preparing playback'), findsNothing);
-    expect(find.bySemanticsLabel('Buffering playback'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
     fixture.dispose();
@@ -5414,11 +5407,7 @@ void main() {
   testWidgets('OSD keeps status facts and unsupported actions disabled', (
     tester,
   ) async {
-    for (final state in [
-      PlayerState.loading,
-      PlayerState.buffering,
-      PlayerState.unsupported,
-    ]) {
+    for (final state in [PlayerState.loading, PlayerState.unsupported]) {
       final fixture = _Fixture(state, dvrControlsEnabled: true);
       fixture.player.showOsd();
       await tester.pumpWidget(
@@ -10869,7 +10858,6 @@ Future<double> _paintedIconRight(WidgetTester tester, Finder icon) async {
 
 String _statusLabelForTest(PlayerState state) => switch (state) {
   PlayerState.loading => 'Loading',
-  PlayerState.buffering => 'Buffering',
   PlayerState.unsupported => 'Unsupported',
   _ => throw ArgumentError.value(state),
 };

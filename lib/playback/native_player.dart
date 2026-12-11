@@ -414,8 +414,6 @@ enum PlayerState {
   ready,
   playing,
   paused,
-  buffering,
-  seeking,
   ended,
   stopped,
   error,

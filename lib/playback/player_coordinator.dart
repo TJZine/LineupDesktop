@@ -354,8 +354,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
                   PlayerState.ready,
                   PlayerState.playing,
                   PlayerState.paused,
-                  PlayerState.buffering,
-                  PlayerState.seeking,
                   PlayerState.error,
                 }.contains(_status.state)
             ? _telemetry
@@ -416,9 +414,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         PlayerState.loading ||
         PlayerState.ready ||
         PlayerState.playing ||
-        PlayerState.paused ||
-        PlayerState.buffering ||
-        PlayerState.seeking => true,
+        PlayerState.paused => true,
         _ => false,
       };
   Duration? get sleepDuration => _sleepDuration;
@@ -452,12 +448,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   String? get watchingChannelId =>
       !tuning &&
           error == null &&
-          const {
-            PlayerState.playing,
-            PlayerState.paused,
-            PlayerState.buffering,
-            PlayerState.seeking,
-          }.contains(status.state)
+          const {PlayerState.playing, PlayerState.paused}.contains(status.state)
       ? _active?.channel?.id
       : null;
 
@@ -557,10 +548,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final busy =
         !_scopeCleanupPending &&
         _error == null &&
-        (displayHoldActive ||
-            _tuning ||
-            _status.state == PlayerState.loading ||
-            _status.state == PlayerState.buffering);
+        (displayHoldActive || _tuning || _status.state == PlayerState.loading);
     final identity = busy
         ? displayHoldActive
               ? (
@@ -577,12 +565,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       if (identity != null) {
         _busyTimer = Timer(const Duration(seconds: 2), () {
           if (_disposed || _busyIdentity != identity) return;
-          _busyLabel =
-              !displayHoldActive &&
-                  !_tuning &&
-                  _status.state == PlayerState.buffering
-              ? 'Buffering…'
-              : 'Starting playback…';
+          _busyLabel = 'Starting playback…';
           notifyListeners();
         });
       }
@@ -758,8 +741,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           PlayerState.ready,
           PlayerState.playing,
           PlayerState.paused,
-          PlayerState.buffering,
-          PlayerState.seeking,
         }.contains(event.status.state)) {
       _activeLoad?.replacing = false;
     }
@@ -833,8 +814,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           break;
         case PlayerState.ready:
         case PlayerState.paused:
-        case PlayerState.buffering:
-        case PlayerState.seeking:
           if (holdTransition) break;
           if (!_preservePresentation &&
               event.status.state != previousState &&

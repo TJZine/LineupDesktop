@@ -2567,8 +2567,6 @@ void main() {
           for (final state in [
             PlayerState.loading,
             PlayerState.paused,
-            PlayerState.buffering,
-            PlayerState.seeking,
             PlayerState.playing,
           ]) {
             player.emitStatus(state, generation: player.loadGenerations.last);
@@ -3849,22 +3847,22 @@ void main() {
       player.emitStatus(PlayerState.ready, generation: generation);
       await tester.pump();
       expect(coordinator.busyLabel, isNull);
-      player.emitStatus(PlayerState.buffering, generation: generation);
+      player.emitStatus(PlayerState.loading, generation: generation);
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       player.emitStatus(PlayerState.playing, generation: generation);
       await tester.pump();
       await tester.pump(const Duration(seconds: 2));
       expect(coordinator.busyLabel, isNull);
-      player.emitStatus(PlayerState.buffering, generation: generation);
+      player.emitStatus(PlayerState.loading, generation: generation);
       await tester.pump();
       await tester.pump(const Duration(seconds: 2));
-      expect(coordinator.busyLabel, 'Buffering…');
+      expect(coordinator.busyLabel, 'Starting playback…');
       lineup.changeContentScope();
       await tester.pump();
       await tester.pump(const Duration(seconds: 3));
       expect(coordinator.busyLabel, isNull);
-      player.emitStatus(PlayerState.buffering, generation: generation);
+      player.emitStatus(PlayerState.loading, generation: generation);
       await tester.pump();
       await tester.pump(const Duration(seconds: 3));
       expect(coordinator.busyLabel, isNull);
@@ -3879,67 +3877,61 @@ void main() {
     },
   );
 
-  for (final state in [PlayerState.loading, PlayerState.buffering]) {
-    for (final delay in [
-      const Duration(seconds: 1),
-      const Duration(seconds: 3),
-    ]) {
-      testWidgets(
-        '${state.name} stop publishes completion after ${delay.inSeconds}s',
-        (tester) async {
-          final lineup = _TestLineup();
-          final guide = GuideController(
-            lineup: lineup,
-            loadSchedule: (channel) async => _schedule(channel),
-          );
-          final player = _BlockingStopEventPlayer();
-          final coordinator = PlayerCoordinator(
-            player: player,
-            lineup: lineup,
-            guide: guide,
-            overlayTimeout: const Duration(minutes: 1),
-          );
-          addTearDown(coordinator.dispose);
-          addTearDown(player.close);
-          addTearDown(guide.dispose);
-          addTearDown(lineup.dispose);
-          await coordinator.tune('channel-b');
-          player.emitStatus(state, generation: player.loadGenerations.last);
-          await tester.pump();
-
-          final stop = coordinator.stop();
-          await tester.pump();
-          expect(player.stopStarted.isCompleted, isTrue);
-          await tester.pump(delay);
-          expect(coordinator.status.state, state);
-          expect(
-            coordinator.busyLabel,
-            delay.inSeconds < 2
-                ? isNull
-                : state == PlayerState.buffering
-                ? 'Buffering…'
-                : 'Starting playback…',
-          );
-          final publications = <(PlayerState, String?)>[];
-          coordinator.addListener(
-            () => publications.add((
-              coordinator.status.state,
-              coordinator.busyLabel,
-            )),
-          );
-          player.releaseStop.complete();
-          await tester.pump();
-          await stop;
-          expect(coordinator.status.state, PlayerState.stopped);
-          expect(coordinator.busyLabel, isNull);
-          expect(publications, [(PlayerState.stopped, null)]);
-          await tester.pump(const Duration(seconds: 3));
-          expect(coordinator.busyLabel, isNull);
-          expect(publications, [(PlayerState.stopped, null)]);
-          coordinator.dispose();
-        },
+  for (final delay in [
+    const Duration(seconds: 1),
+    const Duration(seconds: 3),
+  ]) {
+    testWidgets('loading stop publishes completion after ${delay.inSeconds}s', (
+      tester,
+    ) async {
+      final lineup = _TestLineup();
+      final guide = GuideController(
+        lineup: lineup,
+        loadSchedule: (channel) async => _schedule(channel),
       );
-    }
+      final player = _BlockingStopEventPlayer();
+      final coordinator = PlayerCoordinator(
+        player: player,
+        lineup: lineup,
+        guide: guide,
+        overlayTimeout: const Duration(minutes: 1),
+      );
+      addTearDown(coordinator.dispose);
+      addTearDown(player.close);
+      addTearDown(guide.dispose);
+      addTearDown(lineup.dispose);
+      await coordinator.tune('channel-b');
+      player.emitStatus(
+        PlayerState.loading,
+        generation: player.loadGenerations.last,
+      );
+      await tester.pump();
+
+      final stop = coordinator.stop();
+      await tester.pump();
+      expect(player.stopStarted.isCompleted, isTrue);
+      await tester.pump(delay);
+      expect(coordinator.status.state, PlayerState.loading);
+      expect(
+        coordinator.busyLabel,
+        delay.inSeconds < 2 ? isNull : 'Starting playback…',
+      );
+      final publications = <(PlayerState, String?)>[];
+      coordinator.addListener(
+        () =>
+            publications.add((coordinator.status.state, coordinator.busyLabel)),
+      );
+      player.releaseStop.complete();
+      await tester.pump();
+      await stop;
+      expect(coordinator.status.state, PlayerState.stopped);
+      expect(coordinator.busyLabel, isNull);
+      expect(publications, [(PlayerState.stopped, null)]);
+      await tester.pump(const Duration(seconds: 3));
+      expect(coordinator.busyLabel, isNull);
+      expect(publications, [(PlayerState.stopped, null)]);
+      coordinator.dispose();
+    });
   }
 
   for (final supersededBy in ['disposal', 'tune']) {
@@ -6706,9 +6698,9 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(coordinator.status.state, PlayerState.playing);
 
-      player.emitStatus(PlayerState.buffering, generation: generation);
+      player.emitStatus(PlayerState.paused, generation: generation);
       await Future<void>.delayed(Duration.zero);
-      expect(coordinator.status.state, PlayerState.buffering);
+      expect(coordinator.status.state, PlayerState.paused);
       expect(coordinator.overlay, PlayerOverlay.osd);
     },
   );
@@ -10024,13 +10016,7 @@ class _ContinuationStatePlayer extends _EventPlayer {
       sessionPlaylist: sessionPlaylist,
     );
     if (loads.length != 2) return;
-    for (final state in [
-      PlayerState.loading,
-      PlayerState.paused,
-      PlayerState.buffering,
-      PlayerState.seeking,
-      firstReady,
-    ]) {
+    for (final state in [PlayerState.loading, PlayerState.paused, firstReady]) {
       emitStatus(state, generation: generation);
     }
   }
