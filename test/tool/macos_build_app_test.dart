@@ -9,7 +9,7 @@ void main() {
   const commit = '1234567890abcdef1234567890abcdef12345678';
 
   List<String> arguments({
-    String pubspec = 'version: 1.2.3+45 # app version\n',
+    String pubspec = 'version: 1.2.3+45\n',
     String revision = commit,
     List<String> options = const ['build', '--release'],
   }) =>
@@ -58,6 +58,10 @@ void main() {
       'name: missing',
       'version: 1.2.3',
       'version: 1.2.3+beta',
+      'version: 1.2.3+45 # release',
+      'version: dev+45',
+      'version: 1.2.3+0',
+      'version: 1.2.3+01',
       'version: 1.2.3+45\nversion: 2.0.0+46',
     ]) {
       expect(() => arguments(pubspec: pubspec), throwsFormatException);

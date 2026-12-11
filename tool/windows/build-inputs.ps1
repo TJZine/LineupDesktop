@@ -52,14 +52,14 @@ function Get-PubspecVersion {
   param([Parameter(Mandatory)] [string] $Path)
 
   $versionLines = @(
-    Get-Content -LiteralPath $Path | Where-Object { $_ -match '^version\s*:' }
+    Get-Content -LiteralPath $Path | Where-Object { $_ -cmatch '^version\s*:' }
   )
   if ($versionLines.Count -ne 1) {
     throw 'pubspec.yaml must contain exactly one top-level version entry.'
   }
-  if ($versionLines[0] -notmatch
-    '^version\s*:\s*(?<name>[^+\s]+)\+(?<build>[0-9]+)\s*(?:#.*)?$') {
-    throw 'pubspec.yaml version must have a name and numeric build number (name+build).'
+  if ($versionLines[0] -cnotmatch
+    '^version: (?<name>[0-9]+\.[0-9]+\.[0-9]+)\+(?<build>[1-9][0-9]*)$') {
+    throw 'pubspec.yaml must declare version: X.Y.Z+N with a positive build number.'
   }
 
   [pscustomobject]@{

@@ -13,18 +13,18 @@ List<String> macosAppArguments({
     );
   }
   final versionLines = pubspec
-      .split('\n')
+      .split(RegExp(r'\r?\n'))
       .where((line) => RegExp(r'^version\s*:').hasMatch(line));
   if (versionLines.length != 1) {
     throw const FormatException(
       'pubspec.yaml must contain exactly one top-level version entry.',
     );
   }
-  final version = RegExp(r'^version\s*:\s*([^+\s]+)\+([0-9]+)\s*(?:#.*)?$')
+  final version = RegExp(r'^version: ([0-9]+\.[0-9]+\.[0-9]+)\+([1-9][0-9]*)$')
       .firstMatch(versionLines.single);
   if (version == null) {
     throw const FormatException(
-      'pubspec.yaml version must have a name and numeric build number (name+build).',
+      'pubspec.yaml must declare version: X.Y.Z+N with a positive build number.',
     );
   }
   if (!RegExp(r'^[a-fA-F0-9]{40}$').hasMatch(commit)) {

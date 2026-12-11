@@ -243,6 +243,7 @@ class ReleaseContractTest(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(source / name, target)
             (root / '.gitignore').write_text('build/\n')
+            (root / 'pubspec.yaml').write_text('version: 1.2.3+45\n')
             commit_lockfile(root)
             git = ['git', '-C', str(root), '-c', 'user.name=fixture',
                    '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false',
@@ -262,6 +263,12 @@ class ReleaseContractTest(unittest.TestCase):
             self.assertEqual(42, result.returncode, result.stderr)
             self.assertIn('Official Gradle', result.stdout)
             self.assertIn('TOOLCHAIN_REACHED', result.stdout)
+            (root / 'pubspec.yaml').write_text('version: 1.2.3+45 # release\n')
+            subprocess.run([*git, 'commit', '-qam', 'invalid signing version'], check=True)
+            command[-2] = subprocess.check_output([*git, 'rev-parse', 'HEAD'], text=True).strip()
+            result = subprocess.run(command, env=environment, capture_output=True, text=True)
+            self.assertEqual(1, result.returncode)
+            self.assertIn('pubspec.yaml', result.stderr)
             (root / 'build').mkdir()
             result = subprocess.run(command, env=environment, capture_output=True, text=True)
             self.assertEqual(1, result.returncode)
