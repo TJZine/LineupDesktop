@@ -49,9 +49,10 @@ runs:
           exit 1
         fi
 
-        case "$archive" in
-          *.zip) unzip -q "$archive" -d "$sdk_dir" ;;
-          *.tar.xz) tar xf "$archive" -C "$sdk_dir" ;;
+        case "$RUNNER_OS" in
+          Windows) python -m zipfile -e "$archive" "$sdk_dir" ;;
+          macOS) unzip -q "$archive" -d "$sdk_dir" ;;
+          Linux) tar xf "$archive" -C "$sdk_dir" ;;
         esac
 
         flutter_root="$sdk_dir/flutter"
