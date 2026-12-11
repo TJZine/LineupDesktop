@@ -1215,7 +1215,16 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('Mini-marathons of 4'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('studio-number')), '13');
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Duplicate as custom'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(_fieldText(tester, 'studio-number'), '13');
+    await tester.tap(find.text('Duplicate as custom'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard changes'));
     await tester.pumpAndSettle();
     expect(find.text('Draft'), findsOneWidget);
     expect(find.text('Schedule preview'), findsOneWidget);

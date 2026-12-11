@@ -371,7 +371,11 @@ class ChannelsViewState extends State<ChannelsView> {
               _returnFocusId = id;
               _returnToAdd = false;
             },
-            onDuplicate: _openDuplicate,
+            onDuplicate: (source) async {
+              if (await requestLeave(source.id) && mounted) {
+                _openDuplicate(source);
+              }
+            },
             onOpenChannel: (channel) async {
               if (await requestLeave(channel.id) && mounted) _open(channel);
             },
