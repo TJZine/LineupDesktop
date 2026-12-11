@@ -1,6 +1,7 @@
 import copy
 import importlib.util
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -51,6 +52,20 @@ class RequiredChecksTest(unittest.TestCase):
         needs = self.needs()
         del needs['android']
         self.assertTrue(checks.failures(needs))
+
+    def test_windows_release_input_selection(self):
+        workflow = (ROOT / '.github/workflows/ci.yml').read_text()
+        # Run the actual Bash selector with the changed paths supplied in place of git diff.
+        selector = workflow.split('changed_files=', 1)[1].split('\n', 1)[1].split('\n  windows-engine-tests:', 1)[0]
+        for path, engine, package in (
+                ('tool/windows/crt-inputs.ps1', 'false', 'true'),
+                ('tool/ci/build-windows-engine.ps1', 'true', 'true'),
+                ('lib/main.dart', 'false', 'false')):
+            with self.subTest(path=path):
+                output = subprocess.check_output([
+                    'bash', '-euc', 'changed_files=$1; ENGINE_PATCH_PATH=patch; GITHUB_OUTPUT=/dev/stdout\n'
+                    + selector, 'detect', path], text=True)
+                self.assertEqual(output.splitlines(), [f'engine-required={engine}', f'package-required={package}'])
 
     def test_workflow_job_inventory_and_always_execution(self):
         workflow = (ROOT / '.github/workflows/ci.yml').read_text()
