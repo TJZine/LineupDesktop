@@ -14,7 +14,9 @@ The Guide shows what's on every channel now and for the next few hours. The chan
 
 ## Move around
 
-Moving through the Guide never changes channel. Playback only switches when you select a program that's on now.
+If your lineup is empty, the Guide shows **No channels yet**. Choose **Set up channels** to [build your lineup](generate-lineup.md). On TV, press Select to start right away. The schedule and its controls appear once you have channels.
+
+Moving through the Guide highlights a program without changing channels. Select a program that's on now to tune its channel and open the Player.
 
 === "Keyboard"
 
@@ -35,33 +37,43 @@ Moving through the Guide never changes channel. Playback only switches when you 
     | Move between channels and programs | D-pad |
     | Jump a page of channels | Channel Up / Channel Down |
     | Watch the selected program | Select |
-    | Reach search and the library picker | Up from the first channel |
+    | Reach search and the channel filter | Up from the first channel |
     | Return to the Player | Back, or the Guide button if your remote has one |
 
 From the root Guide, the Guide button opens the Lineup menu, and Back sends Lineup to the background.
 
-Moving around only highlights programs. Selecting a program that's on now tunes its channel and opens the Player. The channel you're watching keeps playing in the corner of the Guide. When nothing is playing, the corner shows artwork for the program you've highlighted.
+When nothing is playing, the corner shows artwork for the highlighted program if available. If you see **Select to watch**, select the program that's on now. On TV, the preview stays in place when you return to Lineup from the background. On desktop, choose **Back to player** in the header to return to active playback.
+
+If a channel fails to play and another matches, choose **Next channel** in the picture. It follows your filter and wraps to the first matching channel. If you return to the Guide after the failed program ends, focus moves to what's on now on that channel.
 
 ## Go back to now
 
-While you stay on the current time, the Guide moves along with the clock. Once you scroll earlier or later, it stays where you left it. The **Now** button shows an arrow pointing back to the present: **← Now** when you're looking ahead, **Now →** when you're looking back.
+The Guide follows the clock until you browse earlier or later. It then keeps the time window and program you're inspecting. Choose **Now** to bring the schedule and focus back to the current time.
 
 !!! tip
     Press ++p++ or the Play button on a media remote to jump straight back to what's on now.
 
-When you browse away from live, the Guide keeps your time window and the program you chose to inspect until you return to now. When the current time is off screen, the button's tooltip and accessible label are **Return to live**. Otherwise, it's **Now**.
+When the current time is off screen, the button points back to the present. You'll see **← Now** when you're looking ahead or **Now →** when you're looking back. The tooltip and accessible label change to **Return to live**.
 
 ## Find a channel
 
-Use the library picker to show one library's channels, or **All libraries**. The search box takes a channel name or number and only searches the library you've picked.
+Each time you launch Lineup, the Guide starts on **All channels**. The channel filter shows counts for all channels, **Favourites** if you have any, the available source types, and your libraries. Filtering keeps the original channel numbers. You can still [tune by number](../reference/controls.md#player) across the whole lineup.
+
+Search by channel name or number within the selected filter. When the controls share the header, choose **Search channels** to open the field. **Clear search** stays available in the field as you type. If no channels match your search within the filter, you can also choose **Clear search** in the results. This keeps your filter in place.
+
+If your filter disappears, for example when you remove your last favorite, the Guide switches to **All channels** and briefly tells you why.
 
 ## See more of the schedule
 
-The Guide shows two hours by default. Switch to three or four hours from the menu next to **Now**. The Guide shows five channels at a time, or six on taller screens such as MacBooks and 16:10 monitors. Small windows and larger text keep the rows comfortable by making the picture smaller first, and show fewer channels only when there isn't room for five. You can browse earlier in the schedule with the time controls. The Guide has no separate past-window or row-density setting.
+The Guide shows two hours by default. Switch to three or four hours from the menu next to **Now**. You can browse earlier with the time controls. There's no setting for how much past time to show or how many rows to fit.
+
+On TV, the Guide shows six rows when the text fits and five otherwise. On desktop, the number of rows adjusts to your window and text size. In a narrow window or with larger text, the controls wrap below the header when they need more room.
 
 ## Program details
 
-The area above the schedule describes the program you're on: time left or duration, year, genres and a synopsis. By default its background takes its color from the poster. In **Settings** → **Appearance** you can use the program's backdrop or your theme instead. Turn on **Use title artwork** to show Plex title logos in place of text.
+Above the schedule, you'll see the program's airing time, year, genres, and synopsis. For a program on now, the start and end times and time left appear above its progress bar.
+
+By default the background takes its color from the poster. In **Settings** → **Appearance** you can use the program's backdrop or your theme instead. Turn on **Use title artwork** to show Plex title logos in place of text.
 
 !!! note
     Programs that have already finished show only their time range. Programs still to come show their length.

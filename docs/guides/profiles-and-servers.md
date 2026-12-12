@@ -9,20 +9,24 @@ Choose who is watching and where Lineup gets your Plex libraries.
 
 ## Plex Home profiles
 
-After you link Plex, Lineup shows the picker if Plex returns more than one profile. Choose the person watching. Lineup uses a single profile automatically. If Plex returns no profiles, you go straight to choosing a server.
+After you link Plex, Lineup shows the picker if Plex returns more than one profile. Choose the person watching. Lineup uses a single profile automatically. If Plex returns no profiles, Lineup goes straight to server discovery.
 
-A protected profile opens a four-digit PIN keypad. You can also use the number row or numeric keypad. Lineup shows a lock for a protected profile. **Admin** and **Restricted** appear when Plex identifies those roles. **Current** marks the selected profile when you reopen the picker, regardless of which card has focus.
+A protected profile opens a four-digit PIN keypad. You can also use the number row or numeric keypad. A lock on the avatar marks a protected profile. **Admin** and **Restricted** appear when Plex identifies those roles. **Current** marks the selected profile when you reopen the picker, regardless of which card has focus.
+
+On TV, a ring in your theme's focus color marks the focused avatar. Turn on **Large focus indicators** for a thicker ring. **Reduce motion** keeps the avatar at its usual size.
 
 Your profile has its own sign-in, selected server, saved lineup, and related settings. Switching profiles keeps that setup separate. In **Settings** → **Account**, choose **Switch profile** or turn on **Show profile picker on startup** to ask who is watching when Plex returns multiple profiles.
 
 ## Plex Media Server
 
-Choose an **Owned server** or a **Shared server**. Lineup tries usable direct connections before relays. **Current** marks the connected server and **Previously used** marks a saved choice. **Limited** means the connection uses a relay.
+On first run, Lineup opens **Choose libraries** if Plex lists one server and Lineup connects to it. If the connection fails or Plex lists several servers, choose a server from the list. Lineup tries direct connections before relays.
 
-If you see **No servers found**, confirm the server is online and reachable, then choose **Refresh servers**. Choose **Switch profile** if you expect to find the server under a different profile, or choose another server when one is available. In **Settings** → **Account**, choose **Switch server** to reopen the server list.
+Select anywhere on a row. **Yours** and **Shared with you** tell you who owns the server. **Current** marks your connection and **Previously used** marks a saved choice. If a connection check fails, the row shows **Unreachable**. Choose **Retry** to check again.
+
+If you see **No servers found**, confirm the server is online and reachable, then choose **Refresh servers**. Choose **Switch profile** if you expect to find the server under a different profile, or choose another server when one is available. In **Settings** → **Account**, you can see the connection route and latency or choose **Switch server** to reopen the list.
 
 ??? note "Details"
-    Only the selected server shows its measured route and latency. **Very slow** means 500 ms or more. Lower measured latencies show their route and value.
+    Each row shows the connection route and latency when Lineup has measured them. **Limited** means the connection uses a relay. **Very slow** means a delay of 500 ms or more.
 
 ## Sign out
 

@@ -9,18 +9,22 @@ Open **Settings** → **Subtitles** to change how subtitles look across Lineup.
 
 ## Preview and saving
 
-The preview shows sample text at its actual playback size, independent of the app's text size. It stays visible while the controls scroll. On a narrow screen or with larger app text, the crop shrinks to make room for the focused control. The sample text keeps its size.
+The preview shows a complete 16:9 picture. Sample subtitles scale with that picture, independently of the app's text size. This doesn't change how large subtitles appear during playback.
+
+In a wide pane, the preview sits beside the controls. In a narrower pane, it appears above the controls and scrolls with them. You can see it on both the main page and **Customise**.
 
 Changes appear in the preview while they save. A save failure restores the previous value and shows feedback beneath its control.
 
 ??? note "Details"
-    If the complete focused control and save feedback still cannot fit after the preview disappears, the Subtitles heading and help text scroll with the controls. The main Settings header and category rail stay fixed. Later queued choices stay in order. A control stays focused and available during its own save.
+    Later queued choices stay in order. A control stays focused and available during its own save.
 
 ## Style and layout
 
-Choose a **Style** preset: **Standard**, **Drop shadow**, **Classic box**, **High contrast**, or **Light**. **Custom** means your current style differs from the presets. Presets preserve **Size**, **Position**, **Font**, **Bold**, and both subtitle toggles.
+For **Style**, choose **Standard**, **Drop shadow**, **Classic box**, **High contrast**, or **Light**. **Custom** means your current style differs from the presets. Presets preserve **Size**, **Position**, **Font**, **Bold**, and both subtitle toggles.
 
-- Adjust **Size** from 50% to 300%, choose a **Position**, and set the text **Color**, **Opacity**, **Font**, and **Bold**. All seven fonts come with Lineup.
+Adjust **Size** from 50% to 300% and choose a **Position** on the main page. Open **Customise** to change text, edges, background, and window. Choose **Back** to return to the main page with focus on **Customise**.
+
+- For text, set **Color**, **Opacity**, **Font**, and **Bold**. All seven fonts come with Lineup.
 - In the edges group, choose a **Style** and a **Color**. Edge color is available when the style is above **None**.
 - The background paints behind each line. The window paints one box behind the caption. Each **Color** control becomes available when its **Opacity** is above **Off**.
 

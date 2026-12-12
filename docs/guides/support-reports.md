@@ -9,12 +9,20 @@ Record a problem, then review a redacted support report before sharing it.
 
 ## Record and copy
 
-Diagnostics is off by default. Open **Settings** → **Support** and turn on **Record redacted diagnostics** before reproducing a problem. Choose **Open Diagnostics** to review recent events from this session, then select **Copy redacted report**. Turning recording off clears the recorded events.
+Recording is off by default. In **Settings** → **Support**, turn on **Record redacted diagnostics** before reproducing a problem. Choose **Open Diagnostics** to review recent events from this session. Back returns you to **Support**.
 
-See [Privacy and stored data](../reference/privacy.md#diagnostics) for what the report redacts.
+You can also choose **Details** from a Player error. Choose **‹ Back to Player** to return. If playback has ended, **‹ Back to Guide** takes you to the Guide instead.
+
+If the event list is empty, Diagnostics tells you whether recording is off or no events have arrived yet. When recording is off, choose **Recording settings** on the card to open **Support**. Turning recording off clears the recorded events.
+
+Start a channel to see playback details. Four cards summarize **Playback**, **Video**, **Picture**, and **Plex**. If Lineup doesn't know the playback method, it leaves out the line for it. **Picture** shows the reported HDR or SDR signal. It can't verify what your TV displays.
+
+Choose **Copy redacted report** to copy the report. See [Privacy and stored data](../reference/privacy.md#diagnostics) for what Lineup redacts.
 
 ??? note "Details"
-    Technical details and reports show separate **Windows display**, **HDR matching**, and **Renderer output** facts with normalized values. The Windows display state comes from Windows and cannot confirm the TV's picture. Source HDR, renderer output, and Windows display state are separate observations. Decoded dimensions and hardware-decoder facts can also appear in Diagnostics.
+    Open **Technical details** to see facts grouped under **Application**, **Video output**, **Media signal**, and, where supported, **Display**. You can see the Plex connection route and latency when measured, decoded dimensions, and hardware decoder information.
+
+    Reports include the same platform-specific display facts. On Windows, source HDR, renderer output, and Windows display state are separate observations. Windows can't verify the picture on your TV.
 
     A completed or failed library scan can log **Library scan budget usage** with `bytes`, `entries`, `requests`, and `elapsedMs`. These fields measure scan work Lineup admitted.
 
