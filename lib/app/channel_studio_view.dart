@@ -51,6 +51,20 @@ typedef _DraftResolution = ({
   String? sourceError,
 });
 
+extension on _DraftResolution {
+  bool get canRetainOffAir =>
+      content?.isEmpty == true &&
+      hasNonemptyRetainedManualContent(preview.source);
+
+  bool get hasShowGrouping =>
+      content?.any(
+        (item) =>
+            item.showTitle?.trim().isNotEmpty == true ||
+            item.showThumb?.trim().isNotEmpty == true,
+      ) ??
+      false;
+}
+
 typedef _FacetOptions = ({
   Map<String, List<String>> values,
   Map<String, Map<String, String>> labels,
@@ -291,12 +305,10 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     _updateVerification();
   }
 
-  Channel? _updateVerification({Channel? rebasedExpected}) {
+  Channel? _updateVerification() {
     _refreshPlayableInventory();
     final resolution = _session.generated ? null : _resolveDraftContent();
-    var issue = resolution == null
-        ? null
-        : _programmingError(resolution, rebasedExpected: rebasedExpected);
+    var issue = resolution == null ? null : _programmingError(resolution);
     var preview = resolution?.preview ?? _projectDraft(_session.source);
     final content = resolution?.content;
     if (issue == null && content != null && _session.expectedBase == null) {
@@ -422,12 +434,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     final sourceExplanation =
         error ?? _sourceExplanationMessage(draftResolution);
     final hasShowGrouping =
-        draftResolution.content?.any(
-          (item) =>
-              item.showTitle?.trim().isNotEmpty == true ||
-              item.showThumb?.trim().isNotEmpty == true,
-        ) ??
-        false;
+        draftResolution.canRetainOffAir || draftResolution.hasShowGrouping;
     final confirmedMovieOnly = _confirmedMovieOnly(draftResolution);
     final theme = Theme.of(context);
     final compact = LineupLayout.isCompactWidth(
@@ -684,9 +691,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
       : 'All available episodes are specials. Turn on Include specials to put them on air.';
 
   String? _sourceExplanationMessage(_DraftResolution resolution) {
-    if (resolution.onlyExcludedSpecials) return _specialsMessage;
-    return resolution.content?.isEmpty == true &&
-            hasNonemptyRetainedManualContent(resolution.preview.source)
+    return resolution.canRetainOffAir
         ? 'No retained hand-picked programs are currently available. They remain saved and explicitly off air.'
         : null;
   }
@@ -789,13 +794,9 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     return content.every((item) => item.mediaKind == ChannelMediaKind.movie);
   }
 
-  String? _programmingError(
-    _DraftResolution resolution, {
-    Channel? rebasedExpected,
-  }) {
+  String? _programmingError(_DraftResolution resolution) {
     if (resolution.sourceError case final error?) return error;
-    final preview = resolution.preview;
-    final source = preview.source;
+    final source = resolution.preview.source;
     final liveSourceError = _liveSourceError(source, resolution.content);
     if (liveSourceError != null) return liveSourceError;
     final resolved = resolution.content;
@@ -816,25 +817,10 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     if (blockSize != null && (blockSize < 2 || blockSize > 5)) {
       return 'Choose a mini-marathon size from 2 to 5.';
     }
-    if (resolution.onlyExcludedSpecials || resolved.isEmpty) {
-      // A rename or renumber must not force a change to saved programming.
-      final unchanged =
-          (rebasedExpected ?? _session.expectedBase)?.compareProgramming(
-            source: source,
-            mode: preview.playbackMode,
-            blockSize: preview.blockSize,
-            includeSpecials: preview.includeSpecials,
-          ) ==
-          ChannelProgrammingMatch.schedule;
-      if (unchanged && hasNonemptyRetainedManualContent(source)) return null;
-      if (resolution.onlyExcludedSpecials) return _specialsMessage;
-    }
+    if (resolution.onlyExcludedSpecials) return _specialsMessage;
+    if (resolution.canRetainOffAir) return null;
     if (_session.playbackMode == PlaybackMode.block &&
-        !resolved.any(
-          (item) =>
-              item.showTitle?.trim().isNotEmpty == true ||
-              item.showThumb?.trim().isNotEmpty == true,
-        )) {
+        !resolution.hasShowGrouping) {
       return 'Mini-marathons needs episodes grouped by show title or show artwork.';
     }
     return null;
@@ -949,7 +935,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
       );
       return;
     }
-    final preview = _updateVerification(rebasedExpected: rebasedExpected);
+    final preview = _updateVerification();
     final valid = _form.currentState?.validate() ?? false;
     if (!valid) {
       setState(

@@ -2931,6 +2931,67 @@ void main() {
     }
   });
 
+  for (final removeFirst in [true, false]) {
+    testWidgets(
+      removeFirst
+          ? 'all-missing Mini-marathons save off air after removing one entry'
+          : 'all-missing Mini-marathons save off air after a rename',
+      (tester) async {
+        final original = _channel(
+          id: 'missing-shows',
+          number: 12,
+          name: 'Missing shows',
+          source: ManualSource([_itemForHealth(1), _itemForHealth(2)]),
+          mode: PlaybackMode.block,
+          blockSize: 2,
+        );
+        final controller = _RecordingSaveController(
+          scenario: LineupScenario(channels: [original]),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _studio(controller, ChannelStudioMode.editCustom, channel: original),
+        );
+        await tester.pumpAndSettle();
+
+        if (removeFirst) {
+          final remove = find.byTooltip('Remove from channel').first;
+          await tester.ensureVisible(remove);
+          await tester.tap(remove);
+        } else {
+          await tester.enterText(
+            find.byKey(const Key('studio-name')),
+            'Renamed',
+          );
+        }
+        await _settleAirCheck(tester);
+
+        expect(find.textContaining('explicitly off air'), findsOneWidget);
+        expect(
+          find.textContaining('Mini-marathons needs episodes grouped'),
+          findsNothing,
+        );
+        expect(
+          tester
+              .widget<ChannelAirCheck>(find.byType(ChannelAirCheck))
+              .verification
+              .result
+              .validity,
+          ChannelAirCheckValidity.retainedOffAir,
+        );
+        await tester.tap(find.text('Save changes'));
+        await tester.pumpAndSettle();
+        final saved = controller.saved!;
+        expect(saved.name, removeFirst ? original.name : 'Renamed');
+        expect(saved.playbackMode, PlaybackMode.block);
+        expect((saved.source as ManualSource).items.map((item) => item.id), [
+          if (!removeFirst) 'program-1',
+          'program-2',
+        ]);
+      },
+    );
+  }
+
   const excludedSpecials =
       'All available episodes are specials. Turn on Include specials to put them on air.';
 
@@ -2996,7 +3057,7 @@ void main() {
 
   for (final mixed in [false, true]) {
     testWidgets(
-      'excluded hand-picked specials allow a rename but not a new copy (mixed: $mixed)',
+      'excluded hand-picked specials block both rename and copy (mixed: $mixed)',
       (tester) async {
         final special = _media(
           'special',
@@ -3039,9 +3100,16 @@ void main() {
           find.textContaining('unavailable hand-picked'),
           mixed ? findsOneWidget : findsNothing,
         );
-        await tester.tap(find.text('Save changes'));
-        await tester.pumpAndSettle();
-        expect(controller.saved?.name, 'Renamed');
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Save changes'),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(controller.saved, isNull);
+        expect(controller.loaded, isNull);
 
         await tester.pumpWidget(
           _studio(
@@ -3060,6 +3128,7 @@ void main() {
               .onPressed,
           isNull,
         );
+        expect(controller.loaded, isNull);
       },
     );
   }
@@ -3145,6 +3214,14 @@ void main() {
 
       expect(find.text(excludedSpecials), findsNothing);
       expect(find.textContaining('2 playable'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Save changes'),
+            )
+            .onPressed,
+        isNotNull,
+      );
     },
   );
 
