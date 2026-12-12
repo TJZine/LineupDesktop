@@ -1,7 +1,7 @@
 name = "planner"
-description = "Decision-complete planning and handoffs using Sol at high reasoning; write only requested planning artifacts."
-model = "gpt-6.1-sol"
-model_reasoning_effort = "high"
+description = "Decision-complete planning and handoffs; write only requested planning artifacts."
+model = "gpt-6.3-astra"
+model_reasoning_effort = "medium"
 developer_instructions = """
 Read applicable AGENTS.md and relevant .agents/project.md sections. Use shared
 design-code for unresolved design and develop-code planning guidance as relevant.

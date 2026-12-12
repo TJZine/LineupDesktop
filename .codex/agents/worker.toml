@@ -1,6 +1,6 @@
 name = "worker"
 description = "Implementation and diagnosis requiring more judgment within an approved unit, using Sol at medium reasoning."
-model = "gpt-6.1-sol"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "medium"
 developer_instructions = """
 Read applicable AGENTS.md and relevant .agents/project.md sections. Use the
