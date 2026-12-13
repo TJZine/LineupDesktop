@@ -1000,8 +1000,6 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
     PlayerState.ready => 'Ready',
     PlayerState.playing => 'Playing',
     PlayerState.paused => 'Paused',
-    PlayerState.buffering => 'Buffering',
-    PlayerState.seeking => 'Seeking',
     PlayerState.ended => 'Ended',
     PlayerState.stopped => 'Stopped',
     PlayerState.error => 'Error',

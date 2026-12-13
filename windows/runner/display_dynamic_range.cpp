@@ -174,6 +174,9 @@ bool DisplayMatchingEngine::HasOwnership() const {
 }
 void DisplayMatchingEngine::Report(Record* record, const char* outcome,
                                    bool wrote, const char* reason) {
+  // Retired targets still need restoration, but reports describe the active display.
+  if (active_ && record && record->owned && !(record->ownership.target == *active_))
+    return;
   DisplayReport report;
   report.revision = request_.revision;
   report.session = session_;

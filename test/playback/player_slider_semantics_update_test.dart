@@ -637,32 +637,29 @@ class _Lineup extends LineupController {
         plex: PlexClient(
           clientIdentifier: 'lineup-desktop-test-abcdefghijklmnopqrst',
         ),
-      ) {
-    installScenario(
-      LineupScenario(
-        channels: [
-          Channel(
-            id: 'channel',
-            number: 7,
-            name: 'Synthetic channel',
-            source: ManualSource([
-              ChannelItem(
-                id: 'program',
-                title: 'Synthetic program',
-                duration: const Duration(hours: 24),
-              ),
-            ]),
-            playbackMode: PlaybackMode.sequential,
-            anchor: DateTime.now().subtract(const Duration(hours: 1)),
-            shuffleSeed: 1,
-          ),
-        ],
-        currentChannelId: 'channel',
-        settings: const LineupSettings(dvrControlsEnabled: true),
-        stage: SetupStage.ready,
-      ),
-    );
-  }
+        scenario: LineupScenario(
+          channels: [
+            Channel(
+              id: 'channel',
+              number: 7,
+              name: 'Synthetic channel',
+              source: ManualSource([
+                ChannelItem(
+                  id: 'program',
+                  title: 'Synthetic program',
+                  duration: const Duration(hours: 24),
+                ),
+              ]),
+              playbackMode: PlaybackMode.sequential,
+              anchor: DateTime.now().subtract(const Duration(hours: 1)),
+              shuffleSeed: 1,
+            ),
+          ],
+          currentChannelId: 'channel',
+          settings: const LineupSettings(dvrControlsEnabled: true),
+          stage: SetupStage.ready,
+        ),
+      );
   @override
   LineupPlaybackRequest playbackFor(String itemId) =>
       LineupPlaybackRequest.parts([

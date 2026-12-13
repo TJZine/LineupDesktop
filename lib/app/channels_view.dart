@@ -371,7 +371,17 @@ class ChannelsViewState extends State<ChannelsView> {
               _returnFocusId = id;
               _returnToAdd = false;
             },
-            onDuplicate: _openDuplicate,
+            onDuplicate: (draft) async {
+              final lastSaved = _studio?.savedChannel;
+              if (!await requestLeave(draft.id) || !mounted) return;
+              // Keep editing returned above. Discarded edits must not reach
+              // the copy, so copy the saved channel, or the version Studio
+              // last saved if the channel has since been removed.
+              final saved = widget.controller.channels
+                  .where((channel) => channel.id == draft.id)
+                  .firstOrNull;
+              _openDuplicate(saved ?? lastSaved ?? draft);
+            },
             onOpenChannel: (channel) async {
               if (await requestLeave(channel.id) && mounted) _open(channel);
             },

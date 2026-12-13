@@ -165,39 +165,25 @@ class LineupController extends ChangeNotifier {
        _scheduleClock = scheduleClock ?? DateTime.now,
        _clock = clock ?? DateTime.now,
        _ownsDiagnostics = diagnostics == null {
-    if (scenario != null) installScenario(scenario);
+    if (scenario != null) _installScenario(scenario);
   }
-
-  bool _scenarioInstalled = false;
-  bool _scenarioOpen = true;
 
   @visibleForTesting
   LineupFixtureActor get fixtureActor => LineupFixtureActor._(this);
 
-  /// Installs a credential-free starting scenario before this controller runs.
-  /// Later changes must use commands; this boundary cannot reset live lifetimes.
-  @visibleForTesting
-  void installScenario(LineupScenario scenario) {
-    if (!_scenarioOpen ||
-        _scenarioInstalled ||
-        _epoch != 0 ||
-        _mutationScope != 0 ||
-        _disposed ||
-        _nextChannelRevision != 0) {
-      throw StateError('A scenario requires a fresh inactive controller');
-    }
+  void _installScenario(LineupScenario scenario) {
     final channelValues = scenario.channels ?? const <Channel>[];
-    final libraryValues = scenario.libraries ?? const <PlexLibrary>[];
+    final libraryIds = {
+      for (final library in scenario.libraries ?? const <PlexLibrary>[])
+        library.id,
+    };
     if (scenario.currentChannelId != null &&
         !channelValues.any(
           (channel) => channel.id == scenario.currentChannelId,
         )) {
       throw ArgumentError('Current channel must belong to the lineup');
     }
-    if (!libraryValues
-        .map((library) => library.id)
-        .toSet()
-        .containsAll(scenario.selectedLibraryIds ?? const {})) {
+    if (!libraryIds.containsAll(scenario.selectedLibraryIds ?? const {})) {
       throw ArgumentError('Selected libraries must belong to the inventory');
     }
     if (scenario.profileSelectionOrigin != null &&
@@ -206,21 +192,17 @@ class LineupController extends ChangeNotifier {
             scenario.stage != SetupStage.servers) {
       throw ArgumentError('Picker origin requires its picker');
     }
-    if (!libraryValues
-        .map((library) => library.id)
-        .toSet()
-        .containsAll(
-          (scenario.scanFacts ?? const <String, LibraryScanFact>{}).keys,
-        )) {
+    if (!libraryIds.containsAll(
+      (scenario.scanFacts ?? const <String, LibraryScanFact>{}).keys,
+    )) {
       throw ArgumentError('Scan rows must belong to the inventory');
     }
-    _scenarioInstalled = true;
     _settings = scenario.settings ?? const LineupSettings();
-    diagnostics.enabled = settings.diagnosticsEnabled;
+    diagnostics.enabled = _settings.diagnosticsEnabled;
     _publishLineup(
       ScopedLineup(
         libraryIds: scenario.selectedLibraryIds ?? const {},
-        channels: scenario.channels ?? const [],
+        channels: channelValues,
         currentChannelId: scenario.currentChannelId,
       ),
     );
@@ -249,17 +231,17 @@ class LineupController extends ChangeNotifier {
     _secureCancellationRequired = scenario.secureCancellationRequired ?? false;
     _error = scenario.error;
     _startupRecoveryNotice = scenario.startupRecoveryNotice;
-    if (scenario.server != null ||
-        availableMedia.isNotEmpty ||
-        availablePlaylists.isNotEmpty) {
+    if (_server != null ||
+        _availableMedia.isNotEmpty ||
+        _availablePlaylists.isNotEmpty) {
       _contentGeneration = 1;
     }
     _scan.installScenario(
       scenario.scanFacts ?? const {},
       scenario.libraryScanStatus ?? LibraryScanStatus.idle,
       _mutationScope,
-      profile?.id,
-      server?.id,
+      _profile?.id,
+      _server?.id,
     );
   }
 
@@ -310,6 +292,8 @@ class LineupController extends ChangeNotifier {
       _availablePlaylists = List.unmodifiable(
         value.map((playlist) => playlist.immutableCopy()),
       );
+  bool _writingAccountToken = false;
+  bool get canRenewPin => !_writingAccountToken;
   PlexPin? _activePin;
   PlexPin? get activePin => _activePin;
   bool get pinExpired => _activePin != null && _isPinExpired(_activePin!);
@@ -524,8 +508,6 @@ class LineupController extends ChangeNotifier {
   PersistedState _persisted = PersistedState.empty;
   Timer? _pinTimer;
   int? _busyOperation;
-  List<PlexMediaItem>? _scheduleWorkerMedia;
-  List<PlexPlaylist>? _scheduleWorkerPlaylists;
   ScheduleWorker? _scheduleWorker;
   Uri? _playableEndpoint;
   List<PlexMediaItem>? _playableSourceMedia;
@@ -568,7 +550,6 @@ class LineupController extends ChangeNotifier {
   Map<String, LibraryScanFact> get libraryScanFacts => _scan.facts;
 
   Future<void> initialize() async {
-    _scenarioOpen = false;
     _retireScope();
     final operation = _invalidateOperation();
     final loadResult = await store.load();
@@ -643,6 +624,7 @@ class LineupController extends ChangeNotifier {
       await cancelLinking();
       return;
     }
+    if (!canRenewPin) return;
     _retireScope();
     final operation = _invalidateOperation();
     _pinTimer?.cancel();
@@ -743,13 +725,15 @@ class LineupController extends ChangeNotifier {
       if (operation != _epoch) return;
       final homeUsers = await plex.homeUsers(token);
       if (operation != _epoch) return;
+      // Renewal has no cleanup step. Cancel and logout can still queue a clear.
+      final write = _credentialOperations.then((_) async {
+        if (_isCurrent(operation)) await credentials.writeAccountToken(token);
+      });
+      _credentialOperations = write.catchError((_) {});
+      _writingAccountToken = true;
+      notifyListeners();
       try {
-        if (!await _writeCredential(
-          operation,
-          () => credentials.writeAccountToken(token),
-        )) {
-          return;
-        }
+        await write;
       } catch (_) {
         if (operation != _epoch) return;
         _secureCancellationRequired = true;
@@ -757,9 +741,15 @@ class LineupController extends ChangeNotifier {
         diagnostics.add(DiagnosticEvent.credentialWriteFailed, {
           'code': 'credential-write-failed',
         });
+      } finally {
+        _writingAccountToken = false;
+      }
+      if (!_isCurrent(operation)) return;
+      if (_secureCancellationRequired) {
         notifyListeners();
         return;
       }
+      _clearProfileRuntime();
       _account = validated;
       _accountToken = token;
       _publishProfiles = homeUsers;
@@ -956,24 +946,9 @@ class LineupController extends ChangeNotifier {
 
   void _publishProfileSelection(_ProfileSelection selection) {
     _persisted = selection.state;
-    _retireScope();
-    _profilePickerOrigin = null;
+    _clearProfileRuntime();
     _profile = selection.profile;
     _profileToken = selection.token;
-    _serverAccess = const {};
-    _pmsToken = null;
-    _invalidatePmsRefresh();
-    _publishServer = null;
-    _publishServers = const [];
-    _connection = null;
-    _serverSelectionCanCancel = false;
-    _serverPickerOrigin = null;
-    _publishLibraries = const [];
-    _publishEmptyLineup();
-    _publishAvailableMedia = const [];
-    _publishAvailablePlaylists = const [];
-    _resetSetupDiscovery();
-    _contentGeneration++;
   }
 
   Future<void> _discover(
@@ -1168,8 +1143,7 @@ class LineupController extends ChangeNotifier {
     _connection = selection.connection;
     _pmsToken = committedAccess.token;
     _publishLibraries = selection.libraries;
-    _publishAvailableMedia = const [];
-    _publishAvailablePlaylists = const [];
+    _clearInventory();
     _publishLineup(selection.lineup);
     _stage = SetupStage.channelSetup;
     _channelSetupCanCancel = false;
@@ -1277,32 +1251,18 @@ class LineupController extends ChangeNotifier {
           candidate.evidence,
           libraryIds: candidate.libraryIds,
         );
-        final media = candidate.media;
-        final inventory = _buildPlayableInventory(media, candidate.playlists);
         final previous = channels;
-        final migrated = _migratedLegacyChannels(
-          _scheduleClock().toUtc(),
-          inventory: inventory,
+        final lineup = ScopedLineup(
+          libraryIds: candidate.libraryIds,
+          channels: _migratedLegacyChannels(candidate),
+          channelOrder: channelOrder,
+          currentChannelId: currentChannelId,
         );
-        await _commitLineup(
-          ScopedLineup(
-            libraryIds: candidate.libraryIds,
-            channels: migrated,
-            channelOrder: channelOrder,
-            currentChannelId: currentChannelId,
-          ),
-        );
+        await _commitLineup(lineup);
         if (!_isCurrentMutationScope(scope)) return;
-        _publishAvailableMedia = media;
+        _publishAvailableMedia = candidate.media;
         _publishAvailablePlaylists = candidate.playlists;
-        _publishLineup(
-          ScopedLineup(
-            libraryIds: candidate.libraryIds,
-            channels: migrated,
-            channelOrder: channelOrder,
-            currentChannelId: currentChannelId,
-          ),
-        );
+        _publishLineup(lineup);
         _recordChannelChanges(previous);
         _scan.didCommit(candidate);
         _firstLibrariesEntry = null;
@@ -1679,11 +1639,7 @@ class LineupController extends ChangeNotifier {
         // Once the save commits, publish its matching scope even if another
         // operation arrived during the write. Later writes use this snapshot.
         _persisted = next;
-        _clearServerRuntime();
-        _publishServers = const [];
-        _serverAccess = const {};
-        _profile = null;
-        _profileToken = null;
+        _clearProfileRuntime();
         _error = null;
         _stage = SetupStage.profiles;
       }),
@@ -1694,7 +1650,6 @@ class LineupController extends ChangeNotifier {
   }
 
   Future<void> enterChannelSetup() async {
-    _scenarioOpen = false;
     _firstLibrariesEntry = null;
     _channelSetupCanCancel = stage == SetupStage.ready;
     _stage = SetupStage.channelSetup;
@@ -1712,7 +1667,6 @@ class LineupController extends ChangeNotifier {
   }
 
   void showProfiles() {
-    _scenarioOpen = false;
     _profilePickerOrigin = switch (stage) {
       SetupStage.ready => const _PickerOrigin(stage: SetupStage.ready),
       SetupStage.servers => const _PickerOrigin(stage: SetupStage.servers),
@@ -1748,7 +1702,6 @@ class LineupController extends ChangeNotifier {
 
   /// Opens the server picker while preserving its exact return destination.
   void showServers() {
-    _scenarioOpen = false;
     if (!canSwitchServer) return;
     if (stage != SetupStage.servers) {
       _serverPickerOrigin = server == null
@@ -2058,7 +2011,6 @@ class LineupController extends ChangeNotifier {
 
   void completeChannelSetup() {
     if (stage != SetupStage.channelSetup) return;
-    _scenarioOpen = false;
     _firstLibrariesEntry = null;
     _channelSetupCanCancel = false;
     _error = null;
@@ -2173,14 +2125,10 @@ class LineupController extends ChangeNotifier {
     if (_disposed) {
       return Future.error(StateError('Schedule worker is disposed'));
     }
-    _scenarioOpen = false;
     _ensurePlayableInventory();
-    if (!identical(_scheduleWorkerMedia, _playableMedia) ||
-        !identical(_scheduleWorkerPlaylists, _playablePlaylists)) {
-      _scheduleWorker?.dispose();
-      _scheduleWorkerMedia = _playableMedia;
-      _scheduleWorkerPlaylists = _playablePlaylists;
-      _scheduleWorker = null;
+    if (!identical(_scheduleWorker?.media, _playableMedia) ||
+        !identical(_scheduleWorker?.playlists, _playablePlaylists)) {
+      _retireScheduleWorker();
     }
     final worker = _scheduleWorker ??= _scheduleWorkerFactory(
       _playableMedia,
@@ -2293,16 +2241,14 @@ class LineupController extends ChangeNotifier {
     );
   }
 
-  List<Channel> _migratedLegacyChannels(
-    DateTime now, {
-    ({
-      List<PlexMediaItem> media,
-      List<PlexPlaylist> playlists,
-      Map<String, PlexMediaItem> byId,
-    })?
-    inventory,
-  }) {
-    final resolved = inventory ?? playableInventory;
+  List<Channel> _migratedLegacyChannels([_ScanCommitCandidate? candidate]) {
+    if (!channels.any((channel) => channel.scheduleVersion == 1)) {
+      return channels;
+    }
+    final now = _scheduleClock().toUtc();
+    final resolved = candidate == null
+        ? playableInventory
+        : _buildPlayableInventory(candidate.media, candidate.playlists);
     return List.unmodifiable([
       for (final channel in channels)
         if (channel.scheduleVersion != 1)
@@ -2337,28 +2283,20 @@ class LineupController extends ChangeNotifier {
     final scope = _mutationScope;
     await _queueStateOperation(operation, () async {
       final old = channels;
-      final migrated = _migratedLegacyChannels(_scheduleClock().toUtc());
+      final migrated = _migratedLegacyChannels();
       if (Iterable<int>.generate(old.length)
           .every((index) => identical(old[index], migrated[index]))) {
         return;
       }
-      await _commitLineup(
-        ScopedLineup(
-          libraryIds: selectedLibraryIds,
-          channels: migrated,
-          channelOrder: channelOrder,
-          currentChannelId: currentChannelId,
-        ),
+      final lineup = ScopedLineup(
+        libraryIds: selectedLibraryIds,
+        channels: migrated,
+        channelOrder: channelOrder,
+        currentChannelId: currentChannelId,
       );
+      await _commitLineup(lineup);
       if (_isCurrentMutationScope(scope)) {
-        _publishLineup(
-          ScopedLineup(
-            libraryIds: selectedLibraryIds,
-            channels: migrated,
-            channelOrder: channelOrder,
-            currentChannelId: currentChannelId,
-          ),
-        );
+        _publishLineup(lineup);
         _recordChannelChanges(old);
       }
     });
@@ -2425,6 +2363,18 @@ class LineupController extends ChangeNotifier {
     return (media: nextMedia, playlists: nextPlaylists, byId: nextById);
   }
 
+  void _retireScheduleWorker() {
+    _scheduleWorker?.dispose();
+    _scheduleWorker = null;
+  }
+
+  void _clearInventory() {
+    _retireScheduleWorker();
+    _availableMedia = const [];
+    _availablePlaylists = const [];
+    _ensurePlayableInventory();
+  }
+
   void _ensurePlayableInventory() {
     final endpoint = connection?.uri;
     if (_playableEndpoint == endpoint &&
@@ -2432,27 +2382,13 @@ class LineupController extends ChangeNotifier {
         identical(_playableSourcePlaylists, availablePlaylists)) {
       return;
     }
-    if (endpoint == null) {
-      const nextMedia = <PlexMediaItem>[];
-      const nextPlaylists = <PlexPlaylist>[];
-      _playableMedia = nextMedia;
-      _playablePlaylists = nextPlaylists;
-      _playableById = const {};
-      _playableSourceMedia = availableMedia;
-      _playableSourcePlaylists = availablePlaylists;
-      _playableEndpoint = endpoint;
-      return;
-    }
     final inventory = _buildPlayableInventory(
       availableMedia,
       availablePlaylists,
     );
-    final nextMedia = inventory.media;
-    final nextPlaylists = inventory.playlists;
-    final nextById = inventory.byId;
-    _playableMedia = nextMedia;
-    _playablePlaylists = nextPlaylists;
-    _playableById = nextById;
+    _playableMedia = inventory.media;
+    _playablePlaylists = inventory.playlists;
+    _playableById = inventory.byId;
     _playableSourceMedia = availableMedia;
     _playableSourcePlaylists = availablePlaylists;
     _playableEndpoint = endpoint;
@@ -2712,7 +2648,6 @@ class LineupController extends ChangeNotifier {
   }
 
   Future<bool> logout() {
-    _scenarioOpen = false;
     final active = _logoutFuture;
     if (active != null) return active;
     final next = Future<bool>.microtask(_performLogout)
@@ -2760,12 +2695,7 @@ class LineupController extends ChangeNotifier {
       _publishServer = null;
       _connection = null;
       _publishLibraries = const [];
-      _publishAvailableMedia = const [];
-      _publishAvailablePlaylists = const [];
-      _scheduleWorker?.dispose();
-      _scheduleWorker = null;
-      _scheduleWorkerMedia = null;
-      _scheduleWorkerPlaylists = null;
+      _clearInventory();
       _publishEmptyLineup();
       _channelSetupCanCancel = false;
       _profileSelectionCanCancel = false;
@@ -2885,7 +2815,6 @@ class LineupController extends ChangeNotifier {
   }
 
   void _retireScope() {
-    _scenarioOpen = false;
     _mutationScope++;
     _mutationEligibility++;
     _retireAuthorizationScope();
@@ -2913,28 +2842,12 @@ class LineupController extends ChangeNotifier {
       !_disposed && scope == _authorizationScope;
 
   Future<void> _queueGlobalStateOperation(Future<void> Function() body) {
-    _scenarioOpen = false;
     final queued = _stateOperations.then((_) async {
       if (_disposed) throw StateError('Controller was disposed');
       await body();
     });
     _stateOperations = queued.then<void>((_) {}, onError: (_, _) {});
     return queued;
-  }
-
-  Future<bool> _writeCredential(
-    int operation,
-    Future<void> Function() write,
-  ) async {
-    var current = false;
-    final next = _credentialOperations.then((_) async {
-      if (operation != _epoch) return;
-      await write();
-      current = operation == _epoch;
-    });
-    _credentialOperations = next.catchError((_) {});
-    await next;
-    return current;
   }
 
   Future<void> _clearCredentials() {
@@ -2946,6 +2859,15 @@ class LineupController extends ChangeNotifier {
     return next;
   }
 
+  void _clearProfileRuntime() {
+    _clearServerRuntime();
+    _publishServers = const [];
+    _serverAccess = const {};
+    _serverSelectionCanCancel = false;
+    _profile = null;
+    _profileToken = null;
+  }
+
   void _clearServerRuntime() {
     _retireScope();
     _publishServer = null;
@@ -2955,13 +2877,8 @@ class LineupController extends ChangeNotifier {
     _invalidatePmsRefresh();
     _publishLibraries = const [];
     _publishEmptyLineup();
-    _publishAvailableMedia = const [];
-    _publishAvailablePlaylists = const [];
+    _clearInventory();
     _resetSetupDiscovery();
-    _scheduleWorker?.dispose();
-    _scheduleWorker = null;
-    _scheduleWorkerMedia = null;
-    _scheduleWorkerPlaylists = null;
     _contentGeneration++;
   }
 
@@ -3223,7 +3140,6 @@ class LineupController extends ChangeNotifier {
     _firstLibrariesBackError = null;
     _selectionPreparation?.complete();
     _selectionPreparation = null;
-    _scenarioOpen = false;
     _restoringSavedLineup = false;
     _scan.cancelIo();
     return operation;
@@ -3253,7 +3169,7 @@ class LineupController extends ChangeNotifier {
     _pinTimer?.cancel();
     _busyOperation = null;
     _busy = false;
-    _scheduleWorker?.dispose();
+    _retireScheduleWorker();
     _serverAccess = const {};
     _pmsToken = null;
     _clearServerTarget();

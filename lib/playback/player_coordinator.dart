@@ -290,11 +290,11 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   int _controlGeneration = 0;
   int _playbackIntentRevision = 0;
   bool _userPaused = false;
-  int _trackSelectionGeneration = 0;
   int _seekGeneration = 0;
   int? _pendingExplicitSeekGeneration;
   int _fullscreenEpoch = 0;
   int _nativeLoadGeneration = 0;
+  _TuneLoad? _preparingTuneLoad;
   _PlaybackLoad? _activeLoad;
   int? get _activeLoadGeneration => _activeLoad?.generation;
   bool get _awaitingTuneLoad => _tuning && _activeLoad == null;
@@ -316,9 +316,8 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   String? get authorizationTransitionError => _authorizationTransitionError;
   bool get _authorizationPlaybackBlocked =>
       _authorizationTransitionPending || _authorizationStopUnconfirmed;
-  Future<void> _scopeCleanup = Future.value();
   Future<void> _fullscreenOperations = Future.value();
-  bool _scopeCleanupPending = false;
+  bool _scopeStopPending = false;
   bool _disposed = false;
   bool _publishing = false;
   bool _republish = false;
@@ -354,8 +353,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
                   PlayerState.ready,
                   PlayerState.playing,
                   PlayerState.paused,
-                  PlayerState.buffering,
-                  PlayerState.seeking,
                   PlayerState.error,
                 }.contains(_status.state)
             ? _telemetry
@@ -416,9 +413,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         PlayerState.loading ||
         PlayerState.ready ||
         PlayerState.playing ||
-        PlayerState.paused ||
-        PlayerState.buffering ||
-        PlayerState.seeking => true,
+        PlayerState.paused => true,
         _ => false,
       };
   Duration? get sleepDuration => _sleepDuration;
@@ -452,12 +447,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   String? get watchingChannelId =>
       !tuning &&
           error == null &&
-          const {
-            PlayerState.playing,
-            PlayerState.paused,
-            PlayerState.buffering,
-            PlayerState.seeking,
-          }.contains(status.state)
+          const {PlayerState.playing, PlayerState.paused}.contains(status.state)
       ? _active?.channel?.id
       : null;
 
@@ -555,12 +545,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       return;
     }
     final busy =
-        !_scopeCleanupPending &&
+        !_scopeStopPending &&
         _error == null &&
-        (displayHoldActive ||
-            _tuning ||
-            _status.state == PlayerState.loading ||
-            _status.state == PlayerState.buffering);
+        (displayHoldActive || _tuning || _status.state == PlayerState.loading);
     final identity = busy
         ? displayHoldActive
               ? (
@@ -577,12 +564,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       if (identity != null) {
         _busyTimer = Timer(const Duration(seconds: 2), () {
           if (_disposed || _busyIdentity != identity) return;
-          _busyLabel =
-              !displayHoldActive &&
-                  !_tuning &&
-                  _status.state == PlayerState.buffering
-              ? 'Buffering…'
-              : 'Starting playback…';
+          _busyLabel = 'Starting playback…';
           notifyListeners();
         });
       }
@@ -597,7 +579,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         fullscreen: _fullscreen,
         intent:
             hasPlaybackIntent &&
-            (!_scopeCleanupPending) &&
+            !_scopeStopPending &&
             (_nativeStopOperation == null || _tuning),
         playerVisible: _playerDestinationVisible,
         fullGuide: _overlay == PlayerOverlay.fullGuide,
@@ -739,17 +721,10 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       _telemetry = const PlayerTelemetry();
       _tracks = const [];
     }
-    if (_trackConfirmation.type case final type?) {
-      final confirmed =
-          type == PlayerTrackType.subtitle && _trackConfirmation.id == null
-          ? !_tracks.any((track) => track.type == type && track.selected)
-          : _tracks.any(
-              (track) =>
-                  track.type == type &&
-                  track.id == _trackConfirmation.id &&
-                  track.selected,
-            );
-      if (confirmed) {
+    if (event.tracksUpdated && _trackConfirmation.type != null) {
+      _trackConfirmation.observed = _trackConfirmation.matches(_tracks);
+      // Only a successful command can enter the confirmation wait.
+      if (_trackConfirmation.observed && _trackConfirmation.timer != null) {
         _clearTrackSelection();
       }
     }
@@ -758,8 +733,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           PlayerState.ready,
           PlayerState.playing,
           PlayerState.paused,
-          PlayerState.buffering,
-          PlayerState.seeking,
         }.contains(event.status.state)) {
       _activeLoad?.replacing = false;
     }
@@ -783,7 +756,11 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
               load.target ?? load.resumePosition,
               Future.sync(recover),
             );
-            if (!load.pending) {
+            if (load.pending) {
+              // Recovery can fail before readiness settles. Observe it now;
+              // _completePartLoad still awaits and handles the same result.
+              recovery.result.ignore();
+            } else {
               unawaited(_settleActiveAuthorization(recovery));
             }
             return;
@@ -833,8 +810,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           break;
         case PlayerState.ready:
         case PlayerState.paused:
-        case PlayerState.buffering:
-        case PlayerState.seeking:
           if (holdTransition) break;
           if (!_preservePresentation &&
               event.status.state != previousState &&
@@ -1001,7 +976,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         _ownsLoad(load) &&
         !_tuning &&
         _error == null &&
-        !_scopeCleanupPending &&
+        !_scopeStopPending &&
         _nativeStopOperation == null &&
         _authorizationRecovery == null &&
         _advancingGeneration == null &&
@@ -1200,6 +1175,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     _resolvingProgram = program;
+    final tuneLoad = _TuneLoad(generation);
     LineupPlaybackRequest? request;
     LineupPlaybackRequest? replaced;
     _ActiveProgram? active;
@@ -1230,12 +1206,17 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       request = lineup.playbackFor(program.scheduled.item.id);
       replaced = _active?.request;
       final elapsed = _clock().difference(program.scheduled.start);
-      request = await _loadPlayback(
-        request,
-        initialPosition: !fromBeginning && elapsed > const Duration(seconds: 2)
-            ? elapsed
-            : null,
+      _preparingTuneLoad = tuneLoad;
+      request = await tuneLoad.waitFor(
+        _loadPlayback(
+          request,
+          initialPosition:
+              !fromBeginning && elapsed > const Duration(seconds: 2)
+              ? elapsed
+              : null,
+        ),
       );
+      _preparingTuneLoad = null;
       _invalidateAuthorizationRecovery();
       if (replaced != null) _releaseActive(ifRequest: replaced);
       if (generation != _tuneGeneration) {
@@ -1287,6 +1268,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       }
       return await fail(error);
     } finally {
+      if (identical(_preparingTuneLoad, tuneLoad)) _preparingTuneLoad = null;
       if (generation == _tuneGeneration) _resolvingProgram = null;
     }
   }
@@ -1399,10 +1381,10 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     return load;
   }
 
-  Future<LineupPlaybackRequest> _loadPlayback(
+  Future<LineupPlaybackRequest?> _loadPlayback(
     LineupPlaybackRequest request, {
     Duration? initialPosition,
-  }) async {
+  }) {
     _partDurations
       ..clear()
       ..addEntries([
@@ -1413,16 +1395,12 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final target = initialPosition == null
         ? null
         : _partForPosition(request, initialPosition);
-    final loaded = await _loadPartAtPosition(
+    return _loadPartAtPosition(
       request,
       target?.$1 ?? 0,
       target?.$2,
       seekMode: SeekMode.keyframes,
     );
-    if (loaded == null) {
-      throw const PlayerUnavailable('Playback load was superseded.');
-    }
-    return loaded;
   }
 
   Future<LineupPlaybackRequest?> _loadPartAtPosition(
@@ -1877,11 +1855,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     _resetScopeState();
     final nativeStop = _beginNativeStop(force: true)!;
     // Presentation cleanup cannot establish or invalidate media cessation.
-    unawaited(
-      _queueFullscreenReset().catchError((Object error) {
-        if (!_disposed) _recordPlaybackFailure(error, operation: 'fullscreen');
-      }),
-    );
+    _queueFullscreenReset();
     notifyListeners();
     try {
       try {
@@ -1944,10 +1918,14 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       if (playback != null && target != null && load != null) {
         load.seekMode = SeekMode.exact;
         if (target.$1 != load.partIndex) {
-          if (await _loadPartAtPosition(playback, target.$1, target.$2) ==
-              null) {
-            return;
+          final operation = _loadPartAtPosition(playback, target.$1, target.$2);
+          final tuneLoad = _preparingTuneLoad;
+          if (tuneLoad != null &&
+              tuneLoad.generation == tuneGeneration &&
+              _ownsSeek(seekGeneration, tuneGeneration)) {
+            tuneLoad.adopt(operation);
           }
+          if (await operation == null) return;
         } else if (load.pending || _authorizationRecovery != null) {
           load.target = target.$2;
           final recovery = _authorizationRecovery;
@@ -2001,31 +1979,36 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           !_tracks.any((t) => t.type == PlayerTrackType.subtitle && t.selected);
       _clearSubtitleCues();
     }
-    final trackSelectionGeneration = ++_trackSelectionGeneration;
     final tuneGeneration = _tuneGeneration;
     final loadGeneration = _activeLoadGeneration;
-    _clearTrackSelection();
-    _trackConfirmation = _TrackConfirmation(type: type, id: id);
+    final selection = _TrackConfirmation(type: type, id: id);
+    // A genuine no-op may never emit a track update. During a reversal the
+    // same cached snapshot predates the intervening request.
+    selection.observed =
+        _trackConfirmation.type == null && selection.matches(_tracks);
+    _trackConfirmation.timer?.cancel();
+    _trackConfirmation = selection;
+    bool ownsSelection() =>
+        !_disposed &&
+        identical(_trackConfirmation, selection) &&
+        tuneGeneration == _tuneGeneration &&
+        loadGeneration == _activeLoadGeneration;
     notifyListeners();
     try {
       await player.selectTrack(type, id);
-      if (!_ownsTrackSelection(
-            trackSelectionGeneration,
-            tuneGeneration,
-            loadGeneration,
-          ) ||
-          _trackConfirmation.type != type ||
-          _trackConfirmation.id != id) {
+      if (!ownsSelection()) return;
+      if (selection.observed) {
+        _clearTrackSelection();
+        notifyListeners();
         return;
       }
-      _trackConfirmation.timer = Timer(_trackConfirmationTimeout, () {
-        if (!_ownsTrackSelection(
-              trackSelectionGeneration,
-              tuneGeneration,
-              loadGeneration,
-            ) ||
-            _trackConfirmation.type != type ||
-            _trackConfirmation.id != id) {
+      selection.timer = Timer(_trackConfirmationTimeout, () {
+        if (!ownsSelection()) return;
+        // A coalesced reversal can leave the selection unchanged without
+        // confirming it. End the wait quietly if the snapshot still matches.
+        if (selection.matches(_tracks)) {
+          _clearTrackSelection();
+          notifyListeners();
           return;
         }
         _clearTrackSelection(error: 'Could not change this track. Try again.');
@@ -2057,13 +2040,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         _receiveSubtitleCues();
       }
 
-      if (_ownsTrackSelection(
-            trackSelectionGeneration,
-            tuneGeneration,
-            loadGeneration,
-          ) &&
-          _trackConfirmation.type == type &&
-          _trackConfirmation.id == id) {
+      if (ownsSelection()) {
         _clearTrackSelection(error: 'Could not change this track. Try again.');
         _recordPlaybackFailure(
           error,
@@ -2075,16 +2052,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
   }
-
-  bool _ownsTrackSelection(
-    int selectionGeneration,
-    int tuneGeneration,
-    int? loadGeneration,
-  ) =>
-      !_disposed &&
-      selectionGeneration == _trackSelectionGeneration &&
-      tuneGeneration == _tuneGeneration &&
-      loadGeneration == _activeLoadGeneration;
 
   void _clearTrackSelection({String? error}) {
     _trackConfirmation.timer?.cancel();
@@ -2559,44 +2526,16 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       _contentGeneration = lineup.contentGeneration;
       ++_controlGeneration;
       ++_seekGeneration;
-      final fullscreenCleanup = _queueFullscreenReset();
-      if (_active != null || _tuning || _nativeCleanupRequired) {
+      _queueFullscreenReset();
+      final stopPlayback = _active != null || _tuning || _nativeCleanupRequired;
+      if (stopPlayback) {
         _nextTuneGeneration();
         _tuning = false;
         _canRetry = false;
         _invalidateAuthorizationRecovery();
-        _resetScopeState();
-        if (!_scopeCleanupPending) {
-          _scopeCleanupPending = true;
-          final nativeStop = _beginNativeStop(force: true)!;
-          _scopeCleanup = _stopForScopeChange(fullscreenCleanup, nativeStop)
-              .catchError((Object error) {
-                if (!_disposed) {
-                  _recordPlaybackFailure(error, operation: 'scope_cleanup');
-                }
-              })
-              .whenComplete(() => _scopeCleanupPending = false);
-        } else {
-          final previousCleanup = _scopeCleanup;
-          _scopeCleanup = Future.wait([previousCleanup, fullscreenCleanup])
-              .then<void>((_) {})
-              .catchError((Object error) {
-                if (!_disposed) {
-                  _recordPlaybackFailure(error, operation: 'scope_cleanup');
-                }
-              });
-        }
-      } else {
-        _resetScopeState();
-        final previousCleanup = _scopeCleanup;
-        _scopeCleanup = Future.wait([previousCleanup, fullscreenCleanup])
-            .then<void>((_) {})
-            .catchError((Object error) {
-              if (!_disposed) {
-                _recordPlaybackFailure(error, operation: 'scope_cleanup');
-              }
-            });
       }
+      _resetScopeState();
+      if (stopPlayback && !_scopeStopPending) _stopForScopeChange();
     }
     if (_osdAutoHideSeconds != lineup.settings.osdAutoHideSeconds) {
       _osdAutoHideSeconds = lineup.settings.osdAutoHideSeconds;
@@ -2646,32 +2585,40 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _stopForScopeChange(
-    Future<void> fullscreen,
-    Future<void> nativeStop,
-  ) async {
-    final stop = _tuneOperations.then((_) async {
-      await nativeStop;
-      if (!_disposed) {
-        _status = const PlayerStatus(
-          state: PlayerState.stopped,
-          message: 'Stopped',
-        );
+  void _stopForScopeChange() {
+    // Serialize only media cleanup with tunes. A fullscreen exit can still
+    // be pending when a new tune needs its own stop.
+    _scopeStopPending = true;
+    final nativeStop = _beginNativeStop(force: true)!;
+    _tuneOperations = _tuneOperations.then((_) async {
+      try {
+        await nativeStop;
+        if (!_disposed) {
+          _status = const PlayerStatus(
+            state: PlayerState.stopped,
+            message: 'Stopped',
+          );
+        }
+      } catch (error) {
+        if (!_disposed) {
+          _recordPlaybackFailure(error, operation: 'scope_cleanup');
+        }
+      } finally {
+        _scopeStopPending = false;
       }
     });
-    _tuneOperations = stop.catchError((_) {});
-    await fullscreen;
-    await stop;
   }
 
-  Future<void> _queueFullscreenReset() {
+  void _queueFullscreenReset() {
     ++_fullscreenEpoch;
     _fullscreen = false;
-    final operation = _fullscreenOperations.then(
-      (_) => player.setFullscreen(false),
-    );
-    _fullscreenOperations = operation.catchError((_) {});
-    return operation;
+    _fullscreenOperations = _fullscreenOperations
+        .then((_) => player.setFullscreen(false))
+        .catchError((Object error) {
+          if (!_disposed) {
+            _recordPlaybackFailure(error, operation: 'fullscreen');
+          }
+        });
   }
 
   void _resetScopeState() {
@@ -2749,7 +2696,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
 
   void _retirePlaybackIntent() {
     _displayMatching.cancelLoad();
-    ++_trackSelectionGeneration;
     _clearTrackSelection();
     _activeLoad = null;
     _resolvingProgram = null;
@@ -2837,7 +2783,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     _cancelPendingChannelStep();
     _clearTransientStatus();
     if (_disposed) return;
-    final fullscreenReset = _queueFullscreenReset();
+    _queueFullscreenReset();
     _disposed = true;
     subtitleAppearance.removeListener(_subtitleAppearanceChanged);
     _releaseSubtitleAppearance();
@@ -2867,7 +2813,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     _clearTrackSelection();
     _releaseActive();
     _resolvingProgram = null;
-    unawaited(fullscreenReset.catchError((_) {}));
     super.dispose();
   }
 
@@ -2912,6 +2857,49 @@ final class _TrackConfirmation {
   final int? id;
   final String? error;
   Timer? timer;
+  bool observed = false;
+
+  bool matches(List<PlayerTrack> tracks) =>
+      type == PlayerTrackType.subtitle && id == null
+      ? !tracks.any((track) => track.type == type && track.selected)
+      : tracks.any(
+          (track) => track.type == type && track.id == id && track.selected,
+        );
+}
+
+/// The scheduled tune still owns the program when an explicit cross-part seek
+/// takes over its native load. The old readiness or seek may still be pending.
+class _TuneLoad {
+  _TuneLoad(this.generation);
+
+  final int generation;
+  Future<LineupPlaybackRequest?>? replacement;
+  Completer<void> _changed = Completer<void>();
+
+  void adopt(Future<LineupPlaybackRequest?> operation) {
+    replacement = operation;
+    _changed.complete();
+    _changed = Completer<void>();
+  }
+
+  Future<LineupPlaybackRequest> waitFor(
+    Future<LineupPlaybackRequest?> scheduled,
+  ) async {
+    while (true) {
+      final current = replacement;
+      try {
+        final request = await Future.any([
+          current ?? scheduled,
+          _changed.future.then<LineupPlaybackRequest?>((_) => null),
+        ]);
+        if (!identical(current, replacement)) continue;
+        if (request == null) throw const _PlaybackSuperseded();
+        return request;
+      } catch (_) {
+        if (identical(current, replacement)) rethrow;
+      }
+    }
+  }
 }
 
 class _PlaybackLoad {

@@ -275,12 +275,6 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     }
   }
 
-  bool _canRetainOffAir(Object error) {
-    if (!hasNonemptyRetainedManualContent(widget.channel.source)) return false;
-    return error is ScheduleBuildException &&
-        error.reason == ScheduleFailureReason.noContent;
-  }
-
   @override
   Widget build(BuildContext context) {
     final preview = _preview;
@@ -834,7 +828,10 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
 
   Widget _errorView(Object error) {
     final message = switch (error) {
-      _ when _canRetainOffAir(error) => 'No retained hand-picked programs are currently available. They remain saved and explicitly off air.',
+      _
+          when widget.verification.result.validity ==
+              ChannelAirCheckValidity.retainedOffAir =>
+        'No retained hand-picked programs are currently available. They remain saved and explicitly off air.',
       AirCheckSourceIssue(:final message) => message,
       ScheduleBuildException(reason: ScheduleFailureReason.unsupportedSource) => 'This source uses an unsupported filter. Replace it with supported programming.',
       ScheduleBuildException(reason: ScheduleFailureReason.noContent) =>

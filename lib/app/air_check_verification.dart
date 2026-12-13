@@ -209,12 +209,7 @@ class AirCheckVerification extends ChangeNotifier {
     final issue = _sourceIssue;
     if (issue != null) {
       _error = AirCheckSourceIssue(issue);
-      _setValidity(
-        _canRetainOffAir(_error!)
-            ? ChannelAirCheckValidity.retainedOffAir
-            : ChannelAirCheckValidity.unknown,
-      );
-      _publish();
+      _setValidity(ChannelAirCheckValidity.unknown);
       return;
     }
     _setValidity(ChannelAirCheckValidity.unknown);

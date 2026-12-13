@@ -408,17 +408,23 @@ treats a commanded target as landing evidence.
 
 ### Stops
 
-`stop()` immediately retires the Dart active load and settles pending load and
-track waiters, then sends a positive `stopId`. The stop future completes only
-after the matching `stopResult`, not when the command is accepted. A failed or
-timed-out stop retains cleanup responsibility; a retry receives a new ID.
+`stop()` retires the active load and settles registered load and track
+waiters. A load still waiting for initialization or a preceding stop checks
+for a newer stop before dispatch. This also applies when two stops share a
+single native operation. A load requested after the last stop can proceed
+once that stop succeeds. Each native stop uses a positive `stopId` and waits
+for the matching `stopResult`. A failed or timed-out stop retains cleanup
+responsibility. A retry receives a new ID.
 
 ### Track requests
 
 `selectTrack` uses the current positive `loadId` plus a monotonically increasing
-positive `requestId`. Native completion must echo both IDs. Completion means
-that the native command ran, not that mpv's observed `track-list` confirms the
-requested selection. A replacement load invalidates pending track requests.
+positive `requestId`. Native completion must echo both IDs. A selection needs
+command success and a matching track observation. An uncontested selection
+of the current track can succeed without a new event. After a rapid reversal,
+a matching cached snapshot can end the wait quietly at the deadline but
+cannot establish confirmation or hide a command failure. A replacement load
+invalidates pending track requests.
 
 ### Native generations
 

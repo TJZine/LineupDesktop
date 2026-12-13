@@ -6,6 +6,7 @@ param()
 $ErrorActionPreference = 'Stop'
 $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $scripts = @(
+  'tool/ci/build-windows-engine.ps1',
   'tool/flutter_engine/apply.ps1',
   'tool/windows/build-inputs.ps1',
   'tool/windows/build-release.ps1',

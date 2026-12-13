@@ -1215,7 +1215,21 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('Mini-marathons of 4'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('studio-name')),
+      'Renamed eight',
+    );
+    await tester.enterText(find.byKey(const Key('studio-number')), '13');
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Duplicate as custom'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(_fieldText(tester, 'studio-name'), 'Renamed eight');
+    expect(_fieldText(tester, 'studio-number'), '13');
+    await tester.tap(find.text('Duplicate as custom'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard changes'));
     await tester.pumpAndSettle();
     expect(find.text('Draft'), findsOneWidget);
     expect(find.text('Schedule preview'), findsOneWidget);
@@ -2922,6 +2936,208 @@ void main() {
     }
   });
 
+  for (final removeFirst in [true, false]) {
+    testWidgets(
+      removeFirst
+          ? 'all-missing Mini-marathons save off air after removing one entry'
+          : 'all-missing Mini-marathons save off air after a rename',
+      (tester) async {
+        final original = _channel(
+          id: 'missing-shows',
+          number: 12,
+          name: 'Missing shows',
+          source: ManualSource([_itemForHealth(1), _itemForHealth(2)]),
+          mode: PlaybackMode.block,
+          blockSize: 2,
+        );
+        final controller = _RecordingSaveController(
+          scenario: LineupScenario(channels: [original]),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _studio(controller, ChannelStudioMode.editCustom, channel: original),
+        );
+        await tester.pumpAndSettle();
+
+        if (removeFirst) {
+          final remove = find.byTooltip('Remove from channel').first;
+          await tester.ensureVisible(remove);
+          await tester.tap(remove);
+        } else {
+          await tester.enterText(
+            find.byKey(const Key('studio-name')),
+            'Renamed',
+          );
+        }
+        await _settleAirCheck(tester);
+
+        expect(find.textContaining('explicitly off air'), findsOneWidget);
+        expect(
+          find.textContaining('Mini-marathons needs episodes grouped'),
+          findsNothing,
+        );
+        expect(
+          tester
+              .widget<ChannelAirCheck>(find.byType(ChannelAirCheck))
+              .verification
+              .result
+              .validity,
+          ChannelAirCheckValidity.retainedOffAir,
+        );
+        await tester.tap(find.text('Save changes'));
+        await tester.pumpAndSettle();
+        final saved = controller.saved!;
+        expect(saved.name, removeFirst ? original.name : 'Renamed');
+        expect(saved.playbackMode, PlaybackMode.block);
+        expect((saved.source as ManualSource).items.map((item) => item.id), [
+          if (!removeFirst) 'program-1',
+          'program-2',
+        ]);
+      },
+    );
+  }
+
+  const excludedSpecials =
+      'All available episodes are specials. Turn on Include specials to put them on air.';
+
+  testWidgets(
+    'excluded specials cannot bypass Save by joining a missing entry',
+    (tester) async {
+      final original = _channel(
+        id: 'missing',
+        number: 12,
+        name: 'Retained show',
+        source: ManualSource([_itemForHealth(1)]),
+        mode: PlaybackMode.block,
+        blockSize: 2,
+      );
+      final controller = _RecordingSaveController(
+        scenario: LineupScenario(
+          channels: [original],
+          availableMedia: [
+            _media(
+              'special',
+              type: 'episode',
+              showTitle: 'Show',
+              seasonNumber: 0,
+            ),
+          ],
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(controller, ChannelStudioMode.editCustom, channel: original),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('studio-name')), 'Renamed');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+      expect(controller.saved?.name, 'Renamed');
+
+      final browse = find.byKey(const Key('studio-manual-browse-stage'));
+      await tester.ensureVisible(browse);
+      await tester.tap(browse);
+      await tester.pumpAndSettle();
+      tester
+          .widget<ListTile>(find.byKey(const Key('studio-result-special')))
+          .onTap!();
+      await tester.pumpAndSettle();
+      expect(find.text(excludedSpecials), findsOneWidget);
+      expect(
+        find.textContaining('1 unavailable hand-picked item'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('No retained hand-picked'), findsNothing);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Save changes'),
+            )
+            .onPressed,
+        isNull,
+      );
+    },
+  );
+
+  for (final mixed in [false, true]) {
+    testWidgets(
+      'excluded hand-picked specials block both rename and copy (mixed: $mixed)',
+      (tester) async {
+        final special = _media(
+          'special',
+          type: 'episode',
+          showTitle: 'Show',
+          seasonNumber: 0,
+        );
+        final available = ManualSource([channelItemFor(special)]);
+        final original = _channel(
+          id: 'specials',
+          number: 12,
+          name: 'Specials',
+          source: mixed
+              ? MixedSource(
+                  sources: [
+                    ManualSource([_itemForHealth(1)]),
+                    available,
+                  ],
+                )
+              : available,
+          mode: PlaybackMode.block,
+          blockSize: 2,
+        );
+        final controller = _RecordingSaveController(
+          scenario: LineupScenario(
+            channels: [original],
+            availableMedia: [special],
+          ),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _studio(controller, ChannelStudioMode.editCustom, channel: original),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(const Key('studio-name')), 'Renamed');
+        await tester.pumpAndSettle();
+        expect(find.text(excludedSpecials), findsOneWidget);
+        expect(find.textContaining('No retained hand-picked'), findsNothing);
+        expect(
+          find.textContaining('unavailable hand-picked'),
+          mixed ? findsOneWidget : findsNothing,
+        );
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Save changes'),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(controller.saved, isNull);
+        expect(controller.loaded, isNull);
+
+        await tester.pumpWidget(
+          _studio(
+            controller,
+            ChannelStudioMode.duplicateCustom,
+            channel: original,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(excludedSpecials), findsOneWidget);
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Save channel'),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(controller.loaded, isNull);
+      },
+    );
+  }
+
   testWidgets(
     'Air Check explains scheduler-only empty specials and recovers when enabled',
     (tester) async {
@@ -2973,16 +3189,25 @@ void main() {
       addTearDown(controller.dispose);
 
       await tester.pumpWidget(
+        _studio(
+          controller,
+          ChannelStudioMode.inspectGenerated,
+          channel: original,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Duplicate as custom to change Include specials'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('no playable programs'), findsNothing);
+
+      await tester.pumpWidget(
         _studio(controller, ChannelStudioMode.editCustom, channel: original),
       );
       await tester.pumpAndSettle();
 
-      expect(
-        find.text(
-          'This source has no playable programs. Choose available programming.',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text(excludedSpecials), findsOneWidget);
       expect(find.text('Retry Air Check'), findsNothing);
       expect(find.textContaining('2 playable'), findsNothing);
 
@@ -2992,13 +3217,16 @@ void main() {
       await tester.tap(find.byKey(const Key('studio-include-specials')));
       await tester.pumpAndSettle();
 
-      expect(
-        find.text(
-          'This source has no playable programs. Choose available programming.',
-        ),
-        findsNothing,
-      );
+      expect(find.text(excludedSpecials), findsNothing);
       expect(find.textContaining('2 playable'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Save changes'),
+            )
+            .onPressed,
+        isNotNull,
+      );
     },
   );
 

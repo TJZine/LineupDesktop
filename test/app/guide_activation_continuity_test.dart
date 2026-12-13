@@ -57,12 +57,7 @@ void main() {
     final program = coordinator.currentProgram;
     final request = controller.requests.single;
     final generation = native.generation;
-    for (final state in [
-      PlayerState.playing,
-      PlayerState.buffering,
-      PlayerState.seeking,
-      PlayerState.paused,
-    ]) {
+    for (final state in [PlayerState.playing, PlayerState.paused]) {
       if (state == PlayerState.paused) await coordinator.pause();
       native.emit(PlayerStatus(state: state, message: state.name));
       await tester.pump();

@@ -1566,51 +1566,6 @@ void main() {
     );
   }
 
-  test(
-    'pending first logout closes scenario eligibility before its microtask',
-    () async {
-      final credentials = _BlockingClearCredentials();
-      final controller = LineupController(
-        store: _MemoryStore(),
-        credentials: credentials,
-        plex: _FakePlex(),
-      );
-      addTearDown(controller.dispose);
-      final loggingOut = controller.logout();
-      expect(
-        () => controller.installScenario(const LineupScenario()),
-        throwsStateError,
-      );
-      await credentials.clearStarted.future;
-      credentials.finishClear.complete();
-      expect(await loggingOut, isTrue);
-    },
-  );
-
-  test(
-    'first schedule work closes scenario eligibility before worker startup',
-    () async {
-      final controller = LineupController(
-        store: _MemoryStore(),
-        credentials: _MemoryCredentials(),
-        plex: _FakePlex(),
-      );
-      addTearDown(controller.dispose);
-      final scheduling = controller.loadScheduleFor(
-        _manualChannel('schedule', 'Schedule'),
-      );
-      final completed = expectLater(
-        scheduling,
-        _throwsScheduleFailure(ScheduleFailureReason.noContent),
-      );
-      expect(
-        () => controller.installScenario(const LineupScenario()),
-        throwsStateError,
-      );
-      await completed;
-    },
-  );
-
   for (final identity in ['connection', 'server', 'profile']) {
     test(
       '$identity actor rejects active scan and retires a cancelled late result',
@@ -1932,102 +1887,27 @@ void main() {
       identical(controller.availablePlaylists, committedPlaylists),
       isTrue,
     );
-    expect(
-      () => controller.installScenario(const LineupScenario()),
-      throwsStateError,
-    );
-  });
-
-  test(
-    'scenario installation cannot bypass a pending first operation',
-    () async {
-      final store = _ControlledSaveStore()..blockNext();
-      final controller = LineupController(
-        store: store,
-        credentials: _MemoryCredentials(),
-        plex: _FakePlex(),
-      );
-      addTearDown(controller.dispose);
-      final saving = controller.updateSettings(
-        (settings) => settings.copyWith(nowWatchingBanner: false),
-      );
-      expect(
-        () => controller.installScenario(const LineupScenario()),
-        throwsStateError,
-      );
-      await store.blockedSaveStarted.future;
-      store.releaseBlockedSave();
-      await saving;
-      expect(
-        () => controller.installScenario(const LineupScenario()),
-        throwsStateError,
-      );
-    },
-  );
-
-  test('an actor publication permanently closes scenario eligibility', () {
-    for (final publish in <void Function(LineupController)>[
-      (controller) =>
-          controller.fixtureActor.publishInventory(media: [_playableMovie]),
-      (controller) => controller.fixtureActor.discoverLibraries(const [
-        PlexLibrary(id: 'movies', title: 'Movies', type: PlexLibraryType.movie),
-      ]),
-      (controller) =>
-          controller.fixtureActor.discoverServers([_server('server')]),
-      (controller) => controller.fixtureActor.publishSettings(
-        const LineupSettings(reduceMotion: true),
-      ),
-      (controller) =>
-          controller.fixtureActor.replaceChannels([_channel('actor')]),
-      (controller) => controller.fixtureActor.present(
-        const LineupPresentation(stage: SetupStage.ready),
-      ),
-    ]) {
-      final controller = LineupController(
-        store: _MemoryStore(),
-        credentials: _MemoryCredentials(),
-        plex: _FakePlex(),
-      );
-      addTearDown(controller.dispose);
-      publish(controller);
-      final generation = controller.contentGeneration;
-      expect(
-        () => controller.installScenario(const LineupScenario()),
-        throwsStateError,
-      );
-      expect(controller.contentGeneration, generation);
-    }
   });
 
   test('a seed rejects invalid selection and picker relationships', () {
-    final controller = LineupController(
+    LineupController create(LineupScenario scenario) => LineupController(
       store: _MemoryStore(),
       credentials: _MemoryCredentials(),
       plex: _FakePlex(),
+      scenario: scenario,
     );
+    for (final scenario in const [
+      LineupScenario(currentChannelId: 'missing'),
+      LineupScenario(selectedLibraryIds: {'missing'}),
+      LineupScenario(
+        stage: SetupStage.ready,
+        profileSelectionOrigin: SetupStage.ready,
+      ),
+    ]) {
+      expect(() => create(scenario), throwsArgumentError);
+    }
+    final controller = create(const LineupScenario(stage: SetupStage.ready));
     addTearDown(controller.dispose);
-    expect(
-      () => controller.installScenario(
-        const LineupScenario(currentChannelId: 'missing'),
-      ),
-      throwsArgumentError,
-    );
-    expect(
-      () => controller.installScenario(
-        const LineupScenario(selectedLibraryIds: {'missing'}),
-      ),
-      throwsArgumentError,
-    );
-    expect(
-      () => controller.installScenario(
-        const LineupScenario(
-          stage: SetupStage.ready,
-          profileSelectionOrigin: SetupStage.ready,
-        ),
-      ),
-      throwsArgumentError,
-    );
-    controller.installScenario(const LineupScenario(stage: SetupStage.ready));
     controller.showProfiles();
     expect(controller.profileSelectionOriginStage, SetupStage.ready);
   });
@@ -3672,6 +3552,11 @@ void main() {
     expect(calls, {'first': 1, 'second': 2});
     expect(controller.selectedLibraryIds, {'first'});
     expect(await controller.commitLibraryScan({'first', 'second'}), isTrue);
+    expect(
+      plex.playbackItems,
+      isEmpty,
+      reason: 'No legacy schedules need playback descriptors during commit.',
+    );
     expect(controller.availableMedia.map((item) => item.id), [
       'first',
       'second',
@@ -8541,6 +8426,61 @@ void main() {
     );
   }
 
+  test(
+    'relink after failed discovery scopes a new server to the new account',
+    () async {
+      const owner = PlexHomeUser(id: 'owner', name: 'Owner', protected: false);
+      final store = _MemoryStore(
+        const PersistedState(
+          profileId: 'owner',
+          selectedServerByProfile: {'owner': 'original'},
+        ),
+      );
+      final plex = _FakePlex()
+        ..homeUsersResult = const [owner]
+        ..discoverServersHandler = (_) async => throw const PlexException(
+          'network-unavailable',
+          'Discovery failed.',
+        );
+      final controller = LineupController(
+        store: store,
+        credentials: _MemoryCredentials(accountToken: 'original-token'),
+        plex: plex,
+        pinPollInterval: const Duration(milliseconds: 1),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.initialize();
+      expect(controller.stage, SetupStage.welcome);
+      expect(controller.profile, owner);
+
+      plex
+        ..accountResult = const PlexAccount(id: 'new', name: 'New', email: '')
+        ..homeUsersResult = const []
+        ..discoverServersHandler = null
+        ..serversResult = [_server('replacement')]
+        ..pinResult = PlexPin(
+          id: 12,
+          code: 'SAFE',
+          expiresAt: DateTime.now().add(const Duration(minutes: 1)),
+        )
+        ..pollHandler = (_) async => 'new-token';
+      await controller.startLinking();
+      await _waitForTestState(
+        () => controller.activePin == null && !controller.busy,
+        description: 'new account discovery after relinking',
+      );
+
+      expect(controller.profile, isNull);
+      expect(controller.server?.id, 'replacement');
+      expect(store.state.profileId, isNull);
+      expect(store.state.selectedServerByProfile, {
+        'owner': 'original',
+        'new': 'replacement',
+      });
+    },
+  );
+
   test('post-auth discovery failure keeps authenticated state and offers server retry', () async {
     final server = _server('server');
     var discoveries = 0;
@@ -9121,15 +9061,17 @@ void main() {
     () async {
       final mediaInputs = <List<PlexMediaItem>>[];
       final playlistInputs = <List<PlexPlaylist>>[];
+      late ScheduleWorker worker;
       final plex = _FakePlex();
       final controller = LineupController(
         store: _MemoryStore(),
-        credentials: _MemoryCredentials(),
+        credentials: _MemoryCredentials(accountToken: 'account-token'),
         plex: plex,
         scheduleWorkerFactory: (media, playlists) {
           mediaInputs.add(media);
           playlistInputs.add(playlists);
-          return ScheduleWorker(media, playlists);
+          worker = ScheduleWorker(media, playlists);
+          return worker;
         },
         scenario: LineupScenario(
           connection: _server('server').connections.single,
@@ -9138,6 +9080,7 @@ void main() {
       );
       addTearDown(controller.dispose);
       final channel = _channel('stable');
+      await controller.initialize();
 
       final exposed = controller.playableInventory;
       final exposedAgain = controller.playableInventory;
@@ -9205,6 +9148,11 @@ void main() {
         _throwsScheduleFailure(ScheduleFailureReason.noContent),
       );
       expect(mediaInputs, hasLength(5));
+
+      const child = PlexHomeUser(id: 'child', name: 'Child', protected: false);
+      expect(await controller.selectProfile(child), isTrue);
+      await expectLater(worker.build(channel), throwsStateError);
+      expect(controller.playableInventory.byId, isEmpty);
     },
   );
 
@@ -9938,64 +9886,66 @@ void main() {
     expect(controller.stage, SetupStage.welcome);
   });
 
-  test(
-    'failed PIN cancellation stays retryable without hiding a late token',
-    () async {
-      final credentials = _BlockingFailOnceClearCredentials();
-      final plex = _FakePlex()
-        ..pinResult = PlexPin(
-          id: 8,
-          code: 'WXYZ',
-          expiresAt: DateTime.now().add(const Duration(minutes: 1)),
-        )
-        ..pollHandler = (_) async {
-          return 'late-token';
-        }
-        ..cancelPinFailure = const PlexException(
-          'cancel-failed',
-          'opaque-secret-sentinel',
-        );
-      final controller = LineupController(
-        store: _MemoryStore(),
-        credentials: credentials,
-        plex: plex,
-        pinPollInterval: const Duration(milliseconds: 1),
+  test('PIN writes block renewal but allow cancellation and retry', () async {
+    final credentials = _BlockingFailOnceClearCredentials();
+    final plex = _FakePlex()
+      ..pinResult = PlexPin(
+        id: 8,
+        code: 'WXYZ',
+        expiresAt: DateTime.now().add(const Duration(minutes: 1)),
+      )
+      ..pollHandler = (_) async {
+        return 'late-token';
+      }
+      ..cancelPinFailure = const PlexException(
+        'cancel-failed',
+        'opaque-secret-sentinel',
       );
-      controller.diagnostics.enabled = true;
-      addTearDown(controller.dispose);
+    final controller = LineupController(
+      store: _MemoryStore(),
+      credentials: credentials,
+      plex: plex,
+      pinPollInterval: const Duration(milliseconds: 1),
+    );
+    controller.diagnostics.enabled = true;
+    addTearDown(controller.dispose);
 
-      await controller.startLinking();
-      await credentials.writeStarted.future;
-      final cancelled = controller.cancelLinking();
-      credentials.finishWrite.complete();
+    await controller.startLinking();
+    await credentials.writeStarted.future;
+    expect(controller.busy, isFalse);
+    expect(controller.canRenewPin, isFalse);
+    await controller.startLinking();
+    expect(plex.createPinCalls, 1);
+    final cancelled = controller.cancelLinking();
+    credentials.finishWrite.complete();
 
-      expect(await cancelled, isFalse);
-      expect(controller.stage, SetupStage.linking);
-      expect(controller.error, contains('securely cancel'));
-      expect(controller.error, isNot(contains('late-token')));
-      expect(credentials.accountToken, 'late-token');
-      expect(plex.cancelPinCalls, 1);
-      expect(controller.diagnostics.entries.map((entry) => entry.message), [
-        'Credential cleanup failed',
-        'PIN cancellation failed',
-      ]);
-      expect(controller.diagnostics.entries.map((entry) => entry.context), [
-        {'code': 'credential-cleanup-failed'},
-        {'code': 'unexpected'},
-      ]);
-      expect(
-        controller.diagnostics.entries
-            .map((entry) => '${entry.message}${entry.context}')
-            .join(),
-        isNot(contains('opaque-secret-sentinel')),
-      );
+    expect(await cancelled, isFalse);
+    expect(controller.canRenewPin, isTrue);
+    expect(controller.stage, SetupStage.linking);
+    expect(controller.error, contains('securely cancel'));
+    expect(controller.error, isNot(contains('late-token')));
+    expect(credentials.accountToken, 'late-token');
+    expect(plex.cancelPinCalls, 1);
+    expect(controller.diagnostics.entries.map((entry) => entry.message), [
+      'Credential cleanup failed',
+      'PIN cancellation failed',
+    ]);
+    expect(controller.diagnostics.entries.map((entry) => entry.context), [
+      {'code': 'credential-cleanup-failed'},
+      {'code': 'unexpected'},
+    ]);
+    expect(
+      controller.diagnostics.entries
+          .map((entry) => '${entry.message}${entry.context}')
+          .join(),
+      isNot(contains('opaque-secret-sentinel')),
+    );
 
-      expect(await controller.cancelLinking(), isTrue);
-      expect(controller.stage, SetupStage.welcome);
-      expect(credentials.accountToken, isNull);
-      expect(plex.cancelPinCalls, 2);
-    },
-  );
+    expect(await controller.cancelLinking(), isTrue);
+    expect(controller.stage, SetupStage.welcome);
+    expect(credentials.accountToken, isNull);
+    expect(plex.cancelPinCalls, 2);
+  });
 
   test(
     'credential cleanup failure keeps the session and gives safe recovery',

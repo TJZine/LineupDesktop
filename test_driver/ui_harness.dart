@@ -25,17 +25,18 @@ class HarnessController extends LineupController {
         plex: PlexClient(
           clientIdentifier: 'lineup-desktop-harness-abcdefghijklmnopqr',
         ),
-      ) {
+        scenario: (scenario ?? const LineupScenario()).withDefaults(
+          _defaults(),
+        ),
+      );
+
+  static LineupScenario _defaults() {
     final initialChannels = List.generate(1000, _channel, growable: false);
 
-    installScenario(
-      (scenario ?? const LineupScenario()).withDefaults(
-        LineupScenario(
-          channels: initialChannels,
-          currentChannelId: initialChannels[40].id,
-          stage: SetupStage.ready,
-        ),
-      ),
+    return LineupScenario(
+      channels: initialChannels,
+      currentChannelId: initialChannels[40].id,
+      stage: SetupStage.ready,
     );
   }
 

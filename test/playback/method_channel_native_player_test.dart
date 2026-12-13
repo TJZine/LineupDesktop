@@ -2912,6 +2912,43 @@ void main() {
     expect(player.tracks, isEmpty);
   });
 
+  for (final stopping in [false, true]) {
+    test('stop cancels a waiting load (already stopping: $stopping)', () async {
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        if (call.method == 'load') {
+          throw PlatformException(code: 'unexpected_load');
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final player = MethodChannelNativePlayer();
+      addTearDown(player.dispose);
+      await player.initialize();
+
+      final previous = stopping ? player.stop() : null;
+      final rejected = expectLater(
+        player.load(Uri.parse('file:///cancelled.mp4')),
+        throwsA(isA<PlayerUnavailable>()),
+      );
+      final stop = player.stop();
+      await Future<void>.delayed(Duration.zero);
+      final nativeStop = calls.singleWhere((call) => call.method == 'stop');
+      await _sendNativeEvent(messenger, {
+        'type': 'stopResult',
+        'stopId': nativeStop.arguments['stopId'],
+        'success': true,
+      });
+      await previous;
+      await stop;
+      await Future<void>.delayed(Duration.zero);
+      expect(calls.any((call) => call.method == 'load'), isFalse);
+      await rejected;
+      expect(player.status.state, PlayerState.stopped);
+    });
+  }
+
   test('replacement load waits for native stop completion', () async {
     final calls = <MethodCall>[];
     final stopReply = Completer<void>();

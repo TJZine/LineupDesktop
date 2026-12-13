@@ -30,24 +30,23 @@ function Assert-WindowsReleaseAuthorities {
     . $fixtureOwner
     $root = Get-LineupRepository
     $pubspec = Join-Path $root 'pubspec.yaml'
-    foreach ($line in @('version: 1.2.3+45', 'version: 1.2.3+45 # release')) {
-      $line | Set-Content -LiteralPath $pubspec
-      $input = Get-LineupPackageInput
-      $expected = [IO.Path]::GetFullPath((Join-Path $root 'build/package/LineupDesktop-1.2.3-45-windows-x64'))
-      if ($input.Version -cne '1.2.3+45' -or $input.Destination -cne $expected -or
-        $input.BuildDirectory -cne (Join-Path $root 'build/windows/x64/runner/Release')) {
-        throw 'Consumed package version, build path or archive destination changed.'
-      }
-      New-Item -ItemType Directory -Path $input.BuildDirectory, $expected -Force | Out-Null
-      Assert-AuthorityRejected { & $packageScript } "Package destination already exists: $expected"
-      $custom = Get-LineupPackageInput -BuildDirectory 'build/custom' -Destination 'build/package/custom'
-      if ($custom.Destination -cne (Join-Path $root 'build/package/custom') -or
-        $custom.BuildDirectory -cne (Join-Path $root 'build/custom')) {
-        throw 'Explicit package paths changed.'
-      }
-      Assert-AuthorityRejected { Get-LineupPackageInput -Destination 'build/package/../escape' } 'Package destination must be below'
+    'version: 1.2.3+45' | Set-Content -LiteralPath $pubspec
+    $input = Get-LineupPackageInput
+    $expected = [IO.Path]::GetFullPath((Join-Path $root 'build/package/LineupDesktop-1.2.3-45-windows-x64'))
+    if ($input.Version -cne '1.2.3+45' -or $input.Destination -cne $expected -or
+      $input.BuildDirectory -cne (Join-Path $root 'build/windows/x64/runner/Release')) {
+      throw 'Consumed package version, build path or archive destination changed.'
     }
-    foreach ($line in @('name: missing', 'version: 1.2.3', 'version: 1.2.3+beta', "version: 1.2.3+45`nversion: 2.0.0+46")) {
+    New-Item -ItemType Directory -Path $input.BuildDirectory, $expected -Force | Out-Null
+    Assert-AuthorityRejected { & $packageScript } "Package destination already exists: $expected"
+    $custom = Get-LineupPackageInput -BuildDirectory 'build/custom' -Destination 'build/package/custom'
+    if ($custom.Destination -cne (Join-Path $root 'build/package/custom') -or
+      $custom.BuildDirectory -cne (Join-Path $root 'build/custom')) {
+      throw 'Explicit package paths changed.'
+    }
+    Assert-AuthorityRejected { Get-LineupPackageInput -Destination 'build/package/../escape' } 'Package destination must be below'
+    foreach ($line in @('name: missing', 'version: 1.2.3', 'version: 1.2.3+beta',
+        'version: 1.2.3+01', 'version: 1.2.3+45 # release', "version: 1.2.3+45`nversion: 2.0.0+46")) {
       $line | Set-Content -LiteralPath $pubspec
       Assert-AuthorityRejected { Get-LineupPackageInput } 'pubspec.yaml'
       Assert-AuthorityRejected { & $packageScript } 'pubspec.yaml'

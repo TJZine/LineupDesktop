@@ -2750,45 +2750,40 @@ class _TestLineup extends LineupController {
          plex: PlexClient(
            clientIdentifier: 'lineup-desktop-test-abcdefghijklmnopqrst',
          ),
-       ) {
-    final initialChannels = value;
-
-    installScenario(
-      (scenario ?? const LineupScenario()).withDefaults(
-        LineupScenario(
-          connection: PlexConnection(
-            uri: Uri.parse('https://synthetic.invalid'),
-            local: true,
-            relay: false,
-          ),
-          availableMedia: [
-            for (var index = 0; index < 3; index++)
-              PlexMediaItem(
-                id: 'library-$index-item',
-                title: 'Library $index item',
-                type: 'movie',
-                duration: const Duration(minutes: 30),
-                libraryId: 'library-$index',
-                parts: [PlexMediaPart(path: '/library-$index-item')],
-              ),
-            for (final channel in value)
-              if (channel.source case ManualSource(:final items))
-                for (final item in items)
-                  PlexMediaItem(
-                    id: item.id,
-                    title: item.title,
-                    type: 'movie',
-                    duration: item.duration,
-                    parts: [PlexMediaPart(path: '/${item.id}')],
-                  ),
-          ],
-          channels: initialChannels,
-          stage: SetupStage.ready,
-          settings: const LineupSettings(guideHours: 4),
-        ),
-      ),
-    );
-  }
+         scenario: (scenario ?? const LineupScenario()).withDefaults(
+           LineupScenario(
+             connection: PlexConnection(
+               uri: Uri.parse('https://synthetic.invalid'),
+               local: true,
+               relay: false,
+             ),
+             availableMedia: [
+               for (var index = 0; index < 3; index++)
+                 PlexMediaItem(
+                   id: 'library-$index-item',
+                   title: 'Library $index item',
+                   type: 'movie',
+                   duration: const Duration(minutes: 30),
+                   libraryId: 'library-$index',
+                   parts: [PlexMediaPart(path: '/library-$index-item')],
+                 ),
+               for (final channel in value)
+                 if (channel.source case ManualSource(:final items))
+                   for (final item in items)
+                     PlexMediaItem(
+                       id: item.id,
+                       title: item.title,
+                       type: 'movie',
+                       duration: item.duration,
+                       parts: [PlexMediaPart(path: '/${item.id}')],
+                     ),
+             ],
+             channels: value,
+             stage: SetupStage.ready,
+             settings: const LineupSettings(guideHours: 4),
+           ),
+         ),
+       );
 
   int _testContentGeneration = 0;
 

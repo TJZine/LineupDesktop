@@ -1,10 +1,9 @@
 # Lineup Desktop Documentation
 
-Start with the current owner for the question. The October 20 reconciliation in
-[Open obligations](open-obligations.md) is the single unfinished-work register;
-the [Opus 5.5 handoff](handoffs/opus-5-5-core-readiness-handoff.md) supplies current
-core/macOS context and TV feasibility boundaries. Dated audits and archived
-campaign results retain their original source, build and platform limits.
+See the [changelog](../CHANGELOG.md) for shipped features and limitations,
+[release acceptance](release-acceptance.md) for platform checks, and
+[open obligations](open-obligations.md) for investigations and historical evidence.
+Dated audits and handoffs describe their original candidates.
 
 ## Choose a starting point
 
@@ -88,9 +87,9 @@ and physical acceptance are different states.
   native restoration work (F) merged for Windows testing, with validation still
   pending. The full plan is not complete. Its native contract and review
   conditions remain live. The closure table records actual integration SHAs.
-- [Plex transcoding plan](plex-transcoding-implementation-plan.md): production
-  packages, P0b evidence and Settings/product gates remain pending. Headless
-  feasibility does not establish integrated playback.
+- [Plex transcoding plan](plex-transcoding-implementation-plan.md) records the
+  original design. The [native protocol](native-player-protocol.md#plex-session-loads-and-media-capabilities)
+  describes implemented session support. The released app uses Direct Play.
 - [Guide freshness/collection investigation](guide-freshness-collection-investigation.md):
   source-order shuffle resolved deterministically; live-session refresh and
   actual membership-change policy remain deferred.

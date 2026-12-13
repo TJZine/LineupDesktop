@@ -326,7 +326,8 @@ below the transparent `FlutterView`. The Objective-C++ adapter owns a
   exposing it through public models, persisted state, URLs, or diagnostics.
   Cast portraits use the selected PMS photo transcoder with physical dimensions
   and the PMS credential in a header. Accepted durable portrait sources are
-  bounded HTTP/HTTPS URLs without user info or fragments, or queryless PMS paths
+  bounded HTTP/HTTPS URLs without user info, fragments or a decoded
+  `X-Plex-Token` query key, or queryless PMS paths
   without authority or traversal. The app never fetches those external sources
   directly; other artwork retains its existing PMS-path restrictions. Portrait
   failures use the existing fallback and bounded source/failure diagnostics
@@ -342,17 +343,12 @@ below the transparent `FlutterView`. The Objective-C++ adapter owns a
   HLS/DASH, MOV references, and ordered chapters requiring external segments,
   are unsupported. These options do not implement an origin-scoped transport;
   see the [bounded reference audit](libmpv-authenticated-reference-investigation.md).
-  **Planned, not implemented:** Plex transcode and Direct Stream HLS/DASH
-  sessions will use a Dart-selected per-load reference policy. Direct Play
-  keeps references off; only Plex transcoder session playlists on the same
-  validated server receive per-file `access-references=yes`, restored by mpv
-  on unload. `autoload-files=no` remains global. Extend the gated
-  `authenticated_reference` test with authenticated session playback and
-  restoration after completion, stop and replacement when this is built,
-  retaining containment for Direct Play originals. The
-  [per-load feasibility check](libmpv-authenticated-reference-investigation.md#2026-10-03-per-load-reference-policy-feasibility)
-  establishes headless HLS feasibility, not implemented transcoding or
-  physical Windows acceptance.
+  The released playback path uses Direct Play. For explicit desktop
+  [Plex session loads](native-player-protocol.md#plex-session-loads-and-media-capabilities),
+  the native core validates a bounded playlist and serves it via a revocable
+  per-load reader. Only that session receives `access-references=yes`.
+  The authenticated-reference tests exercise containment with synthetic media.
+  Physical playback requires separate acceptance.
   Preserve native header-buffer clearing after command execution and queue
   cleanup. See [Dart load validation](../lib/playback/method_channel_native_player.dart),
   [native load options](../native/player_core/player_core.cpp), and the
@@ -393,12 +389,12 @@ below the transparent `FlutterView`. The Objective-C++ adapter owns a
   is retained as `state.json` inside its operation-owned directory. Missing state
   starts empty; transient read or quarantine failures stop startup instead of
   silently replacing data.
-- Diagnostic producers supply fixed area/message text and normalized structured
-  facts, excluding raw exceptions, native messages, credentials, and media
-  descriptors. `Diagnostics.add` filters context keys, string syntax/length,
-  and numeric bounds; it does not determine whether an otherwise valid string
-  is secret. Its message redaction is defense in depth, not permission to log
-  arbitrary text. Diagnostics remain opt-in, clear when disabled, and retain
+- Diagnostic producers select an event with a fixed area and message. They
+  exclude raw exceptions, native messages, credentials and media descriptors.
+  `Diagnostics.add` filters context keys, string syntax and numeric bounds.
+  Producers must still exclude secrets that would fit those bounds. Export
+  independently checks the event pair and permitted facts. Diagnostics are
+  opt-in, clear when disabled, and retain
   at most 250 entries. See [storage filtering](../lib/diagnostics/diagnostics.dart),
   [logger tests](../test/diagnostics/diagnostics_test.dart), and producer tests in
   [the controller suite](../test/app/lineup_controller_test.dart).

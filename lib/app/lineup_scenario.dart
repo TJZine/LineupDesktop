@@ -113,7 +113,6 @@ class LineupFixtureActor {
     List<PlexPlaylist>? playlists,
     Set<String>? selectedLibraryIds,
   }) {
-    _controller._scenarioOpen = false;
     final controller = _controller;
     if (media != null) controller._publishAvailableMedia = media;
     if (playlists != null) controller._publishAvailablePlaylists = playlists;
@@ -127,7 +126,6 @@ class LineupFixtureActor {
   }
 
   void replaceChannels(List<Channel> channels) {
-    _controller._scenarioOpen = false;
     final controller = _controller;
     final currentId =
         channels.any((channel) => channel.id == controller.currentChannelId)
@@ -158,13 +156,11 @@ class LineupFixtureActor {
     required LibraryScanStatus status,
     Map<String, LibraryScanFact>? facts,
   }) {
-    _controller._scenarioOpen = false;
     final controller = _controller;
     if (controller._scan.readiness != null ||
         controller._scan._cancelled != null) {
       throw StateError('Synthetic scan output cannot replace a real scan');
     }
-    controller._scenarioOpen = false;
     if (facts != null) {
       controller._scan.installScenario(
         facts,
@@ -183,7 +179,6 @@ class LineupFixtureActor {
     List<PlexLibrary> libraries, {
     Set<String>? selectedLibraryIds,
   }) {
-    _controller._scenarioOpen = false;
     final controller = _controller;
     controller._publishLibraries = libraries;
     controller._publishLineup(
@@ -199,23 +194,19 @@ class LineupFixtureActor {
   }
 
   void discoverServers(List<PlexServer> servers) {
-    _controller._scenarioOpen = false;
     _controller._publishServers = servers;
     _controller.notifyListeners();
   }
 
   void cancelProfilePicker() {
-    _controller._scenarioOpen = false;
     _controller._cancelProfileSelection();
   }
 
   void publishSettings(LineupSettings settings) {
-    _controller._scenarioOpen = false;
     _controller._publishSettingsCommit(settings);
   }
 
   void selectChannel(String? id) {
-    _controller._scenarioOpen = false;
     if (id != null &&
         !_controller.channels.any((channel) => channel.id == id)) {
       throw ArgumentError('Current channel must belong to the lineup');
@@ -250,7 +241,6 @@ class LineupFixtureActor {
   }
 
   void present(LineupPresentation presentation) {
-    _controller._scenarioOpen = false;
     final controller = _controller;
     if (presentation.stage != null) controller._stage = presentation.stage!;
     if (presentation.busy != null) controller._busy = presentation.busy!;

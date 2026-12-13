@@ -652,6 +652,8 @@ void main() {
   test('unsafe persisted cast portraits cannot be revived', () {
     for (final unsafe in [
       'https://user@plex.invalid/library/metadata/2/thumb',
+      'https://images.example/actor?size=large&%58-pLeX-ToKeN=secret',
+      'https://images.example/actor?size=%FF',
       '/library/metadata/3/thumb?X-Plex-Token=secret',
       '/library/metadata/4/thumb#private',
       '/photo/:/transcode?url=private',
@@ -746,66 +748,75 @@ void main() {
     ]);
   });
 
-  test(
-    'load atomically removes preexisting unsafe artwork from state',
-    () async {
-      final directory = await Directory.systemTemp.createTemp(
-        'lineup-store-test',
-      );
-      addTearDown(() => directory.delete(recursive: true));
-      const unsafe = '/library/metadata/1/thumb?X-Plex-Token=secret';
-      final stateFile = File('${directory.path}/state.json');
-      await stateFile.writeAsString(
-        _encodedState(
-          _canonicalJson()
-            ..['channelsByProfileServer'] = {
-              'profile': {
-                'server': [
-                  _channelJson()
-                    ..['source'] = {
-                      'type': 'manual',
-                      'items': [
-                        {
-                          'id': 'item',
-                          'title': 'Item',
-                          'durationMs': 60000,
-                          'showThumb': unsafe,
-                          'poster': unsafe,
-                          'backdrop': unsafe,
-                          'clearLogo': unsafe,
-                          'cast': [
-                            {'name': 'Actor', 'portrait': unsafe},
-                          ],
-                        },
-                      ],
-                    },
-                ],
-              },
+  for (final legacy in [false, true]) {
+    test(
+      'load atomically removes unsafe artwork from ${legacy ? 'a transition' : 'a source'}',
+      () async {
+        final directory = await Directory.systemTemp.createTemp(
+          'lineup-store-test',
+        );
+        addTearDown(() => directory.delete(recursive: true));
+        const unsafe = '/library/metadata/1/thumb?X-Plex-Token=secret';
+        final items = [
+          {
+            'id': 'item',
+            'title': 'Item',
+            'durationMs': 60000,
+            if (!legacy) ...{
+              'showThumb': unsafe,
+              'poster': unsafe,
+              'backdrop': unsafe,
+              'clearLogo': unsafe,
             },
-        ),
-      );
-      final store = FileAppStore(directory);
+            'cast': const [
+              {
+                'name': 'Actor',
+                'portrait': 'https://images.example/actor?X-Plex-Token=secret',
+              },
+            ],
+          },
+        ];
+        final channel = _channelJson();
+        if (legacy) {
+          channel['scheduleVersion'] = currentScheduleVersion;
+          channel['scheduleTransition'] = {
+            'boundary': '2026-08-23T00:01:00.000Z',
+            'legacyCycleItems': items,
+          };
+        } else {
+          channel['source'] = {'type': 'manual', 'items': items};
+        }
+        final stateFile = File('${directory.path}/state.json');
+        await stateFile.writeAsString(
+          _encodedState(
+            _canonicalJson()
+              ..['channelsByProfileServer'] = {
+                'profile': {
+                  'server': [channel],
+                },
+              },
+          ),
+        );
 
-      final restored = await store.load();
-      expect(restored.recoveredCorruptState, isFalse);
-      final item =
-          (restored
-                      .state
-                      .channelsByProfileServer['profile']!['server']!
-                      .single
-                      .source
-                  as ManualSource)
-              .items
-              .single;
-      expect(item.showThumb, isNull);
-      expect(item.poster, isNull);
-      expect(item.backdrop, isNull);
-      expect(item.clearLogo, isNull);
-      expect(item.cast.single.portrait, isNull);
+        final restored = await FileAppStore(directory).load();
+        expect(restored.recoveredCorruptState, isFalse);
+        final loaded = restored
+            .state
+            .channelsByProfileServer['profile']!['server']!
+            .single;
+        final item = legacy
+            ? loaded.scheduleTransition!.legacyCycleItems.single
+            : (loaded.source as ManualSource).items.single;
+        expect(item.showThumb, isNull);
+        expect(item.poster, isNull);
+        expect(item.backdrop, isNull);
+        expect(item.clearLogo, isNull);
+        expect(item.cast.single.portrait, isNull);
 
-      expect(await stateFile.readAsString(), isNot(contains('X-Plex-Token')));
-    },
-  );
+        expect(await stateFile.readAsString(), isNot(contains('X-Plex-Token')));
+      },
+    );
+  }
 
   test('load does not rewrite a healthy canonical state file', () async {
     final directory = await Directory.systemTemp.createTemp(

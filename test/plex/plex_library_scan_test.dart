@@ -76,6 +76,11 @@ void main() {
         'duration': 60000,
         'Genre': tags(['Drama', 'Comedy', 'Adventure']),
         'Collection': tags(['Collection 0']),
+        'Director': tags(['Director']),
+        'Role': tags([
+          'Lead',
+          if (type == 'movie') ...['Second', 'Third', 'Fourth', 'Fifth'],
+        ]),
         if (type == 'episode')
           'grandparentRatingKey': 'show-${index % showCount}',
         'Media': [
@@ -143,6 +148,8 @@ void main() {
         ]);
         expect(movies.items, hasLength(movieCount));
         expect(shows.items, hasLength(episodeCount));
+        expect(movies.items.last.actors, hasLength(5));
+        expect(shows.items.last.directors, ['Director']);
         expect(shows.items.last.collections, hasLength(collectionCount));
         expect(shows.items.last.genres, [
           'Drama',
@@ -1029,6 +1036,13 @@ void main() {
                 if (type == 'episode') ...{
                   'parentRatingKey': 'season',
                   'grandparentRatingKey': 'show',
+                  'Director': [
+                    {'tag': 'Director'},
+                  ],
+                  'Role': [
+                    {'tag': 'Lead'},
+                    {'tag': 'Lead'},
+                  ],
                   'Genre': [
                     {'tag': 'Drama'},
                   ],
@@ -1037,7 +1051,7 @@ void main() {
               },
           ], total: 5);
       }
-    }, limits: const PlexScanLimits(retainedEntries: 26));
+    }, limits: const PlexScanLimits(retainedEntries: 29));
     final scanned = await client.runScan((budget) async {
       final result = await client.scanLibrary(
         _server,
@@ -1048,8 +1062,9 @@ void main() {
         onProgress: progress.add,
         onPhase: phases.add,
       );
-      // 20 page rows and raw tags, plus five new memberships and one genre.
-      expect(budget.usage.entries, 26);
+      // Charge both duplicate roles before deduplication. 23 rows and raw
+      // tags, plus five new memberships and one inherited genre.
+      expect(budget.usage.entries, 29);
       return result;
     });
     expect(phases, PlexLibraryScanPhase.values);
@@ -1061,6 +1076,11 @@ void main() {
       [],
     ]);
     expect(scanned.items[3].genres, ['Drama', 'Comedy']);
+    await client.runScan((budget) async {
+      budget.retainMedia([scanned.items[3]]);
+      // One row, two memberships, two genres, one director and one actor.
+      expect(budget.usage.entries, 7);
+    });
     expect(progress.single.completedItems, 5);
     expect(scanned.items[3].parentRatingKey, 'season');
     final timing = scanned.timing!;

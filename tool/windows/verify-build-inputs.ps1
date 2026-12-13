@@ -104,7 +104,7 @@ $renamedLaunch = (Get-LineupLaunchInput -MpvRoot ($MpvRoot) -EngineSource ($Engi
       $fixtureOwner = Join-Path $tools 'build-inputs.ps1'
       Copy-Item -LiteralPath $owner -Destination $fixtureOwner
       $pubspec = Join-Path $root 'pubspec.yaml'
-      "version: $($scenario.Version) # release" | Set-Content -LiteralPath $pubspec
+      "version: $($scenario.Version)" | Set-Content -LiteralPath $pubspec
       Invoke-FixtureGit $root @('init', '--quiet')
       Invoke-FixtureGit $root @('add', '.')
       Invoke-FixtureGit $root @('-c', 'user.name=Lineup fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', $scenario.Name)
@@ -118,7 +118,8 @@ $renamedLaunch = (Get-LineupLaunchInput -MpvRoot ($MpvRoot) -EngineSource ($Engi
       Assert-Rejected { Get-LineupReleaseInput -EngineSource $engine -PubspecPath $media } 'independently supplied pubspec'
       Assert-Rejected { Get-LineupReleaseInput -EngineSource $engine -SourceCommit ('0' * 40) } 'independently supplied commit'
       Assert-Rejected { Get-LineupReleaseInput -EngineSource ' ' } 'blank release engine'
-      foreach ($badVersion in @('name: missing-version', 'version: 1.2.3', 'version: 1.2.3+beta', "version: 1.2.3+45`nversion: 2.0.0+46")) {
+      foreach ($badVersion in @('name: missing-version', 'version: 1.2.3', 'version: 1.2.3+beta',
+          'version: dev+45', 'version: 1.2.3+0', 'version: 1.2.3+45 # release', "version: 1.2.3+45`nversion: 2.0.0+46")) {
         $badVersion | Set-Content -LiteralPath $pubspec
         Assert-Rejected { Get-LineupReleaseInput -EngineSource $engine } 'invalid release pubspec'
       }

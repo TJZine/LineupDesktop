@@ -890,6 +890,9 @@ FlutterEnginePatchSha256 = 'REPLACE'
                 ax.bundle(*arguments)
             receipt_path = app.parent / (app.name + ax.APP_RECEIPT_SUFFIX)
             receipt = json.loads(receipt_path.read_text())
+            receipt_path.write_text(json.dumps({**receipt, 'appVersion': '9.9.9+9'}), newline='\n')
+            with self.assertRaisesRegex(ax.VerificationError, 'version mismatch'):
+                ax.bundle(*arguments)
             receipt['recipe']['appCommit'] = '0' * 40
             receipt_path.write_text(json.dumps(receipt), newline='\n')
             with self.assertRaisesRegex(ax.VerificationError, 'another source commit'):

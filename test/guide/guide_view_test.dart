@@ -6173,7 +6173,12 @@ class _Lineup extends LineupController {
          plex: PlexClient(
            clientIdentifier: 'lineup-desktop-test-abcdefghijklmnopqrst',
          ),
-       ) {
+         scenario: (scenario ?? const LineupScenario()).withDefaults(
+           _defaults(count, anchor),
+         ),
+       );
+
+  static LineupScenario _defaults(int count, DateTime? anchor) {
     final initialChannels = List.generate(
       count,
       (index) => Channel(
@@ -6193,11 +6198,7 @@ class _Lineup extends LineupController {
       ),
     );
 
-    installScenario(
-      (scenario ?? const LineupScenario()).withDefaults(
-        LineupScenario(channels: initialChannels, stage: SetupStage.ready),
-      ),
-    );
+    return LineupScenario(channels: initialChannels, stage: SetupStage.ready);
   }
 
   final Uint8List? artworkBytes;

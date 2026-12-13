@@ -6,7 +6,8 @@ import 'package:lineup_desktop/platform/device_profile.dart';
 
 import '../channels/channel.dart';
 import '../channels/content_resolver.dart';
-import '../channels/scheduler.dart' show ScheduleBuildException;
+import '../channels/scheduler.dart'
+    show ScheduleBuildException, scheduleIncludesItem;
 import '../plex/plex_models.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
@@ -44,10 +45,25 @@ enum ChannelStudioMode {
 }
 
 typedef _DraftResolution = ({
-  ContentSource? source,
+  Channel preview,
   List<ChannelItem>? content,
+  bool onlyExcludedSpecials,
   String? sourceError,
 });
+
+extension on _DraftResolution {
+  bool get canRetainOffAir =>
+      content?.isEmpty == true &&
+      hasNonemptyRetainedManualContent(preview.source);
+
+  bool get hasShowGrouping =>
+      content?.any(
+        (item) =>
+            item.showTitle?.trim().isNotEmpty == true ||
+            item.showThumb?.trim().isNotEmpty == true,
+      ) ??
+      false;
+}
 
 typedef _FacetOptions = ({
   Map<String, List<String>> values,
@@ -150,6 +166,9 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   bool get _busy => _saving || _tuning;
   bool get saving => _saving;
   bool get dirty => _session.dirty;
+
+  /// The last saved version this Studio is editing, or null for a new draft.
+  Channel? get savedChannel => _session.expectedBase;
 
   /// Cancels a reachable nested Studio choice without leaving the editor.
   ///
@@ -289,26 +308,20 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     _updateVerification();
   }
 
-  void _updateVerification() {
+  Channel? _updateVerification() {
     _refreshPlayableInventory();
     final resolution = _session.generated ? null : _resolveDraftContent();
     var issue = resolution == null ? null : _programmingError(resolution);
-    final source = resolution?.source ?? _session.source;
-    Channel projectPreview() => _session.project(
-      name: _name.text,
-      number: _number.text,
-      programming: source,
-      preview: true,
-    );
+    var preview = resolution?.preview ?? _projectDraft(_session.source);
     final content = resolution?.content;
     if (issue == null && content != null && _session.expectedBase == null) {
       try {
-        _session.stageScheduleIdentity(projectPreview(), content, _clock);
+        _session.stageScheduleIdentity(preview, content, _clock);
+        preview = _projectDraft(preview.source);
       } on ScheduleBuildException {
         issue = 'Air Check could not verify the channel’s staggered start.';
       }
     }
-    final preview = projectPreview();
     _verificationInputKey = channelScheduleRevision(
       preview,
       widget.controller.contentGeneration,
@@ -318,8 +331,9 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
       _session.expectedBase,
       widget.controller.contentGeneration,
       issue,
-      sourceLabel: _describeSource(source),
+      sourceLabel: _describeSource(preview.source),
     );
+    return issue == null ? preview : null;
   }
 
   void _verificationChanged() {
@@ -416,18 +430,14 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     final saved = !_session.dirty && persisted;
     final number = int.tryParse(_number.text);
     final validNumber = _validateNumber(_number.text) == null;
-    final draftResolution = _session.generated ? null : _resolveDraftContent();
-    final programmingError = draftResolution == null
-        ? null
-        : _programmingError(draftResolution);
-    final sourceExplanation = _sourceExplanationMessage(draftResolution);
+    final draftResolution = _resolveDraftContent();
+    final previewChannel = draftResolution.preview;
+    final error = _programmingError(draftResolution);
+    final programmingError = _session.generated ? null : error;
+    final sourceExplanation =
+        error ?? _sourceExplanationMessage(draftResolution);
     final hasShowGrouping =
-        draftResolution?.content?.any(
-          (item) =>
-              item.showTitle?.trim().isNotEmpty == true ||
-              item.showThumb?.trim().isNotEmpty == true,
-        ) ??
-        false;
+        draftResolution.canRetainOffAir || draftResolution.hasShowGrouping;
     final confirmedMovieOnly = _confirmedMovieOnly(draftResolution);
     final theme = Theme.of(context);
     final compact = LineupLayout.isCompactWidth(
@@ -471,7 +481,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
             generated: _session.generated,
             busy: _busy,
             saving: _saving,
-            canSave: _canSave,
+            canSave: _canSave(programmingError == null ? previewChannel : null),
             hasPendingChoice: _hasPendingProgrammingChoice,
             pendingHint: _pendingProgrammingHint,
             autofocusBack: !_suggestionsEnabled,
@@ -551,7 +561,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
                             libraries: widget.controller.libraries,
                             channels: widget.controller.channels,
                             name: _name.text,
-                            sourceLabel: _describeSource(_displaySource),
+                            sourceLabel: _describeSource(previewChannel.source),
                             sourceExplanation: sourceExplanation,
                             programmingError: programmingError,
                             inventoryStatus: _StudioInventoryStatus(
@@ -598,13 +608,15 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
                                 _session.expectedBase == null || _session.dirty,
                             viewportHeight: viewportConstraints.maxHeight,
                             controller: widget.controller,
-                            channel: _previewDraft,
+                            channel: previewChannel,
                             clock: _clock,
                             compact:
                                 constraints.maxWidth /
                                     MediaQuery.textScalerOf(context).scale(1) <
                                 LineupLayout.compact,
-                            inclusionReason: _describeSource(_displaySource),
+                            inclusionReason: _describeSource(
+                              previewChannel.source,
+                            ),
                             sourceIssue: programmingError,
                             sourceIssueExplained: sourceExplanation != null,
                             playableById: _playableInventory.byId,
@@ -677,13 +689,12 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     );
   }
 
-  String? _sourceExplanationMessage([_DraftResolution? resolution]) {
-    final resolved = resolution ?? _resolveDraftContent();
-    final error = _programmingError(resolved);
-    if (error != null) return error;
-    return resolved.content?.isEmpty == true &&
-            resolved.source != null &&
-            hasNonemptyRetainedManualContent(resolved.source!)
+  String get _specialsMessage => _session.generated
+      ? 'All available episodes are specials. Duplicate as custom to change Include specials.'
+      : 'All available episodes are specials. Turn on Include specials to put them on air.';
+
+  String? _sourceExplanationMessage(_DraftResolution resolution) {
+    return resolution.canRetainOffAir
         ? 'No retained hand-picked programs are currently available. They remain saved and explicitly off air.'
         : null;
   }
@@ -740,27 +751,46 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     try {
       source = _editedSource();
     } on FormatException catch (error) {
-      return (source: null, content: null, sourceError: error.message);
-    }
-    try {
       return (
-        source: source,
-        content: resolveContent(
-          source,
-          _playableInventory.media,
-          _playableInventory.playlists,
-        ),
-        sourceError: null,
+        preview: _projectDraft(_session.source),
+        content: null,
+        onlyExcludedSpecials: false,
+        sourceError: error.message,
+      );
+    }
+    final preview = _projectDraft(source);
+    List<ChannelItem>? content;
+    try {
+      content = resolveContent(
+        source,
+        _playableInventory.media,
+        _playableInventory.playlists,
       );
     } on FormatException {
-      return (source: source, content: null, sourceError: null);
+      content = null;
     }
+    return (
+      preview: preview,
+      content: content,
+      onlyExcludedSpecials:
+          content != null &&
+          content.isNotEmpty &&
+          !content.any(
+            (item) => scheduleIncludesItem(
+              item,
+              mode: preview.playbackMode,
+              includeSpecials: preview.includeSpecials,
+              scheduleVersion: preview.scheduleVersion,
+            ),
+          ),
+      sourceError: null,
+    );
   }
 
-  bool _confirmedMovieOnly(_DraftResolution? resolution) {
-    final content = resolution?.content;
+  bool _confirmedMovieOnly(_DraftResolution resolution) {
+    final content = resolution.content;
     if (content == null || content.isEmpty) return false;
-    if (resolution!.source is LibrarySource &&
+    if (resolution.preview.source is LibrarySource &&
         widget.controller.libraryScanStatus != LibraryScanStatus.complete) {
       return false;
     }
@@ -769,8 +799,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
 
   String? _programmingError(_DraftResolution resolution) {
     if (resolution.sourceError case final error?) return error;
-    final source = resolution.source;
-    if (source == null) return 'Choose a programming source.';
+    final source = resolution.preview.source;
     final liveSourceError = _liveSourceError(source, resolution.content);
     if (liveSourceError != null) return liveSourceError;
     final resolved = resolution.content;
@@ -787,17 +816,15 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
       case LibrarySource() || PlaylistSource():
         break;
     }
-    if (_session.playbackMode == PlaybackMode.block &&
-        !resolved.any(
-          (item) =>
-              item.showTitle?.trim().isNotEmpty == true ||
-              item.showThumb?.trim().isNotEmpty == true,
-        )) {
-      return 'Mini-marathons needs episodes grouped by show title or show artwork.';
-    }
     final blockSize = _session.effectiveBlockSize;
     if (blockSize != null && (blockSize < 2 || blockSize > 5)) {
       return 'Choose a mini-marathon size from 2 to 5.';
+    }
+    if (resolution.onlyExcludedSpecials) return _specialsMessage;
+    if (resolution.canRetainOffAir) return null;
+    if (_session.playbackMode == PlaybackMode.block &&
+        !resolution.hasShowGrouping) {
+      return 'Mini-marathons needs episodes grouped by show title or show artwork.';
     }
     return null;
   }
@@ -813,20 +840,22 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
               ? 'Checking filters while library programming loads.'
               : 'Checking library programming while the selected Plex library finishes loading.';
         }
-        final available = _studioFacetOptions(
-          libraryId,
-          inventory: _playableInventory.byId.values,
-        ).values;
-        final missing = [
-          for (final entry in filters.entries)
-            ...entry.value.where(
-              (value) =>
-                  !(available[entry.key.name] ?? const []).contains(value),
-            ),
-        ];
-        if (missing.isNotEmpty &&
+        if (filters.isNotEmpty &&
             widget.controller.libraryScanStatus == LibraryScanStatus.complete) {
-          return '${missing.length} selected filter ${missing.length == 1 ? 'value is' : 'values are'} unavailable. Replace or remove them before saving.';
+          final available = _studioFacetOptions(
+            libraryId,
+            inventory: _playableInventory.byId.values,
+          ).values;
+          final missing = [
+            for (final entry in filters.entries)
+              ...entry.value.where(
+                (value) =>
+                    !(available[entry.key.name] ?? const []).contains(value),
+              ),
+          ];
+          if (missing.isNotEmpty) {
+            return '${missing.length} selected filter ${missing.length == 1 ? 'value is' : 'values are'} unavailable. Replace or remove them before saving.';
+          }
         }
         if (resolved == null) {
           return 'This source contains an unsupported filter. Choose a supported replacement.';
@@ -865,25 +894,19 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     return null;
   }
 
-  Channel _draft() => _session.project(
-    name: _name.text,
-    number: _number.text,
-    programming: _editedSource(),
-    preview: false,
-  );
+  Channel _projectDraft(ContentSource source, {bool preview = true}) =>
+      _session.project(
+        name: _name.text,
+        number: _number.text,
+        programming: source,
+        preview: preview,
+      );
 
-  Channel get _previewDraft => _session.project(
-    name: _name.text,
-    number: _number.text,
-    programming: _displaySource,
-    preview: true,
-  );
-
-  bool get _airCheckCanSave {
+  bool _airCheckCanSave(Channel preview) {
     final result = _verification.result;
     return result.revisionKey ==
             channelScheduleRevision(
-              _previewDraft,
+              preview,
               widget.controller.contentGeneration,
             ) &&
         (result.validity == ChannelAirCheckValidity.valid ||
@@ -894,19 +917,16 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   String get _pendingProgrammingHint =>
       'Add the selected programs, or cancel selection, before saving or tuning.';
 
-  bool get _canSave {
+  bool _canSave(Channel? preview) {
     final persisted = _session.expectedBase != null;
     final identityLooksValid =
         _name.text.trim().isNotEmpty && _validateNumber(_number.text) == null;
-    final programmingError = _session.generated
-        ? null
-        : _programmingError(_resolveDraftContent());
     return !_busy &&
         !_hasPendingProgrammingChoice &&
         (!persisted || _session.dirty) &&
         !(_lowestFreeNumber() == null && _number.text.trim().isEmpty) &&
-        !(identityLooksValid && programmingError != null) &&
-        !(identityLooksValid && !_airCheckCanSave) &&
+        (!identityLooksValid ||
+            (preview != null && _airCheckCanSave(preview))) &&
         _session.scheduleIdentityCommitted;
   }
 
@@ -918,7 +938,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
       );
       return;
     }
-    _updateVerification();
+    final preview = _updateVerification();
     final valid = _form.currentState?.validate() ?? false;
     if (!valid) {
       setState(
@@ -928,11 +948,8 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
       _stationKey.currentState?.focusIdentity(name: _name.text.trim().isEmpty);
       return;
     }
-    if (!_session.generated &&
-        _programmingError(_resolveDraftContent()) != null) {
-      return;
-    }
-    if (!_canSave) {
+    if (preview == null) return;
+    if (!_canSave(preview)) {
       setState(
         () => _error = 'Air Check must verify this schedule before the channel can be saved.',
       );
@@ -946,7 +963,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
       _baseDeleted = false;
     });
     try {
-      final draft = _draft();
+      final draft = _projectDraft(preview.source, preview: false);
       final committed = await widget.controller.saveChannel(
         draft,
         expectedBase: rebasedExpected ?? _session.expectedBase,
@@ -995,14 +1012,6 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
           _titleKey.currentState?.focusSave();
         }
       });
-    }
-  }
-
-  ContentSource get _displaySource {
-    try {
-      return _editedSource();
-    } on FormatException {
-      return _session.source;
     }
   }
 

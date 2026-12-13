@@ -290,9 +290,13 @@ class MethodChannelNativePlayer implements NativePlayer {
         failureCode: 'insecure_media_uri',
       );
     }
+    final stopAtEntry = _nextStopId;
     _retireSubtitleCues();
     await _lifecycle;
     await _stopOperation;
+    if (stopAtEntry != _nextStopId) {
+      throw const PlayerUnavailable('The media load was stopped.');
+    }
     _requireInitialized();
     final loadId = ++_nextLoadId;
     final pending = Completer<void>();
@@ -482,10 +486,11 @@ class MethodChannelNativePlayer implements NativePlayer {
 
   @override
   Future<void> stop() {
+    // Even a coalesced stop cancels loads still waiting to register.
+    final stopId = ++_nextStopId;
     _retireSubtitleCues();
     final existing = _stopOperation;
     if (existing != null) return existing;
-    final stopId = ++_nextStopId;
     final pending = Completer<void>();
     _pendingStop = (stopId, pending);
     _completePendingLoadError(

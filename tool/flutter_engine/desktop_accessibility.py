@@ -618,13 +618,15 @@ def validate_recipe(repository, selected, recipe):
              not option.startswith(('--dart-define=LINEUP_VERSION=', '--dart-define=LINEUP_BUILD='))))
             for option in build_options),
             'App build recipe only supports the selected mode and inline Dart defines.')
-    version_lines = re.findall(r'^version:\s*([^\s]+)\s*$', (repository / 'pubspec.yaml').read_text(), re.M)
-    require(len(version_lines) == 1 and len(version_lines[0].split('+')) == 2, 'Cannot establish app version.')
-    version, number = version_lines[0].split('+')
+    pubspec = (repository / 'pubspec.yaml').read_text()
+    versions = re.findall(r'^version: ([0-9]+\.[0-9]+\.[0-9]+\+[1-9][0-9]*)$', pubspec, re.M)
+    require(len(versions) == 1 and len(re.findall(r'^version\s*:', pubspec, re.M)) == 1,
+            'Cannot establish app version.')
+    version, number = versions[0].split('+')
     require(arguments[-2:] == [f'--dart-define=LINEUP_VERSION={version}',
                                f"--dart-define=LINEUP_BUILD={number}@{recipe['appCommit']}"],
             'App build recipe has incorrect application identity.')
-    return version_lines[0]
+    return versions[0]
 
 
 def record_app_build(repository, root, name, target, architecture, mode, app, recipe):
@@ -651,7 +653,8 @@ def bundle(repository, root, name, target, architecture, mode, app):
     receipt = json.loads(receipt_path.read_text())
     require(receipt.get('schemaVersion') == 1 and receipt.get('kind') == selected['kind'], 'Unsupported app build receipt.')
     recipe = receipt['recipe']
-    version_from_receipt = validate_recipe(repository, selected, recipe)
+    version = validate_recipe(repository, selected, recipe)
+    require(receipt.get('appVersion') == version, 'App build receipt version mismatch.')
     require(receipt.get('bundleArtifacts') == bundle_artifacts(app), 'App bundle Dart code/assets or other artifacts changed after build receipt.')
     require(target == 'macos' and platform.system() == 'Darwin', 'Bundle verification currently supports native macOS only.')
     embedded = app / 'Contents/Frameworks/FlutterMacOS.framework/Versions/A/FlutterMacOS'
@@ -660,16 +663,14 @@ def bundle(repository, root, name, target, architecture, mode, app):
     built_contents = executable_hash(built)
     require(built_contents == executable_hash(embedded), 'App contains a different engine executable.')
     revision = recipe['appCommit']
-    version = re.findall(r'^version:\s*([^\s]+)\s*$', (repository / 'pubspec.yaml').read_text(), re.M)
-    require(len(version) == 1 and version[0] == version_from_receipt, 'App build receipt version mismatch.')
     info_path = app / 'Contents/Info.plist'
     info = plistlib.loads(info_path.read_bytes())
-    version_parts = version[0].split('+')
-    require(len(version_parts) == 2 and info.get('CFBundleShortVersionString') == version_parts[0]
-            and str(info.get('CFBundleVersion')) == version_parts[1], 'Built app version disagrees with pubspec.')
+    short_version, build_number = version.split('+')
+    require(info.get('CFBundleShortVersionString') == short_version
+            and str(info.get('CFBundleVersion')) == build_number, 'Built app version disagrees with pubspec.')
     executable = app / 'Contents/MacOS' / info['CFBundleExecutable']
     require(executable.is_file() and executable.resolve().is_relative_to(app.resolve()), 'App executable is missing or escapes the bundle.')
-    record = {'schemaVersion': 1, 'kind': selected['kind'], 'appCommit': revision, 'appVersion': version[0],
+    record = {'schemaVersion': 1, 'kind': selected['kind'], 'appCommit': revision, 'appVersion': version,
               'appExecutableSha256': file_hash(executable), 'infoPlistSha256': file_hash(info_path),
               'buildReceiptSha256': file_hash(receipt_path), 'buildRecipe': recipe,
               'bundleArtifacts': receipt['bundleArtifacts'],

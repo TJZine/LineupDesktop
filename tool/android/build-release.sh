@@ -27,6 +27,18 @@ if [[ -e build || -e android/.gradle || -e android/app/build ]]; then
   echo 'Release requires a fresh checkout without prior Android build outputs or project caches.' >&2
   exit 1
 fi
+# Match the independent signer's release grammar before running build tools.
+version="$(awk '
+  /^version[[:space:]]*:/ { count++; sub(/\r$/, ""); line = $0 }
+  END {
+    if (count != 1 || line !~ /^version: [0-9]+[.][0-9]+[.][0-9]+[+][1-9][0-9]*$/) exit 1
+    sub(/^version: /, "", line)
+    print line
+  }
+' pubspec.yaml)" || {
+  echo 'pubspec.yaml must declare one version: X.Y.Z+N with a positive build number.' >&2
+  exit 1
+}
 python3 tool/android/check-wrapper.py
 dart tool/check_toolchain.dart
 # A release never reuses the developer/CI Gradle dependency or build cache.
@@ -55,22 +67,6 @@ python3 tool/android/generate-licenses.py --check --gradle-project android \
 (cd android && ./gradlew :app:dependencies --configuration releaseRuntimeClasspath \
   --no-daemon --no-build-cache --no-configuration-cache) > "$scratch/runtime-dependencies.txt"
 python3 tool/android/check-resolved-dependencies.py "$scratch/build-environment.txt" "$scratch/runtime-dependencies.txt"
-# Flutter derives the APK version name and code from this pubspec entry.
-version="$(awk '
-  /^version[[:space:]]*:/ {
-    count++
-    sub(/^version[[:space:]]*:[[:space:]]*/, "")
-    sub(/[[:space:]]*(#.*)?$/, "")
-    value = $0
-  }
-  END {
-    if (count != 1 || value !~ /^[^+[:space:]]+[+][0-9]+$/) exit 1
-    print value
-  }
-' pubspec.yaml)" || {
-  echo 'pubspec.yaml must contain one top-level version in name+build form.' >&2
-  exit 1
-}
 flutter build apk --release --target-platform android-arm,android-arm64 \
   "--dart-define=LINEUP_VERSION=${version%+*}" \
   "--dart-define=LINEUP_BUILD=${version##*+}@$reviewed_commit"

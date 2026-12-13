@@ -1129,8 +1129,6 @@ class PlayerSurface extends StatelessWidget {
           ),
         if (unsupported) _Unsupported(message: controller.status.message),
         if (preparing) const _Loading(label: 'Preparing playback'),
-        if (!hasError && !preparing && state == PlayerState.buffering)
-          const _Loading(label: 'Buffering playback'),
         if (showErrors && controller.error != null)
           _SurfaceError(controller: controller),
       ],
@@ -5645,8 +5643,6 @@ String? _statusLabel(PlayerState state) => switch (state) {
   PlayerState.ready => null,
   PlayerState.playing => null,
   PlayerState.paused => 'Paused',
-  PlayerState.buffering => 'Buffering',
-  PlayerState.seeking => 'Seeking',
   PlayerState.ended => 'Ended',
   PlayerState.stopped => 'Stopped',
   PlayerState.error => 'Playback error',

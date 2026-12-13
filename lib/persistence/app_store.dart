@@ -477,9 +477,12 @@ bool _hasNoncanonicalArtwork(Object? decoded) {
     for (final channels in servers.values) {
       if (channels is! List) continue;
       for (final channel in channels) {
-        if (channel is Map &&
-            _sourceHasNoncanonicalArtwork(channel['source'])) {
-          return true;
+        if (channel is! Map) continue;
+        if (_sourceHasNoncanonicalArtwork(channel['source'])) return true;
+        if (channel['scheduleTransition'] case {
+          'legacyCycleItems': final List<Object?> items,
+        }) {
+          if (items.any(_itemHasNoncanonicalArtwork)) return true;
         }
       }
     }

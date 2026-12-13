@@ -125,7 +125,14 @@ class PlexScanBudget {
 
   void retainMedia(Iterable<PlexMediaItem> items) {
     for (final item in items) {
-      retain(1 + item.collections.length + item.genres.length);
+      // Actors and rich cast are two views of the same Role tags.
+      retain(
+        1 +
+            item.collections.length +
+            item.genres.length +
+            item.directors.length +
+            item.actors.length,
+      );
     }
   }
 
