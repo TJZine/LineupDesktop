@@ -167,6 +167,9 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   bool get saving => _saving;
   bool get dirty => _session.dirty;
 
+  /// The last saved version this Studio is editing, or null for a new draft.
+  Channel? get savedChannel => _session.expectedBase;
+
   /// Cancels a reachable nested Studio choice without leaving the editor.
   ///
   /// A pending choice may briefly outlive its child during a rebuild. In that
