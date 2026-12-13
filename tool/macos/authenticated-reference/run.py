@@ -134,6 +134,20 @@ def validate_runtime(runtime, flutter):
             "libraries": dict(sorted(identities.items()))}
 
 
+def failure_reason(error):
+    # Exception text can contain tool diagnostics, paths, headers, or URLs.
+    return str(error) if isinstance(error, RuntimeError) else type(error).__name__
+
+
+def failure_report(error):
+    failure = {"pass": False, "prerequisite_error": failure_reason(error)}
+    if isinstance(error, HarnessOutcomeError):
+        failure["harness_outcome"] = error.summary
+    if cleanup := getattr(error, "cleanup_error", None):
+        failure["cleanup_error"] = cleanup
+    return failure
+
+
 class HarnessOutcomeError(RuntimeError):
     def __init__(self, result, case, validation, **details):
         super().__init__("invalid_harness_outcome")
@@ -416,8 +430,16 @@ def matrix(args, harness, nonzero_start):
                           fields["progressed"] == "0" and fields["rejected"] == "0" and
                           not media_pass(result, fields, observed, True))
                 record("control-ignore-start-delayed", passed, fields, observed, scope="ignored-start-detected-after-delayed-consumption")
-        finally:
-            finish_servers(servers, threads)
+        except BaseException as error:
+            # Keep the original failure and its sanitized summary; a cleanup
+            # fault during that failure is reported beside it, not instead.
+            try:
+                finish_servers(servers, threads)
+            except Exception as cleanup:
+                error.cleanup_error = failure_reason(cleanup)
+            raise
+        # After an otherwise complete matrix, a cleanup fault stays fatal.
+        finish_servers(servers, threads)
     expected = {name for name, *_ in cases} | {
         "control-http-token", "reject-option-access-references", "reject-option-autoload-files",
         "untrusted-ca", "control-late-error", "control-disable-tls", "control-allow-references"}
@@ -494,10 +516,5 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except Exception as error:
-        # Exception text can contain tool diagnostics, paths, headers, or URLs.
-        reason = str(error) if isinstance(error, RuntimeError) else type(error).__name__
-        failure = {"pass": False, "prerequisite_error": reason}
-        if isinstance(error, HarnessOutcomeError):
-            failure["harness_outcome"] = error.summary
-        print(json.dumps(failure), flush=True)
+        print(json.dumps(failure_report(error)), flush=True)
         raise SystemExit(2)
