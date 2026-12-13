@@ -310,6 +310,16 @@ class FixtureControls(unittest.TestCase):
                 self.assertEqual(fixture.failure_message(error),
                                  "FAIL: fixture, runtime, or bounded-wait prerequisite "
                                  "(stage=session_fixture)")
+            original = RuntimeError("invalid_harness_outcome")
+            original.cleanup_error = RuntimeError("fixture_server_error")
+            self.assertEqual(fixture.failure_message(original),
+                             "FAIL: fixture, runtime, or bounded-wait prerequisite "
+                             "(stage=session_fixture) (code=invalid_harness_outcome) "
+                             "(cleanup_code=fixture_server_error)")
+            original.cleanup_error = RuntimeError(fixture.TOKEN)
+            self.assertEqual(fixture.failure_message(original),
+                             "FAIL: fixture, runtime, or bounded-wait prerequisite "
+                             "(stage=session_fixture) (code=invalid_harness_outcome)")
 
 
 class SessionPayloadControls(unittest.TestCase):

@@ -29,12 +29,33 @@ FIXED_FAILURE_CODES = {
 }
 
 
-def failure_message(error):
-    message = f"FAIL: fixture, runtime, or bounded-wait prerequisite (stage={STAGE})"
+def fixed_failure_code(error):
     if (type(error) is RuntimeError and len(error.args) == 1 and
             isinstance(error.args[0], str) and error.args[0] in FIXED_FAILURE_CODES):
-        message += f" (code={error.args[0]})"
+        return error.args[0]
+    return None
+
+
+def failure_message(error):
+    message = f"FAIL: fixture, runtime, or bounded-wait prerequisite (stage={STAGE})"
+    if code := fixed_failure_code(error):
+        message += f" (code={code})"
+    if cleanup := fixed_failure_code(getattr(error, "cleanup_error", None)):
+        message += f" (cleanup_code={cleanup})"
     return message
+
+
+def finish_after_failure(error, servers, threads, cleanup_stage):
+    # Keep the original failure, its code and its stage; a cleanup fault
+    # during that failure is reported beside it, not instead.
+    global STAGE
+    failed_stage = STAGE
+    STAGE = cleanup_stage
+    try:
+        finish_servers(servers, threads)
+    except Exception as cleanup:
+        error.cleanup_error = cleanup
+    STAGE = failed_stage
 
 
 def remaining(timeout):
@@ -273,11 +294,14 @@ def matrix(args, nonzero_start):
                           fields["progressed"] == "0" and fields["rejected"] == "0" and
                           not media_pass(result, fields, observed, True))
                 record({"case": "control-ignore-start-delayed", "pass": passed, **observed, **fields})
-        finally:
-            failed_stage = STAGE
-            STAGE = "direct_cleanup"
-            finish_servers(servers, threads)
-            STAGE = failed_stage
+        except BaseException as error:
+            finish_after_failure(error, servers, threads, "direct_cleanup")
+            raise
+        # After an otherwise complete matrix, a cleanup fault stays fatal.
+        failed_stage = STAGE
+        STAGE = "direct_cleanup"
+        finish_servers(servers, threads)
+        STAGE = failed_stage
     expected = {name for name, *_ in cases} | {
         "reject-option-access-references", "reject-option-autoload-files", "untrusted-ca", "control-http-token"}
     if nonzero_start:
@@ -489,11 +513,14 @@ def session_matrix(args):
                 row = {"case": name, "pass": bool(passed), **audit, **fields}
                 records.append(row)
                 print(json.dumps(row), flush=True)
-        finally:
-            failed_stage = STAGE
-            STAGE = "session_cleanup"
-            finish_servers(servers, threads)
-            STAGE = failed_stage
+        except BaseException as error:
+            finish_after_failure(error, servers, threads, "session_cleanup")
+            raise
+        # After an otherwise complete matrix, a cleanup fault stays fatal.
+        failed_stage = STAGE
+        STAGE = "session_cleanup"
+        finish_servers(servers, threads)
+        STAGE = failed_stage
     # Count TCP accepts before TLS and inspect again after listener shutdown so
     # a late sentinel contact cannot escape the last per-case snapshot.
     if len(servers) == 2 and servers[1].total_accepted_connections:
