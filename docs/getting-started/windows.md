@@ -9,7 +9,7 @@ Install Lineup from a portable ZIP on Windows.
 
 ## Install
 
-1. Download `LineupDesktop-<version>-windows-x64.zip` and its `.sha256` file from [GitHub Releases](https://github.com/TJZine/LineupDesktop/releases). If no Lineup ZIP is listed there, there is no public Windows build yet.
+1. Download `LineupDesktop-<version>-windows-x64.zip` and its `.sha256` file from [GitHub Releases](https://github.com/TJZine/LineupDesktop/releases).
 2. To verify it, run `Get-FileHash -Algorithm SHA256 .\LineupDesktop-<version>-windows-x64.zip` in PowerShell and compare the result with the `.sha256` file.
 3. In File Explorer, choose **Extract All** and extract to a folder your user account can write to.
 4. Read `SYSTEM-REQUIREMENTS.txt` in the package.

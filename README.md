@@ -63,7 +63,7 @@ The app guides you through these steps.
 3. Select a reachable Plex Media Server.
 4. Select libraries and build or review the initial channel lineup.
 
-The main application then provides **Guide**, **Channels**, **Settings**,
+The main application then provides **Guide**, **Manage channels**, **Settings**,
 **Diagnostics**, and **Player** destinations. The
 [documentation site](https://tjzine.github.io/LineupDesktop/) documents the complete flow, controls,
 settings, privacy behavior, and troubleshooting steps.

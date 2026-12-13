@@ -9,7 +9,7 @@ See which systems Lineup targets and what still needs testing.
 
 | Platform | Current support |
 | --- | --- |
-| Windows 10 and 11, x64 | Primary desktop target. The pre-release package is an unsigned portable ZIP. Use a current GPU driver or Vulkan Runtime that provides `vulkan-1.dll`. See [Windows installation](../getting-started/windows.md). |
+| Windows 10 and 11, x64 | Primary desktop target. The release package is an unsigned portable ZIP. Use a current GPU driver or Vulkan Runtime that provides `vulkan-1.dll`. See [Windows installation](../getting-started/windows.md). |
 | macOS, Apple Silicon | Development and private testing with libmpv playback, Guide picture-in-picture, HDR presentation, and Mac integration. The supported minimum is macOS 14 Sonoma. See [macOS](../getting-started/macos.md). |
 | Android TV, Google TV, and Android-based Fire TV | Sideloaded APK for Android 9 or later on ARM (`armeabi-v7a` and `arm64-v8a`), with Media3 playback and D-pad controls. Vega OS devices cannot install Android APKs. See [Android TV and Fire TV](../getting-started/android-tv.md). |
 | Apple TV | Feasibility research only. There is no tvOS implementation. |

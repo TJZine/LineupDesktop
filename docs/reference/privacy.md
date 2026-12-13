@@ -23,4 +23,4 @@ On Android TV and Fire TV, install an update over the Lineup app you already hav
 
 ## Diagnostics
 
-Lineup records only a small, fixed set of facts. It redacts known credentials, authorization headers, URLs that contain a Plex token, and private paths. It omits arbitrary exception text and arbitrary messages from the playback engine. [Review a support report](../guides/support-reports.md) before sharing it because it can still describe private activity.
+Lineup records fixed event messages and a limited set of structured facts. It leaves out raw exceptions and error text from the playback engine, and filters the facts again when you copy a report. [Review a support report](../guides/support-reports.md) before sharing it because it can still describe private activity.

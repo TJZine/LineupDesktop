@@ -137,7 +137,7 @@ Four themes, text size, reduced motion, larger focus indicators, subtitle stylin
 
 </div>
 
-Lineup is in pre-release. Public builds appear on GitHub Releases when available. Platform support lists what has been tested.
+Windows and Android TV builds are on GitHub Releases. macOS is in private testing. Platform support lists what has been tested.
 
 </div>
 
@@ -145,7 +145,7 @@ Lineup is in pre-release. Public builds appear on GitHub Releases when available
 
 <article class="primary" markdown>
 
-<span class="lu-status">Pre-release</span>
+<span class="lu-status">Available</span>
 
 ### Windows
 
@@ -161,7 +161,7 @@ Install
 
 <article markdown>
 
-<span class="lu-status">Pre-release</span>
+<span class="lu-status">Available</span>
 
 ### Android TV, Google TV &amp; Fire TV
 
@@ -267,13 +267,13 @@ No. Generating a lineup never touches custom channels, and you review every chan
 
 <details><summary>Where is my Plex sign-in stored?</summary>
 
-In your system's secure credential storage. Support reports are redacted before you copy them. Review them before sharing.
+In your system's secure credential storage. Support reports contain fixed messages and a limited set of facts. Review them before sharing.
 
 </details>
 
-<details><summary>Is there a public release yet?</summary>
+<details><summary>Where do I get Lineup?</summary>
 
-Check <a href="https://github.com/TJZine/LineupDesktop/releases">GitHub Releases</a> for a Lineup build for your platform.
+Download Windows and Android TV builds from <a href="https://github.com/TJZine/LineupDesktop/releases">GitHub Releases</a>. macOS is in private testing.
 
 </details>
 

@@ -7,7 +7,7 @@ description: Choose the Lineup build that matches your screen and platform.
 Choose the Lineup build for the screen where you watch.
 { .lead }
 
-Lineup is in pre-release. Windows and Android TV builds are for testers, and macOS is in private testing. Use only the official [GitHub Releases](https://github.com/TJZine/LineupDesktop/releases) assets when a public build is available, or a complete private package supplied by the maintainer.
+Windows and Android TV builds are on [GitHub Releases](https://github.com/TJZine/LineupDesktop/releases), and macOS is in private testing. Use only the official release assets, or a complete private package supplied by the maintainer.
 
 ## Before you start
 

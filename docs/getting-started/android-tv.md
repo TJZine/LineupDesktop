@@ -11,7 +11,7 @@ Sideload the Lineup APK on Android TV, Google TV, or Android-based Fire TV.
 
 Use a device running Android 9 or later on ARM. Fire TV devices running Vega OS cannot install Android APKs.
 
-1. Get the APK from [GitHub Releases](https://github.com/TJZine/LineupDesktop/releases) when a public build is available.
+1. Get the APK from [GitHub Releases](https://github.com/TJZine/LineupDesktop/releases).
 2. On your TV, allow installation from unknown sources for the app you use to open the APK, such as Downloader or a file manager.
 3. Open the APK. You can also install it from a computer with `adb install <apk>`.
 
