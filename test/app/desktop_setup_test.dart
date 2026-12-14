@@ -83,7 +83,9 @@ void main() {
           }
           expect(
             find.text(
-              unusable || scanning ? '1 of 1 selected' : '2 of 2 selected',
+              unusable || scanning
+                  ? '1 usable library selected'
+                  : '2 usable libraries selected',
             ),
             findsOneWidget,
           );
@@ -1549,7 +1551,7 @@ void main() {
         await _pump(tester, controller, isTv: tv);
         await tester.tap(find.byKey(const ValueKey('scan-selected-libraries')));
         await tester.pumpAndSettle();
-        final status = find.text('Couldn’t scan · Try again.');
+        final status = find.text('Couldn’t scan');
         expect(status, findsOneWidget);
         final element = tester.element(status);
         final baseError = Theme.of(element).colorScheme.error;
@@ -2738,14 +2740,14 @@ void main() {
         find.byKey(const ValueKey('select-all-libraries')),
         findsOneWidget,
       );
-      expect(find.text('3 of 3 selected'), findsOneWidget);
+      expect(find.text('3 usable libraries selected'), findsOneWidget);
       expect(
         tester.getTopLeft(find.text('Select all')).dx,
         closeTo(tester.getTopLeft(find.text('Movies').first).dx, .1),
       );
       await tester.tap(find.text('Shows'));
       await tester.pump();
-      expect(find.text('2 of 3 selected'), findsOneWidget);
+      expect(find.text('2 usable libraries selected'), findsOneWidget);
       expect(
         tester
             .widget<Checkbox>(
@@ -2758,16 +2760,16 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('scan-selected-libraries')));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('1 of 2 libraries is ready'), findsOneWidget);
+      expect(find.text('Only Movies will be used.'), findsOneWidget);
       expect(find.text('Ready · 6 items checked'), findsOneWidget);
-      expect(find.text('Couldn’t scan · Try again.'), findsOneWidget);
+      expect(find.text('Couldn’t scan'), findsOneWidget);
       expect(find.text('Retry failed scans'), findsNothing);
       expect(find.text("Won't be used"), findsNothing);
       await tester.tap(find.byKey(const ValueKey('retry-library-archive')));
       await tester.pumpAndSettle();
       expect(controller.rowRetryIds, {'archive'});
       expect(controller.rowRetryInventory, {'movies', 'archive'});
-      expect(find.text('1 of 2 selected'), findsOneWidget);
+      expect(find.text('1 usable library selected'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('continue-ready-libraries')),
         findsOneWidget,
@@ -2798,11 +2800,11 @@ void main() {
       await tester.pumpAndSettle();
 
       final check = find.byKey(const ValueKey('select-all-libraries'));
-      expect(find.text('2 of 2 selected'), findsOneWidget);
+      expect(find.text('2 usable libraries selected'), findsOneWidget);
       expect(tester.widget<Checkbox>(check).value, isTrue);
       await tester.tap(find.text('Select all'));
       await tester.pumpAndSettle();
-      expect(find.text('0 of 2 selected'), findsOneWidget);
+      expect(find.text('0 usable libraries selected'), findsOneWidget);
       expect(
         find.text('Choose the libraries to build channels from.'),
         findsOneWidget,
@@ -2815,14 +2817,9 @@ void main() {
 
       await tester.tap(find.text('Select all'));
       await tester.pumpAndSettle();
-      expect(find.text('2 of 2 selected'), findsOneWidget);
+      expect(find.text('2 usable libraries selected'), findsOneWidget);
       expect(tester.widget<Checkbox>(check).value, isTrue);
-      expect(
-        find.text(
-          '1 of 3 libraries is ready. Continuing builds from Movies only.',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Only Movies will be used.'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('retry-library-archive')));
       await tester.pumpAndSettle();
       expect(controller.rowRetryInventory, {'movies', 'shows', 'archive'});
@@ -2831,6 +2828,31 @@ void main() {
       expect(controller.committedIds, {'movies'});
     },
   );
+
+  testWidgets('the scan summary names the ready selected libraries', (
+    tester,
+  ) async {
+    final controller = _SetupController()
+      ..ready = {for (final library in _libraries) library.id}
+      ..facts = {
+        for (final library in _libraries)
+          library.id: const LibraryScanFact(status: LibraryScanStatus.complete),
+      }
+      ..fixtureActor.reportScan(status: LibraryScanStatus.complete);
+    addTearDown(controller.dispose);
+    await _pump(tester, controller);
+
+    expect(
+      find.text('Only Movies, Shows, and Long Form Archive will be used.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('library-row-shows')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Only Movies and Long Form Archive will be used.'),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('failed libraries retain their recovery summary', (tester) async {
     final controller = _SetupController()
@@ -2844,7 +2866,7 @@ void main() {
       ..fixtureActor.reportScan(status: LibraryScanStatus.transientFailure);
     addTearDown(controller.dispose);
     await _pump(tester, controller);
-    expect(find.text('0 of 0 selected'), findsOneWidget);
+    expect(find.text('0 usable libraries selected'), findsOneWidget);
     expect(
       find.text(
         'No libraries are ready. Retry failed scans or change your selection.',
@@ -2987,7 +3009,7 @@ void main() {
       find.byKey(const ValueKey('continue-ready-libraries')),
       findsNothing,
     );
-    expect(find.text('2 of 2 selected'), findsOneWidget);
+    expect(find.text('2 usable libraries selected'), findsOneWidget);
     expect(find.textContaining('Cancelled', skipOffstage: false), findsWidgets);
     expect(
       find.byKey(const ValueKey('scan-selected-libraries')),

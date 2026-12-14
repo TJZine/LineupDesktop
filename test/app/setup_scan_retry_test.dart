@@ -49,7 +49,7 @@ void main() {
         );
         final retry = find.byKey(const ValueKey('retry-library-second'));
         expect(retry, findsOneWidget);
-        expect(find.text('Couldn’t scan · Try again.'), findsOneWidget);
+        expect(find.text('Couldn’t scan'), findsOneWidget);
         fixture.itemReads.clear();
         await tester.tap(retry);
         await _settleScan(tester, fixture.controller);
@@ -79,7 +79,7 @@ void main() {
           LibraryScanStatus.transientFailure,
         );
         expect(retry, findsOneWidget);
-        expect(find.text('Couldn’t scan · Try again.'), findsOneWidget);
+        expect(find.text('Couldn’t scan'), findsOneWidget);
       },
     );
   }

@@ -8,6 +8,7 @@
 
 - Read focused Guide times more easily, see full channel limits, and choose visible hours from clearer menus.
 - See clearer filter guidance, program counts, and scheduling feedback in Channel Studio.
+- Keep sign-in steps together at larger text sizes and see which libraries are ready to use.
 
 ### Fixed
 

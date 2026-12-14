@@ -169,6 +169,20 @@ class SetupLibraryStep extends StatelessWidget {
     ].join(' · ');
   }
 
+  String _readySummary(Set<String> ready) {
+    final titles = [
+      for (final library in data.libraries)
+        if (ready.contains(library.id)) library.title,
+    ];
+    final names = switch (titles) {
+      [final title] => title,
+      [final first, final second] => '$first and $second',
+      [...final others, final last] => '${others.join(', ')}, and $last',
+      [] => 'ready libraries',
+    };
+    return 'Only $names will be used.';
+  }
+
   @override
   Widget build(BuildContext context) {
     final ready = data.libraryScanCommittableIds.intersection(
@@ -208,7 +222,6 @@ class SetupLibraryStep extends StatelessWidget {
         ? 'Retry scan'
         : 'Retry failed scans';
     final scanError = error ?? data.error;
-    final excluded = selectedLibraryIds.length - ready.length;
     final footer = SetupFooter(
       configuration: true,
       leading: const [],
@@ -405,7 +418,7 @@ class SetupLibraryStep extends StatelessWidget {
                           ].join('\n')
                         : ready.isEmpty
                         ? _summary(usableIds)
-                        : '${ready.length} of ${selectedLibraryIds.length} ${selectedLibraryIds.length == 1 ? 'library' : 'libraries'} ${ready.length == 1 ? 'is' : 'are'} ready. Continuing builds from ${data.libraries.where((library) => ready.contains(library.id)).map((library) => library.title).join(', ')}${excluded > 0 ? ' only' : ''}.',
+                        : _readySummary(ready),
                     style: bodyStyle,
                   ),
                 ),
@@ -546,10 +559,12 @@ class SetupLibraryStep extends StatelessWidget {
                 ),
               ),
             ),
-          const Spacer(),
-          Text(
-            '$selected of ${usableIds.length} selected',
-            style: summaryStyle,
+          Expanded(
+            child: Text(
+              '$selected usable ${selected == 1 ? 'library' : 'libraries'} selected',
+              style: summaryStyle,
+              textAlign: TextAlign.end,
+            ),
           ),
         ],
       ),
@@ -766,7 +781,7 @@ class SetupLibraryStep extends StatelessWidget {
       '${blocked ? '' : 'Ready · '}${fact.completedItems} ${fact.completedItems == 1 ? 'item' : 'items'} checked',
     LibraryScanStatus.empty => 'No media found',
     LibraryScanStatus.unsupported => 'No playable media found',
-    LibraryScanStatus.transientFailure => 'Couldn’t scan · Try again.',
+    LibraryScanStatus.transientFailure => 'Couldn’t scan',
     LibraryScanStatus.cancelled => 'Cancelled · Scan again when you’re ready.',
   };
 }
