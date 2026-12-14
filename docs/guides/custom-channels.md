@@ -9,14 +9,14 @@ Build, preview, and tune your own channel in Channel Studio.
 
 ## Manage channels
 
-Open **Manage channels** and select a channel to open it in Studio. Search by name or number, or filter by **Favourites**, source type, or library. If your search finds nothing, choose **Clear search**.
+Open **Manage channels** and select a channel to open it in Studio. Search by name or number, or filter by **Favorites**, source type, or library. If your search finds nothing, choose **Clear search**.
 
 - In **Channel order**, the **Source** column shows the programming type and library. An outlined **Custom** tag marks custom channels. A filled star marks a favorite.
 - In **Grouped by source**, expand or collapse groups to see what's playing and how much time is left. **Custom** starts open. Search and filters work within groups. Lineup remembers the view for this session.
 
 Use **Select** to mark channels for **Delete selected**. **Reorder channels** returns you to **Channel order**.
 
-Open the three-dot menu on a row to choose **Watch**, **Favourite** or **Remove from favourites**, and **Delete…**. You can also choose **Edit** for a custom channel or **Duplicate as custom** for a generated one.
+Open the three-dot menu on a row to choose **Watch**, **Favorite** or **Remove from favorites**, and **Delete…**. You can also choose **Edit** for a custom channel or **Duplicate as custom** for a generated one.
 
 - On desktop, right-click the row, press ++shift+f10++, or press ++menu++.
 - On TV, press Right on the row and then Select, or hold Select on the row. Back closes the menu and returns focus to the channel. Menu switches to the Lineup menu.
@@ -31,9 +31,9 @@ Choose **Duplicate as custom** to start a separate draft from a generated channe
 
 ## Choose programs
 
-Choose **Library** for a channel based on library filters or **Hand-picked** to put titles in an order you choose. For a library, Studio shows whether the channel includes watched items. Filters apply as you choose them. Choose **Back** to close the picker and keep your selections. You can still use **Save channel** or **Tune in** while the picker is open.
+Choose **Library** for a channel based on library filters, **Plex playlist** to follow a playlist whose contents you manage in Plex, or **Hand-picked** to put titles in an order you choose. For a library, Studio shows whether the channel includes watched items. Filters apply as you choose them. Choose **Back** to close the picker and keep your selections. You can still use **Save channel** or **Tune in** while the picker is open.
 
-Channels you made earlier from a Plex playlist or mixed sources keep working, and stay as they are until you change them.
+Channels you made earlier from mixed sources keep working, and stay as they are until you change them.
 
 In **Hand-picked**, use **Browse library** to search, filter, and select matching programs. You can select visible results together. Use **Channel programs** to reorder the list with the up and down arrow buttons. Counts remain visible, and your search and filters stay in place when you switch tabs.
 
@@ -43,14 +43,14 @@ A saved item missing from the current playable library shows **Unavailable — r
 
 Beside the channel name, **Draft**, **Unsaved changes**, or **Saved** tells you the current state.
 
-**Schedule preview** shows what's on now and next, how timing and the repeat cycle work, and why programs are included. Lineup's messages call this check Air Check. It uses the same scheduling rules as Guide and Player. It flags unavailable or invalid programming so you can fix it. See [How schedules work](schedules.md) for ordering and schedule stability.
+**Schedule preview** shows what's on now and next, how timing and the repeat cycle work, and why programs are included. It uses the same scheduling rules as Guide and Player. It flags unavailable or invalid programming so you can fix it. See [How schedules work](schedules.md) for ordering and schedule stability.
 
 The list starts with **ON NOW**. Select a later program to see its details. Use **Read more** for a longer synopsis or **Back to now** to return. A plain placeholder appears when a program has no artwork.
 
 Scroll inside the preview. The footer shows how far the schedule reaches and whether it reflects your edits. Choose **Show next 6 hours** to extend the preview, up to 24 hours ahead.
 
 ??? note "Details"
-    Lineup staggers the start of each new or duplicated channel based on the length of its schedule cycle. This also applies to **Save as new custom channel**. Lineup saves the starting point that Air Check verified. If the available programs change before you save, Air Check verifies the new schedule first.
+    Lineup staggers the start of each new or duplicated channel based on the length of its schedule cycle. This also applies to **Save as new custom channel**. Lineup saves the starting point that the schedule preview verified. If the available programs change before you save, Lineup verifies the new schedule first.
 
 ## Save, tune, or delete
 

@@ -11,7 +11,7 @@ Open **Settings** → **Subtitles** to change how subtitles look across Lineup.
 
 The preview shows a complete 16:9 picture. Sample subtitles scale with that picture, independently of the app's text size. This doesn't change how large subtitles appear during playback.
 
-In a wide pane, the preview sits beside the controls. In a narrower pane, it appears above the controls and scrolls with them. You can see it on both the main page and **Customise**.
+In a wide pane, the preview sits beside the controls. In a narrower pane, it appears above the controls and scrolls with them. You can see it on both the main page and **Customize**.
 
 Changes appear in the preview while they save. A save failure restores the previous value and shows feedback beneath its control.
 
@@ -22,7 +22,7 @@ Changes appear in the preview while they save. A save failure restores the previ
 
 For **Style**, choose **Standard**, **Drop shadow**, **Classic box**, **High contrast**, or **Light**. **Custom** means your current style differs from the presets. Presets preserve **Size**, **Position**, **Font**, **Bold**, and both subtitle toggles.
 
-Adjust **Size** from 50% to 300% and choose a **Position** on the main page. Open **Customise** to change text, edges, background, and window. Choose **Back** to return to the main page with focus on **Customise**.
+Adjust **Size** from 50% to 300% and choose a **Position** on the main page. Open **Customize** to change text, edges, background, and window. Choose **Back** to return to the main page with focus on **Customize**.
 
 - For text, set **Color**, **Opacity**, **Font**, and **Bold**. All seven fonts come with Lineup.
 - In the edges group, choose a **Style** and a **Color**. Edge color is available when the style is above **None**.

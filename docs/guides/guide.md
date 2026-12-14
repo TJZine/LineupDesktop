@@ -57,7 +57,7 @@ When the current time is off screen, the button points back to the present. You'
 
 ## Find a channel
 
-Each time you launch Lineup, the Guide starts on **All channels**. The channel filter shows counts for all channels, **Favourites** if you have any, the available source types, and your libraries. Filtering keeps the original channel numbers. You can still [tune by number](../reference/controls.md#player) across the whole lineup.
+Each time you launch Lineup, the Guide starts on **All channels**. The channel filter shows counts for all channels, **Favorites** if you have any, the available source types, and your libraries. Filtering keeps the original channel numbers. You can still [tune by number](../reference/controls.md#player) across the whole lineup.
 
 Search by channel name or number within the selected filter. When the controls share the header, choose **Search channels** to open the field. **Clear search** stays available in the field as you type. If no channels match your search within the filter, you can also choose **Clear search** in the results. This keeps your filter in place.
 

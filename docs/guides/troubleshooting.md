@@ -11,7 +11,7 @@ Find the next step when Lineup can't connect, play, install, or save a change.
 
 | What you see | What to do |
 | --- | --- |
-| The Plex code expires, or Plex rejects or cannot complete the link | Choose **Request a new code** and complete linking before the new timer expires. |
+| The Plex code expires, or Plex rejects or cannot complete the link | Choose **Get a new code** and complete linking before the new timer expires. |
 | Lineup can't confirm secure credential storage | Choose **Retry secure cancellation** before starting another attempt. See [Privacy and stored data](../reference/privacy.md#plex-sign-in-and-servers) for how cancellation handles your sign-in. |
 | **No servers found** | Follow the [server discovery steps](profiles-and-servers.md#plex-media-server), or [sign out](profiles-and-servers.md#sign-out) to link Plex again. |
 
