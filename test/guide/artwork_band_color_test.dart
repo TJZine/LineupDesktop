@@ -289,7 +289,7 @@ void main() {
           double over(Color text, Color background) =>
               _contrast(Color.alphaBlend(text, background), background);
           title = math.min(title, over(roles.primaryText, band));
-          // Synopsis, episode title, metadata, and airtime.
+          // Channel line, synopsis, episode title, metadata, and airtime.
           body = math.min(body, over(roles.secondaryText, band));
           final pill = Color.alphaBlend(
             roles.elevatedSurface.withValues(alpha: .82),

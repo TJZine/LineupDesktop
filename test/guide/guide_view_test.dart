@@ -2651,6 +2651,13 @@ void main() {
       tester.element(find.byKey(const Key('guide-info-dynamic-background'))),
     );
     expect(
+      tester
+          .widget<Text>(find.byKey(const Key('guide-info-channel')))
+          .style
+          ?.color,
+      roles.secondaryText,
+    );
+    expect(
       (gradient as RadialGradient).colors.first,
       isNot(
         Color.alphaBlend(

@@ -4889,7 +4889,10 @@ class _ProgramDetails extends StatelessWidget {
       height: 1.3,
       color: roles.secondaryText,
     );
-    final channelStyle = _GuideStyles.channel.copyWith(color: roles.mutedText);
+    // Secondary rather than muted: the line sits over the artwork band.
+    final channelStyle = _GuideStyles.channel.copyWith(
+      color: roles.secondaryText,
+    );
     final airing =
         '${ScheduleWallTime(program.scheduled.start).timeLabel(context)}–${ScheduleWallTime(program.scheduled.end).timeLabel(context)}';
     final timeLine = [
