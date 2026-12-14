@@ -137,6 +137,92 @@ void main() {
     });
   }
 
+  for (final tv in [false, true]) {
+    testWidgets(
+      'resizing clears retained focus without undoing a manual scroll TV=$tv',
+      (tester) async {
+        final height = ValueNotifier(240.0);
+        final scroll = ScrollController();
+        final target = FocusNode();
+        addTearDown(height.dispose);
+        addTearDown(scroll.dispose);
+        addTearDown(target.dispose);
+        await tester.pumpWidget(
+          DeviceProfileScope(
+            profile: profileFor(tv),
+            child: MaterialApp(
+              theme: LineupTheme.forName(
+                LineupThemeName.emberSteel,
+                formFactor: profileFor(tv).formFactor,
+              ),
+              builder: (context, child) => LineupFocusScope(child: child!),
+              home: Scaffold(
+                body: Center(
+                  child: ValueListenableBuilder(
+                    valueListenable: height,
+                    builder: (_, value, child) =>
+                        SizedBox(height: value, width: 300, child: child),
+                    child: LineupScrollEdgeFade.mask(
+                      height: 40,
+                      child: ListView(
+                        controller: scroll,
+                        children: [
+                          for (var i = 0; i < 5; i++)
+                            if (tv)
+                              LineupToggleSurface(
+                                child: SizedBox(
+                                  height: 96,
+                                  child: Center(
+                                    child: Switch(
+                                      autofocus: i == 0,
+                                      focusNode: i == 1 ? target : null,
+                                      value: false,
+                                      onChanged: (_) {},
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              LineupFocusReveal(
+                                child: SizedBox(
+                                  height: 96,
+                                  child: TextButton(
+                                    autofocus: i == 0,
+                                    focusNode: i == 1 ? target : null,
+                                    onPressed: () {},
+                                    child: Text('Row $i'),
+                                  ),
+                                ),
+                              ),
+                          const SizedBox(height: 40),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(
+          tv ? LogicalKeyboardKey.arrowDown : LogicalKeyboardKey.tab,
+        );
+        await tester.pumpAndSettle();
+        expect(target.hasPrimaryFocus, isTrue);
+        expect(scroll.offset, 0);
+        height.value = 216;
+        await tester.pumpAndSettle();
+        expect(target.hasPrimaryFocus, isTrue);
+        expect(scroll.offset, closeTo(16, .01));
+
+        scroll.jumpTo(0);
+        await tester.pumpAndSettle();
+        expect(scroll.offset, 0);
+        expect(target.hasPrimaryFocus, isTrue);
+      },
+    );
+  }
   for (final mask in [false, true]) {
     testWidgets(
       'scroll edge shows only for more content and preserves input (mask=$mask)',

@@ -399,7 +399,7 @@ class SetupLibraryStep extends StatelessWidget {
                 ),
               )
             else ...[
-              _selectionSummary(context, usableIds),
+              _selectionSummary(context, usableIds, readyCount: ready.length),
               if (singleScroll)
                 list
               else
@@ -494,13 +494,22 @@ class SetupLibraryStep extends StatelessWidget {
     ],
   );
 
-  Widget _selectionSummary(BuildContext context, Set<String> usableIds) {
+  Widget _selectionSummary(
+    BuildContext context,
+    Set<String> usableIds, {
+    required int readyCount,
+  }) {
     final roles = LineupTheme.of(context);
     final summaryStyle = Theme.of(context).textTheme.bodyMedium!
         .copyWith(color: roles.secondaryText, fontSize: 16, height: 1.4);
     final editable =
         !data.busy && data.libraryScanStatus != LibraryScanStatus.scanning;
     final selected = usableIds.intersection(selectedLibraryIds).length;
+    // A completed library can be temporarily unavailable while another is
+    // scanning. Count the user's selection until the scan has settled.
+    final displayCount = _settled ? readyCount : selectedLibraryIds.length;
+    final libraryNoun = displayCount == 1 ? 'library' : 'libraries';
+    final qualifier = _settled ? 'usable ' : '';
     final all = usableIds.isNotEmpty && selected == usableIds.length;
     void toggleAll() => onToggleAll(usableIds);
     final value = all
@@ -561,7 +570,7 @@ class SetupLibraryStep extends StatelessWidget {
             ),
           Expanded(
             child: Text(
-              '$selected usable ${selected == 1 ? 'library' : 'libraries'} selected',
+              '$displayCount $qualifier$libraryNoun selected',
               style: summaryStyle,
               textAlign: TextAlign.end,
             ),

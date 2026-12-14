@@ -557,6 +557,56 @@ void main() {
     },
   );
 
+  for (final tv in [false, true]) {
+    subtitleTest('Customize clears the fade on entry and Back, TV=$tv', (
+      tester,
+    ) async {
+      final controller = FixtureController();
+      addTearDown(controller.dispose);
+      await showSettings(
+        tester,
+        controller,
+        tv: tv,
+        size: const Size(1024, 600),
+        text: 1.3,
+      );
+      final viewport = find.byKey(const ValueKey('subtitle-rows'));
+      final button = field('Customise');
+      final focus = tester.widget<TextButton>(button).focusNode!;
+      void expectClear() {
+        final bounds = tester.getRect(viewport);
+        final scale = bounds.height / tester.getSize(viewport).height;
+        expect(focus.hasPrimaryFocus, isTrue);
+        expect(
+          tester.getRect(button).top,
+          greaterThanOrEqualTo(bounds.top - .1),
+        );
+        expect(
+          tester.getRect(button).bottom,
+          lessThanOrEqualTo(bounds.bottom - 40 * scale + .1),
+        );
+      }
+
+      dropdown<SubtitlePosition>(tester, 'Position').focusNode!.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(
+        tv ? LogicalKeyboardKey.arrowDown : LogicalKeyboardKey.tab,
+      );
+      await tester.pumpAndSettle();
+      expectClear();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('subtitle-customise-back')),
+        findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expectClear();
+    });
+  }
+
   subtitleTest('TV traversal skips disabled controls and follows one column', (
     tester,
   ) async {

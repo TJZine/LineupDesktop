@@ -5046,14 +5046,9 @@ class _ProgramDetails extends StatelessWidget {
           }
 
           // The viewport already excludes centering and the pinned footer.
-          // Budget for both logo and fallback so decoding cannot change the fit.
           late final fixedHeight =
               height(channelLabel, channelStyle, lines: 1) +
               gap +
-              math.max(
-                reserveLogo ? logoSlot : 0.0,
-                height(title, titleStyle, lines: 1),
-              ) +
               (badges.isEmpty
                   ? 0.0
                   : gap +
@@ -5062,32 +5057,46 @@ class _ProgramDetails extends StatelessWidget {
                           badges,
                           identityWidth,
                         ));
+          late final fallbackTitleHeight = height(title, titleStyle, lines: 1);
 
-          double factsHeight(String text) =>
-              text.isEmpty ? 0 : gap + height(text, metadataStyle);
-          late final newFactsHeight = factsHeight(standaloneFacts);
-          late final oldFactsHeight = factsHeight(factsLine);
-          bool fitsViewport(
-            String text,
-            TextStyle style,
-            int lines,
-            double metadata,
-          ) {
-            final episodeHeight = text.isEmpty
-                ? 0
-                : gap + height(text, style, lines: lines);
-            return fixedHeight + episodeHeight + metadata <= viewportHeight;
-          }
+          double rowHeight(String text, TextStyle style, {int? lines}) =>
+              text.isEmpty ? 0 : gap + height(text, style, lines: lines);
+          late final newFactsHeight = rowHeight(standaloneFacts, metadataStyle);
+          late final oldFactsHeight = rowHeight(factsLine, metadataStyle);
+          late final relocatedHeight =
+              fixedHeight +
+              rowHeight(episodeTitle, style, lines: 1) +
+              newFactsHeight;
+          late final inlineHeight =
+              fixedHeight +
+              rowHeight(inline.episode, episodeStyle, lines: 1) +
+              oldFactsHeight;
+          double scrollExtent(double titleHeight, double otherRowsHeight) =>
+              math.max(0.0, titleHeight + otherRowsHeight - viewportHeight);
+          bool addsScrollExtent(double titleHeight) =>
+              scrollExtent(titleHeight, relocatedHeight) >
+              scrollExtent(titleHeight, inlineHeight);
 
-          // Don't introduce scrolling by adding a row or wrapping the facts.
+          // Keep the same arrangement before and after the artwork resolves
+          // if moving the code adds scrolling to either representation.
           if (episodeCode != null &&
               newFactsHeight > oldFactsHeight &&
-              !fitsViewport(episodeTitle, style, 1, newFactsHeight) &&
-              fitsViewport(inline.episode, episodeStyle, 1, oldFactsHeight)) {
+              (addsScrollExtent(fallbackTitleHeight) ||
+                  reserveLogo && addsScrollExtent(logoSlot))) {
             return inline;
           }
+
+          // Add a second line only if it fits with either representation.
           final wrap =
-              overflows && fitsViewport(episodeTitle, style, 2, newFactsHeight);
+              overflows &&
+              fixedHeight +
+                      math.max(
+                        fallbackTitleHeight,
+                        reserveLogo ? logoSlot : 0.0,
+                      ) +
+                      newFactsHeight +
+                      rowHeight(episodeTitle, style, lines: 2) <=
+                  viewportHeight;
           return (
             episode: episodeTitle,
             style: style,

@@ -1,6 +1,10 @@
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../platform/device_profile.dart';
+import 'app_theme.dart';
+import 'lineup_focus.dart';
+
 /// Marks the bottom of a vertical viewport while more content is available.
 class LineupScrollEdgeFade extends StatefulWidget {
   const LineupScrollEdgeFade.overlay({
@@ -35,6 +39,14 @@ class _LineupScrollEdgeFadeState extends State<LineupScrollEdgeFade> {
   bool _hasMoreBelow = false;
 
   bool _updateExtent(Notification notification) {
+    if (notification is SizeChangedLayoutNotification) {
+      final focus = FocusManager.instance.primaryFocus;
+      if (focus != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && focus.hasPrimaryFocus) _clearResizedEdge(focus);
+        });
+      }
+    }
     final metrics = switch (notification) {
       ScrollNotification(depth: 0, :final metrics) => metrics,
       ScrollMetricsNotification(depth: 0, :final metrics) => metrics,
@@ -49,11 +61,69 @@ class _LineupScrollEdgeFadeState extends State<LineupScrollEdgeFade> {
     return false;
   }
 
+  // Only a viewport resize can request this correction. Scroll notifications
+  // update the paint alone, so a deliberate scroll never snaps back to focus.
+  void _clearResizedEdge(FocusNode focus) {
+    final target = focus.context;
+    if (target == null ||
+        !target.mounted ||
+        target.findAncestorStateOfType<_LineupScrollEdgeFadeState>() != this ||
+        (!DeviceProfile.of(context).isTv &&
+            !LineupFocusScope.visible(context))) {
+      return;
+    }
+    final height = LineupScrollEdgeFade.clearanceOf(target);
+    final scrollable = Scrollable.maybeOf(target, axis: Axis.vertical);
+    if (height <= 0 ||
+        scrollable == null ||
+        scrollable.position.extentAfter <= 0) {
+      return;
+    }
+    // A TV switch can be fully visible while the filled row around it is not.
+    BuildContext paintedTarget = target;
+    target.visitAncestorElements((ancestor) {
+      if (ancestor.widget is LineupScrollEdgeFade) return false;
+      if (ancestor.widget case LineupFocusFrame(focused: true)) {
+        paintedTarget = ancestor;
+      }
+      return true;
+    });
+    final box = paintedTarget.findRenderObject();
+    final viewport = context.findRenderObject();
+    if (box is! RenderBox ||
+        viewport is! RenderBox ||
+        !box.attached ||
+        !box.hasSize ||
+        !viewport.hasSize) {
+      return;
+    }
+    final frame = LineupTheme.of(context).largeFocusIndicators
+        ? LineupFocusFrame.contentClearance
+        : 0.0;
+    final bounds = (Offset.zero & box.size).inflate(frame);
+    final edge = Rect.fromLTWH(
+      0,
+      viewport.size.height - height,
+      viewport.size.width,
+      height,
+    );
+    if (MatrixUtils.transformRect(
+      box.getTransformTo(viewport),
+      bounds,
+    ).overlaps(edge)) {
+      box.showOnScreen(
+        rect: bounds.expandToInclude(bounds.translate(0, height)),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final height = MediaQuery.highContrastOf(context) ? 0.0 : widget.height;
     final showFade = height > 0 && _hasMoreBelow;
-    final content = _ScrollEdgeClearance(height: height, child: widget.child);
+    final content = SizeChangedLayoutNotifier(
+      child: _ScrollEdgeClearance(height: height, child: widget.child),
+    );
     final color = widget._overlayColor;
     return NotificationListener<Notification>(
       onNotification: _updateExtent,

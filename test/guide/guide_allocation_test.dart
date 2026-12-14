@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -1242,7 +1243,7 @@ void _episodeLineTests() {
     },
   );
 
-  for (final scale in [1.3, 1.5]) {
+  for (final (scale, moved) in [(1.3, false), (1.5, true)]) {
     testWidgets(
       'U23 enlarged desktop facts and badge rows stay readable at $scale',
       (tester) async {
@@ -1264,7 +1265,11 @@ void _episodeLineTests() {
         await select(tester, controller, 1);
         final paragraph = tester.renderObject<RenderParagraph>(episode);
         expect(paragraph.textScaler.scale(22), closeTo(22 * scale, .01));
-        expect(paragraph.text.style!.fontSize, 18);
+        expect(
+          paragraph.text.toPlainText(),
+          moved ? _extendedEpisode : 'S01E08 · $_extendedEpisode',
+        );
+        expect(paragraph.text.style!.fontSize, moved ? 18 : 22);
         expect(paragraph.maxLines, 1);
         expect(paragraph.overflow, TextOverflow.ellipsis);
         expect(paragraph.didExceedMaxLines, isTrue);
@@ -1272,7 +1277,7 @@ void _episodeLineTests() {
         final badges = find.byKey(const Key('guide-program-badges'));
         expect(
           factsParagraph.text.toPlainText(),
-          ['S1\u00a0E8', '2023', ...genres].join('\u00a0· '),
+          [if (moved) 'S1\u00a0E8', '2023', ...genres].join('\u00a0· '),
         );
         expect(factsParagraph.didExceedMaxLines, isFalse);
         expect(_paintedLineCount(factsParagraph), greaterThan(1));
@@ -1287,19 +1292,30 @@ void _episodeLineTests() {
           badgeText.map((badge) => badge.localToGlobal(Offset.zero).dy).toSet(),
           hasLength(greaterThan(1)),
         );
-        final identityViewport = find.ancestor(
-          of: identity,
-          matching: find.byType(SingleChildScrollView),
-        );
-        await tester.ensureVisible(badges);
-        await tester.pumpAndSettle();
+        final position = _episodeIdentityPosition(tester, identity);
+        final originalIdentityHeight =
+            tester.getSize(identity).height -
+            paragraph.size.height -
+            factsParagraph.size.height +
+            _episodeParagraphHeight(
+              paragraph,
+              text: 'S01E08 · $_extendedEpisode',
+              fontSize: 22,
+            ) +
+            _episodeParagraphHeight(
+              factsParagraph,
+              text: ['2023', ...genres].join('\u00a0· '),
+            );
+        final originalScrollExtent =
+            (originalIdentityHeight - position.viewportDimension).clamp(
+              0.0,
+              double.infinity,
+            );
+        expect(position.pixels, 0);
         expect(
-          tester.getRect(badges).bottom,
-          lessThanOrEqualTo(tester.getRect(identityViewport).bottom + .1),
-        );
-        expect(
-          tester.getRect(badges).top,
-          greaterThanOrEqualTo(tester.getRect(identityViewport).top - .1),
+          position.maxScrollExtent,
+          lessThanOrEqualTo(originalScrollExtent + .1),
+          reason: 'Moving the code must not add identity scrolling',
         );
         expect(tester.getRect(timing), baseline['guide-program-meta']);
         expect(tester.getRect(progress), baseline['guide-program-progress']);
@@ -1364,6 +1380,72 @@ void _episodeLineTests() {
     }
   });
 
+  testWidgets('U23 keeps the inline code through a real clear-logo decode', (
+    tester,
+  ) async {
+    const inlineTitle = 'S01E08 · Chapter Eight';
+    const originalFacts = '2023\u00a0· International Drama and Science Fiction';
+    final pendingLogo = Completer<Uint8List?>();
+    await _mountEpisodeGuide(
+      tester,
+      size: const Size(1536, 782),
+      scale: 1.3,
+      playbackMessage: _episodeMessage,
+      pendingLogo: pendingLogo.future,
+      items: [
+        _episodeItem(
+          'Chapter Eight',
+          genres: ['International Drama and Science Fiction'],
+          badgeRows: true,
+          clearLogo: Uri.parse('/clear-logo'),
+        ),
+      ],
+    );
+    final logo = find.byKey(const Key('guide-clear-logo'));
+    final fallback = find.byKey(const Key('guide-clear-logo-fallback'));
+    expect(logo, findsNothing);
+    expect(fallback, findsOneWidget);
+    expect(tester.widget<Text>(episode).data, inlineTitle);
+    expect(tester.widget<Text>(facts).data, originalFacts);
+    final loadingPosition = _episodeIdentityPosition(tester, identity);
+    final availableHeight = loadingPosition.viewportDimension;
+    final originalFallbackHeight = tester.getSize(identity).height;
+    expect(originalFallbackHeight, greaterThan(availableHeight));
+    expect(loadingPosition.maxScrollExtent, greaterThan(0));
+
+    pendingLogo.complete(
+      base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAMAAAABCAAAAAA+i0toAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
+      ),
+    );
+    await _awaitLogoArtwork(tester);
+    expect(logo, findsOneWidget);
+    expect(fallback, findsNothing);
+    expect(tester.widget<Text>(episode).data, inlineTitle);
+    expect(tester.widget<Text>(facts).data, originalFacts);
+    expect(
+      _episodeIdentityPosition(tester, identity).maxScrollExtent,
+      closeTo(0, .1),
+    );
+
+    // The fallback already overflowed. Only the decoded logo fits without
+    // scrolling and would start scrolling if the code moved into the facts.
+    final originalLogoHeight = tester.getSize(identity).height;
+    final episodeParagraph = tester.renderObject<RenderParagraph>(episode);
+    final factsParagraph = tester.renderObject<RenderParagraph>(facts);
+    final relocatedLogoHeight =
+        originalLogoHeight -
+        episodeParagraph.size.height -
+        factsParagraph.size.height +
+        _episodeParagraphHeight(episodeParagraph, text: 'Chapter Eight') +
+        _episodeParagraphHeight(
+          factsParagraph,
+          text: 'S1\u00a0E8\u00a0· $originalFacts',
+        );
+    expect(originalLogoHeight, lessThanOrEqualTo(availableHeight));
+    expect(relocatedLogoHeight, greaterThan(availableHeight));
+  });
+
   for (final (name, size, scale, tv, scrolls, merged) in [
     ('TV standard', const Size(1920, 1080), 1.0, true, false, false),
     ('TV enlarged', const Size(1920, 1080), 1.3, true, false, false),
@@ -1419,6 +1501,41 @@ int _paintedLineCount(RenderParagraph paragraph) {
   }
 }
 
+ScrollPosition _episodeIdentityPosition(WidgetTester tester, Finder identity) {
+  final viewport = find.ancestor(
+    of: identity,
+    matching: find.byType(SingleChildScrollView),
+  );
+  return tester
+      .state<ScrollableState>(
+        find.descendant(of: viewport, matching: find.byType(Scrollable)),
+      )
+      .position;
+}
+
+double _episodeParagraphHeight(
+  RenderParagraph paragraph, {
+  required String text,
+  double? fontSize,
+}) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: paragraph.text.style?.copyWith(fontSize: fontSize),
+    ),
+    textScaler: paragraph.textScaler,
+    textDirection: paragraph.textDirection,
+    locale: paragraph.locale,
+    maxLines: paragraph.maxLines,
+    ellipsis: paragraph.overflow == TextOverflow.ellipsis ? '…' : null,
+  )..layout(maxWidth: paragraph.constraints.maxWidth);
+  try {
+    return painter.height;
+  } finally {
+    painter.dispose();
+  }
+}
+
 ChannelItem _episodeItem(
   String title, {
   String? showTitle = 'Signal House',
@@ -1428,6 +1545,7 @@ ChannelItem _episodeItem(
   List<String> genres = const ['Drama', 'Comedy'],
   bool badgeRows = false,
   ChannelMediaKind mediaKind = ChannelMediaKind.unknown,
+  Uri? clearLogo,
 }) => ChannelItem(
   id: title,
   title: title,
@@ -1437,6 +1555,7 @@ ChannelItem _episodeItem(
   year: year,
   genres: genres,
   mediaKind: mediaKind,
+  clearLogo: clearLogo,
   duration: const Duration(hours: 2),
   summary: _synopsis,
   contentRating: badgeRows ? 'TV-Y7-FV' : 'TV-14',
@@ -1453,6 +1572,7 @@ Future<GuideController> _mountEpisodeGuide(
   double scale = 1,
   bool tv = false,
   String? playbackMessage,
+  Future<Uint8List?>? pendingLogo,
 }) async {
   await tester.runAsync(loadPinnedTestFonts);
   final dpr = tv ? 2.0 : 1.0;
@@ -1462,11 +1582,12 @@ Future<GuideController> _mountEpisodeGuide(
   addTearDown(tester.view.reset);
   final anchor = DateTime(2026, 10, 24, 6);
   final lineup = _GuideArtworkController(
+    pendingLogo: pendingLogo,
     scenario: LineupScenario(
       stage: SetupStage.ready,
-      settings: const LineupSettings(
+      settings: LineupSettings(
         reduceMotion: true,
-        preferClearLogos: false,
+        preferClearLogos: pendingLogo != null,
       ),
       channels: [
         for (final (i, item) in items.indexed)
@@ -1530,14 +1651,19 @@ Future<GuideController> _mountEpisodeGuide(
 List<double> _rect(Rect r) => [r.left, r.top, r.right, r.bottom];
 
 class _GuideArtworkController extends FixtureController {
-  _GuideArtworkController({required super.scenario, this.logo});
+  _GuideArtworkController({
+    required super.scenario,
+    this.logo,
+    this.pendingLogo,
+  });
   final Uint8List? logo;
+  final Future<Uint8List?>? pendingLogo;
   @override
-  Future<Uint8List?> artworkForPath(
-    Uri path, {
-    int? width,
-    int? height,
-  }) async => path.path == '/clear-logo' ? logo : null;
+  Future<Uint8List?> artworkForPath(Uri path, {int? width, int? height}) async {
+    if (path.path != '/clear-logo') return null;
+    if (pendingLogo != null) return pendingLogo;
+    return logo;
+  }
 }
 
 void _stabilityTests() {

@@ -14,6 +14,8 @@
 
 ### Fixed
 
+- Keep focused controls clear of fading edges and preserve readable episode details and preview times at larger text settings.
+- Count only confirmed usable libraries after a scan finishes.
 - Restore design review captures for current navigation, TV, and scaled displays.
 - Keep focused Settings controls visible, improve TV track selection and Diagnostics labels, and distinguish playback interruptions from startup failures.
 

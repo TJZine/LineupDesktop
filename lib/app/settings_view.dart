@@ -109,11 +109,8 @@ class _SettingsViewState extends State<SettingsView> {
     setState(() => _subtitleCustomising = false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final focus = _subtitleFocus[_SettingKey.subtitleCustomise];
-      final context = focus?.context;
-      if (focus == null || context == null || !context.mounted) return;
-      focus.requestFocus();
-      context.findRenderObject()?.showOnScreen();
+      // The restored button uses the same focus reveal as keyboard entry.
+      _subtitleFocus[_SettingKey.subtitleCustomise]?.requestFocus();
     });
   }
 

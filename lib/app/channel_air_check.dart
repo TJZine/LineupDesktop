@@ -19,11 +19,55 @@ import 'air_check_verification.dart';
 export 'air_check_verification.dart'
     show ChannelAirCheckValidity, channelAirCheckDebounce;
 
+typedef _LocalTimeZone = ({String name, Duration offset});
+
+_LocalTimeZone _localTimeZoneAt(DateTime instant) {
+  final local = instant.toLocal();
+  return (name: local.timeZoneName, offset: local.timeZoneOffset);
+}
+
+typedef _TimeLabelInputs = ({
+  ScheduleWindowResult window,
+  Locale? locale,
+  _LocalTimeZone firstZone,
+  _LocalTimeZone lastZone,
+});
+
+class _ScheduleTimeLabels {
+  _ScheduleTimeLabels(this.inputs, this.formatter);
+
+  final _TimeLabelInputs inputs;
+  final MaterialLocalizations formatter;
+  final _formatted = <DateTime, String>{};
+  int? _firstVisible;
+  Set<String> _visibleStarts = const {};
+
+  String at(DateTime instant, BuildContext context) => _formatted.putIfAbsent(
+    instant,
+    () => ScheduleWallTime(instant).timeLabel(context),
+  );
+
+  Set<String> visibleStartsFrom(int first, BuildContext context) {
+    if (_firstVisible != first) {
+      _firstVisible = first;
+      _visibleStarts = {
+        for (final program in inputs.window.programs.skip(first))
+          at(program.start, context),
+      };
+    }
+    return _visibleStarts;
+  }
+}
+
 typedef _TimeColumnInputs = ({
+  TextStyle onNowStyle,
+  TextStyle startStyle,
   TextScaler scaler,
   TextDirection direction,
   Locale? locale,
   bool bold,
+  double? letterSpacing,
+  double? wordSpacing,
 });
 
 class ChannelAirCheck extends StatefulWidget {
@@ -72,6 +116,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
   static final _onNowStyle = _timeLabelStyle.copyWith(
     fontWeight: FontWeight.w600,
   );
+  _ScheduleTimeLabels? _scheduleTimeLabels;
   _TimeColumnInputs? _timeColumnInputs;
   Set<String> _measuredTimeLabels = const {};
   double _timeColumnWidth = 0;
@@ -282,10 +327,30 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     super.dispose();
   }
 
-  List<GuideProgram> _visiblePrograms(AirCheckPreview preview, DateTime now) =>
-      preview.programs
-          .where((program) => program.scheduled.end.isAfter(now))
-          .toList(growable: false);
+  // Projected programs are consecutive and their end times are ordered.
+  int _firstVisibleProgram(List<ScheduledProgram> programs, DateTime now) {
+    var low = 0;
+    var high = programs.length;
+    while (low < high) {
+      final middle = low + (high - low) ~/ 2;
+      if (programs[middle].end.isAfter(now)) {
+        high = middle;
+      } else {
+        low = middle + 1;
+      }
+    }
+    return low;
+  }
+
+  Iterable<GuideProgram> _visiblePrograms(
+    AirCheckPreview preview,
+    DateTime now,
+  ) {
+    final programs = preview.window.programs;
+    return programs
+        .skip(_firstVisibleProgram(programs, now))
+        .map(AirCheckPreview.guideProgram);
+  }
 
   void _preserveSelection(AirCheckPreview preview, DateTime now) {
     final visible = _visiblePrograms(preview, now);
@@ -600,12 +665,38 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     style: TextStyle(color: LineupTheme.of(context).secondaryText),
   );
 
+  _ScheduleTimeLabels _timeLabelsFor(AirCheckPreview preview) {
+    final window = preview.window;
+    final formatter = MaterialLocalizations.of(context);
+    final inputs = (
+      window: window,
+      locale: Localizations.maybeLocaleOf(context),
+      // The two ends cover local UTC offsets on both sides of a transition
+      // during the projected schedule.
+      firstZone: _localTimeZoneAt(
+        window.programs.firstOrNull?.start ?? preview.windowStart,
+      ),
+      lastZone: _localTimeZoneAt(window.lastProjectedEnd ?? preview.windowEnd),
+    );
+    final cached = _scheduleTimeLabels;
+    if (cached != null &&
+        cached.inputs == inputs &&
+        identical(cached.formatter, formatter)) {
+      return cached;
+    }
+    return _scheduleTimeLabels = _ScheduleTimeLabels(inputs, formatter);
+  }
+
   double _measureTimeColumn(Set<String> labels) {
     final inputs = (
+      onNowStyle: _onNowStyle,
+      startStyle: _timeLabelStyle,
       scaler: MediaQuery.textScalerOf(context),
       direction: Directionality.of(context),
       locale: Localizations.maybeLocaleOf(context),
       bold: MediaQuery.boldTextOf(context),
+      letterSpacing: MediaQuery.maybeLetterSpacingOverrideOf(context),
+      wordSpacing: MediaQuery.maybeWordSpacingOverrideOf(context),
     );
     if (_timeColumnInputs == inputs && setEquals(_measuredTimeLabels, labels)) {
       return _timeColumnWidth;
@@ -613,17 +704,19 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
 
     double measure(String label, TextStyle style) => TextMeasure.size(
       text: label,
-      style: inputs.bold
-          ? style.merge(const TextStyle(fontWeight: FontWeight.bold))
-          : style,
+      style: style.copyWith(
+        fontWeight: inputs.bold ? FontWeight.bold : null,
+        letterSpacing: inputs.letterSpacing,
+        wordSpacing: inputs.wordSpacing,
+      ),
       textDirection: inputs.direction,
       textScaler: inputs.scaler,
       locale: inputs.locale,
       maxLines: 1,
     ).width;
-    var widest = measure(_onNow, _onNowStyle);
+    var widest = measure(_onNow, inputs.onNowStyle);
     for (final label in labels) {
-      final width = measure(label, _timeLabelStyle);
+      final width = measure(label, inputs.startStyle);
       if (width > widest) widest = width;
     }
     _timeColumnInputs = inputs;
@@ -633,22 +726,22 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
   }
 
   Widget _verticalSchedule(AirCheckPreview preview, DateTime now) {
-    final programs = _visiblePrograms(preview, now);
-    final startLabels = [
-      for (final program in programs)
-        ScheduleWallTime(program.scheduled.start).timeLabel(context),
-    ];
-    final timeColumnWidth = _measureTimeColumn(startLabels.toSet());
+    final programs = preview.window.programs;
+    final first = _firstVisibleProgram(programs, now);
+    final labels = _timeLabelsFor(preview);
+    final timeColumnWidth = _measureTimeColumn(
+      labels.visibleStartsFrom(first, context),
+    );
     return SliverList.separated(
-      itemCount: programs.length,
+      itemCount: programs.length - first,
       separatorBuilder: (_, _) =>
           Divider(height: 1, color: LineupTheme.of(context).subtleBorder),
       itemBuilder: (context, index) {
-        final program = programs[index];
+        final scheduled = programs[first + index];
+        final program = AirCheckPreview.guideProgram(scheduled);
         final current = program.isCurrentAt(now);
-        final startLabel = startLabels[index];
-        final endLabel = ScheduleWallTime(program.scheduled.end)
-            .timeLabel(context);
+        final startLabel = labels.at(scheduled.start, context);
+        final endLabel = labels.at(scheduled.end, context);
         final selected = program.id == _selectedId;
         void activate({bool fromRemote = false}) {
           setState(() {

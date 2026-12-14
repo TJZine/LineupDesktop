@@ -356,7 +356,7 @@ void main() {
     await _keys(tester, [_up]);
     _focusedIn(tester, find.widgetWithText(TextButton, 'Select all'));
     await _keys(tester, [_select]);
-    expect(find.text('0 usable libraries selected'), findsOneWidget);
+    expect(find.text('0 libraries selected'), findsOneWidget);
     for (var i = 1; i <= 8; i++) {
       await _keys(tester, [_down]);
       final row = find.byKey(ValueKey('library-row-library-$i'));
@@ -372,9 +372,7 @@ void main() {
         isTrue,
       );
       expect(
-        find.text(
-          '${i == 1 ? '1 usable library' : '$i usable libraries'} selected',
-        ),
+        find.text('$i ${i == 1 ? 'library' : 'libraries'} selected'),
         findsOneWidget,
       );
     }

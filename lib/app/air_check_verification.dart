@@ -474,12 +474,12 @@ class AirCheckPreview {
     ribbonStart: ribbonStart,
     ribbonEnd: ribbonEnd,
   );
-  List<GuideProgram> get programs => window.programs
-      .map(
-        (scheduled) =>
-            GuideProgram(channelId: 'air-check', scheduled: scheduled),
-      )
-      .toList(growable: false);
+
+  static GuideProgram guideProgram(ScheduledProgram scheduled) =>
+      GuideProgram(channelId: 'air-check', scheduled: scheduled);
+
+  List<GuideProgram> get programs =>
+      window.programs.map(guideProgram).toList(growable: false);
 }
 
 class AirCheckSourceIssue {

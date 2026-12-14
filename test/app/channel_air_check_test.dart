@@ -7,6 +7,7 @@ import 'dart:ui' show SemanticsAction;
 // ignore_for_file: prefer_final_locals
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
@@ -985,49 +986,121 @@ void main() {
     expect(find.text(twentyFourHourStart), findsNothing);
   });
 
-  testWidgets('scheduled start labels fit on one line at enlarged text', (
-    tester,
-  ) async {
-    final controller = _AirController();
-    addTearDown(controller.dispose);
-    final start = DateTime(2026, 1, 1, 10);
-    final next = start.add(const Duration(minutes: 30));
-    final channel = _channel(items: [_item('one'), _item('two')]);
+  testWidgets(
+    'schedule labels fit with enlarged text and accessibility spacing',
+    (tester) async {
+      final controller = _AirController();
+      addTearDown(controller.dispose);
+      final start = DateTime(2026, 1, 1, 10);
+      final next = start.add(const Duration(minutes: 30));
+      final channel = _channel(items: [_item('one'), _item('two')]);
 
-    for (final scale in [1.0, 1.5]) {
-      await tester.pumpWidget(
-        _airCheck(
-          controller,
-          channel,
-          clock: () => start.add(const Duration(minutes: 10)),
-          textScale: scale,
-        ),
-      );
-      await tester.pumpAndSettle();
-      final columnLabels = [find.text('ON NOW'), find.text(_formatted(next))];
-      final columnWidths = <double>[];
-      for (final label in columnLabels) {
-        await _revealAirProgram(tester, label);
-        final bounds = tester.getSize(label);
-        final paragraph = tester.widget<RichText>(
-          find.descendant(of: label, matching: find.byType(RichText)),
+      for (final (scale, letterSpacing, wordSpacing) in [
+        (1.0, null, null),
+        (1.5, null, null),
+        (1.5, 8.0, 14.0),
+      ]) {
+        await tester.pumpWidget(
+          _airCheck(
+            controller,
+            channel,
+            clock: () => start.add(const Duration(minutes: 10)),
+            textScale: scale,
+            letterSpacing: letterSpacing,
+            wordSpacing: wordSpacing,
+          ),
         );
-        expect(paragraph.maxLines, 1);
-        expect(paragraph.softWrap, isFalse);
-        expect(paragraph.textScaler.scale(18), 18 * scale);
-        final naturalWidth = TextMeasure.size(
-          text: paragraph.text.toPlainText(),
-          style: paragraph.text.style,
-          textDirection: Directionality.of(tester.element(label)),
-          textScaler: paragraph.textScaler,
-          maxLines: 1,
-        ).width;
-        expect(bounds.width, greaterThanOrEqualTo(naturalWidth));
-        columnWidths.add(bounds.width);
+        await tester.pumpAndSettle();
+        final columnLabels = [find.text('ON NOW'), find.text(_formatted(next))];
+        final columnWidths = <double>[];
+        for (final label in columnLabels) {
+          await _revealAirProgram(tester, label);
+          final bounds = tester.getSize(label);
+          final paragraph = tester.widget<RichText>(
+            find.descendant(of: label, matching: find.byType(RichText)),
+          );
+          expect(paragraph.maxLines, 1);
+          expect(paragraph.softWrap, isFalse);
+          expect(paragraph.textScaler.scale(18), 18 * scale);
+          final naturalWidth = TextMeasure.size(
+            text: paragraph.text.toPlainText(),
+            style: paragraph.text.style,
+            textDirection: Directionality.of(tester.element(label)),
+            textScaler: paragraph.textScaler,
+            maxLines: 1,
+          ).width;
+          expect(bounds.width, greaterThanOrEqualTo(naturalWidth));
+          columnWidths.add(bounds.width);
+        }
+        expect(columnWidths[0], columnWidths[1]);
       }
-      expect(columnWidths[0], columnWidths[1]);
-    }
-  });
+    },
+  );
+
+  testWidgets(
+    'a stable projection only reformats time labels when inputs change',
+    (tester) async {
+      final controller = _AirController();
+      addTearDown(controller.dispose);
+      final start = DateTime(2026, 1, 1, 10);
+      var now = start.add(const Duration(seconds: 10));
+      final next = start.add(const Duration(minutes: 1));
+      final channel = _channel(
+        items: const [
+          ChannelItem(id: 'one', title: 'One', duration: Duration(minutes: 1)),
+          ChannelItem(id: 'two', title: 'Two', duration: Duration(minutes: 1)),
+        ],
+      );
+      final first = _CountingTimeFormatter('A');
+      final second = _CountingTimeFormatter('Next');
+      Future<void> mount(_CountingTimeFormatter formatter, double scale) async {
+        await tester.pumpWidget(
+          _airCheck(
+            controller,
+            channel,
+            clock: () => now,
+            textScale: scale,
+            localizationsDelegates: [_TimeFormatterDelegate(formatter)],
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      ScheduleWindowResult window() => tester
+          .widget<ChannelAirCheck>(find.byType(ChannelAirCheck))
+          .verification
+          .result
+          .preview!
+          .window;
+
+      await mount(first, 1);
+      final projection = window();
+      expect(projection.programs.length, greaterThan(200));
+      final firstLabel = find.text('A ${_formatted(next)}');
+      expect(firstLabel, findsOneWidget);
+      final before = first.formatCalls;
+
+      await mount(first, 1.1);
+      expect(window(), same(projection));
+      expect(first.formatCalls - before, lessThan(projection.programs.length));
+
+      now = next.add(const Duration(seconds: 10));
+      final preRollover = first.formatCalls;
+      await mount(first, 1.1);
+      expect(window(), same(projection));
+      expect(firstLabel, findsNothing);
+      expect(
+        first.formatCalls - preRollover,
+        lessThan(projection.programs.length),
+      );
+
+      await mount(second, 1.1);
+      expect(window(), same(projection));
+      final later = next.add(const Duration(minutes: 1));
+      expect(find.text('Next ${_formatted(later)}'), findsOneWidget);
+      expect(find.text('A ${_formatted(later)}'), findsNothing);
+    },
+  );
 
   testWidgets('before, at, and after anchor match authoritative boundaries', (
     tester,
@@ -1809,16 +1882,27 @@ Widget _airCheck(
   ValueChanged<ChannelAirCheckValidity>? onValidityChanged,
   bool always24 = false,
   double textScale = 1,
+  double? letterSpacing,
+  double? wordSpacing,
+  Iterable<LocalizationsDelegate<dynamic>> localizationsDelegates = const [],
   bool hasUnsavedChanges = true,
   bool isTv = false,
   ThemeData? theme,
 }) => MaterialApp(
   theme: theme,
+  localizationsDelegates: localizationsDelegates,
   builder: (context, child) => MediaQuery(
-    data: MediaQuery.of(context).copyWith(
-      alwaysUse24HourFormat: always24,
-      textScaler: TextScaler.linear(textScale),
-    ),
+    data: MediaQuery.of(context)
+        .copyWith(
+          alwaysUse24HourFormat: always24,
+          textScaler: TextScaler.linear(textScale),
+        )
+        .applyTextStyleOverrides(
+          lineHeightScaleFactorOverride: null,
+          letterSpacingOverride: letterSpacing,
+          wordSpacingOverride: wordSpacing,
+          paragraphSpacingOverride: null,
+        ),
     child: DeviceProfileScope(
       profile: profileFor(isTv),
       child: LineupCanvas(child: child!),
@@ -1953,6 +2037,37 @@ String _formatted(DateTime value, {bool always24 = false}) =>
       TimeOfDay.fromDateTime(value.toLocal()),
       alwaysUse24HourFormat: always24,
     );
+
+class _CountingTimeFormatter extends DefaultMaterialLocalizations {
+  _CountingTimeFormatter(this.prefix);
+
+  final String prefix;
+  int formatCalls = 0;
+
+  @override
+  String formatTimeOfDay(TimeOfDay time, {bool alwaysUse24HourFormat = false}) {
+    formatCalls++;
+    return '$prefix ${super.formatTimeOfDay(time, alwaysUse24HourFormat: alwaysUse24HourFormat)}';
+  }
+}
+
+class _TimeFormatterDelegate
+    extends LocalizationsDelegate<MaterialLocalizations> {
+  const _TimeFormatterDelegate(this.formatter);
+
+  final _CountingTimeFormatter formatter;
+
+  @override
+  bool isSupported(Locale locale) => locale.languageCode == 'en';
+
+  @override
+  Future<MaterialLocalizations> load(Locale locale) =>
+      SynchronousFuture(formatter);
+
+  @override
+  bool shouldReload(_TimeFormatterDelegate old) =>
+      !identical(old.formatter, formatter);
+}
 
 class _AirController extends FixtureController {
   _AirController({super.scenario, this.controlled = false});
