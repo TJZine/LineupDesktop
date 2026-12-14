@@ -1,7 +1,6 @@
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../platform/device_profile.dart';
 import 'app_theme.dart';
 import 'lineup_focus.dart';
 
@@ -68,15 +67,17 @@ class _LineupScrollEdgeFadeState extends State<LineupScrollEdgeFade> {
     if (target == null ||
         !target.mounted ||
         target.findAncestorStateOfType<_LineupScrollEdgeFadeState>() != this ||
-        (!DeviceProfile.of(context).isTv &&
-            !LineupFocusScope.visible(context))) {
+        // Pointer use hides focus paint on every profile; don't scroll to it.
+        !LineupFocusScope.visible(context)) {
       return;
     }
     final height = LineupScrollEdgeFade.clearanceOf(target);
     final scrollable = Scrollable.maybeOf(target, axis: Axis.vertical);
     if (height <= 0 ||
         scrollable == null ||
-        scrollable.position.extentAfter <= 0) {
+        scrollable.position.extentAfter <= 0 ||
+        // Never redirect a scroll that is already moving.
+        scrollable.position.isScrollingNotifier.value) {
       return;
     }
     // A TV switch can be fully visible while the filled row around it is not.

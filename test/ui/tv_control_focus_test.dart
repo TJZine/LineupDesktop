@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import '../support/device_profile_test_support.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show ShaderMaskLayer;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
@@ -141,76 +144,10 @@ void main() {
     testWidgets(
       'resizing clears retained focus without undoing a manual scroll TV=$tv',
       (tester) async {
-        final height = ValueNotifier(240.0);
-        final scroll = ScrollController();
-        final target = FocusNode();
-        addTearDown(height.dispose);
-        addTearDown(scroll.dispose);
-        addTearDown(target.dispose);
-        await tester.pumpWidget(
-          DeviceProfileScope(
-            profile: profileFor(tv),
-            child: MaterialApp(
-              theme: LineupTheme.forName(
-                LineupThemeName.emberSteel,
-                formFactor: profileFor(tv).formFactor,
-              ),
-              builder: (context, child) => LineupFocusScope(child: child!),
-              home: Scaffold(
-                body: Center(
-                  child: ValueListenableBuilder(
-                    valueListenable: height,
-                    builder: (_, value, child) =>
-                        SizedBox(height: value, width: 300, child: child),
-                    child: LineupScrollEdgeFade.mask(
-                      height: 40,
-                      child: ListView(
-                        controller: scroll,
-                        children: [
-                          for (var i = 0; i < 5; i++)
-                            if (tv)
-                              LineupToggleSurface(
-                                child: SizedBox(
-                                  height: 96,
-                                  child: Center(
-                                    child: Switch(
-                                      autofocus: i == 0,
-                                      focusNode: i == 1 ? target : null,
-                                      value: false,
-                                      onChanged: (_) {},
-                                    ),
-                                  ),
-                                ),
-                              )
-                            else
-                              LineupFocusReveal(
-                                child: SizedBox(
-                                  height: 96,
-                                  child: TextButton(
-                                    autofocus: i == 0,
-                                    focusNode: i == 1 ? target : null,
-                                    onPressed: () {},
-                                    child: Text('Row $i'),
-                                  ),
-                                ),
-                              ),
-                          const SizedBox(height: 40),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+        final (:height, :scroll, :target) = await _pumpResizeEdgeList(
+          tester,
+          tv: tv,
         );
-        await tester.pumpAndSettle();
-        await tester.sendKeyEvent(
-          tv ? LogicalKeyboardKey.arrowDown : LogicalKeyboardKey.tab,
-        );
-        await tester.pumpAndSettle();
-        expect(target.hasPrimaryFocus, isTrue);
-        expect(scroll.offset, 0);
         height.value = 216;
         await tester.pumpAndSettle();
         expect(target.hasPrimaryFocus, isTrue);
@@ -222,6 +159,46 @@ void main() {
         expect(target.hasPrimaryFocus, isTrue);
       },
     );
+    testWidgets('resizing leaves hidden pointer-era focus alone TV=$tv', (
+      tester,
+    ) async {
+      final (:height, :scroll, :target) = await _pumpResizeEdgeList(
+        tester,
+        tv: tv,
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: const Offset(1, 1));
+      await mouse.moveTo(const Offset(2, 2));
+      await tester.pumpAndSettle();
+      // Small enough that the focused control itself meets the fade.
+      height.value = 170;
+      await tester.pumpAndSettle();
+      expect(target.hasPrimaryFocus, isTrue);
+      expect(scroll.offset, 0);
+    });
+    testWidgets('resizing never redirects a scroll already in motion TV=$tv', (
+      tester,
+    ) async {
+      final (:height, :scroll, :target) = await _pumpResizeEdgeList(
+        tester,
+        tv: tv,
+      );
+      scroll.jumpTo(8);
+      await tester.pump();
+      unawaited(
+        scroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.linear,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      height.value = 216;
+      await tester.pumpAndSettle();
+      expect(target.hasPrimaryFocus, isTrue);
+      expect(scroll.offset, 0);
+    });
   }
   for (final mask in [false, true]) {
     testWidgets(
@@ -791,3 +768,80 @@ Color? _inkAt(WidgetTester tester, Finder finder) => tester
     .text
     .style
     ?.color;
+
+Future<
+  ({ValueNotifier<double> height, ScrollController scroll, FocusNode target})
+>
+_pumpResizeEdgeList(WidgetTester tester, {required bool tv}) async {
+  final height = ValueNotifier(240.0);
+  final scroll = ScrollController();
+  final target = FocusNode();
+  addTearDown(height.dispose);
+  addTearDown(scroll.dispose);
+  addTearDown(target.dispose);
+  await tester.pumpWidget(
+    DeviceProfileScope(
+      profile: profileFor(tv),
+      child: MaterialApp(
+        theme: LineupTheme.forName(
+          LineupThemeName.emberSteel,
+          formFactor: profileFor(tv).formFactor,
+        ),
+        builder: (context, child) => LineupFocusScope(child: child!),
+        home: Scaffold(
+          body: Center(
+            child: ValueListenableBuilder(
+              valueListenable: height,
+              builder: (_, value, child) =>
+                  SizedBox(height: value, width: 300, child: child),
+              child: LineupScrollEdgeFade.mask(
+                height: 40,
+                child: ListView(
+                  controller: scroll,
+                  children: [
+                    for (var i = 0; i < 5; i++)
+                      if (tv)
+                        LineupToggleSurface(
+                          child: SizedBox(
+                            height: 96,
+                            child: Center(
+                              child: Switch(
+                                autofocus: i == 0,
+                                focusNode: i == 1 ? target : null,
+                                value: false,
+                                onChanged: (_) {},
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        LineupFocusReveal(
+                          child: SizedBox(
+                            height: 96,
+                            child: TextButton(
+                              autofocus: i == 0,
+                              focusNode: i == 1 ? target : null,
+                              onPressed: () {},
+                              child: Text('Row $i'),
+                            ),
+                          ),
+                        ),
+                    const SizedBox(height: 40),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await tester.sendKeyEvent(
+    tv ? LogicalKeyboardKey.arrowDown : LogicalKeyboardKey.tab,
+  );
+  await tester.pumpAndSettle();
+  expect(target.hasPrimaryFocus, isTrue);
+  expect(scroll.offset, 0);
+  return (height: height, scroll: scroll, target: target);
+}
