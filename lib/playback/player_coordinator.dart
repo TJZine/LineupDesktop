@@ -40,6 +40,11 @@ enum PlaybackFailureCause {
   const PlaybackFailureCause(this.message);
 
   final String message;
+
+  String messageFor({required bool hasStartedPlayback}) =>
+      this == unknown && hasStartedPlayback
+      ? 'Playback was interrupted.'
+      : message;
 }
 
 bool _observedPlaybackStart(PlayerState state) => switch (state) {
@@ -261,7 +266,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   String? _operationError;
   bool _hasStartedPlayback = false;
 
-  String? get _error => _failureCause?.message ?? _operationError;
+  String? get _error =>
+      _failureCause?.messageFor(hasStartedPlayback: _hasStartedPlayback) ??
+      _operationError;
   set _error(String? message) {
     _failureCause = null;
     _failedGuideProgram = null;

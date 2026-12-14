@@ -13,6 +13,7 @@
 ### Fixed
 
 - Restore design review captures for current navigation, TV, and scaled displays.
+- Keep focused Settings controls visible, improve TV track selection and Diagnostics labels, and distinguish playback interruptions from startup failures.
 
 ## 0.1.0 — 2026-11-28
 

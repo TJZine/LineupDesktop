@@ -352,19 +352,21 @@ extension _SubtitleSettingsPage on _SettingsViewState {
         ),
       ],
     );
-    Widget rows({Widget? before}) => SingleChildScrollView(
-      key: const ValueKey('subtitle-rows'),
-      padding: EdgeInsets.symmetric(
-        vertical: LineupTheme.of(context).largeFocusIndicators
-            ? LineupFocusFrame.contentClearance
-            : 0,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (before != null) ...[before, const SizedBox(height: 24)],
-          ...children,
-        ],
+    final frame = LineupTheme.of(context).largeFocusIndicators
+        ? LineupFocusFrame.contentClearance
+        : 0.0;
+    Widget rows({Widget? before}) => LineupScrollEdgeFade.mask(
+      height: _fadeHeight,
+      child: SingleChildScrollView(
+        key: const ValueKey('subtitle-rows'),
+        padding: EdgeInsets.only(top: frame, bottom: frame + _fadeHeight),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (before != null) ...[before, const SizedBox(height: 24)],
+            ...children,
+          ],
+        ),
       ),
     );
     return Focus(
@@ -523,7 +525,12 @@ class _SubtitleSettingRowState extends State<_SubtitleSettingRow> {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && widget.focusNode.hasFocus && box.attached) {
             box.showOnScreen(
-              rect: (Offset.zero & box.size).inflate(clearance),
+              rect: Rect.fromLTWH(
+                0,
+                0,
+                box.size.width,
+                box.size.height + LineupScrollEdgeFade.clearanceOf(context),
+              ).inflate(clearance),
               duration: Duration.zero,
             );
           }
