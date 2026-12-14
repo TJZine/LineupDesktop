@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
+import 'package:lineup_desktop/ui/text_measure.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/app_ui.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
@@ -121,14 +122,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text('Retry Air Check'), findsOneWidget);
+      expect(find.text('Retry preview'), findsOneWidget);
       expect(validity, ChannelAirCheckValidity.unknown);
       controller.scheduleOverride = null;
-      await tester.tap(find.text('Retry Air Check'));
+      await tester.tap(find.text('Retry preview'));
       await tester.pumpAndSettle();
       expect(controller.requests, 2);
       expect(find.text('One'), findsWidgets);
-      expect(find.text('Retry Air Check'), findsNothing);
+      expect(find.text('Retry preview'), findsNothing);
       expect(validity, ChannelAirCheckValidity.valid);
     },
   );
@@ -167,14 +168,14 @@ void main() {
       now = boundary;
       await tester.pump(const Duration(seconds: 30));
       expect(tester.takeException(), isNull);
-      expect(find.text('Retry Air Check'), findsOneWidget);
+      expect(find.text('Retry preview'), findsOneWidget);
       expect(find.text('One'), findsNothing);
       controller.scheduleOverride = null;
-      await tester.tap(find.text('Retry Air Check'));
+      await tester.tap(find.text('Retry preview'));
       await tester.pumpAndSettle();
       expect(controller.requests, 2);
       expect(find.text('One'), findsWidgets);
-      expect(find.text('Retry Air Check'), findsNothing);
+      expect(find.text('Retry preview'), findsNothing);
     },
   );
 
@@ -863,12 +864,92 @@ void main() {
       ),
       findsOneWidget,
     );
+    final viewport = find.byKey(const Key('air-check-schedule-list'));
+    final fadeHeight = 28 * LineupCanvas.scaleOf(tester.element(viewport));
+    final footer = find.byKey(const Key('air-check-footer'));
+    final savedFooterTop = tester.getTopLeft(footer);
+    final backToNow = find.text('Back to now');
+    expect(backToNow, findsOneWidget);
+    expect(
+      tester.getBottomLeft(find.widgetWithText(TextButton, 'Back to now')).dy,
+      lessThanOrEqualTo(tester.getBottomLeft(viewport).dy - fadeHeight),
+    );
+    await tester.tap(backToNow);
+    await tester.pumpAndSettle();
+    expect(backToNow, findsNothing);
+    expect(tester.getTopLeft(footer), savedFooterTop);
+    final currentRow = find.ancestor(
+      of: find.text('ON NOW'),
+      matching: find.byType(LineupNavigationRow),
+    );
+    expect(
+      tester.getBottomLeft(currentRow).dy,
+      lessThanOrEqualTo(tester.getBottomLeft(viewport).dy - fadeHeight),
+    );
     await _revealAirProgram(tester, nextRow);
     expect(
       find.bySemanticsLabel(RegExp(r'Channel 4 .*B.*upcoming')),
       findsWidgets,
     );
   }, semanticsEnabled: true);
+
+  testWidgets('the focused synopsis control clears the fade after toggling', (
+    tester,
+  ) async {
+    final controller = _AirController();
+    addTearDown(controller.dispose);
+    final summary = List.filled(
+      24,
+      'A scene from the upcoming program.',
+    ).join(' ');
+    final channel = _channel(
+      items: [
+        _item('current'),
+        ChannelItem(
+          id: 'upcoming',
+          title: 'Upcoming with synopsis',
+          duration: const Duration(minutes: 30),
+          summary: summary,
+        ),
+      ],
+    );
+    await tester.pumpWidget(_airCheck(controller, channel));
+    await tester.pumpAndSettle();
+    final upcoming = find
+        .widgetWithText(LineupNavigationRow, 'Upcoming with synopsis')
+        .first;
+    await _revealAirProgram(tester, upcoming);
+    await tester.tap(upcoming);
+    await tester.pumpAndSettle();
+
+    final abbreviated = find.text('Read more');
+    final focus = Focus.of(tester.element(abbreviated));
+    focus.requestFocus();
+    await tester.pumpAndSettle();
+
+    final viewport = find.byKey(const Key('air-check-schedule-list'));
+    final fadeHeight = 28 * LineupCanvas.scaleOf(tester.element(viewport));
+    void expectClear(String label) {
+      final control = find.widgetWithText(TextButton, label);
+      expect(Focus.of(tester.element(find.text(label))), same(focus));
+      expect(focus.hasPrimaryFocus, isTrue);
+      expect(
+        tester.getBottomLeft(control).dy,
+        lessThanOrEqualTo(tester.getBottomLeft(viewport).dy - fadeHeight + .01),
+      );
+      expect(
+        tester.getTopLeft(control).dy,
+        greaterThanOrEqualTo(tester.getTopLeft(viewport).dy - .01),
+      );
+    }
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expectClear('Show less');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expectClear('Read more');
+  });
 
   testWidgets('time labels show and announce local twelve-hour wall time', (
     tester,
@@ -902,6 +983,50 @@ void main() {
       findsOneWidget,
     );
     expect(find.text(twentyFourHourStart), findsNothing);
+  });
+
+  testWidgets('scheduled start labels fit on one line at enlarged text', (
+    tester,
+  ) async {
+    final controller = _AirController();
+    addTearDown(controller.dispose);
+    final start = DateTime(2026, 1, 1, 10);
+    final next = start.add(const Duration(minutes: 30));
+    final channel = _channel(items: [_item('one'), _item('two')]);
+
+    for (final scale in [1.0, 1.5]) {
+      await tester.pumpWidget(
+        _airCheck(
+          controller,
+          channel,
+          clock: () => start.add(const Duration(minutes: 10)),
+          textScale: scale,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final columnLabels = [find.text('ON NOW'), find.text(_formatted(next))];
+      final columnWidths = <double>[];
+      for (final label in columnLabels) {
+        await _revealAirProgram(tester, label);
+        final bounds = tester.getSize(label);
+        final paragraph = tester.widget<RichText>(
+          find.descendant(of: label, matching: find.byType(RichText)),
+        );
+        expect(paragraph.maxLines, 1);
+        expect(paragraph.softWrap, isFalse);
+        expect(paragraph.textScaler.scale(18), 18 * scale);
+        final naturalWidth = TextMeasure.size(
+          text: paragraph.text.toPlainText(),
+          style: paragraph.text.style,
+          textDirection: Directionality.of(tester.element(label)),
+          textScaler: paragraph.textScaler,
+          maxLines: 1,
+        ).width;
+        expect(bounds.width, greaterThanOrEqualTo(naturalWidth));
+        columnWidths.add(bounds.width);
+      }
+      expect(columnWidths[0], columnWidths[1]);
+    }
   });
 
   testWidgets('before, at, and after anchor match authoritative boundaries', (
@@ -1019,13 +1144,16 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('air-check-state-note')), findsNothing);
       expect(find.text('One'), findsWidgets);
-      expect(find.textContaining('could not verify'), findsOneWidget);
+      expect(
+        find.textContaining('Couldn’t verify this schedule preview'),
+        findsOneWidget,
+      );
       const label = 'Previous schedule · Original source';
       expect(find.text(label), findsOneWidget);
       expect(find.bySemanticsLabel(label), findsOneWidget);
       expect(find.textContaining('Replacement source'), findsNothing);
 
-      await tester.tap(find.text('Retry Air Check'));
+      await tester.tap(find.text('Retry preview'));
       await tester.pump(
         channelAirCheckDebounce + const Duration(milliseconds: 1),
       );
@@ -1067,6 +1195,12 @@ void main() {
       const label = 'Previous schedule · Original source';
       expect(find.text(label), findsOneWidget);
       expect(find.bySemanticsLabel(label), findsOneWidget);
+      final retainedCount = find.textContaining('1 playable');
+      expect(retainedCount, findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text(label)).dy,
+        lessThan(tester.getTopLeft(retainedCount).dy),
+      );
       final selectedFacts = find.descendant(
         of: find.byKey(const Key('air-check-selection')),
         matching: find.text('30m · Original source'),
@@ -1090,7 +1224,7 @@ void main() {
             .opacity,
         .5,
       );
-      expect(find.text('Retry Air Check'), findsNothing);
+      expect(find.text('Retry preview'), findsNothing);
       final renamed = Channel(
         id: next.id,
         number: 9,
@@ -1156,7 +1290,11 @@ void main() {
         const ScheduleBuildException(ScheduleFailureReason.noContent),
         'explicitly off air',
       ),
-      (retained, StateError('synthetic worker failure'), 'could not verify'),
+      (
+        retained,
+        StateError('synthetic worker failure'),
+        'Couldn’t verify this schedule preview',
+      ),
       (
         nested,
         const ScheduleBuildException(ScheduleFailureReason.noContent),
@@ -1423,7 +1561,7 @@ void main() {
     );
     controller.failNext(StateError('first load failed'));
     await tester.pump();
-    await tester.tap(find.text('Retry Air Check'));
+    await tester.tap(find.text('Retry preview'));
     await tester.pump(
       channelAirCheckDebounce + const Duration(milliseconds: 1),
     );
@@ -1479,7 +1617,7 @@ void main() {
       expect(find.text('Two'), findsWidgets);
       await _scrollAirStart(tester);
       expect(
-        find.textContaining('could not compare this draft'),
+        find.textContaining('Couldn’t compare this schedule preview'),
         findsOneWidget,
       );
       expect(find.text('Retry comparison'), findsOneWidget);
@@ -1502,7 +1640,10 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(find.textContaining('could not compare this draft'), findsNothing);
+      expect(
+        find.textContaining('Couldn’t compare this schedule preview'),
+        findsNothing,
+      );
       expect(find.text('Updates as you edit'), findsOneWidget);
       expect(find.byKey(const Key('air-check-on-now-warning')), findsOneWidget);
       expect(validity, ChannelAirCheckValidity.valid);
@@ -1539,7 +1680,10 @@ void main() {
 
     expect(find.text('Replacement'), findsWidgets);
     expect(find.byKey(const Key('air-check-on-now-warning')), findsOneWidget);
-    expect(find.textContaining('could not compare this draft'), findsNothing);
+    expect(
+      find.textContaining('Couldn’t compare this schedule preview'),
+      findsNothing,
+    );
     expect(validity, ChannelAirCheckValidity.valid);
     expect(controller.requests, 2);
   });
@@ -1664,13 +1808,17 @@ Widget _airCheck(
   Channel? originalChannel,
   ValueChanged<ChannelAirCheckValidity>? onValidityChanged,
   bool always24 = false,
+  double textScale = 1,
   bool hasUnsavedChanges = true,
   bool isTv = false,
   ThemeData? theme,
 }) => MaterialApp(
   theme: theme,
   builder: (context, child) => MediaQuery(
-    data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: always24),
+    data: MediaQuery.of(context).copyWith(
+      alwaysUse24HourFormat: always24,
+      textScaler: TextScaler.linear(textScale),
+    ),
     child: DeviceProfileScope(
       profile: profileFor(isTv),
       child: LineupCanvas(child: child!),

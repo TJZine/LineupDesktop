@@ -7,6 +7,7 @@
 ### Improved
 
 - Read focused Guide times more easily, see full channel limits, and choose visible hours from clearer menus.
+- See clearer filter guidance, program counts, and scheduling feedback in Channel Studio.
 
 ### Fixed
 

@@ -87,7 +87,7 @@ class _StudioTitleState extends State<_StudioTitle> {
         focusNode: _backFocus,
         autofocus: widget.autofocusBack,
         onPressed: widget.busy ? null : () => unawaited(widget.onLeave()),
-        child: const Text('‹ Channels'),
+        child: const Text('‹ Manage channels'),
       ),
     );
     final actions = Align(

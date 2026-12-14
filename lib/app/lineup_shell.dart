@@ -1454,7 +1454,7 @@ class _LineupShellState extends State<LineupShell> {
       backLabel:
           '‹ Back to ${switch (_settingsBackDestination) {
             ShellDestination.player => "Player",
-            ShellDestination.channels => "Channels",
+            ShellDestination.channels => "Manage channels",
             _ => "Guide",
           }}',
       onBack: _settingsBackDestination == null ? null : _returnFromSettings,

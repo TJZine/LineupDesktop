@@ -76,11 +76,13 @@ class _StudioFilterEditorState extends State<_StudioFilterEditor>
     if (!widget.active) return const SizedBox.shrink();
     final roles = LineupTheme.of(context);
     final facets = _facetOptions(_session.filterLibraryId);
+    final search = _librarySearch.text;
+    final hasFilters = _session.filters.isNotEmpty;
     final matches = _filteredInventory(
       libraryId: _session.filterLibraryId,
       filters: _session.filters,
       includeWatched: _session.filterIncludeWatched,
-      search: _librarySearch.text,
+      search: search,
     );
     if (_activeFilterKey case final key?) {
       return _filterPickerPanel(key);
@@ -191,10 +193,8 @@ class _StudioFilterEditorState extends State<_StudioFilterEditor>
         SizedBox(height: 12),
         _filterChips(facets, browse: false),
         SizedBox(height: 12),
-        Text(
-          'Any selected value within each filter; all filters together.',
-          style: _studioSupportStyle(context),
-        ),
+        if (hasFilters)
+          Text(_studioFilterRule, style: _studioSupportStyle(context)),
         Align(
           alignment: Alignment.centerLeft,
           child: ConstrainedBox(
@@ -232,15 +232,20 @@ class _StudioFilterEditorState extends State<_StudioFilterEditor>
               style: _studioSectionHeadingStyle(context),
             ),
             Text(
-              '${matches.length} matching programs',
+              _studioProgramCount(matches.length, 'matching'),
               style: _studioSupportStyle(context),
             ),
           ],
         ),
         _studioSourceExplanation(context, widget.sourceExplanation),
-        if (matches.isEmpty && widget.programmingError == null)
+        if (matches.isEmpty &&
+            (widget.programmingError == null || search.trim().isNotEmpty))
           Text(
-            'No programs match. Remove a filter or include watched items.',
+            _studioNoMatchMessage(
+              search: search,
+              hasFilters: hasFilters,
+              includeWatched: _session.filterIncludeWatched,
+            ),
             style: _studioSupportStyle(context),
           ),
         for (final item in matches.take(5))

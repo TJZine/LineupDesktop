@@ -5,6 +5,7 @@ import 'package:lineup_desktop/platform/device_profile.dart';
 import '../plex/plex_models.dart';
 import 'app_theme.dart';
 import 'lineup_focus.dart';
+import 'lineup_scroll_edge_fade.dart';
 
 class LineupCompactControls extends StatelessWidget {
   const LineupCompactControls({required this.child, super.key});
@@ -391,6 +392,13 @@ class LineupFocusReveal extends StatefulWidget {
   final bool scaleOnFocus;
   final ValueChanged<bool>? onFocusChange;
 
+  /// Rechecks the enclosing row when its focused control moves during layout.
+  static void revealFocusedRowAfterLayout(BuildContext descendant) {
+    descendant
+        .findAncestorStateOfType<_LineupFocusRevealState>()
+        ?._revealAfterLayout();
+  }
+
   @override
   State<LineupFocusReveal> createState() => _LineupFocusRevealState();
 }
@@ -401,11 +409,24 @@ class _LineupFocusRevealState extends State<LineupFocusReveal> {
   void _focusChanged(bool value) {
     _focused = value;
     widget.onFocusChange?.call(value);
-    if (!value || !DeviceProfile.of(context).isTv) return;
+    if (value &&
+        (DeviceProfile.of(context).isTv ||
+            LineupScrollEdgeFade.clearanceOf(context) > 0)) {
+      _revealAfterLayout();
+    }
+  }
+
+  void _revealAfterLayout() {
+    if (!_focused) return;
+    final isTv = DeviceProfile.of(context).isTv;
     // Traversal reveals the child control. Also reveal the whole context,
     // including any card expansion and optional outer focus frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_focused) return;
+      if (!mounted ||
+          !_focused ||
+          (!isTv && !LineupFocusScope.visible(context))) {
+        return;
+      }
       final box = context.findRenderObject();
       if (box is! RenderBox || !box.hasSize) return;
       final roles = LineupTheme.of(context);
@@ -419,7 +440,9 @@ class _LineupFocusRevealState extends State<LineupFocusReveal> {
           -box.size.width * expansion - clearance,
           -box.size.height * expansion - clearance,
           box.size.width * (1 + expansion) + clearance,
-          box.size.height * (1 + expansion) + clearance,
+          box.size.height * (1 + expansion) +
+              clearance +
+              LineupScrollEdgeFade.clearanceOf(context),
         ),
         duration: reduceMotion
             ? Duration.zero

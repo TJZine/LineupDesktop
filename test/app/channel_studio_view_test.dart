@@ -1130,6 +1130,11 @@ void main() {
           'Library: TV Shows · Collection: Prestige · Genre: Drama · Newest first · unwatched only',
         ),
         (const ManualSource([]), '0 hand-picked programs'),
+        (ManualSource([_itemForHealth(1)]), '1 hand-picked program'),
+        (
+          ManualSource([_itemForHealth(1), _itemForHealth(2)]),
+          '2 hand-picked programs',
+        ),
         (
           const MixedSource(
             sources: [PlaylistSource('one'), PlaylistSource('two')],
@@ -1194,7 +1199,7 @@ void main() {
     expect(find.text('Schedule preview'), findsOneWidget);
     expect(find.text('New channel'), findsWidgets);
     expect(find.text('1'), findsWidgets);
-    await tester.tap(find.text('‹ Channels'));
+    await tester.tap(find.text('‹ Manage channels'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('Open Custom four'));
@@ -1202,7 +1207,7 @@ void main() {
     expect(find.text('Saved'), findsOneWidget);
     expect(find.text('Schedule preview'), findsOneWidget);
     expect(find.byType(Dialog), findsNothing);
-    await tester.tap(find.text('‹ Channels'));
+    await tester.tap(find.text('‹ Manage channels'));
     await tester.pumpAndSettle();
     expect(FocusManager.instance.primaryFocus?.debugLabel, 'Open Custom four');
 
@@ -1287,7 +1292,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Save changes'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('‹ Channels'));
+    await tester.tap(find.text('‹ Manage channels'));
     await tester.pumpAndSettle();
 
     final open = find.byTooltip('Open Renamed');
@@ -1627,7 +1632,9 @@ void main() {
     );
     expect(
       tester
-          .widget<TextButton>(find.widgetWithText(TextButton, '‹ Channels'))
+          .widget<TextButton>(
+            find.widgetWithText(TextButton, '‹ Manage channels'),
+          )
           .onPressed,
       isNull,
     );
@@ -1841,7 +1848,9 @@ void main() {
     expect(calls, 1);
     expect(
       tester
-          .widget<TextButton>(find.widgetWithText(TextButton, '‹ Channels'))
+          .widget<TextButton>(
+            find.widgetWithText(TextButton, '‹ Manage channels'),
+          )
           .onPressed,
       isNull,
     );
@@ -2028,7 +2037,7 @@ void main() {
     expect(savedProgram.start, expected.start);
     expect(savedProgram.end, expected.end);
 
-    await tester.tap(find.text('‹ Channels'));
+    await tester.tap(find.text('‹ Manage channels'));
     await tester.pumpAndSettle();
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
@@ -3208,7 +3217,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(excludedSpecials), findsOneWidget);
-      expect(find.text('Retry Air Check'), findsNothing);
+      expect(find.text('Retry preview'), findsNothing);
       expect(find.textContaining('2 playable'), findsNothing);
 
       await tester.ensureVisible(
@@ -3430,7 +3439,7 @@ void main() {
       _studio(controller, ChannelStudioMode.editCustom, channel: original),
     );
     await tester.pumpAndSettle();
-    expect(find.text('1 matching programs'), findsOneWidget);
+    expect(find.text('1 matching program'), findsOneWidget);
     expect(find.text('Fresh comedy'), findsWidgets);
     expect(find.text('Watched comedy'), findsNothing);
     await tester.ensureVisible(
@@ -3442,7 +3451,7 @@ void main() {
     expect(find.text('Watched comedy'), findsOneWidget);
     await tester.tap(find.byKey(const Key('studio-filter-include-watched')));
     await tester.pump();
-    expect(find.text('1 matching programs'), findsOneWidget);
+    expect(find.text('1 matching program'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('studio-name')), 'Renamed');
     await _settleAirCheck(tester);
     await tester.tap(find.text('Save changes'));
@@ -3574,7 +3583,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('1 matching programs'), findsOneWidget);
+      expect(find.text('1 matching program'), findsOneWidget);
       expect(find.textContaining('unavailable'), findsNothing);
       expect(find.text('Actor: Example Person'), findsOneWidget);
       expect(
@@ -3912,11 +3921,87 @@ void main() {
         isNull,
       );
     }
-    expect(
-      find.text('No programs match. Remove a filter or include watched items.'),
-      findsOneWidget,
-    );
+    expect(find.text('No programs match. Remove a filter.'), findsOneWidget);
   });
+
+  for (final (message, includeWatched, hasFilters) in const [
+    ('No programs match.', false, false),
+    (
+      'No programs match. Remove a filter or include watched items.',
+      false,
+      true,
+    ),
+    ('No programs match. Remove a filter.', true, true),
+  ]) {
+    testWidgets('empty Studio library reports $message', (tester) async {
+      const rule =
+          'Match any value in each filter. Programs must match every filter.';
+      const searchMessage = 'No programs match your search.';
+      final channel = _channel(
+        id: 'empty-studio',
+        number: 32,
+        name: 'Empty Studio',
+        source: LibrarySource(
+          libraryId: 'movies',
+          libraryType: PlexLibraryType.movie,
+          includeWatched: includeWatched,
+          filters: hasFilters
+              ? const {
+                  LibraryFilter.genre: ['Drama'],
+                  LibraryFilter.studio: ['Studio B'],
+                }
+              : const {},
+        ),
+      );
+      final controller = FixtureController(
+        scenario: LineupScenario(
+          channels: [channel],
+          libraries: const [
+            PlexLibrary(
+              id: 'movies',
+              title: 'Movies',
+              type: PlexLibraryType.movie,
+            ),
+          ],
+          selectedLibraryIds: {'movies'},
+          availableMedia: [
+            _media(
+              'one',
+              libraryId: 'movies',
+              genres: ['Drama'],
+              studio: 'Studio A',
+              viewed: true,
+            ),
+            _media(
+              'two',
+              libraryId: 'movies',
+              genres: ['Comedy'],
+              studio: 'Studio B',
+              viewed: true,
+            ),
+          ],
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(controller, ChannelStudioMode.editCustom, channel: channel),
+      );
+      await _settleAirCheck(tester);
+      final panel = find.byType(ChannelAirCheck);
+      expect(tester.widget<ChannelAirCheck>(panel).sourceIssue, message);
+      expect(find.text(message), findsOneWidget);
+      expect(find.text(rule), hasFilters ? findsOneWidget : findsNothing);
+      expect(find.text(searchMessage), findsNothing);
+
+      await tester.enterText(
+        find.byKey(const Key('studio-library-search')),
+        'Missing title',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(searchMessage), findsOneWidget);
+      expect(tester.widget<ChannelAirCheck>(panel).sourceIssue, message);
+    });
+  }
 
   testWidgets('no inventory and scan states preserve retained programming', (
     tester,
@@ -4200,9 +4285,7 @@ void main() {
 
       expect(saveController.channels.single.name, 'Save refresh');
       expect(
-        find.text(
-          'Air Check must verify this schedule before the channel can be saved.',
-        ),
+        find.text('Verify the schedule preview before saving.'),
         findsOneWidget,
       );
 
@@ -4266,9 +4349,7 @@ void main() {
       expect(controller.saved, isNull);
       await tester.pump();
       expect(
-        find.text(
-          'Air Check must verify this schedule before the channel can be saved.',
-        ),
+        find.text('Verify the schedule preview before saving.'),
         findsOneWidget,
       );
       await _settleAirCheck(tester);
@@ -5119,7 +5200,7 @@ void main() {
         expect(verification().result.revisionKey, isNot(oldRevision));
         expect(
           find.text(
-            'The schedule changed. Wait for Air Check to verify it again.',
+            'The schedule changed. Wait for the preview to verify it again.',
           ),
           findsOneWidget,
         );
@@ -5823,7 +5904,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('could not verify'), findsOneWidget);
+    expect(
+      find.textContaining('Couldn’t verify this schedule preview'),
+      findsOneWidget,
+    );
     expect(
       tester
           .widget<FilledButton>(
@@ -5874,7 +5958,10 @@ void main() {
     await _settleAirCheck(tester);
 
     expect(find.textContaining('2 playable'), findsOneWidget);
-    expect(find.textContaining('could not compare this draft'), findsOneWidget);
+    expect(
+      find.textContaining('Couldn’t compare this schedule preview'),
+      findsOneWidget,
+    );
     expect(
       tester
           .widget<FilledButton>(
@@ -5887,7 +5974,10 @@ void main() {
     await tester.ensureVisible(find.text('Retry comparison'));
     await tester.tap(find.text('Retry comparison'));
     await _settleAirCheck(tester);
-    expect(find.textContaining('could not compare this draft'), findsNothing);
+    expect(
+      find.textContaining('Couldn’t compare this schedule preview'),
+      findsNothing,
+    );
     expect(find.byKey(const Key('air-check-on-now-warning')), findsOneWidget);
     expect(
       tester
@@ -5941,7 +6031,10 @@ void main() {
     await _settleAirCheck(tester);
 
     expect(find.byKey(const Key('air-check-on-now-warning')), findsOneWidget);
-    expect(find.textContaining('could not compare this draft'), findsNothing);
+    expect(
+      find.textContaining('Couldn’t compare this schedule preview'),
+      findsNothing,
+    );
     expect(
       tester
           .widget<FilledButton>(
@@ -6032,6 +6125,20 @@ void main() {
         .onPressed!();
     await _settleAirCheck(tester);
     expect(find.byKey(const Key('air-check-on-now-warning')), findsOneWidget);
+    await _selectStudioStage(tester, 'studio-manual-browse-stage');
+    await tester.ensureVisible(find.text('Select'));
+    await tester.tap(find.text('Select'));
+    await tester.pumpAndSettle();
+    final save = find.widgetWithText(FilledButton, 'Save changes');
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    expect(find.byKey(const Key('air-check-on-now-warning')), findsNothing);
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
+    expect(find.byKey(const Key('air-check-on-now-warning')), findsOneWidget);
+    await _selectStudioStage(tester, 'studio-manual-rundown-stage');
+
     await tester.tap(find.text('Save changes'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('air-check-on-now-warning')), findsNothing);
@@ -6171,7 +6278,10 @@ void main() {
     await _settleAirCheck(tester);
     expect(tester.takeException(), isNull);
     expect(find.byKey(const Key('channel-air-check')), findsOneWidget);
-    for (final finder in [find.text('‹ Channels'), find.text('Save channel')]) {
+    for (final finder in [
+      find.text('‹ Manage channels'),
+      find.text('Save channel'),
+    ]) {
       _expectFitsHorizontally(tester, finder, const Size(800, 600));
     }
     for (final finder in [
@@ -7113,7 +7223,7 @@ void main() {
       );
       expect(
         find.byTooltip(
-          'Add the selected programs, or cancel selection, before saving or tuning.',
+          'Add programs or cancel selection before saving or tuning.',
         ),
         findsNWidgets(2),
       );
@@ -7121,13 +7231,29 @@ void main() {
         find
             .ancestor(
               of: find.text(
-                'Add the selected programs, or cancel selection, before saving or tuning.',
+                'Add programs or cancel selection before saving or tuning.',
               ),
               matching: find.byType(Semantics),
             )
             .first,
       );
       expect(liveHint.properties.liveRegion, isTrue);
+      final selectionCount = find.text('0 selected');
+      final hint = find.text(
+        'Add programs or cancel selection before saving or tuning.',
+      );
+      for (final label in ['Show selected', 'Cancel', 'Add selected (0)']) {
+        final action = find.text(label);
+        expect(
+          tester.getCenter(action).dy,
+          closeTo(tester.getCenter(selectionCount).dy, 1),
+        );
+        expect(
+          tester.getTopLeft(hint).dy,
+          greaterThan(tester.getBottomLeft(action).dy),
+        );
+      }
+
       await tester.tap(find.text('Cancel'));
       await tester.pump();
       await tester.tap(find.byKey(const Key('studio-browse-add-filter')));
@@ -7266,6 +7392,9 @@ void main() {
       await tester.ensureVisible(find.text('Hand-picked'));
       await tester.tap(find.text('Hand-picked'));
       await tester.pumpAndSettle();
+      const rule =
+          'Match any value in each filter. Programs must match every filter.';
+      expect(find.text(rule), findsNothing);
       await _openStudioFilter(tester, 'genre', browse: true);
       await tester.tap(find.widgetWithText(CheckboxListTile, 'Comedy'));
       await tester.tap(find.widgetWithText(CheckboxListTile, 'Drama'));
@@ -7273,6 +7402,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('3 matching · 0 added'), findsOneWidget);
       expect(find.text('Genre: Comedy, Drama'), findsOneWidget);
+      expect(find.text(rule), findsOneWidget);
       await _openStudioFilter(tester, 'studio', browse: true);
       await tester.tap(find.widgetWithText(CheckboxListTile, 'Studio A'));
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -7284,6 +7414,27 @@ void main() {
           .onDeleted!();
       await tester.pump();
       expect(find.text('3 matching · 0 added'), findsOneWidget);
+      expect(key.currentState!.dirty, dirty);
+
+      await _openStudioFilter(tester, 'studio', browse: true);
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'Studio A'));
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'Studio B'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      await _openStudioFilter(tester, 'genre', browse: true);
+      await tester.tap(find.widgetWithText(CheckboxListTile, 'Family'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      expect(find.text('No programs match. Remove a filter.'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('studio-search')),
+        'Missing title',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('No programs match your search.'), findsOneWidget);
+      expect(find.text('No programs match. Remove a filter.'), findsNothing);
       expect(key.currentState!.dirty, dirty);
     },
   );

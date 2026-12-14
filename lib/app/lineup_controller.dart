@@ -95,7 +95,7 @@ class ChannelStateConflictException extends FormatException {
 
 class ChannelScheduleChangedException extends FormatException {
   const ChannelScheduleChangedException()
-    : super('The schedule changed. Wait for Air Check to verify it again.');
+    : super('The schedule changed. Wait for the preview to verify it again.');
 }
 
 Iterable<String> _playlistIds(ContentSource source) sync* {

@@ -296,7 +296,7 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
                         child: Text('Remove ${unavailable.length} unavailable'),
                       ),
                     Text(
-                      '$count matching programs',
+                      _studioProgramCount(count, 'matching'),
                       style: _studioSupportStyle(context)
                           .merge(LineupTypography.tvLabelStyle(context)),
                     ),

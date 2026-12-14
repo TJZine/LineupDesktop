@@ -319,7 +319,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
         _session.stageScheduleIdentity(preview, content, _clock);
         preview = _projectDraft(preview.source);
       } on ScheduleBuildException {
-        issue = 'Air Check could not verify the channel’s staggered start.';
+        issue = 'The schedule preview couldn’t verify the channel’s staggered start.';
       }
     }
     _verificationInputKey = channelScheduleRevision(
@@ -434,6 +434,10 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     final previewChannel = draftResolution.preview;
     final error = _programmingError(draftResolution);
     final programmingError = _session.generated ? null : error;
+    final canSave =
+        !_conflict &&
+        !_baseDeleted &&
+        _canSave(programmingError == null ? previewChannel : null);
     final sourceExplanation =
         error ?? _sourceExplanationMessage(draftResolution);
     final hasShowGrouping =
@@ -481,7 +485,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
             generated: _session.generated,
             busy: _busy,
             saving: _saving,
-            canSave: _canSave(programmingError == null ? previewChannel : null),
+            canSave: canSave,
             hasPendingChoice: _hasPendingProgrammingChoice,
             pendingHint: _pendingProgrammingHint,
             autofocusBack: !_suggestionsEnabled,
@@ -604,6 +608,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
                             onUseNext: _useNextAvailable,
                           );
                           final preview = ChannelAirCheck(
+                            canSave: canSave,
                             hasUnsavedChanges:
                                 _session.expectedBase == null || _session.dirty,
                             viewportHeight: viewportConstraints.maxHeight,
@@ -831,7 +836,11 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
 
   String? _liveSourceError(ContentSource source, List<ChannelItem>? resolved) {
     switch (source) {
-      case LibrarySource(:final libraryId, :final filters):
+      case LibrarySource(
+        :final libraryId,
+        :final filters,
+        :final includeWatched,
+      ):
         if (!_selectedLibraries.any((library) => library.id == libraryId)) {
           return 'The saved library is unavailable. Choose a selected Plex library.';
         }
@@ -861,7 +870,10 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
           return 'This source contains an unsupported filter. Choose a supported replacement.';
         }
         if (resolved.isEmpty) {
-          return 'No programs match. Remove a filter or include watched items.';
+          return _studioNoMatchMessage(
+            hasFilters: filters.isNotEmpty,
+            includeWatched: includeWatched,
+          );
         }
       case PlaylistSource(:final playlistId):
         if (!_playableInventory.playlists.any(
@@ -914,8 +926,6 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   }
 
   bool get _hasPendingProgrammingChoice => _pendingProgrammingChoice != null;
-  String get _pendingProgrammingHint =>
-      'Add the selected programs, or cancel selection, before saving or tuning.';
 
   bool _canSave(Channel? preview) {
     final persisted = _session.expectedBase != null;
@@ -950,9 +960,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     }
     if (preview == null) return;
     if (!_canSave(preview)) {
-      setState(
-        () => _error = 'Air Check must verify this schedule before the channel can be saved.',
-      );
+      setState(() => _error = 'Verify the schedule preview before saving.');
       return;
     }
     setState(() {
@@ -1177,6 +1185,27 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   }
 }
 
+const _pendingProgrammingHint =
+    'Add programs or cancel selection before saving or tuning.';
+
+const _studioFilterRule =
+    'Match any value in each filter. Programs must match every filter.';
+
+String _studioProgramCount(int count, String qualifier) =>
+    '$count $qualifier ${count == 1 ? 'program' : 'programs'}';
+
+String _studioNoMatchMessage({
+  String search = '',
+  required bool hasFilters,
+  required bool includeWatched,
+}) {
+  if (search.trim().isNotEmpty) return 'No programs match your search.';
+  if (!hasFilters) return 'No programs match.';
+  return includeWatched
+      ? 'No programs match. Remove a filter.'
+      : 'No programs match. Remove a filter or include watched items.';
+}
+
 String _sourceLabel(
   ContentSource source,
   LineupController controller,
@@ -1195,7 +1224,10 @@ String _sourceLabel(
       if (order == LibraryOrder.addedDescending) 'Newest first',
       includeWatched ? 'includes watched' : 'unwatched only',
     ].join(' · '),
-  ManualSource(:final items) => '${items.length} hand-picked programs',
+  ManualSource(:final items) => _studioProgramCount(
+    items.length,
+    'hand-picked',
+  ),
   PlaylistSource(:final playlistId) =>
     'Playlist: ${controller.availablePlaylists.where((playlist) => playlist.id == playlistId).firstOrNull?.title ?? playlistId}',
   MixedSource(:final sources, :final interleave) =>
