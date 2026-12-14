@@ -96,7 +96,7 @@ void main() {
     await _pump(tester, fixture.build(), viewport: const Size(1920, 1080));
     await openDestination(tester, 'Settings');
 
-    expect(find.byType(DropdownButton<LineupThemeName>), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-field-Theme')), findsOneWidget);
     await _match(
       tester,
       'settings-appearance-ember-steel-1920x1080.png',
