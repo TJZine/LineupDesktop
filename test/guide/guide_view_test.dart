@@ -2662,6 +2662,240 @@ void main() {
   });
 
   testWidgets(
+    'Guide band color keeps the previous sample, ignores stale posters, and reuses the cache',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(1600, 900);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final redPng = await _solidPng(tester, const Color(0xFFC62828));
+      final tealPng = await _solidPng(tester, const Color(0xFF00897B));
+      final posters = {
+        '/poster-red': Completer<Uint8List?>(),
+        '/poster-teal': Completer<Uint8List?>(),
+      };
+      final now = DateTime(2026, 12, 14, 12);
+      Channel channel(int index, String poster) => Channel(
+        id: 'channel-$index',
+        number: index + 1,
+        name: 'Channel $index',
+        source: ManualSource([
+          ChannelItem(
+            id: 'program-$index',
+            title: 'Program $index',
+            duration: const Duration(hours: 24),
+            poster: Uri.parse(poster),
+          ),
+        ]),
+        playbackMode: PlaybackMode.sequential,
+        anchor: now.subtract(const Duration(hours: 1)),
+        shuffleSeed: index,
+      );
+      final lineup = _Lineup(
+        2,
+        artworkLoader: (path) => posters[path.path]!.future,
+        scenario: LineupScenario(
+          settings: const LineupSettings(reduceMotion: true),
+          channels: [channel(0, '/poster-red'), channel(1, '/poster-teal')],
+        ),
+      );
+      addTearDown(lineup.dispose);
+      final guide = GuideController(
+        lineup: lineup,
+        clock: () => now,
+        loadSchedule: (channel) async => _schedule(channel),
+      );
+      addTearDown(guide.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: _guideCanvasBuilder,
+          home: GuideView(
+            controller: guide,
+            pictureInPicture: const ColoredBox(color: Colors.black),
+            onClose: (_, _) {},
+            onTune: (_) async {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final background = find.byKey(const Key('guide-info-dynamic-background'));
+      Color band() {
+        final decoration =
+            tester.widget<AnimatedContainer>(background).decoration!
+                as BoxDecoration;
+        return (decoration.gradient! as RadialGradient).colors.first;
+      }
+
+      // Decoding runs on the engine in real time. Poll generously and report
+      // how many rounds the change took, so a stale result can be given the
+      // same chance to appear.
+      Future<int> waitForBand(bool Function(Color) done) async {
+        for (var round = 1; round <= 200; round++) {
+          if (done(band())) return round;
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump();
+        }
+        fail('The band color did not change within 5 seconds.');
+      }
+
+      Future<void> idle(int rounds) async {
+        for (var round = 0; round < rounds; round++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump();
+        }
+      }
+
+      final roles = LineupTheme.of(tester.element(background));
+      final fallback = Color.alphaBlend(
+        roles.progressFill.withValues(alpha: 0.65),
+        roles.primarySurface,
+      );
+      final redKey = guide.artworkBandColorKey(
+        guide.row('channel-0').programs.first,
+      )!;
+      // No hash color while the first poster is pending.
+      expect(guide.focusedChannel?.id, 'channel-0');
+      expect(band(), fallback);
+
+      // Focus moves on before the red poster arrives. The stale red poster
+      // completes first, then the focused teal one.
+      guide.moveVertical(1);
+      await tester.pumpAndSettle();
+      expect(guide.focusedChannel?.id, 'channel-1');
+      posters['/poster-red']!.complete(redPng);
+      await tester.pump();
+      posters['/poster-teal']!.complete(tealPng);
+      await tester.pump();
+      final rounds = await waitForBand((color) => color != fallback);
+      final teal = band();
+
+      // Give the stale poster more than the time the teal sample needed.
+      await idle(rounds + 10);
+      expect(band(), teal);
+      expect(guide.artworkBandColors.lookup(redKey), isNull);
+      expect(guide.artworkBandColors.length, 1);
+
+      // Returning keeps teal until the red sample is ready.
+      guide.moveVertical(-1);
+      await tester.pump();
+      expect(guide.focusedChannel?.id, 'channel-0');
+      expect(band(), teal);
+      await waitForBand((color) => color != teal);
+      final red = band();
+      expect(red, isNot(fallback));
+      expect(guide.artworkBandColors.lookup(redKey), isNotNull);
+
+      // A cached sample applies without decoding again.
+      guide.moveVertical(1);
+      await tester.pump();
+      expect(band(), teal);
+      expect(guide.artworkBandColors.length, 2);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Guide samples the band color only for Artwork colors', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1600, 900);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final tealPng = await _solidPng(tester, const Color(0xFF00897B));
+    final now = DateTime(2026, 12, 14, 12);
+    final lineup = _Lineup(
+      1,
+      artworkBytes: tealPng,
+      scenario: LineupScenario(
+        settings: const LineupSettings(
+          reduceMotion: true,
+          guideInfoBackgroundMode: GuideInfoBackgroundMode.themeDefault,
+        ),
+        channels: [
+          Channel(
+            id: 'channel-0',
+            number: 1,
+            name: 'Channel 0',
+            source: ManualSource([
+              ChannelItem(
+                id: 'program-0',
+                title: 'Program 0',
+                duration: const Duration(hours: 24),
+                poster: Uri.parse('/poster'),
+              ),
+            ]),
+            playbackMode: PlaybackMode.sequential,
+            anchor: now.subtract(const Duration(hours: 1)),
+            shuffleSeed: 0,
+          ),
+        ],
+      ),
+    );
+    addTearDown(lineup.dispose);
+    final guide = GuideController(
+      lineup: lineup,
+      clock: () => now,
+      loadSchedule: (channel) async => _schedule(channel),
+    );
+    addTearDown(guide.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: _guideCanvasBuilder,
+        home: GuideView(
+          controller: guide,
+          pictureInPicture: const ColoredBox(color: Colors.black),
+          onClose: (_, _) {},
+          onTune: (_) async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (var round = 0; round < 10; round++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump();
+    }
+    expect(lineup.artworkLoads, 0);
+    expect(guide.artworkBandColors.length, 0);
+
+    await lineup.updateSettings(
+      (s) => s.copyWith(guideInfoBackgroundMode: GuideInfoBackgroundMode.bleed),
+    );
+    await tester.pump();
+    final background = find.byKey(const Key('guide-info-dynamic-background'));
+    final roles = LineupTheme.of(tester.element(background));
+    final fallback = Color.alphaBlend(
+      roles.progressFill.withValues(alpha: 0.65),
+      roles.primarySurface,
+    );
+    Color band() {
+      final decoration =
+          tester.widget<AnimatedContainer>(background).decoration!
+              as BoxDecoration;
+      return (decoration.gradient! as RadialGradient).colors.first;
+    }
+
+    for (var round = 0; round < 200 && band() == fallback; round++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+      await tester.pump();
+    }
+    expect(band(), isNot(fallback));
+    expect(lineup.artworkLoads, 1);
+    expect(guide.artworkBandColors.length, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
     'Guide details keep loading, retry, and error scoped to focused channel',
     (tester) async {
       final now = DateTime.utc(2026, 1, 1, 12, 30);
@@ -3141,7 +3375,8 @@ void main() {
       tester.widget<RawImage>(find.byKey(const Key('guide-clear-logo'))).image,
       isNotNull,
     );
-    expect(lineup.artworkLoads, 3);
+    // Backdrop and logo only: the poster is fetched just for Artwork colors.
+    expect(lineup.artworkLoads, 2);
     final background = tester.widget<AnimatedContainer>(
       find.byKey(const Key('guide-info-dynamic-background')),
     );
@@ -6222,6 +6457,20 @@ class _Lineup extends LineupController {
     programArtworkSizes.add((path.path, width, height));
     return artworkForPath(path);
   }
+}
+
+Future<Uint8List> _solidPng(WidgetTester tester, Color color) async {
+  final bytes = await tester.runAsync(() async {
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawColor(color, BlendMode.src);
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(40, 60);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    picture.dispose();
+    return data!.buffer.asUint8List();
+  });
+  return bytes!;
 }
 
 Future<Uint8List> _transparentLogoPng(WidgetTester tester) async {

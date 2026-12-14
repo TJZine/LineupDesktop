@@ -12,6 +12,7 @@ import '../channels/scheduler.dart';
 import '../diagnostics/diagnostics.dart';
 import '../settings/lineup_settings.dart';
 import '../plex/plex_models.dart';
+import 'artwork_band_color.dart';
 import 'cast_view.dart';
 
 typedef GuideScheduleLoader = Future<ScheduleIndex> Function(Channel channel);
@@ -480,6 +481,18 @@ class GuideController extends ChangeNotifier {
       if (current()) notifyListeners();
       _pumpCast();
     }
+  }
+
+  /// Theme-independent Guide band colors sampled from posters, keyed by
+  /// [artworkBandColorKey].
+  final artworkBandColors = ArtworkBandColorCache();
+
+  /// Identifies the poster [artworkFor] loads for [program] within the current
+  /// content generation, or null when the program has no poster.
+  String? artworkBandColorKey(GuideProgram program) {
+    final path = posterPath(program.scheduled.item);
+    if (path == null || path.toString().isEmpty) return null;
+    return '${lineup.contentGeneration}|$path';
   }
 
   Future<Uint8List?> artworkFor(
