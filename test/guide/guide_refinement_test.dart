@@ -511,6 +511,73 @@ void main() {
       }
     });
   }
+  for (final theme in LineupThemeName.values) {
+    for (final tv in [false, true]) {
+      testWidgets(
+        'focused Guide airtime and episode ink on ${theme.label}, TV=$tv',
+        (tester) async {
+          final guide = await _mount(
+            tester,
+            theme: theme,
+            tv: tv,
+            items: const [
+              ChannelItem(
+                id: 'relay',
+                title: 'The Relay',
+                showTitle: 'Signal',
+                seasonNumber: 2,
+                episodeNumber: 1,
+                duration: Duration(minutes: 60),
+              ),
+            ],
+          );
+          final program = guide.currentProgram('c0')!;
+          guide.focusProgram(program);
+          await tester.pumpAndSettle();
+          final cell = find.byKey(ValueKey(program.id));
+          final roles = LineupTheme.of(tester.element(cell));
+          final airtime = find.descendant(
+            of: cell,
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Text && (widget.data?.contains('–') ?? false),
+            ),
+          );
+          final episode = find.descendant(
+            of: cell,
+            matching: find.text('S02E01'),
+          );
+          final filledFocus = tv || theme == LineupThemeName.directv;
+          final timeInk = tester.widget<Text>(airtime).style!.color!;
+          expect(
+            timeInk,
+            filledFocus ? roles.focusMutedText : roles.secondaryText,
+          );
+          expect(
+            tester.widget<Text>(episode).style!.color,
+            filledFocus ? roles.focusSecondaryText : roles.secondaryText,
+          );
+          final backing = tester.widget<AnimatedContainer>(
+            find
+                .descendant(
+                  of: cell,
+                  matching: find.byKey(const Key('guide-cell-text-backing')),
+                )
+                .last,
+          );
+          final background = (backing.decoration! as BoxDecoration).color!;
+          final paintedInk = Color.alphaBlend(timeInk, background);
+          final luminances = [
+            background.computeLuminance(),
+            paintedInk.computeLuminance(),
+          ]..sort();
+          final contrast = (luminances.last + .05) / (luminances.first + .05);
+          if (!filledFocus) expect(contrast, greaterThanOrEqualTo(4.5));
+        },
+      );
+    }
+  }
+
   testWidgets('line masks use opaque effective fills in all cell states', (
     tester,
   ) async {
@@ -735,6 +802,7 @@ void main() {
 Future<GuideController> _mount(
   WidgetTester tester, {
   bool tv = false,
+  LineupThemeName theme = LineupThemeName.emberSteel,
   double scale = 1,
   Size size = const Size(1920, 1080),
   DateTime? now,
@@ -777,7 +845,7 @@ Future<GuideController> _mount(
     scenario: LineupScenario(
       stage: SetupStage.ready,
       channels: channels,
-      settings: const LineupSettings(reduceMotion: true),
+      settings: LineupSettings(reduceMotion: true, theme: theme),
     ),
   );
   final guide = GuideController(
@@ -797,7 +865,7 @@ Future<GuideController> _mount(
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: LineupTheme.forName(
-          LineupThemeName.emberSteel,
+          theme,
           formFactor: profileFor(tv).formFactor,
         ),
         builder: (context, child) => MediaQuery(

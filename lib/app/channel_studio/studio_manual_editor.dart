@@ -163,10 +163,7 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
 
   Widget _pendingHint() => Semantics(
     liveRegion: true,
-    child: Text(
-      'Add the selected programs, or cancel selection, before saving or tuning.',
-      style: _studioSupportStyle(context),
-    ),
+    child: Text(_pendingProgrammingHint, style: _studioSupportStyle(context)),
   );
   @override
   void dispose() {
@@ -366,56 +363,63 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
             ),
             SizedBox(height: 12),
             _filterChips(facets, browse: true),
-            Text(
-              'Any selected value within each filter; all filters together.',
-              style: _studioSupportStyle(context),
-            ),
+            if (_manualFilters.isNotEmpty)
+              Text(_studioFilterRule, style: _studioSupportStyle(context)),
             SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _browseSelecting
-                  ? [
-                      Text(
-                        '${_browseSelection.length} selected${_browseSelection.where((id) => !visible.any((item) => item.id == id)).isEmpty ? '' : ' · selections outside this view'}${unavailableSelections == 0 ? '' : ' · $unavailableSelections unavailable; retained off air if added'}',
-                        style: _studioSupportStyle(context),
-                      ),
-                      _pendingHint(),
-                      TextButton(
-                        onPressed: _browseSelection.isEmpty
-                            ? null
-                            : () => _setShowBrowseSelected(true),
-                        child: const Text('Show selected'),
-                      ),
-                      if (_showBrowseSelected)
-                        TextButton(
-                          onPressed: () => _setShowBrowseSelected(false),
-                          child: const Text('Back to results'),
-                        ),
-                      TextButton(
-                        onPressed: _cancelSelection,
-                        child: const Text('Cancel'),
-                      ),
-                      FilledButton(
-                        onPressed: _browseSelection.isEmpty
-                            ? null
-                            : _addBrowseSelected,
-                        child: Text(
-                          'Add selected (${_browseSelection.length})',
-                        ),
-                      ),
-                    ]
-                  : [
-                      if (_rundown.canUndo)
-                        TextButton(
-                          onPressed: _undoLastAddition,
-                          child: const Text('Undo last addition'),
-                        ),
-                    ],
-            ),
+            if (_browseSelecting) ...[
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    '${_browseSelection.length} selected${_browseSelection.where((id) => !visible.any((item) => item.id == id)).isEmpty ? '' : ' · selections outside this view'}${unavailableSelections == 0 ? '' : ' · $unavailableSelections unavailable; retained off air if added'}',
+                    style: _studioSupportStyle(context),
+                  ),
+                  TextButton(
+                    onPressed: _browseSelection.isEmpty
+                        ? null
+                        : () => _setShowBrowseSelected(true),
+                    child: const Text('Show selected'),
+                  ),
+                  if (_showBrowseSelected)
+                    TextButton(
+                      onPressed: () => _setShowBrowseSelected(false),
+                      child: const Text('Back to results'),
+                    ),
+                  TextButton(
+                    onPressed: _cancelSelection,
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: _browseSelection.isEmpty
+                        ? null
+                        : _addBrowseSelected,
+                    child: Text('Add selected (${_browseSelection.length})'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              _pendingHint(),
+            ] else if (_rundown.canUndo)
+              Wrap(
+                children: [
+                  TextButton(
+                    onPressed: _undoLastAddition,
+                    child: const Text('Undo last addition'),
+                  ),
+                ],
+              ),
             if (shown.isEmpty)
               Text(
-                'No programs match. Remove a filter or include watched items.',
+                _studioNoMatchMessage(
+                  search: _search.text,
+                  hasFilters:
+                      _manualFilters.isNotEmpty ||
+                      _manualLibraryId != null ||
+                      _manualMediaType != null,
+                  includeWatched: _includeWatched,
+                ),
                 style: _studioSupportStyle(context),
               ),
             SizedBox(

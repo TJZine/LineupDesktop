@@ -1,9 +1,11 @@
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:material_ui/material_ui.dart';
 import 'package:lineup_desktop/platform/device_profile.dart';
 
 import '../plex/plex_models.dart';
 import 'app_theme.dart';
 import 'lineup_focus.dart';
+import 'lineup_scroll_edge_fade.dart';
 
 class LineupCompactControls extends StatelessWidget {
   const LineupCompactControls({required this.child, super.key});
@@ -390,6 +392,13 @@ class LineupFocusReveal extends StatefulWidget {
   final bool scaleOnFocus;
   final ValueChanged<bool>? onFocusChange;
 
+  /// Rechecks the enclosing row when its focused control moves during layout.
+  static void revealFocusedRowAfterLayout(BuildContext descendant) {
+    descendant
+        .findAncestorStateOfType<_LineupFocusRevealState>()
+        ?._revealAfterLayout();
+  }
+
   @override
   State<LineupFocusReveal> createState() => _LineupFocusRevealState();
 }
@@ -400,11 +409,24 @@ class _LineupFocusRevealState extends State<LineupFocusReveal> {
   void _focusChanged(bool value) {
     _focused = value;
     widget.onFocusChange?.call(value);
-    if (!value || !DeviceProfile.of(context).isTv) return;
+    if (value &&
+        (DeviceProfile.of(context).isTv ||
+            LineupScrollEdgeFade.clearanceOf(context) > 0)) {
+      _revealAfterLayout();
+    }
+  }
+
+  void _revealAfterLayout() {
+    if (!_focused) return;
+    final isTv = DeviceProfile.of(context).isTv;
     // Traversal reveals the child control. Also reveal the whole context,
     // including any card expansion and optional outer focus frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_focused) return;
+      if (!mounted ||
+          !_focused ||
+          (!isTv && !LineupFocusScope.visible(context))) {
+        return;
+      }
       final box = context.findRenderObject();
       if (box is! RenderBox || !box.hasSize) return;
       final roles = LineupTheme.of(context);
@@ -418,7 +440,9 @@ class _LineupFocusRevealState extends State<LineupFocusReveal> {
           -box.size.width * expansion - clearance,
           -box.size.height * expansion - clearance,
           box.size.width * (1 + expansion) + clearance,
-          box.size.height * (1 + expansion) + clearance,
+          box.size.height * (1 + expansion) +
+              clearance +
+              LineupScrollEdgeFade.clearanceOf(context),
         ),
         duration: reduceMotion
             ? Duration.zero
@@ -622,22 +646,53 @@ class LineupDropdownMenuRow extends StatelessWidget {
     horizontal: 12,
     vertical: 8,
   );
+
   const LineupDropdownMenuRow({
     required this.selected,
     required this.child,
     this.menuTheme,
     super.key,
-  });
+  }) : _menuInset = 0;
+
+  const LineupDropdownMenuRow._dropdownButton({
+    required this.selected,
+    required this.child,
+    this.menuTheme,
+  }) : _menuInset = 16;
+
   final bool selected;
   final Widget child;
   final ThemeData? menuTheme;
+  final double _menuInset;
   @override
   Widget build(BuildContext context) {
-    Widget row(BuildContext context) => LineupRowSurface(
-      selected: selected,
-      focused: Focus.maybeOf(context)?.hasFocus ?? false,
-      child: Padding(padding: contentPadding, child: child),
-    );
+    Widget row(BuildContext context) {
+      Widget surface(double inset) => LineupRowSurface(
+        selected: selected,
+        focused: Focus.maybeOf(context)?.hasFocus ?? false,
+        child: Padding(
+          padding: contentPadding.add(EdgeInsets.symmetric(horizontal: inset)),
+          child: selected
+              ? SizedBox(width: double.infinity, child: child)
+              : child,
+        ),
+      );
+      if (!selected || _menuInset == 0) return surface(0);
+      // DropdownButton insets each item by 16 px. Extend the selected surface
+      // into that space while preserving the content alignment of every row.
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth + 2 * _menuInset;
+          return OverflowBox(
+            minWidth: width,
+            maxWidth: width,
+            fit: OverflowBoxFit.deferToChild,
+            child: surface(_menuInset),
+          );
+        },
+      );
+    }
+
     return menuTheme == null
         ? row(context)
         : Theme(
@@ -659,18 +714,11 @@ List<DropdownMenuItem<T>> lineupMenuItems<T>(
       value: item.value,
       enabled: item.enabled,
       onTap: item.onTap,
-      child: menuTheme == null
-          ? LineupDropdownMenuRow(
-              selected: item.value == selected,
-              child: item.child,
-            )
-          : Theme(
-              data: menuTheme,
-              child: LineupDropdownMenuRow(
-                selected: item.value == selected,
-                child: item.child,
-              ),
-            ),
+      child: LineupDropdownMenuRow._dropdownButton(
+        selected: item.value == selected,
+        menuTheme: menuTheme,
+        child: item.child,
+      ),
     ),
 ];
 

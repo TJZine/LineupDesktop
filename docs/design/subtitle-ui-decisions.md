@@ -36,7 +36,7 @@ Each item: **Recommended** (what I ask you to approve), then the alternatives re
 
 - **Recommended: a new Subtitles category in Settings, between Playback and Accessibility.**
   - UI audit 2 decision, 2026-11-16; proportional preview confirmed by the maintainer, 2026-11-17.
-  - Both the main page and Customise show a full 16:9 picture. At detail widths of
+  - Both the main page and Customize show a full 16:9 picture. At detail widths of
     1212 canvas units or more, controls occupy 620 units on the left. A 32-unit
     gap separates them from the preview on the right, which can grow to 800 units wide.
     At narrower widths the preview sits above the controls in the detail scroll view
@@ -91,10 +91,10 @@ Each item: **Recommended** (what I ask you to approve), then the alternatives re
   2. Style.
   3. Size.
   4. Position.
-  5. Customise.
+  5. Customize.
   6. Apply my style to styled subtitles.
   7. Reset to standard.
-- **Customise page order**
+- **Customize page order**
   1. Back.
   2. TEXT (Color, Opacity, Font, Bold).
   3. EDGES (Style, Color).
@@ -250,7 +250,7 @@ The outline is the only legibility device in the no-box default (SD-4), so it is
 | Item | Approved choice |
 | --- | --- |
 | UI-1 | Subtitles category after Playback. At detail widths of 1212 canvas units or more, place controls beside the preview. At smaller widths, place the preview above the controls. |
-| UI-2 | Complete proportional 16:9 preview on the main and Customise pages, following displayed values and device snapshots from the shared `SubtitleAppearanceSource`. |
+| UI-2 | Complete proportional 16:9 preview on the main and Customize pages, following displayed values and device snapshots from the shared `SubtitleAppearanceSource`. |
 | UI-3 | Compact one-control rows, groups and order as specified; switch control 56 wide |
 | UI-4 | Existing menus; Font menu in each typeface; Custom shown only when no preset matches, with the menu focusing Standard; no open-menu live preview in v1 |
 | UI-5 | Disabled states as specified, including Edge color disabled while Edge style is None; Reset preserves `useDeviceStyle` |

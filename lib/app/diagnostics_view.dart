@@ -533,7 +533,12 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                     ? build
                     : commit.substring(0, math.min(8, commit.length)),
               ),
-              _technicalFact('Platform', snapshot.platform),
+              _technicalFact('Platform', switch (snapshot.platform) {
+                'windows' => 'Windows',
+                'macOS' => 'macOS',
+                'android' => 'Android',
+                _ => snapshot.platform,
+              }),
               _technicalFact(
                 'Plex connection',
                 LineupConnectionStatus.description(
@@ -631,23 +636,26 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
     );
   }
 
-  Widget _technicalFact(String label, String value) => KeyedSubtree(
-    key: ValueKey('diagnostics-technical-fact-$label'),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            color: LineupTheme.of(context).secondaryText,
-            fontSize: 14,
+  Widget _technicalFact(String label, String value) {
+    final isTv = DeviceProfile.of(context).isTv;
+    return KeyedSubtree(
+      key: ValueKey('diagnostics-technical-fact-$label'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              color: LineupTheme.of(context).secondaryText,
+              fontSize: isTv ? LineupTypography.tvTextFloor : 14,
+            ),
           ),
-        ),
-        SizedBox(height: 4),
-        Text(value, style: TextStyle(fontSize: 18)),
-      ],
-    ),
-  );
+          SizedBox(height: 4),
+          Text(value, style: TextStyle(fontSize: isTv ? 22 : 18)),
+        ],
+      ),
+    );
+  }
 
   Widget _eventsHeader(
     BuildContext context,

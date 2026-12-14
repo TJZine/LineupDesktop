@@ -995,7 +995,7 @@ class ChannelsViewState extends State<ChannelsView> {
           }
         } catch (_) {
           if (mounted) {
-            setState(() => _error = 'The favourite could not be saved.');
+            setState(() => _error = 'The favorite could not be saved.');
           }
         }
       case _RowAction.edit:
@@ -1910,6 +1910,7 @@ class ChannelsViewState extends State<ChannelsView> {
             ),
             name: channel.builderKey == null
                 ? _DirectoryCustomIdentity(
+                    channelId: channel.id,
                     name: channel.name,
                     nameStyle: rowNameStyle,
                     supportStyle: rowSupportStyle,
@@ -2249,11 +2250,9 @@ class _DirectoryChannelIdentity extends StatelessWidget {
     final library = identity.libraryTag;
     const markerGap = 8.0;
     const starSize = 18.0;
-    const customPadding = EdgeInsets.symmetric(horizontal: 4, vertical: 1);
-    final customBorder = Border.all(color: roles.defaultBorder);
-    final customStyle = support?.copyWith(
-      fontSize: 14,
-      fontWeight: FontWeight.w600,
+    final customTag = _DirectoryCustomTag(
+      markerKey: ValueKey('channel-custom-${identity.channel.id}'),
+      supportStyle: support,
     );
     return Semantics(
       label: [
@@ -2262,7 +2261,7 @@ class _DirectoryChannelIdentity extends StatelessWidget {
           libraryTag: identity.libraryTag,
         ),
         if (custom) 'Custom',
-        if (favourite) 'Favourite',
+        if (favourite) 'Favorite',
       ].join(', '),
       excludeSemantics: true,
       child: LayoutBuilder(
@@ -2283,10 +2282,7 @@ class _DirectoryChannelIdentity extends StatelessWidget {
           var libraryGap = markerGap;
           if (library != null && library.isNotEmpty) {
             final customWidth = custom
-                ? markerGap +
-                      customPadding.horizontal +
-                      customBorder.dimensions.horizontal +
-                      measure('Custom', baseStyle.merge(customStyle))
+                ? markerGap + customTag.width(context, measure)
                 : 0.0;
             final starWidth = favourite ? markerGap + starSize : 0.0;
             final labelRoom = nameRoom - customWidth - starWidth;
@@ -2375,18 +2371,7 @@ class _DirectoryChannelIdentity extends StatelessWidget {
                   ),
                 ),
               ],
-              if (custom) ...[
-                const SizedBox(width: markerGap),
-                Container(
-                  key: ValueKey('channel-custom-${identity.channel.id}'),
-                  padding: customPadding,
-                  decoration: BoxDecoration(
-                    border: customBorder,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text('Custom', style: customStyle),
-                ),
-              ],
+              if (custom) ...[const SizedBox(width: markerGap), customTag],
               if (favourite) ...[
                 const SizedBox(width: markerGap),
                 Icon(
@@ -2406,11 +2391,13 @@ class _DirectoryChannelIdentity extends StatelessWidget {
 
 class _DirectoryCustomIdentity extends StatelessWidget {
   const _DirectoryCustomIdentity({
+    required this.channelId,
     required this.name,
     required this.nameStyle,
     required this.supportStyle,
   });
 
+  final String channelId;
   final String name;
   final TextStyle? nameStyle;
   final TextStyle? supportStyle;
@@ -2419,10 +2406,9 @@ class _DirectoryCustomIdentity extends StatelessWidget {
   Widget build(BuildContext context) {
     const gap = 8.0;
     final baseStyle = DefaultTextStyle.of(context).style;
-    final support = baseStyle.merge(supportStyle);
-    final tagStyle = support.copyWith(
-      fontSize: 14,
-      fontWeight: FontWeight.w600,
+    final tag = _DirectoryCustomTag(
+      markerKey: ValueKey('channel-custom-$channelId'),
+      supportStyle: supportStyle,
     );
     final labelStyle = baseStyle.merge(nameStyle);
     final textScaler = MediaQuery.textScalerOf(context);
@@ -2436,19 +2422,54 @@ class _DirectoryCustomIdentity extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final requiredWidth =
-            measure(name, labelStyle) + gap + measure('Custom', tagStyle);
+            measure(name, labelStyle) + gap + tag.width(context, measure);
         if (requiredWidth > constraints.maxWidth) return label;
         return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Flexible(child: label),
             const SizedBox(width: gap),
-            Text('Custom', style: tagStyle),
+            tag,
           ],
         );
       },
     );
   }
+}
+
+class _DirectoryCustomTag extends StatelessWidget {
+  const _DirectoryCustomTag({this.markerKey, required this.supportStyle});
+
+  static const _label = 'Custom';
+  static const _padding = EdgeInsets.symmetric(horizontal: 4, vertical: 1);
+
+  final Key? markerKey;
+  final TextStyle? supportStyle;
+
+  TextStyle? get _textStyle =>
+      supportStyle?.copyWith(fontSize: 14, fontWeight: FontWeight.w600);
+
+  Border _border(BuildContext context) =>
+      Border.all(color: LineupTheme.of(context).defaultBorder);
+
+  double width(
+    BuildContext context,
+    double Function(String value, TextStyle style) measure,
+  ) =>
+      measure(_label, DefaultTextStyle.of(context).style.merge(_textStyle)) +
+      _padding.horizontal +
+      _border(context).dimensions.horizontal;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: markerKey,
+    padding: _padding,
+    decoration: BoxDecoration(
+      border: _border(context),
+      borderRadius: BorderRadius.circular(4),
+    ),
+    child: Text(_label, style: _textStyle),
+  );
 }
 
 class _DirectoryRow extends StatefulWidget {
@@ -2579,7 +2600,7 @@ class _DirectoryRowState extends State<_DirectoryRow> {
         ),
         _DirectoryMenuItem(
           _RowAction.favourite,
-          channel.favorite ? 'Remove from favourites' : 'Favourite',
+          channel.favorite ? 'Remove from favorites' : 'Favorite',
           onMenu: onMenu,
         ),
         if (channel.builderKey == null)

@@ -1230,7 +1230,7 @@ String _applyLabel(ChannelBuildMode mode, bool firstSetup) => switch (mode) {
 String _modeDescription(SetupReview review) => switch (review.mode) {
   ChannelBuildMode.merge when review.ordering != null => 'Update generated channels and renumber them using the new Channel order. Custom channel numbers stay the same.',
   ChannelBuildMode.merge => 'Update matching generated channels and add new ones. Existing channel numbers stay the same.',
-  ChannelBuildMode.replace => 'Replace generated channels. Favourites carry over for matching sources. Custom channels stay the same.',
+  ChannelBuildMode.replace => 'Replace generated channels. Favorites carry over for matching sources. Custom channels stay the same.',
   ChannelBuildMode.append => 'Keep existing channel numbers. The chosen order applies to the new channels only.',
 };
 

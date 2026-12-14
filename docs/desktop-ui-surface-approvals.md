@@ -1130,7 +1130,7 @@ Grouped by source view groups Custom first, then source kinds in lineup source
 order, with collapsible headers and lazy rows. Its rows omit Custom tags and
 replace Source with current program/time left; unavailable schedules show —. Person
 source details display the original inventory label where
-available. The filters are All channels, Favourites when populated, source
+available. The filters are All channels, Favorites when populated, source
 types and libraries. In a populated lineup, **Add a custom channel** has
 primary emphasis and **Update lineup…** has secondary emphasis. In an empty
 lineup, **Generate lineup…** is primary and **Add a custom channel** is
@@ -1532,7 +1532,7 @@ channel name stays in the adjacent information block. The desktop header shows
 **Back to player** only while playback is active; TV uses the remote Back path.
 
 The toolbar channel filter opens on **All channels** on a fresh launch. Its
-counted entries are All channels, Favourites when present, the available source
+counted entries are All channels, Favorites when present, the available source
 types, and libraries. Applying or removing a filter preserves channel numbers.
 A disappeared selection returns to All channels with a short notice. This
 changes the filter choices in the approved picker position.
@@ -1924,7 +1924,7 @@ Next surface:40. Do not reopen33–39 without a new user request.
 
 UI audit 2 decision, 2026-11-16. Settings surfaces 33–39 retain their seven sections,
 existing controls and TV rail behavior. Ordinary detail content is capped at 1040;
-Appearance now uses theme swatches. Subtitles uses main and Customise pages and a
+Appearance now uses theme swatches. Subtitles uses main and Customize pages and a
 proportional 16:9 preview. At detail widths of 1212 canvas units or more the preview
 appears beside the 620-unit controls column. On narrower panes it appears above the
 controls. Astra approved the Settings changes. Physical Fire TV and

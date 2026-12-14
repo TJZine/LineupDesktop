@@ -12,6 +12,13 @@ class LineupFocusInk extends StatelessWidget {
   final bool focused;
   final Widget? child;
 
+  /// Whether this subtree is painted with the filled focus treatment.
+  static bool isActive(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_LineupFocusInkScope>()
+          ?.active ??
+      false;
+
   @override
   Widget build(BuildContext context) {
     final data = Theme.of(context);
@@ -64,21 +71,36 @@ class LineupFocusInk extends StatelessWidget {
               )
             : data.listTileTheme,
       ),
-      child: DefaultTextStyle.merge(
-        style: active
-            ? TextStyle(color: inkRoles.primaryText)
-            : const TextStyle(),
-        child: IconTheme.merge(
-          // Theme installs an IconTheme of its own. Capture the incoming
-          // color here so the button's resolved ink survives that scope.
-          data: IconThemeData(
-            color: active ? inkRoles.primaryText : IconTheme.of(context).color,
+      child: _LineupFocusInkScope(
+        active: active,
+        child: DefaultTextStyle.merge(
+          style: active
+              ? TextStyle(color: inkRoles.primaryText)
+              : const TextStyle(),
+          child: IconTheme.merge(
+            // Theme installs an IconTheme of its own. Capture the incoming
+            // color here so the button's resolved ink survives that scope.
+            data: IconThemeData(
+              color: active
+                  ? inkRoles.primaryText
+                  : IconTheme.of(context).color,
+            ),
+            child: child ?? const SizedBox.shrink(),
           ),
-          child: child ?? const SizedBox.shrink(),
         ),
       ),
     );
   }
+}
+
+class _LineupFocusInkScope extends InheritedWidget {
+  const _LineupFocusInkScope({required this.active, required super.child});
+
+  final bool active;
+
+  @override
+  bool updateShouldNotify(_LineupFocusInkScope oldWidget) =>
+      active != oldWidget.active;
 }
 
 /// Paints the accessibility exception for large TV focus indicators without

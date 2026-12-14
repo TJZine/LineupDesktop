@@ -1742,6 +1742,29 @@ void main() {
     expect(controller.activePin?.id, 1);
   });
 
+  testWidgets('expired code keeps unavailable status when renewal is blocked', (
+    tester,
+  ) async {
+    final controller = _RenewalUnavailableController(
+      scenario: LineupScenario(
+        stage: SetupStage.linking,
+        activePin: PlexPin(
+          id: 1,
+          code: 'EXPIRED',
+          expiresAt: DateTime.utc(2026, 10, 15),
+        ),
+      ),
+      clock: () => DateTime.utc(2026, 10, 16),
+    );
+    addTearDown(controller.dispose);
+    await show(tester, controller);
+
+    final renew = find.widgetWithText(FilledButton, 'Get a new code');
+    expect(tester.widget<FilledButton>(renew).onPressed, isNull);
+    expect(find.text('Sign-in unavailable'), findsOneWidget);
+    expect(find.text('Waiting for a new code'), findsNothing);
+  });
+
   for (final (label, offset, expired) in [
     ('before', const Duration(seconds: -1), false),
     ('exactly at', Duration.zero, true),
@@ -1774,7 +1797,7 @@ void main() {
 
       if (expired) {
         expect(
-          find.text('That code expired before sign-in finished.'),
+          find.text('Get a new code to continue signing in.'),
           findsOneWidget,
         );
         expect(find.text('Get a new code'), findsOneWidget);
@@ -1902,84 +1925,126 @@ void main() {
     expect(controller.stage, SetupStage.channelSetup);
   });
 
-  for (final tv in [false, true]) {
+  for (final (size, tv, textScale) in [
+    (const Size(1280, 720), false, 1.0),
+    (const Size(1920, 1080), false, 1.0),
+    (const Size(1920, 1080), false, 1.5),
+    (const Size(1920, 1080), true, 1.0),
+    (const Size(1920, 1080), true, 1.3),
+  ]) {
     for (final state in ['fresh', 'near expiry', 'expired', 'failed']) {
-      testWidgets('U sign-in paired panels and actions $state TV=$tv', (
-        tester,
-      ) async {
-        tester.view
-          ..physicalSize = tv ? const Size(1920, 1080) : const Size(1280, 720)
-          ..devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        final now = DateTime.utc(2026, 10, 15, 12);
-        final controller = FixtureController(
-          clock: () => now,
-          scenario: LineupScenario(
-            stage: SetupStage.linking,
-            settings: const LineupSettings(reduceMotion: true),
-            activePin: PlexPin(
-              id: 1,
-              code: 'ABCD',
-              expiresAt: now.add(
-                Duration(
-                  seconds: state == 'expired'
-                      ? -1
-                      : state == 'near expiry'
-                      ? 15
-                      : 240,
+      testWidgets(
+        'Sign-in panels and actions $state TV=$tv $size ×$textScale',
+        (tester) async {
+          tester.view
+            ..physicalSize = size
+            ..devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final now = DateTime.utc(2026, 10, 15, 12);
+          final controller = FixtureController(
+            clock: () => now,
+            scenario: LineupScenario(
+              stage: SetupStage.linking,
+              settings: const LineupSettings(reduceMotion: true),
+              activePin: PlexPin(
+                id: 1,
+                code: 'ABCD',
+                expiresAt: now.add(
+                  Duration(
+                    seconds: state == 'expired'
+                        ? -1
+                        : state == 'near expiry'
+                        ? 15
+                        : 240,
+                  ),
                 ),
               ),
+              error: state == 'failed' ? 'Synthetic safe Plex failure.' : null,
             ),
-            error: state == 'failed' ? 'Synthetic safe Plex failure.' : null,
-          ),
-        );
-        addTearDown(controller.dispose);
-        await show(tester, controller, isTv: tv);
-        await tester.pumpAndSettle();
-        expect(
-          find.text(
-            'Use whichever is easier. Lineup continues by itself once you have signed in.',
-          ),
-          findsOneWidget,
-        );
-        expect(find.text('With your phone'), findsOneWidget);
-        expect(find.text('On another device'), findsOneWidget);
-        expect(find.text('or'), findsNothing);
-        final phone = tester.getRect(
-          find.byKey(const ValueKey('linking-phone-panel')),
-        );
-        final device = tester.getRect(
-          find.byKey(const ValueKey('linking-device-panel')),
-        );
-        expect(phone.width, closeTo(device.width, .1));
-        expect(phone.height, closeTo(device.height, .1));
-        expect(phone.left, lessThan(device.left));
-        if (state == 'fresh' || state == 'near expiry') {
-          expect(
-            find.text(tv ? 'Open on this TV' : 'Open browser'),
-            findsOneWidget,
           );
-          expect(find.text('Copy code'), tv ? findsNothing : findsOneWidget);
-          expect(find.text('Scan with your camera'), findsOneWidget);
-          if (tv) {
-            expect(
-              FocusManager.instance.primaryFocus?.debugLabel,
-              'Retry secure cancellation',
-            );
-          }
-        } else {
-          expect(find.text('Get a new code'), findsOneWidget);
+          addTearDown(controller.dispose);
+          await show(tester, controller, isTv: tv, textScale: textScale);
+          await tester.pumpAndSettle();
           expect(
             find.text(
-              state == 'expired'
-                  ? 'That code expired before sign-in finished.'
-                  : 'Synthetic safe Plex failure.',
+              'Use whichever is easier. Lineup continues by itself once you have signed in.',
             ),
             findsOneWidget,
           );
-        }
-        expect(tester.takeException(), isNull);
-      });
+          expect(find.text('With your phone'), findsOneWidget);
+          expect(find.text('On another device'), findsOneWidget);
+          expect(find.text('or'), findsNothing);
+          final phone = tester.getRect(
+            find.byKey(const ValueKey('linking-phone-panel')),
+          );
+          final device = tester.getRect(
+            find.byKey(const ValueKey('linking-device-panel')),
+          );
+          expect(phone.width, closeTo(device.width, .1));
+          expect(phone.height, closeTo(device.height, .1));
+          expect(phone.right, lessThan(device.left));
+          expect(phone.top, closeTo(device.top, .1));
+
+          final viewport = tester.getRect(find.byType(SingleChildScrollView));
+          void expectOnScreen(Finder finder) {
+            expect(finder, findsOneWidget);
+            final rect = tester.getRect(finder);
+            expect(rect.left, greaterThanOrEqualTo(viewport.left));
+            expect(rect.top, greaterThanOrEqualTo(viewport.top));
+            expect(rect.right, lessThanOrEqualTo(viewport.right));
+            expect(rect.bottom, lessThanOrEqualTo(viewport.bottom));
+          }
+
+          expectOnScreen(find.widgetWithText(TextButton, 'Cancel'));
+          if (state == 'fresh' || state == 'near expiry') {
+            expectOnScreen(
+              find.widgetWithText(
+                FilledButton,
+                tv ? 'Open on this TV' : 'Open browser',
+              ),
+            );
+            final time = state == 'fresh' ? '4:00' : '0:15';
+            expectOnScreen(
+              find.text('Waiting for sign-in · the code expires in $time'),
+            );
+            expect(find.text('Copy code'), tv ? findsNothing : findsOneWidget);
+            expect(find.text('Scan with your camera'), findsOneWidget);
+            if (tv) {
+              expect(
+                FocusManager.instance.primaryFocus?.debugLabel,
+                'Retry secure cancellation',
+              );
+            }
+          } else {
+            expectOnScreen(find.widgetWithText(FilledButton, 'Get a new code'));
+            expect(
+              find.text(
+                state == 'expired'
+                    ? 'Waiting for a new code'
+                    : 'Sign-in unavailable',
+              ),
+              findsOneWidget,
+            );
+            if (state == 'expired') {
+              expect(find.text('Code expired'), findsOneWidget);
+              expect(find.text('Request a new code'), findsNothing);
+              expect(
+                find.textContaining('Request a fresh code', findRichText: true),
+                findsNothing,
+              );
+            }
+            expect(
+              find.text(
+                state == 'expired'
+                    ? 'Get a new code to continue signing in.'
+                    : 'Synthetic safe Plex failure.',
+              ),
+              findsOneWidget,
+            );
+          }
+          expect(tester.takeException(), isNull);
+        },
+      );
     }
   }
 
@@ -2005,6 +2070,11 @@ void main() {
     await show(tester, controller, textScale: 1.75);
 
     Rect rect(String key) => tester.getRect(find.byKey(ValueKey(key)));
+    final phone = rect('linking-phone-panel');
+    final device = rect('linking-device-panel');
+    expect(phone.left, closeTo(device.left, .1));
+    expect(phone.bottom, lessThan(device.top));
+
     final qr = find.byKey(const ValueKey('linking-qr-slot'));
     Color? qrColor() =>
         (tester
@@ -2090,10 +2160,7 @@ void main() {
       );
     }
     expect(find.text('or'), findsNothing);
-    expect(
-      find.text('That code expired before sign-in finished.'),
-      findsNothing,
-    );
+    expect(find.text('Get a new code to continue signing in.'), findsNothing);
     expect(find.text('Synthetic safe Plex failure.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -2970,6 +3037,13 @@ void main() {
       }
     });
   }
+}
+
+class _RenewalUnavailableController extends FixtureController {
+  _RenewalUnavailableController({super.scenario, super.clock});
+
+  @override
+  bool get canRenewPin => false;
 }
 
 class _BackLinkPlex extends PlexClient {

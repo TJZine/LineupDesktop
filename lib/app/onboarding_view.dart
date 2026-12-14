@@ -431,9 +431,14 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
   @override
   Widget build(BuildContext context) {
     _scheduleServerEntryFocus();
-    final refinedStage = switch (widget.controller.stage) {
-      SetupStage.linking || SetupStage.profiles || SetupStage.servers => true,
-      _ => false,
+    final stage = widget.controller.stage;
+    final contentMaxWidth = switch (stage) {
+      SetupStage.linking => math.max(
+        1040.0,
+        864 * MediaQuery.textScalerOf(context).scale(1),
+      ),
+      SetupStage.profiles || SetupStage.servers => 1040.0,
+      _ => double.infinity,
     };
     return PopScope(
       canPop: AndroidBackScope.claims(context),
@@ -464,7 +469,8 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
               child: SafeArea(
                 child: Column(
                   children: [
-                    if (refinedStage || widget.onOpenSettings != null)
+                    if (contentMaxWidth.isFinite ||
+                        widget.onOpenSettings != null)
                       LineupTopBar(
                         trailing: widget.onOpenSettings == null
                             ? null
@@ -495,7 +501,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                           child: ConstrainedBox(
                             key: const ValueKey('onboarding-content'),
                             constraints: BoxConstraints(
-                              maxWidth: refinedStage ? 1040 : double.infinity,
+                              maxWidth: contentMaxWidth,
                             ),
                             child: FocusTraversalGroup(
                               policy: ReadingOrderTraversalPolicy(),
@@ -684,25 +690,26 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                 innerWidth
         ? buttonHeight * 2 + 8
         : buttonHeight;
+    const expiredMessage = 'Get a new code to continue signing in.';
+    const freshCodePrompt = 'Request a fresh code to finish signing in.';
+    final instructionHeight = textHeight(freshCodePrompt, bodyStyle);
     final codeHeight = math.max(
       scaler.scale(96) * 1.2,
-      textHeight('That code expired before sign-in finished.', bodyStyle),
+      textHeight(expiredMessage, bodyStyle),
     );
     final panelHeight = math.max(
       420.0,
       64 +
           scaler.scale(20) * 1.4 +
           16 +
-          textHeight('Request a fresh code to finish signing in.', bodyStyle) +
+          instructionHeight +
           12 +
           codeHeight +
           32 +
           actionHeight,
     );
     final qrSize = math.min(232.0, innerWidth);
-    final message = expired
-        ? 'That code expired before sign-in finished.'
-        : controller.error;
+    final message = expired ? expiredMessage : controller.error;
     final action = usable
         ? Semantics(
             label: isTv
@@ -796,11 +803,13 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
               textHeight('Scan with your camera', bodyStyle),
               textHeight('Request a new code', bodyStyle),
             ),
-            child: Text(
-              usable ? 'Scan with your camera' : 'Request a new code',
-              textAlign: TextAlign.center,
-              style: bodyStyle,
-            ),
+            child: expired
+                ? null
+                : Text(
+                    usable ? 'Scan with your camera' : 'Request a new code',
+                    textAlign: TextAlign.center,
+                    style: bodyStyle,
+                  ),
           ),
         ],
       ),
@@ -812,32 +821,27 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
-            height: textHeight(
-              'Request a fresh code to finish signing in.',
-              bodyStyle,
-            ),
-            child: RichText(
-              textScaler: scaler,
-              text: TextSpan(
-                style: bodyStyle,
-                children: [
-                  TextSpan(
-                    text: usable
-                        ? 'Open '
-                        : 'Request a fresh code to finish signing in. ',
-                  ),
-                  if (usable)
-                    TextSpan(
-                      text: 'plex.tv/link',
-                      style: bodyStyle.copyWith(
-                        color: roles.progressFill,
-                        fontWeight: FontWeight.w600,
-                      ),
+            height: instructionHeight,
+            child: expired
+                ? null
+                : RichText(
+                    textScaler: scaler,
+                    text: TextSpan(
+                      style: bodyStyle,
+                      children: [
+                        TextSpan(text: usable ? 'Open ' : freshCodePrompt),
+                        if (usable)
+                          TextSpan(
+                            text: 'plex.tv/link',
+                            style: bodyStyle.copyWith(
+                              color: roles.progressFill,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        if (usable) const TextSpan(text: ' and enter'),
+                      ],
                     ),
-                  if (usable) const TextSpan(text: ' and enter'),
-                ],
-              ),
-            ),
+                  ),
           ),
           const SizedBox(height: 12),
           SizedBox(
@@ -936,6 +940,8 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                 child: Text(
                   usable
                       ? 'Waiting for sign-in · the code expires in $time'
+                      : expired && controller.canRenewPin
+                      ? 'Waiting for a new code'
                       : 'Sign-in unavailable',
                   style: bodyStyle,
                 ),
@@ -962,7 +968,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
       : index == 0;
 
   Widget _profiles() => _HeroContent(
-    title: "Who's watching?",
+    title: "Who’s watching?",
     subtitle: 'Choose a Plex Home profile to continue.',
     compact: true,
     child: Column(

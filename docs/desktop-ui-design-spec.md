@@ -139,7 +139,7 @@ This supersedes earlier references to the configurable Guide past-time decision.
   program. Past/future entries remain inspection-only. Returning to the currently
   tuned channel must not restart it.
 - Channel filter above the channel column. Show counts for All channels,
-  Favourites when present, the available source types, and libraries. A wrapping
+  Favorites when present, the available source types, and libraries. A wrapping
   removable label identifies the active filter. Removing it retains search.
   A fresh app launch or a disappeared filter returns to All channels.
   UX assessment decision, 2026-11-13/14.
@@ -698,7 +698,7 @@ Final selection refinements recorded for implementation:
 - Selection and reorder are separate modes. Keep unrelated mutation controls out
   of selection mode; preserve search/filter access. Repeated activation while a
   deletion is pending cannot launch a second deletion.
-- The row menu lists Watch, Favourite or Remove from favourites, Edit or
+- The row menu lists Watch, Favorite or Remove from favorites, Edit or
   Duplicate as custom, and Delete. Watch receives initial focus. Dismissal
   returns focus to the row. Open the menu with the ellipsis, right-click,
   Shift+F10 or the keyboard Menu key.

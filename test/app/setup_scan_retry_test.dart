@@ -49,7 +49,7 @@ void main() {
         );
         final retry = find.byKey(const ValueKey('retry-library-second'));
         expect(retry, findsOneWidget);
-        expect(find.text('Couldn’t scan · Try again.'), findsOneWidget);
+        expect(find.text('Couldn’t scan'), findsOneWidget);
         fixture.itemReads.clear();
         await tester.tap(retry);
         await _settleScan(tester, fixture.controller);
@@ -79,10 +79,37 @@ void main() {
           LibraryScanStatus.transientFailure,
         );
         expect(retry, findsOneWidget);
-        expect(find.text('Couldn’t scan · Try again.'), findsOneWidget);
+        expect(find.text('Couldn’t scan'), findsOneWidget);
       },
     );
   }
+
+  testWidgets('a successful row retry updates the confirmed selection count', (
+    tester,
+  ) async {
+    final fixture = await _ScanFixture.restored(savedLibraryIds: {'first'});
+    addTearDown(fixture.controller.dispose);
+    await _showSetup(tester, fixture);
+    fixture.failedLibraries.add('second');
+    await tester.tap(find.byKey(const ValueKey('library-row-second')));
+    await _settleScan(tester, fixture.controller);
+    await tester.tap(find.byKey(const ValueKey('scan-again-libraries')));
+    await _settleScan(tester, fixture.controller);
+    expect(find.text('1 usable library selected'), findsOneWidget);
+    expect(find.text('Only first will be used.'), findsOneWidget);
+
+    fixture.failedLibraries.clear();
+    final step = tester.widget<SetupLibraryStep>(find.byType(SetupLibraryStep));
+    // Observe the completed count on Choose libraries before auto-advance.
+    unawaited(
+      step.onScan(retryLibraryIds: {'second'}, advanceWhenReady: false),
+    );
+    await _settleScan(tester, fixture.controller);
+
+    expect(find.text('2 usable libraries selected'), findsOneWidget);
+    expect(find.text('Only first and second will be used.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('retry-library-second')), findsNothing);
+  });
 
   testWidgets(
     'failed reentry rescan retries real library reads before advancing',

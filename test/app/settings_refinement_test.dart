@@ -166,12 +166,12 @@ void main() {
       expect(row.right, greaterThanOrEqualTo(field.right));
       expect(tester.getRect(chevron).right, closeTo(field.right, .1));
       expect(
-        tester.getRect(find.text('Customise')).left,
+        tester.getRect(find.text('Customize')).left,
         lessThan(row.center.dx),
       );
       if (config.tv) {
         expect(
-          tester.getRect(find.text('Customise')).left,
+          tester.getRect(find.text('Customize')).left,
           closeTo(tester.getRect(find.text('Position')).left, .1),
         );
       }

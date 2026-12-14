@@ -148,7 +148,7 @@ void main() {
             hasLength(custom ? 1 : 0),
           );
           expect(
-            RegExp(r'\bFavourite\b').allMatches(label),
+            RegExp(r'\bFavorite\b').allMatches(label),
             hasLength(favourite ? 1 : 0),
           );
           expect(
@@ -458,7 +458,7 @@ void main() {
       expect(tester.getSize(row).height, 68);
       expect(
         tester.getSemantics(title).label,
-        contains('Channel 12, $name, Film, $library library, Favourite'),
+        contains('Channel 12, $name, Film, $library library, Favorite'),
       );
       // Selection review keeps the grouped row columns at narrower widths.
       await tester.tap(row);
@@ -476,7 +476,7 @@ void main() {
       expect(tag, findsNothing);
       expect(
         tester.getSemantics(title).label,
-        contains('Channel 12, $name, Film, $library library, Favourite'),
+        contains('Channel 12, $name, Film, $library library, Favorite'),
       );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
@@ -2210,12 +2210,12 @@ void main() {
       ]);
       await tester.tap(filter);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Favourites').last);
+      await tester.tap(find.text('Favorites').last);
       await tester.pumpAndSettle();
       expect(find.text('Custom station'), findsNothing);
       await tester.tap(find.byTooltip('Actions for Marisol de la Cruz'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Remove from favourites'));
+      await tester.tap(find.text('Remove from favorites'));
       await tester.pumpAndSettle();
       expect(controller.channels.first.favorite, isFalse);
       expect(find.text('Custom station'), findsOneWidget);
@@ -2256,7 +2256,7 @@ void main() {
                 .findAncestorWidgetOfExactType<InkWell>(),
             same(tester.widget<InkWell>(watchInk)),
           );
-          expect(find.text('Favourite'), findsOneWidget);
+          expect(find.text('Favorite'), findsOneWidget);
           expect(find.text('Edit'), findsOneWidget);
           expect(find.text('Duplicate as custom'), findsNothing);
           expect(find.text('Delete…'), findsOneWidget);
@@ -2386,19 +2386,19 @@ void main() {
         final filter = find.byKey(const Key('channels-filter'));
         await tester.tap(filter);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Favourites').last);
+        await tester.tap(find.text('Favorites').last);
         await tester.pumpAndSettle();
 
         Future<void> remove() async {
           await tester.tap(find.byTooltip('Actions for Target'));
           await tester.pumpAndSettle();
-          await tester.tap(find.text('Remove from favourites'));
+          await tester.tap(find.text('Remove from favorites'));
           await tester.pumpAndSettle();
         }
 
         controller.favoriteFailure = true;
         await remove();
-        expect(find.text('The favourite could not be saved.'), findsOneWidget);
+        expect(find.text('The favorite could not be saved.'), findsOneWidget);
         controller.pendingFavorite = Completer<void>();
         await remove();
         expect(
@@ -2409,7 +2409,7 @@ void main() {
         );
         controller.pendingFavorite!.complete();
         await tester.pumpAndSettle();
-        expect(find.text('The favourite could not be saved.'), findsNothing);
+        expect(find.text('The favorite could not be saved.'), findsNothing);
         expect(
           tester.widget<DropdownButton<ChannelFilterKey>>(filter).value,
           last ? ChannelFilter.all : ChannelFilter.favourites,
@@ -2443,12 +2443,12 @@ void main() {
     await openDestination(tester, 'Channels');
     await tester.tap(find.byKey(const Key('channels-filter')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Favourites').last);
+    await tester.tap(find.text('Favorites').last);
     await tester.pumpAndSettle();
     controller.pendingFavorite = Completer<void>();
     await tester.tap(find.byTooltip('Actions for Target'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Remove from favourites'));
+    await tester.tap(find.text('Remove from favorites'));
     await tester.pumpAndSettle();
     final first = tester
         .widget<InkWell>(
@@ -2488,7 +2488,7 @@ void main() {
       Future<void> choose(String channel, String label) async {
         await tester.tap(find.byTooltip('Actions for $channel'));
         await tester.pumpAndSettle();
-        for (final item in ['Watch', 'Favourite', label, 'Delete…']) {
+        for (final item in ['Watch', 'Favorite', label, 'Delete…']) {
           final data = tester.getSemantics(find.text(item)).getSemanticsData();
           expect(data.role, SemanticsRole.menuItem);
           expect(data.flagsCollection.isButton, isTrue);
@@ -2527,7 +2527,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      await tester.tap(find.text('‹ Channels'));
+      await tester.tap(find.text('‹ Manage channels'));
       await tester.pumpAndSettle();
       await choose('Generated station', 'Duplicate as custom');
       final duplicate = tester.widget<ChannelStudioView>(
@@ -2570,73 +2570,65 @@ void main() {
     semanticsEnabled: true,
   );
 
-  testWidgets(
-    'directory retains outlined Custom for long names while reorder keeps prior tag policy',
-    (tester) async {
-      tester.view
-        ..physicalSize = const Size(1280, 1080)
-        ..devicePixelRatio = 1;
-      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
-      addTearDown(tester.view.reset);
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      final long = 'Supercalifragilistic' * 6;
-      await tester.pumpWidget(
-        UiFixture(
-          scenario: LineupScenario(
-            stage: SetupStage.ready,
-            channels: [
-              _channel('short', 10, 'Short'),
-              _channel('long', 1000, long),
-            ],
-          ),
-        ).build(),
+  testWidgets('reorder centers the directory Custom tag when it fits', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1280, 1080)
+      ..devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final long = 'Supercalifragilistic' * 6;
+    await tester.pumpWidget(
+      UiFixture(
+        scenario: LineupScenario(
+          stage: SetupStage.ready,
+          channels: [
+            _channel('short', 10, 'Short'),
+            _channel('long', 1000, long),
+          ],
+        ),
+      ).build(),
+    );
+    await tester.pumpAndSettle();
+    await openDestination(tester, 'Channels');
+
+    final customTag = find.byKey(const ValueKey('channel-custom-short'));
+    final directoryTag = tester.widget<Container>(customTag);
+
+    void expectTags(String prefix, double numberWidth) {
+      final shortRow = find.byKey(ValueKey('$prefix-short'));
+      final longRow = find.byKey(ValueKey('$prefix-long'));
+      final shortName = find.descendant(
+        of: shortRow,
+        matching: find.text('Short'),
       );
-      await tester.pumpAndSettle();
-      await openDestination(tester, 'Channels');
+      expect(tester.getCenter(customTag).dy, tester.getCenter(shortName).dy);
+      expect(
+        tester.getTopLeft(customTag).dx,
+        greaterThanOrEqualTo(tester.getTopRight(shortName).dx),
+      );
+      expect(
+        find.descendant(of: longRow, matching: find.text('Custom')),
+        prefix == 'reorder' ? findsNothing : findsOneWidget,
+      );
+      expect(
+        tester
+            .getSize(find.descendant(of: longRow, matching: find.text('1000')))
+            .width,
+        numberWidth,
+      );
+    }
 
-      void expectTags(String prefix, double numberWidth) {
-        final shortRow = find.byKey(ValueKey('$prefix-short'));
-        final longRow = find.byKey(ValueKey('$prefix-long'));
-        final shortName = find.descendant(
-          of: shortRow,
-          matching: find.text('Short'),
-        );
-        final shortTag = find.descendant(
-          of: shortRow,
-          matching: find.text('Custom'),
-        );
-        if (prefix == 'reorder') {
-          expect(
-            tester.getTopLeft(shortTag).dy,
-            tester.getTopLeft(shortName).dy,
-          );
-        } else {
-          expect(tester.getCenter(shortTag).dy, tester.getCenter(shortName).dy);
-        }
-        expect(
-          tester.getTopLeft(shortTag).dx,
-          greaterThanOrEqualTo(tester.getTopRight(shortName).dx),
-        );
-        expect(
-          find.descendant(of: longRow, matching: find.text('Custom')),
-          prefix == 'reorder' ? findsNothing : findsOneWidget,
-        );
-        expect(
-          tester
-              .getSize(
-                find.descendant(of: longRow, matching: find.text('1000')),
-              )
-              .width,
-          numberWidth,
-        );
-      }
-
-      expectTags('channel-row', 52 * 1.5);
-      await tester.tap(find.text('Reorder channels'));
-      await tester.pumpAndSettle();
-      expectTags('reorder', 76 * 1.5);
-    },
-  );
+    expectTags('channel-row', 52 * 1.5);
+    await tester.tap(find.text('Reorder channels'));
+    await tester.pumpAndSettle();
+    expectTags('reorder', 76 * 1.5);
+    final reorderTag = tester.widget<Container>(customTag);
+    expect(reorderTag.decoration, directoryTag.decoration);
+    expect(reorderTag.padding, directoryTag.padding);
+  });
 
   testWidgets('Watch opens Player and tunes the row channel', (tester) async {
     final controller = _DirectoryWatchController(
@@ -3121,8 +3113,8 @@ void main() {
           expect(FocusManager.instance.primaryFocus?.debugLabel, 'Open Second');
           await tester.sendKeyEvent(LogicalKeyboardKey.enter);
           await tester.pumpAndSettle();
-          expect(find.text('‹ Channels'), findsOneWidget);
-          await tester.tap(find.text('‹ Channels'));
+          expect(find.text('‹ Manage channels'), findsOneWidget);
+          await tester.tap(find.text('‹ Manage channels'));
           await tester.pumpAndSettle();
         } else {
           expect(

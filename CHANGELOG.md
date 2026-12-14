@@ -6,7 +6,18 @@
 
 ### Improved
 
+- See more of each episode title beside the desktop Guide preview, with season and episode numbers alongside the year and genres.
+- Read focused Guide times more easily, see full channel limits, and choose visible hours from clearer menus.
+- See clearer filter guidance, program counts, and scheduling feedback in Channel Studio.
+- Keep sign-in steps together at larger text sizes and see which libraries are ready to use.
+- Use consistent US spelling and punctuation in menus, prompts, and playback messages.
+
 ### Fixed
+
+- Keep focused controls clear of fading edges and preserve readable episode details and preview times at larger text settings.
+- Count only confirmed usable libraries after a scan finishes.
+- Restore design review captures for current navigation, TV, and scaled displays.
+- Keep focused Settings controls visible, improve TV track selection and Diagnostics labels, and distinguish playback interruptions from startup failures.
 
 ## 0.1.0 — 2026-11-28
 

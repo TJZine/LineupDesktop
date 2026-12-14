@@ -341,7 +341,7 @@ void main() {
     _fail(fixture, known: true);
     await tester.pumpAndSettle();
     await _returnToGuide(tester);
-    expect(find.text("Lineup can't reach your Plex server."), findsOneWidget);
+    expect(find.text("Lineup can’t reach your Plex server."), findsOneWidget);
     final next = find.text('Next channel');
     expect(next, findsOneWidget);
 

@@ -2,7 +2,7 @@ import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/app/settings_view.dart';
 
 import 'dart:async';
-import 'dart:ui' show SemanticsAction, Tristate;
+import 'dart:ui' show SemanticsAction, SemanticsRole, Tristate;
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
@@ -135,7 +135,7 @@ void main() {
     expect(tester.widget<Switch>(toggle).value, isFalse);
     expect(
       find.text(
-        "Show where each channel's programs come from under its name in the Guide.",
+        "Show where each channel’s programs come from under its name in the Guide.",
       ),
       findsOneWidget,
     );
@@ -393,18 +393,41 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Detailed (2 hours)'), findsNWidgets(2));
-      expect(find.text('Less schedule at once'), findsOneWidget);
+      expect(find.text('More room for titles'), findsOneWidget);
       expect(find.text('Wide (3 hours)'), findsOneWidget);
-      expect(find.text('Balanced schedule at once'), findsOneWidget);
+      expect(find.text('Balanced view'), findsOneWidget);
       expect(find.text('Extended (4 hours)'), findsOneWidget);
-      expect(find.text('More schedule at once'), findsOneWidget);
+      expect(find.text('See further ahead'), findsOneWidget);
       expect(
-        find.descendant(
-          of: field,
-          matching: find.text('Less schedule at once'),
-        ),
+        find.descendant(of: field, matching: find.text('More room for titles')),
         findsNothing,
       );
+      final selectedRow = find.ancestor(
+        of: find.text('More room for titles'),
+        matching: find.byType(LineupDropdownMenuRow),
+      );
+      final highlight = find.descendant(
+        of: selectedRow,
+        matching: find.byType(LineupRowSurface),
+      );
+      expect(tester.widget<LineupRowSurface>(highlight).selected, isTrue);
+      final menu = find.ancestor(
+        of: selectedRow,
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics &&
+              widget.properties.role == SemanticsRole.menu,
+        ),
+      );
+      expect(
+        tester.getRect(highlight).left,
+        closeTo(tester.getRect(menu).left, .01),
+      );
+      expect(
+        tester.getRect(highlight).right,
+        closeTo(tester.getRect(menu).right, .01),
+      );
+
       expect(find.text('Saved setting'), findsNothing);
     },
   );

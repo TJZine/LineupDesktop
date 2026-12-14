@@ -15,6 +15,7 @@ import '../platform/device_profile.dart';
 import '../settings/lineup_settings.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
+import '../ui/lineup_scroll_edge_fade.dart';
 import 'lineup_controller.dart';
 
 part 'settings_subtitles.dart';
@@ -108,11 +109,8 @@ class _SettingsViewState extends State<SettingsView> {
     setState(() => _subtitleCustomising = false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final focus = _subtitleFocus[_SettingKey.subtitleCustomise];
-      final context = focus?.context;
-      if (focus == null || context == null || !context.mounted) return;
-      focus.requestFocus();
-      context.findRenderObject()?.showOnScreen();
+      // The restored button uses the same focus reveal as keyboard entry.
+      _subtitleFocus[_SettingKey.subtitleCustomise]?.requestFocus();
     });
   }
 
@@ -344,6 +342,7 @@ class _SettingsViewState extends State<SettingsView> {
     );
   }
 
+  double get _fadeHeight => MediaQuery.highContrastOf(context) ? 0 : 40;
   static const _rowInset = 16.0;
   static const _toggleContentInset =
       _rowInset - LineupRowSurface.selectionBorderWidth;
@@ -503,8 +502,9 @@ class _SettingsViewState extends State<SettingsView> {
     final value = _displaySettings;
     final isTv = DeviceProfile.of(context).isTv;
 
-    return ListView(
+    final list = ListView(
       key: ValueKey(_category),
+      padding: EdgeInsets.only(bottom: _fadeHeight),
       children: [
         _SettingsSection(
           title: _categoryLabel(_category),
@@ -583,9 +583,9 @@ class _SettingsViewState extends State<SettingsView> {
                     _ => 'Extended ($item hours)',
                   },
                   choiceDescription: (item) => switch (item) {
-                    2 => 'Less schedule at once',
-                    3 => 'Balanced schedule at once',
-                    _ => 'More schedule at once',
+                    2 => 'More room for titles',
+                    3 => 'Balanced view',
+                    _ => 'See further ahead',
                   },
                   onChanged,
                   first: true,
@@ -598,7 +598,7 @@ class _SettingsViewState extends State<SettingsView> {
                 (onChanged) => _SettingsSwitchTile(
                   title: const Text('Show channel sources'),
                   subtitle: const Text(
-                    "Show where each channel's programs come from under its name in the Guide.",
+                    "Show where each channel’s programs come from under its name in the Guide.",
                   ),
                   value: value.guideShowChannelSources,
                   onChanged: onChanged,
@@ -846,6 +846,11 @@ class _SettingsViewState extends State<SettingsView> {
           },
         ),
       ],
+    );
+    return LineupScrollEdgeFade.mask(
+      key: ValueKey(_category),
+      height: _fadeHeight,
+      child: list,
     );
   }
 
@@ -1107,7 +1112,7 @@ class _ThemeSwatchesState extends State<_ThemeSwatches> {
                               .extension<LineupThemeRoles>()!;
                           final selected = theme == widget.value;
                           final focus = _focus[theme]!;
-                          return Focus(
+                          final control = Focus(
                             canRequestFocus: false,
                             onKeyEvent: (_, event) {
                               if (!DeviceProfile.of(context).isTv ||
@@ -1258,6 +1263,7 @@ class _ThemeSwatchesState extends State<_ThemeSwatches> {
                               ),
                             ),
                           );
+                          return LineupFocusReveal(child: control);
                         },
                       ),
                     ),
@@ -1358,10 +1364,13 @@ class _SettingsRow extends StatelessWidget {
         );
       },
     );
-    if (toggleSurface) {
+    if (toggleSurface && DeviceProfile.of(context).isTv) {
+      // The TV toggle surface already reveals its focus frame.
       return LineupToggleSurface(child: MergeSemantics(child: row));
     }
-    return DeviceProfile.of(context).isTv ? LineupFocusReveal(child: row) : row;
+    return LineupFocusReveal(
+      child: toggleSurface ? MergeSemantics(child: row) : row,
+    );
   }
 }
 

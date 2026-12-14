@@ -169,6 +169,20 @@ class SetupLibraryStep extends StatelessWidget {
     ].join(' · ');
   }
 
+  String _readySummary(Set<String> ready) {
+    final titles = [
+      for (final library in data.libraries)
+        if (ready.contains(library.id)) library.title,
+    ];
+    final names = switch (titles) {
+      [final title] => title,
+      [final first, final second] => '$first and $second',
+      [...final others, final last] => '${others.join(', ')}, and $last',
+      [] => 'ready libraries',
+    };
+    return 'Only $names will be used.';
+  }
+
   @override
   Widget build(BuildContext context) {
     final ready = data.libraryScanCommittableIds.intersection(
@@ -208,7 +222,6 @@ class SetupLibraryStep extends StatelessWidget {
         ? 'Retry scan'
         : 'Retry failed scans';
     final scanError = error ?? data.error;
-    final excluded = selectedLibraryIds.length - ready.length;
     final footer = SetupFooter(
       configuration: true,
       leading: const [],
@@ -386,7 +399,7 @@ class SetupLibraryStep extends StatelessWidget {
                 ),
               )
             else ...[
-              _selectionSummary(context, usableIds),
+              _selectionSummary(context, usableIds, readyCount: ready.length),
               if (singleScroll)
                 list
               else
@@ -405,7 +418,7 @@ class SetupLibraryStep extends StatelessWidget {
                           ].join('\n')
                         : ready.isEmpty
                         ? _summary(usableIds)
-                        : '${ready.length} of ${selectedLibraryIds.length} ${selectedLibraryIds.length == 1 ? 'library' : 'libraries'} ${ready.length == 1 ? 'is' : 'are'} ready. Continuing builds from ${data.libraries.where((library) => ready.contains(library.id)).map((library) => library.title).join(', ')}${excluded > 0 ? ' only' : ''}.',
+                        : _readySummary(ready),
                     style: bodyStyle,
                   ),
                 ),
@@ -481,13 +494,22 @@ class SetupLibraryStep extends StatelessWidget {
     ],
   );
 
-  Widget _selectionSummary(BuildContext context, Set<String> usableIds) {
+  Widget _selectionSummary(
+    BuildContext context,
+    Set<String> usableIds, {
+    required int readyCount,
+  }) {
     final roles = LineupTheme.of(context);
     final summaryStyle = Theme.of(context).textTheme.bodyMedium!
         .copyWith(color: roles.secondaryText, fontSize: 16, height: 1.4);
     final editable =
         !data.busy && data.libraryScanStatus != LibraryScanStatus.scanning;
     final selected = usableIds.intersection(selectedLibraryIds).length;
+    // A completed library can be temporarily unavailable while another is
+    // scanning. Count the user's selection until the scan has settled.
+    final displayCount = _settled ? readyCount : selectedLibraryIds.length;
+    final libraryNoun = displayCount == 1 ? 'library' : 'libraries';
+    final qualifier = _settled ? 'usable ' : '';
     final all = usableIds.isNotEmpty && selected == usableIds.length;
     void toggleAll() => onToggleAll(usableIds);
     final value = all
@@ -546,10 +568,12 @@ class SetupLibraryStep extends StatelessWidget {
                 ),
               ),
             ),
-          const Spacer(),
-          Text(
-            '$selected of ${usableIds.length} selected',
-            style: summaryStyle,
+          Expanded(
+            child: Text(
+              '$displayCount $qualifier$libraryNoun selected',
+              style: summaryStyle,
+              textAlign: TextAlign.end,
+            ),
           ),
         ],
       ),
@@ -766,7 +790,7 @@ class SetupLibraryStep extends StatelessWidget {
       '${blocked ? '' : 'Ready · '}${fact.completedItems} ${fact.completedItems == 1 ? 'item' : 'items'} checked',
     LibraryScanStatus.empty => 'No media found',
     LibraryScanStatus.unsupported => 'No playable media found',
-    LibraryScanStatus.transientFailure => 'Couldn’t scan · Try again.',
+    LibraryScanStatus.transientFailure => 'Couldn’t scan',
     LibraryScanStatus.cancelled => 'Cancelled · Scan again when you’re ready.',
   };
 }

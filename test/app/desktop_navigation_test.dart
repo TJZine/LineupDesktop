@@ -606,6 +606,9 @@ void main() {
     testWidgets('Settings keeps $name origin through Diagnostics and menu', (
       tester,
     ) async {
+      final back = find.text(
+        '‹ Back to ${name == 'Channels' ? 'Manage channels' : name}',
+      );
       final fixture = UiFixture(
         player: FixturePlayer()
           ..emit(
@@ -617,7 +620,7 @@ void main() {
       await tester.pumpAndSettle();
       if (index != 0) await _routeShortcut(tester, index);
       await _routeShortcut(tester, 2);
-      expect(find.text('‹ Back to $name'), findsOneWidget);
+      expect(back, findsOneWidget);
       await tester.tap(find.widgetWithText(TextButton, 'Support'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Open Diagnostics'));
@@ -626,15 +629,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('‹ Settings · Support'), findsOneWidget);
       await openDestination(tester, 'Settings');
-      expect(find.text('‹ Back to $name'), findsOneWidget);
+      expect(back, findsOneWidget);
       await tester.ensureVisible(find.text('Open Diagnostics'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Open Diagnostics'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('‹ Settings · Support'));
       await tester.pumpAndSettle();
-      expect(find.text('‹ Back to $name'), findsOneWidget);
-      await tester.tap(find.text('‹ Back to $name'));
+      expect(back, findsOneWidget);
+      await tester.tap(back);
       await tester.pumpAndSettle();
       expect(find.text('‹ Settings · Support'), findsNothing);
       expect(FocusManager.instance.primaryFocus?.debugLabel, name);
@@ -685,7 +688,7 @@ void main() {
     await _routeShortcut(tester, 3);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(find.text('‹ Back to Channels'), findsOneWidget);
+    expect(find.text('‹ Back to Manage channels'), findsOneWidget);
     expect(find.text('Open Diagnostics'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();

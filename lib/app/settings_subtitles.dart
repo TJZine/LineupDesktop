@@ -164,20 +164,24 @@ extension _SubtitleSettingsPage on _SettingsViewState {
           builder: (context) {
             final tv = DeviceProfile.of(context).isTv;
             final inset = tv ? _SettingsViewState._rowInset : 0.0;
-            return TextButton(
-              key: const ValueKey('subtitle-field-subtitleCustomise'),
-              focusNode: _subtitleNode(_SettingKey.subtitleCustomise),
-              onPressed: _openSubtitleCustomise,
-              style: TextButton.styleFrom(
-                minimumSize: const Size(0, 72),
-                padding: EdgeInsets.fromLTRB(tv ? inset : 8, 12, inset, 12),
-              ),
-              child: const Row(
-                children: [
-                  Expanded(child: _SubtitleCustomiseLabel()),
-                  SizedBox(width: 24),
-                  Icon(Icons.chevron_right),
-                ],
+            final focus = _subtitleNode(_SettingKey.subtitleCustomise);
+            return _SubtitleRowReveal(
+              focusNode: focus,
+              child: TextButton(
+                key: const ValueKey('subtitle-field-subtitleCustomise'),
+                focusNode: focus,
+                onPressed: _openSubtitleCustomise,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 72),
+                  padding: EdgeInsets.fromLTRB(tv ? inset : 8, 12, inset, 12),
+                ),
+                child: const Row(
+                  children: [
+                    Expanded(child: _SubtitleCustomiseLabel()),
+                    SizedBox(width: 24),
+                    Icon(Icons.chevron_right),
+                  ],
+                ),
               ),
             );
           },
@@ -352,19 +356,21 @@ extension _SubtitleSettingsPage on _SettingsViewState {
         ),
       ],
     );
-    Widget rows({Widget? before}) => SingleChildScrollView(
-      key: const ValueKey('subtitle-rows'),
-      padding: EdgeInsets.symmetric(
-        vertical: LineupTheme.of(context).largeFocusIndicators
-            ? LineupFocusFrame.contentClearance
-            : 0,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (before != null) ...[before, const SizedBox(height: 24)],
-          ...children,
-        ],
+    final frame = LineupTheme.of(context).largeFocusIndicators
+        ? LineupFocusFrame.contentClearance
+        : 0.0;
+    Widget rows({Widget? before}) => LineupScrollEdgeFade.mask(
+      height: _fadeHeight,
+      child: SingleChildScrollView(
+        key: const ValueKey('subtitle-rows'),
+        padding: EdgeInsets.only(top: frame, bottom: frame + _fadeHeight),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (before != null) ...[before, const SizedBox(height: 24)],
+            ...children,
+          ],
+        ),
       ),
     );
     return Focus(
@@ -440,7 +446,7 @@ class _SubtitleCustomiseLabel extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          'Customise',
+          'Customize',
           style: LineupTypography.control.copyWith(height: 1.2),
         ),
         const SizedBox(height: 4),
@@ -483,7 +489,60 @@ class _SubtitleGroup extends StatelessWidget {
 
 /// Measures the entire focus context, including asynchronous feedback. The
 /// parent crops only the preview, then this row reveals its complete bounds.
-class _SubtitleSettingRow extends StatefulWidget {
+class _SubtitleRowReveal extends StatefulWidget {
+  const _SubtitleRowReveal({required this.focusNode, required this.child});
+  final FocusNode focusNode;
+  final Widget child;
+
+  @override
+  State<_SubtitleRowReveal> createState() => _SubtitleRowRevealState();
+}
+
+class _SubtitleRowRevealState extends State<_SubtitleRowReveal> {
+  double? _lastHeight;
+  void _measure({bool reveal = false}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final box = context.findRenderObject();
+      if (box is! RenderBox || !box.hasSize) return;
+      final changed = _lastHeight != box.size.height;
+      _lastHeight = box.size.height;
+      if (widget.focusNode.hasFocus && (changed || reveal)) {
+        final clearance = LineupTheme.of(context).largeFocusIndicators
+            ? LineupFocusFrame.contentClearance
+            : 0.0;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && widget.focusNode.hasFocus && box.attached) {
+            box.showOnScreen(
+              rect: Rect.fromLTWH(
+                0,
+                0,
+                box.size.width,
+                box.size.height + LineupScrollEdgeFade.clearanceOf(context),
+              ).inflate(clearance),
+              duration: Duration.zero,
+            );
+          }
+        });
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _measure();
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (focused) {
+        _measure(reveal: focused);
+      },
+      child: widget.child,
+    );
+  }
+}
+
+class _SubtitleSettingRow extends StatelessWidget {
   const _SubtitleSettingRow({
     required this.label,
     required this.control,
@@ -503,48 +562,15 @@ class _SubtitleSettingRow extends StatefulWidget {
   final bool toggle;
   final bool action;
   final FocusNode focusNode;
-  @override
-  State<_SubtitleSettingRow> createState() => _SubtitleSettingRowState();
-}
-
-class _SubtitleSettingRowState extends State<_SubtitleSettingRow> {
-  double? _lastHeight;
-  void _measure({bool reveal = false}) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final box = context.findRenderObject();
-      if (box is! RenderBox || !box.hasSize) return;
-      final changed = _lastHeight != box.size.height;
-      _lastHeight = box.size.height;
-      if (widget.focusNode.hasFocus && (changed || reveal)) {
-        final clearance = LineupTheme.of(context).largeFocusIndicators
-            ? LineupFocusFrame.contentClearance
-            : 0.0;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && widget.focusNode.hasFocus && box.attached) {
-            box.showOnScreen(
-              rect: (Offset.zero & box.size).inflate(clearance),
-              duration: Duration.zero,
-            );
-          }
-        });
-      }
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
-    _measure();
-    return Focus(
-      canRequestFocus: false,
-      skipTraversal: true,
-      onFocusChange: (focused) {
-        _measure(reveal: focused);
-      },
+    return _SubtitleRowReveal(
+      focusNode: focusNode,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (widget.action)
+          if (action)
             Padding(
               padding: EdgeInsets.fromLTRB(
                 DeviceProfile.of(context).isTv
@@ -554,10 +580,7 @@ class _SubtitleSettingRowState extends State<_SubtitleSettingRow> {
                 0,
                 8,
               ),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: widget.control,
-              ),
+              child: Align(alignment: Alignment.centerLeft, child: control),
             )
           else
             LineupToggleSurface(
@@ -567,7 +590,7 @@ class _SubtitleSettingRowState extends State<_SubtitleSettingRow> {
                   final inset = DeviceProfile.of(context).isTv
                       ? _SettingsViewState._rowInset
                       : 0.0;
-                  final controlWidth = widget.toggle
+                  final controlWidth = toggle
                       ? 56.0
                       : math.min(280.0, constraints.maxWidth * .55);
                   return Container(
@@ -592,19 +615,19 @@ class _SubtitleSettingRowState extends State<_SubtitleSettingRow> {
                             children: [
                               ExcludeSemantics(
                                 child: Text(
-                                  widget.label,
+                                  label,
                                   style: LineupTypography.control.copyWith(
                                     height: 1.2,
-                                    color: widget.enabled
+                                    color: enabled
                                         ? roles.primaryText
                                         : roles.mutedText,
                                   ),
                                 ),
                               ),
-                              if (widget.helper != null) ...[
+                              if (helper != null) ...[
                                 const SizedBox(height: 4),
                                 Text(
-                                  widget.helper!,
+                                  helper!,
                                   style: LineupTypography.body.copyWith(
                                     fontSize: 16,
                                     height: 1.4,
@@ -616,14 +639,14 @@ class _SubtitleSettingRowState extends State<_SubtitleSettingRow> {
                           ),
                         ),
                         const SizedBox(width: 24),
-                        SizedBox(width: controlWidth, child: widget.control),
+                        SizedBox(width: controlWidth, child: control),
                       ],
                     ),
                   );
                 },
               ),
             ),
-          widget.feedback,
+          feedback,
         ],
       ),
     );

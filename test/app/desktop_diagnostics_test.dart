@@ -54,6 +54,24 @@ void main() {
     );
   }
 
+  void expectPlatformFact(
+    WidgetTester tester,
+    String displayValue, {
+    bool isTv = false,
+  }) {
+    final platformFact = find.byKey(
+      const ValueKey('diagnostics-technical-fact-Platform'),
+    );
+    final text = tester
+        .widgetList<Text>(
+          find.descendant(of: platformFact, matching: find.byType(Text)),
+        )
+        .toList();
+    expect(text.map((widget) => widget.data), ['Platform', displayValue]);
+    expect(text[0].style?.fontSize, isTv ? LineupTypography.tvTextFloor : 14);
+    expect(text[1].style?.fontSize, isTv ? 22 : 18);
+  }
+
   for (final gamma in ['pq', 'hlg', 'bt.1886', null]) {
     testWidgets(
       'diagnostic cards format reported picture $gamma and unknown method',
@@ -477,6 +495,7 @@ void main() {
       findsNothing,
     );
     expect(tester.takeException(), isNull);
+    expectPlatformFact(tester, 'Windows');
     for (final row in ['Windows display', 'HDR matching', 'Renderer output']) {
       expect(find.text(row), findsOneWidget);
     }
@@ -501,6 +520,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('HDR output'), findsOneWidget);
+      expectPlatformFact(tester, 'macOS');
       expect(find.text('Managed by macOS'), findsOneWidget);
       expect(find.text('Renderer output'), findsOneWidget);
       expect(find.text('Windows display'), findsNothing);
@@ -553,6 +573,7 @@ void main() {
           find.byKey(const ValueKey('diagnostics-technical-fact-Video output')),
           findsNothing,
         );
+        expectPlatformFact(tester, 'Android', isTv: true);
         expect(find.text('Video decoder'), findsOneWidget);
         expect(find.text('Transfer'), findsOneWidget);
         expect(find.text('Primaries'), findsOneWidget);

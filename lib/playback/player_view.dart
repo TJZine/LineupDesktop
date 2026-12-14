@@ -4417,7 +4417,11 @@ class _TracksState extends State<_Tracks> {
   final _closeFocus = FocusNode(debugLabel: 'Track reader Close');
   final _scrollController = ScrollController();
   final _selectedRowKey = GlobalKey();
+  final _trackListKey = GlobalKey();
   late final int? _initialSelectedTrackId;
+  bool _hasFocusedTrack = false;
+  bool _hasMovedTrackFocus = false;
+  double _initialTrailingSpace = 0;
 
   @override
   void initState() {
@@ -4430,10 +4434,80 @@ class _TracksState extends State<_Tracks> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final selectedContext = _selectedRowKey.currentContext;
-      if (selectedContext != null) {
+      if (selectedContext == null) return;
+      if (!DeviceProfile.of(context).isTv ||
+          !_alignInitialTvTrack(selectedContext)) {
         Scrollable.ensureVisible(selectedContext, alignment: 0.5);
       }
     });
+  }
+
+  bool _alignInitialTvTrack(BuildContext selectedContext) {
+    final selected = selectedContext.findRenderObject();
+    final list = _trackListKey.currentContext?.findRenderObject();
+    if (selected is! RenderBox ||
+        list is! RenderFlex ||
+        !_scrollController.hasClients) {
+      return false;
+    }
+    final position = _scrollController.position;
+    if (position.maxScrollExtent == 0) return true;
+
+    final viewport = RenderAbstractViewport.of(selected);
+    final center = viewport
+        .getOffsetToReveal(selected, .5)
+        .offset
+        .clamp(0.0, position.maxScrollExtent);
+    final clearance = LineupTheme.of(context).largeFocusIndicators
+        ? LineupFocusFrame.contentClearance
+        : 0.0;
+    final bounds = (Offset.zero & selected.size).inflate(clearance);
+    final minOffset = math.max(
+      0.0,
+      viewport.getOffsetToReveal(selected, 1, rect: bounds).offset,
+    );
+    final maxOffset = math.max(
+      0.0,
+      viewport.getOffsetToReveal(selected, 0, rect: bounds).offset,
+    );
+
+    // Rows and their dividers alternate. Use the laid-out row starts so that
+    // wrapped labels and different title/metadata heights need no estimates.
+    double? nearestRowStart;
+    for (var row = list.firstChild; row != null;) {
+      final rowStart = (row.parentData! as FlexParentData).offset.dy;
+      if (rowStart > maxOffset ||
+          (rowStart > position.maxScrollExtent && nearestRowStart != null)) {
+        break;
+      }
+      if (rowStart >= minOffset &&
+          (nearestRowStart == null ||
+              (rowStart - center).abs() < (nearestRowStart - center).abs())) {
+        nearestRowStart = rowStart;
+      }
+      final divider = list.childAfter(row);
+      row = divider == null ? null : list.childAfter(divider);
+    }
+    if (nearestRowStart == null) return false;
+    if (nearestRowStart <= position.maxScrollExtent) {
+      position.jumpTo(nearestRowStart);
+      return true;
+    }
+
+    // The final selection may need a little more extent to keep both the
+    // first visible row whole and the focused row fully visible.
+    final target = nearestRowStart;
+    setState(() => _initialTrailingSpace = target - position.maxScrollExtent);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          selectedContext.mounted &&
+          !_hasMovedTrackFocus &&
+          _scrollController.hasClients &&
+          identical(position, _scrollController.position)) {
+        position.jumpTo(math.min(target, position.maxScrollExtent));
+      }
+    });
+    return true;
   }
 
   void _restoreRetiredTrackFocus() {
@@ -4464,7 +4538,7 @@ class _TracksState extends State<_Tracks> {
         .where((track) => track.type == widget.type)
         .toList();
     final roles = LineupTheme.of(context);
-    final fillFocus = roles.focusTreatment == LineupFocusTreatment.fill;
+    final isTv = DeviceProfile.of(context).isTv;
     final selectedTrack = tracks.where((track) => track.selected).firstOrNull;
     final textTheme = Theme.of(context).textTheme;
     Widget present(Widget child) {
@@ -4539,6 +4613,7 @@ class _TracksState extends State<_Tracks> {
                       key: const Key('playback-options-list'),
                       controller: _scrollController,
                       child: Column(
+                        key: _trackListKey,
                         children: [
                           for (
                             var index = 0;
@@ -4612,60 +4687,78 @@ class _TracksState extends State<_Tracks> {
                                         style: style,
                                       );
 
-                                Widget choiceLabel(
-                                  String text,
-                                  TextStyle? Function(LineupThemeRoles) style,
-                                ) => fillFocus
-                                    ? Builder(
-                                        builder: (context) => choiceText(
-                                          text,
-                                          style(LineupTheme.of(context)),
-                                        ),
-                                      )
-                                    : choiceText(text, style(roles));
+                                Widget buildTrackTile(BuildContext context) {
+                                  final rowRoles = LineupTheme.of(context);
+                                  final filled =
+                                      isTv && LineupFocusInk.isActive(context);
+                                  final shadows = filled
+                                      ? const <Shadow>[]
+                                      : null;
+                                  final titleStyle = textTheme.bodyLarge
+                                      ?.copyWith(
+                                        color: rowRoles.primaryText,
+                                        shadows: shadows,
+                                        fontSize: 23,
+                                        fontWeight: FontWeight.w600,
+                                      );
+                                  final metadataStyle = textTheme.bodyMedium
+                                      ?.copyWith(
+                                        color: rowRoles.secondaryText,
+                                        shadows: shadows,
+                                        fontSize: 19,
+                                      );
+                                  return ListTile(
+                                    key: Key(
+                                      off
+                                          ? 'playback-track-off'
+                                          : 'playback-track-${widget.type.name}-${track!.id}',
+                                    ),
+                                    autofocus: selected,
+                                    selected: selected,
+                                    minTileHeight: null,
+                                    contentPadding: EdgeInsets.symmetric(
+                                      horizontal: _trackRowPadding,
+                                      vertical: 8,
+                                    ),
+                                    title: choiceText(title, titleStyle),
+                                    subtitle: metadata.isEmpty
+                                        ? null
+                                        : choiceText(
+                                            metadataText,
+                                            metadataStyle,
+                                          ),
+                                    trailing: _trackTrailing(
+                                      pending: pending,
+                                      selected: selected,
+                                      selectionInk: filled
+                                          ? rowRoles.primaryText
+                                          : rowRoles.progressFill,
+                                    ),
+                                    onTap: selectTrack,
+                                  );
+                                }
 
-                                final titleWidget = choiceLabel(
-                                  title,
-                                  (roles) => textTheme.bodyLarge?.copyWith(
-                                    color: roles.primaryText,
-                                    fontSize: 23,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                );
-                                final subtitleWidget = metadata.isEmpty
-                                    ? null
-                                    : choiceLabel(
-                                        metadataText,
-                                        (roles) =>
-                                            textTheme.bodyMedium?.copyWith(
-                                              color: roles.secondaryText,
-                                              fontSize: 19,
-                                            ),
-                                      );
-                                final Widget trailingWidget = fillFocus
-                                    ? Builder(
-                                        builder: (context) {
-                                          final rowRoles = LineupTheme.of(
-                                            context,
-                                          );
-                                          return _trackTrailing(
-                                            pending: pending,
-                                            selected: selected,
-                                            progressFill: rowRoles.progressFill,
-                                          );
-                                        },
-                                      )
-                                    : _trackTrailing(
-                                        pending: pending,
-                                        selected: selected,
-                                        progressFill: roles.progressFill,
-                                      );
+                                final initiallySelected = off
+                                    ? _initialSelectedTrackId == null
+                                    : track!.id == _initialSelectedTrackId;
 
                                 return Focus(
                                   canRequestFocus: false,
                                   skipTraversal: true,
                                   onFocusChange: (focused) {
                                     if (!focused) return;
+                                    final firstFocus = !_hasFocusedTrack;
+                                    _hasFocusedTrack = true;
+                                    if (!initiallySelected) {
+                                      _hasMovedTrackFocus = true;
+                                    }
+                                    // The opening TV reveal already aligned the
+                                    // initial selection. Leave that offset in place.
+                                    if (isTv &&
+                                        firstFocus &&
+                                        initiallySelected) {
+                                      return;
+                                    }
                                     WidgetsBinding.instance
                                         .addPostFrameCallback((_) {
                                           if (mounted && context.mounted) {
@@ -4677,11 +4770,7 @@ class _TracksState extends State<_Tracks> {
                                         });
                                   },
                                   child: Material(
-                                    key:
-                                        (off
-                                            ? _initialSelectedTrackId == null
-                                            : track!.id ==
-                                                  _initialSelectedTrackId)
+                                    key: initiallySelected
                                         ? _selectedRowKey
                                         : null,
                                     color: Colors.transparent,
@@ -4698,24 +4787,8 @@ class _TracksState extends State<_Tracks> {
                                         excludeSemantics: true,
                                         child: LineupRowSurface(
                                           selected: selected,
-                                          child: ListTile(
-                                            key: Key(
-                                              off
-                                                  ? 'playback-track-off'
-                                                  : 'playback-track-${widget.type.name}-${track!.id}',
-                                            ),
-                                            autofocus: selected,
-                                            selected: selected,
-                                            minTileHeight: null,
-                                            contentPadding:
-                                                EdgeInsets.symmetric(
-                                                  horizontal: _trackRowPadding,
-                                                  vertical: 8,
-                                                ),
-                                            title: titleWidget,
-                                            subtitle: subtitleWidget,
-                                            trailing: trailingWidget,
-                                            onTap: selectTrack,
+                                          child: Builder(
+                                            builder: buildTrackTile,
                                           ),
                                         ),
                                       ),
@@ -4725,6 +4798,8 @@ class _TracksState extends State<_Tracks> {
                               },
                             ),
                           ],
+                          if (_initialTrailingSpace > 0)
+                            SizedBox(height: _initialTrailingSpace),
                         ],
                       ),
                     ),
@@ -5158,7 +5233,7 @@ class _PlaybackDrawer extends StatelessWidget {
 Widget _trackTrailing({
   required bool pending,
   required bool selected,
-  required Color progressFill,
+  required Color selectionInk,
 }) => SizedBox(
   width: _trackTrailingWidth,
   child: Center(
@@ -5168,7 +5243,7 @@ Widget _trackTrailing({
             child: CircularProgressIndicator(strokeWidth: 2),
           )
         : selected
-        ? Icon(Icons.check, color: progressFill, size: 24)
+        ? Icon(Icons.check, color: selectionInk, size: 24)
         : const SizedBox.shrink(),
   ),
 );
@@ -5330,7 +5405,7 @@ class _StoppedSlate extends StatelessWidget {
     final title = unsupported
         ? 'Playback unavailable'
         : failed && !controller.hasStartedPlayback
-        ? "Couldn't start playback"
+        ? "Couldn’t start playback"
         : 'Playback stopped';
     final channel = controller.currentChannel;
     final slate = ColoredBox(
@@ -5371,7 +5446,10 @@ class _StoppedSlate extends StatelessWidget {
                     Text(
                       controller.error ??
                           (failed
-                              ? PlaybackFailureCause.unknown.message
+                              ? PlaybackFailureCause.unknown.messageFor(
+                                  hasStartedPlayback:
+                                      controller.hasStartedPlayback,
+                                )
                               : controller.status.message),
                       textAlign: TextAlign.center,
                     ),

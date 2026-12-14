@@ -2009,11 +2009,11 @@ void main() {
             isFalse,
           );
           if (failed) {
-            expect(find.text("Couldn't start playback"), findsNothing);
+            expect(find.text("Couldn’t start playback"), findsNothing);
           }
           await key(LogicalKeyboardKey.goBack);
           if (failed) {
-            expect(find.text("Couldn't start playback"), findsOneWidget);
+            expect(find.text("Couldn’t start playback"), findsOneWidget);
           }
           expect(focused(failed ? 'Try again' : browse), isTrue);
           if (state == PlayerState.error) {
@@ -4754,7 +4754,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(guideOpened, isFalse);
     expect(fixture.player.overlay, PlayerOverlay.none);
-    expect(find.text("Couldn't start playback"), findsOneWidget);
+    expect(find.text("Couldn’t start playback"), findsOneWidget);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
@@ -4789,8 +4789,8 @@ void main() {
         PlaybackFailureCause.serverUnreachable,
       );
       expect(find.text('Playback stopped'), findsOneWidget);
-      expect(find.text("Couldn't start playback"), findsNothing);
-      expect(find.text("Lineup can't reach your Plex server."), findsOneWidget);
+      expect(find.text("Couldn’t start playback"), findsNothing);
+      expect(find.text("Lineup can’t reach your Plex server."), findsOneWidget);
 
       expect(await fixture.player.tune('channel-1'), isTrue);
       fixture.native.emitState(PlayerState.playing);
@@ -4802,6 +4802,39 @@ void main() {
     },
   );
 
+  for (final started in [false, true]) {
+    testWidgets(
+      'unknown playback failure uses the observed phase (started: $started)',
+      (tester) async {
+        final fixture = _Fixture(PlayerState.idle);
+        addTearDown(fixture.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: _playerDesktopCanvasBuilder,
+            home: PlayerView(controller: fixture.player, openGuide: () {}),
+          ),
+        );
+        expect(await fixture.player.tune('channel'), isTrue);
+        if (started) {
+          fixture.native.emitState(PlayerState.playing, at: Duration.zero);
+          await tester.pumpAndSettle();
+        }
+
+        fixture.native.emitState(PlayerState.error, at: Duration.zero);
+        await tester.pumpAndSettle();
+
+        expect(fixture.player.failureCause, PlaybackFailureCause.unknown);
+        final message = started
+            ? 'Playback was interrupted.'
+            : 'Playback could not start.';
+        expect(fixture.player.error, message);
+        expect(find.text(message), findsOneWidget);
+        if (started) expect(find.text('Playback stopped'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
   testWidgets(
     'Guide slot shows typed causes and preserves message-only status',
     (tester) async {
@@ -4809,7 +4842,7 @@ void main() {
         (
           PlaybackFailureCause.serverUnreachable,
           'Unused fallback',
-          "Lineup can't reach your Plex server.",
+          "Lineup can’t reach your Plex server.",
         ),
         (PlaybackFailureCause.unknown, 'Unused fallback', null),
         (
@@ -4865,14 +4898,14 @@ void main() {
           home: GuidePlaybackPlaceholder(
             unavailable: true,
             reduceMotion: true,
-            message: "This video's audio can't play on this device.",
+            message: "This video’s audio can’t play on this device.",
             onRetry: () => retried = true,
             onNextChannel: () => advanced = true,
           ),
         ),
       );
       expect(
-        find.text("This video's audio can't play on this device."),
+        find.text("This video’s audio can’t play on this device."),
         findsOneWidget,
       );
       final retry = find.text('Retry');
@@ -8403,6 +8436,107 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     fixture.dispose();
   });
+
+  for (final selectedId in [18, 30]) {
+    testWidgets(
+      'TV track list aligns the whole row with legible focus (selected: $selectedId)',
+      (tester) async {
+        final fixture = _Fixture(
+          PlayerState.playing,
+          tracks: [
+            for (var index = 1; index <= 30; index++)
+              PlayerTrack(
+                id: index,
+                type: PlayerTrackType.subtitle,
+                selected: index == selectedId,
+                title: index == selectedId - 1
+                    ? 'Track $selectedId'
+                    : index.isEven
+                    ? 'Track $index'
+                    : 'Track $index · Commentary with captions for deaf and hard '
+                          'of hearing viewers in the extended restoration',
+                language: 'English',
+                codec: index == selectedId ? 'hdmv_pgs_subtitle' : 'subrip',
+              ),
+          ],
+        );
+        addTearDown(fixture.dispose);
+        tester.view
+          ..physicalSize = const Size(1920, 1080)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final oldStrategy = FocusManager.instance.highlightStrategy;
+        FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.alwaysTraditional;
+        addTearDown(
+          () => FocusManager.instance.highlightStrategy = oldStrategy,
+        );
+
+        fixture.player.showTracks(PlayerTrackType.subtitle);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: LineupTheme.forName(
+              LineupThemeName.emberSteel,
+              formFactor: tvProfile.formFactor,
+            ),
+            builder: _playerTvCanvasBuilder,
+            home: PlayerView(controller: fixture.player, openGuide: () {}),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final list = find.byKey(const Key('playback-options-list'));
+        final viewport = tester.getRect(list);
+        final selected = find.byKey(Key('playback-track-subtitle-$selectedId'));
+        final selectedBounds = tester.getRect(selected);
+        final roles = LineupTheme.of(tester.element(list));
+        final rowTops = tester
+            .renderObjectList<RenderBox>(
+              find.descendant(of: list, matching: find.byType(ListTile)),
+            )
+            .map((row) => row.localToGlobal(Offset.zero).dy);
+        expect(rowTops, contains(closeTo(viewport.top, .01)));
+        expect(selectedBounds.top, greaterThanOrEqualTo(viewport.top));
+        expect(selectedBounds.bottom, lessThanOrEqualTo(viewport.bottom + .01));
+        if (selectedId == 18) {
+          expect(
+            viewport.center.dy,
+            closeTo(selectedBounds.center.dy, selectedBounds.height),
+          );
+        }
+        final title = find.descendant(
+          of: selected,
+          matching: find.text('English · Track $selectedId'),
+        );
+        final metadata = find.descendant(
+          of: selected,
+          matching: find.text('PGS (image)'),
+        );
+        final check = find.descendant(
+          of: selected,
+          matching: find.byIcon(Icons.check),
+        );
+        expect(Focus.of(tester.element(title)).hasFocus, isTrue);
+        expect(tester.widget<Text>(title).style?.shadows, isEmpty);
+        expect(tester.widget<Text>(metadata).style?.shadows, isEmpty);
+        expect(tester.widget<Icon>(check).color, roles.onFocus);
+
+        await tester.sendKeyEvent(
+          selectedId == 18
+              ? LogicalKeyboardKey.arrowDown
+              : LogicalKeyboardKey.arrowUp,
+        );
+        await tester.pumpAndSettle();
+        expect(Focus.of(tester.element(title)).hasFocus, isFalse);
+        expect(tester.widget<Text>(title).style?.shadows, isNotEmpty);
+        expect(tester.widget<Text>(metadata).style?.shadows, isNotEmpty);
+        expect(tester.widget<Icon>(check).color, roles.progressFill);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
 
   testWidgets('track panel scales its reading rail and soft fade through 4K', (
     tester,

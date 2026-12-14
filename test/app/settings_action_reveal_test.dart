@@ -141,7 +141,7 @@ void main() {
                     ? LineupFocusFrame.contentClearance * scale
                     : 0.0;
                 if (rect.top - clearance < view.top - .1 ||
-                    rect.bottom + clearance > view.bottom + .1) {
+                    rect.bottom + clearance + 40 * scale > view.bottom + .1) {
                   violations.add(
                     '$stop $title: whole row $rect + clearance $clearance outside $view',
                   );
@@ -311,7 +311,9 @@ void main() {
   }
 
   for (final size in [const Size(1280, 720), const Size(1920, 1080)]) {
-    testWidgets('Settings action desktop render $size', (tester) async {
+    testWidgets('Desktop Settings reveals actions above the fade at $size', (
+      tester,
+    ) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       await tester.runAsync(loadPinnedTestFonts);
       await tester.binding.setSurfaceSize(size);
@@ -326,12 +328,26 @@ void main() {
         for (final category in ['Account', 'Support']) {
           await tester.tap(find.text(category).last);
           await tester.pumpAndSettle();
+          await _key(tester, LogicalKeyboardKey.tab);
           for (final action
               in category == 'Account'
                   ? ['Switch profile', 'Switch server', 'Sign out of Plex']
                   : ['Open Diagnostics', 'Open Licenses']) {
             Focus.of(tester.element(find.text(action))).requestFocus();
             await tester.pumpAndSettle();
+            final button = find.widgetWithText(OutlinedButton, action);
+            final view = find
+                .ancestor(of: button, matching: find.byType(ListView))
+                .first;
+            final scale =
+                tester.getRect(view).width /
+                tester.renderObject<RenderBox>(view).size.width;
+            expect(
+              tester.getBottomRight(button).dy,
+              lessThanOrEqualTo(
+                tester.getBottomRight(view).dy - 40 * scale + .1,
+              ),
+            );
             await _capture(
               tester,
               capture,
@@ -345,7 +361,7 @@ void main() {
         await tester.binding.setSurfaceSize(null);
         debugDefaultTargetPlatformOverride = null;
       }
-    }, skip: Platform.environment['ACCOUNT_REVEAL_CAPTURE'] == null);
+    });
   }
 }
 

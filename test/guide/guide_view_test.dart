@@ -1415,8 +1415,8 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text("Schedules couldn't load"), findsOneWidget);
-        final failureHeading = find.text("Schedules couldn't load");
+        expect(find.text("Schedules couldn’t load"), findsOneWidget);
+        final failureHeading = find.text("Schedules couldn’t load");
         expect(
           tester.widget<Text>(failureHeading).style,
           Theme.of(tester.element(failureHeading)).textTheme.titleLarge,
@@ -1445,7 +1445,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(attempts.length, 12);
         expect(attempts.values, everyElement(2));
-        expect(find.text("Schedules couldn't load"), findsNothing);
+        expect(find.text("Schedules couldn’t load"), findsNothing);
         expect(find.text('Schedule unavailable ·'), findsWidgets);
         expect(guide.row('channel-0').state, GuideLoadState.ready);
         expect(guide.row('channel-1').state, GuideLoadState.error);
@@ -2166,7 +2166,7 @@ void main() {
       expect(attempts.length, 40);
       expect(attempts.values, everyElement(1));
       expect(guide.activeLoadCount, 0);
-      expect(find.text("Schedules couldn't load"), findsOneWidget);
+      expect(find.text("Schedules couldn’t load"), findsOneWidget);
       final scroll = tester.state<ScrollableState>(
         find.descendant(
           of: find.byKey(const Key('guide-schedule-list')),
@@ -2322,7 +2322,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text("Schedules couldn't load"), findsOneWidget);
+    expect(find.text("Schedules couldn’t load"), findsOneWidget);
     fail = false;
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
@@ -4476,9 +4476,9 @@ void main() {
   });
 
   for (final (restoredHours, message) in [
-    (1, "Couldn't change visible hours. Still showing 1 hour."),
-    (2, "Couldn't change visible hours. Still showing 2 hours."),
-    (3, "Couldn't change visible hours. Still showing 3 hours."),
+    (1, "Couldn’t change visible hours. Still showing 1 hour."),
+    (2, "Couldn’t change visible hours. Still showing 2 hours."),
+    (3, "Couldn’t change visible hours. Still showing 3 hours."),
   ]) {
     testWidgets(
       'Guide hours failure retains $restoredHours hours and Retry saves the choice',
@@ -4673,7 +4673,7 @@ void main() {
         await tester.tap(find.text('4 hours').last);
         await tester.pumpAndSettle();
         expect(
-          find.text("Couldn't change visible hours. Still showing 2 hours."),
+          find.text("Couldn’t change visible hours. Still showing 2 hours."),
           pending ? findsNothing : findsOneWidget,
         );
         showGuide.value = false;

@@ -961,7 +961,7 @@ class _LineupShellState extends State<LineupShell> {
           builder: (context) => AlertDialog(
             title: const Text('Sign out of Plex?'),
             content: const Text(
-              "Playback will stop. You'll need to link Plex again to continue.",
+              "Playback will stop. You’ll need to link Plex again to continue.",
             ),
             actions: [
               TextButton(
@@ -1454,7 +1454,7 @@ class _LineupShellState extends State<LineupShell> {
       backLabel:
           '‹ Back to ${switch (_settingsBackDestination) {
             ShellDestination.player => "Player",
-            ShellDestination.channels => "Channels",
+            ShellDestination.channels => "Manage channels",
             _ => "Guide",
           }}',
       onBack: _settingsBackDestination == null ? null : _returnFromSettings,
