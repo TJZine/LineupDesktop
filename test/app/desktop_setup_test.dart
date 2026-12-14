@@ -1607,6 +1607,7 @@ void main() {
         try {
           await tester.runAsync(loadPinnedTestFonts);
           await _pump(tester, controller, isTv: tv);
+          if (!tv) tester.view.physicalSize = const Size(1920, 1080);
           await _advanceToConfigure(tester);
           await tester.tap(find.byKey(const ValueKey('configure-section-2')));
           await tester.pumpAndSettle();
@@ -1647,13 +1648,22 @@ void main() {
           );
           expect(tester.element(label()), same(closedElement));
           expect(tester.element(dropdown), same(element));
-          if (!tv) {
-            final box = find.ancestor(
-              of: dropdown,
-              matching: find.byType(LineupDropdownBox),
+          void expectWholeValue(Finder finder) {
+            final label = tester.widget<Text>(finder);
+            expect(label.maxLines, 1);
+            expect(label.softWrap, isFalse);
+            final paragraph = tester.renderObject<RenderParagraph>(
+              find.descendant(of: finder, matching: find.byType(RichText)),
             );
-            expect(tester.getSize(box).width, 110);
+            expect(paragraph.didExceedMaxLines, isFalse);
+            expect(
+              paragraph.getMaxIntrinsicWidth(double.infinity),
+              lessThanOrEqualTo(paragraph.size.width + .01),
+              reason: label.data,
+            );
           }
+
+          if (!tv) expectWholeValue(label());
           await tester.sendKeyEvent(
             tv ? LogicalKeyboardKey.select : LogicalKeyboardKey.enter,
           );
@@ -1680,6 +1690,15 @@ void main() {
             await tester.sendKeyEvent(LogicalKeyboardKey.select);
             await tester.pumpAndSettle();
             expect(tester.widget<DropdownButton<int>>(dropdown).value, 1000);
+          } else {
+            for (final value in ['200', '1000']) {
+              expectWholeValue(find.text(value).last);
+            }
+            await tester.tap(find.text('1000').last);
+            await tester.pumpAndSettle();
+            expectWholeValue(
+              find.descendant(of: dropdown, matching: find.text('1000')),
+            );
           }
           expect(tester.takeException(), isNull);
         } finally {

@@ -6,6 +6,8 @@
 
 ### Improved
 
+- Read focused Guide times more easily, see full channel limits, and choose visible hours from clearer menus.
+
 ### Fixed
 
 - Restore design review captures for current navigation, TV, and scaled displays.

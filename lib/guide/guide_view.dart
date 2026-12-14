@@ -4016,7 +4016,8 @@ class _ProgramCellState extends State<_ProgramCell> {
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
-    final focusFill = roles.focusedText == roles.onFocus
+    final filledFocus = widget.focused && roles.focusedText == roles.onFocus;
+    final focusFill = filledFocus
         ? roles.focusedSurface
         : Color.alphaBlend(
             roles.focusBorder.withValues(alpha: 0.24),
@@ -4092,6 +4093,7 @@ class _ProgramCellState extends State<_ProgramCell> {
                       child: _ProgramCellContent(
                         program: widget.program,
                         focused: widget.focused,
+                        filledFocus: filledFocus,
                         current: widget.current,
                         past: widget.past,
                         reduceMotion: widget.reduceMotion,
@@ -4116,6 +4118,7 @@ class _ProgramCellContent extends StatelessWidget {
   const _ProgramCellContent({
     required this.program,
     required this.focused,
+    required this.filledFocus,
     required this.current,
     required this.past,
     required this.reduceMotion,
@@ -4125,6 +4128,7 @@ class _ProgramCellContent extends StatelessWidget {
   final Color backingColor;
   final GuideProgram program;
   final bool focused;
+  final bool filledFocus;
   final bool current;
   final bool past;
   final bool reduceMotion;
@@ -4151,14 +4155,19 @@ class _ProgramCellContent extends StatelessWidget {
               ? roles.mutedText
               : null,
         );
-        final secondaryStyle = _GuideStyles.rowSecondary(context)
-            .copyWith(color: focused ? roles.focusMutedText : roles.mutedText);
+        final secondaryStyle = _GuideStyles.rowSecondary(context).copyWith(
+          color: filledFocus
+              ? roles.focusMutedText
+              : focused
+              ? roles.secondaryText
+              : roles.mutedText,
+        );
         final tagStyle = Theme.of(context).textTheme.labelSmall!.copyWith(
           height: 1.1,
           fontSize: DeviceProfile.of(context).isTv
               ? LineupTypography.tvTextFloor
               : 14,
-          color: focused ? roles.focusSecondaryText : roles.secondaryText,
+          color: filledFocus ? roles.focusSecondaryText : roles.secondaryText,
           fontWeight: FontWeight.w500,
           letterSpacing: 0.2,
         );

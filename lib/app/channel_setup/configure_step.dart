@@ -1474,7 +1474,7 @@ class _SetupConfigureStepState extends State<SetupConfigureStep> {
               ),
             ),
           )
-        : Text('$choice');
+        : Text('$choice', maxLines: 1, softWrap: false);
 
     Widget field({
       required Key key,
@@ -1500,10 +1500,9 @@ class _SetupConfigureStepState extends State<SetupConfigureStep> {
                 maxWidth: constraints.maxWidth,
                 labels: choices.map((choice) => '$choice'),
                 style: dropdownStyle,
-                outerHorizontalChrome: DeviceProfile.of(context).isTv
-                    ? LineupDropdownBox.contentPadding().horizontal +
-                          2 * LineupDropdownBox.borderWidth
-                    : 0,
+                outerHorizontalChrome:
+                    LineupDropdownBox.contentPadding().horizontal +
+                    2 * LineupDropdownBox.borderWidth,
                 menuVerticalPadding: DeviceProfile.of(context).isTv
                     ? LineupDropdownMenuRow.contentPadding.vertical
                     : 8,

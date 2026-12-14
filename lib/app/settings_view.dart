@@ -583,9 +583,9 @@ class _SettingsViewState extends State<SettingsView> {
                     _ => 'Extended ($item hours)',
                   },
                   choiceDescription: (item) => switch (item) {
-                    2 => 'Less schedule at once',
-                    3 => 'Balanced schedule at once',
-                    _ => 'More schedule at once',
+                    2 => 'More room for titles',
+                    3 => 'Balanced view',
+                    _ => 'See further ahead',
                   },
                   onChanged,
                   first: true,

@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:material_ui/material_ui.dart';
 import 'package:lineup_desktop/platform/device_profile.dart';
 
@@ -622,22 +623,53 @@ class LineupDropdownMenuRow extends StatelessWidget {
     horizontal: 12,
     vertical: 8,
   );
+
   const LineupDropdownMenuRow({
     required this.selected,
     required this.child,
     this.menuTheme,
     super.key,
-  });
+  }) : _menuInset = 0;
+
+  const LineupDropdownMenuRow._dropdownButton({
+    required this.selected,
+    required this.child,
+    this.menuTheme,
+  }) : _menuInset = 16;
+
   final bool selected;
   final Widget child;
   final ThemeData? menuTheme;
+  final double _menuInset;
   @override
   Widget build(BuildContext context) {
-    Widget row(BuildContext context) => LineupRowSurface(
-      selected: selected,
-      focused: Focus.maybeOf(context)?.hasFocus ?? false,
-      child: Padding(padding: contentPadding, child: child),
-    );
+    Widget row(BuildContext context) {
+      Widget surface(double inset) => LineupRowSurface(
+        selected: selected,
+        focused: Focus.maybeOf(context)?.hasFocus ?? false,
+        child: Padding(
+          padding: contentPadding.add(EdgeInsets.symmetric(horizontal: inset)),
+          child: selected
+              ? SizedBox(width: double.infinity, child: child)
+              : child,
+        ),
+      );
+      if (!selected || _menuInset == 0) return surface(0);
+      // DropdownButton insets each item by 16 px. Extend the selected surface
+      // into that space while preserving the content alignment of every row.
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth + 2 * _menuInset;
+          return OverflowBox(
+            minWidth: width,
+            maxWidth: width,
+            fit: OverflowBoxFit.deferToChild,
+            child: surface(_menuInset),
+          );
+        },
+      );
+    }
+
     return menuTheme == null
         ? row(context)
         : Theme(
@@ -659,18 +691,11 @@ List<DropdownMenuItem<T>> lineupMenuItems<T>(
       value: item.value,
       enabled: item.enabled,
       onTap: item.onTap,
-      child: menuTheme == null
-          ? LineupDropdownMenuRow(
-              selected: item.value == selected,
-              child: item.child,
-            )
-          : Theme(
-              data: menuTheme,
-              child: LineupDropdownMenuRow(
-                selected: item.value == selected,
-                child: item.child,
-              ),
-            ),
+      child: LineupDropdownMenuRow._dropdownButton(
+        selected: item.value == selected,
+        menuTheme: menuTheme,
+        child: item.child,
+      ),
     ),
 ];
 
