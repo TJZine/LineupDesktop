@@ -968,7 +968,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
       : index == 0;
 
   Widget _profiles() => _HeroContent(
-    title: "Who's watching?",
+    title: "Who’s watching?",
     subtitle: 'Choose a Plex Home profile to continue.',
     compact: true,
     child: Column(

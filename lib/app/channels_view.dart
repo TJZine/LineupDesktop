@@ -995,7 +995,7 @@ class ChannelsViewState extends State<ChannelsView> {
           }
         } catch (_) {
           if (mounted) {
-            setState(() => _error = 'The favourite could not be saved.');
+            setState(() => _error = 'The favorite could not be saved.');
           }
         }
       case _RowAction.edit:
@@ -2261,7 +2261,7 @@ class _DirectoryChannelIdentity extends StatelessWidget {
           libraryTag: identity.libraryTag,
         ),
         if (custom) 'Custom',
-        if (favourite) 'Favourite',
+        if (favourite) 'Favorite',
       ].join(', '),
       excludeSemantics: true,
       child: LayoutBuilder(
@@ -2600,7 +2600,7 @@ class _DirectoryRowState extends State<_DirectoryRow> {
         ),
         _DirectoryMenuItem(
           _RowAction.favourite,
-          channel.favorite ? 'Remove from favourites' : 'Favourite',
+          channel.favorite ? 'Remove from favorites' : 'Favorite',
           onMenu: onMenu,
         ),
         if (channel.builderKey == null)

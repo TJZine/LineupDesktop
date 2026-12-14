@@ -2009,11 +2009,11 @@ void main() {
             isFalse,
           );
           if (failed) {
-            expect(find.text("Couldn't start playback"), findsNothing);
+            expect(find.text("Couldn’t start playback"), findsNothing);
           }
           await key(LogicalKeyboardKey.goBack);
           if (failed) {
-            expect(find.text("Couldn't start playback"), findsOneWidget);
+            expect(find.text("Couldn’t start playback"), findsOneWidget);
           }
           expect(focused(failed ? 'Try again' : browse), isTrue);
           if (state == PlayerState.error) {
@@ -4754,7 +4754,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(guideOpened, isFalse);
     expect(fixture.player.overlay, PlayerOverlay.none);
-    expect(find.text("Couldn't start playback"), findsOneWidget);
+    expect(find.text("Couldn’t start playback"), findsOneWidget);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
@@ -4789,8 +4789,8 @@ void main() {
         PlaybackFailureCause.serverUnreachable,
       );
       expect(find.text('Playback stopped'), findsOneWidget);
-      expect(find.text("Couldn't start playback"), findsNothing);
-      expect(find.text("Lineup can't reach your Plex server."), findsOneWidget);
+      expect(find.text("Couldn’t start playback"), findsNothing);
+      expect(find.text("Lineup can’t reach your Plex server."), findsOneWidget);
 
       expect(await fixture.player.tune('channel-1'), isTrue);
       fixture.native.emitState(PlayerState.playing);
@@ -4842,7 +4842,7 @@ void main() {
         (
           PlaybackFailureCause.serverUnreachable,
           'Unused fallback',
-          "Lineup can't reach your Plex server.",
+          "Lineup can’t reach your Plex server.",
         ),
         (PlaybackFailureCause.unknown, 'Unused fallback', null),
         (
@@ -4898,14 +4898,14 @@ void main() {
           home: GuidePlaybackPlaceholder(
             unavailable: true,
             reduceMotion: true,
-            message: "This video's audio can't play on this device.",
+            message: "This video’s audio can’t play on this device.",
             onRetry: () => retried = true,
             onNextChannel: () => advanced = true,
           ),
         ),
       );
       expect(
-        find.text("This video's audio can't play on this device."),
+        find.text("This video’s audio can’t play on this device."),
         findsOneWidget,
       );
       final retry = find.text('Retry');

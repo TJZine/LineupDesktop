@@ -412,10 +412,10 @@ final Map<String, Scene> _scenes = {
         guideClock: () => _fixedNow,
       ).build(),
     );
-    expect(find.text("Schedules couldn't load"), findsOneWidget);
+    expect(find.text("Schedules couldn’t load"), findsOneWidget);
     await shot('error');
     await _tap(tester, find.text('Retry'));
-    expect(find.text("Schedules couldn't load"), findsNothing);
+    expect(find.text("Schedules couldn’t load"), findsNothing);
     expect(find.textContaining('Schedule unavailable'), findsWidgets);
     await shot('partial-retry');
   },

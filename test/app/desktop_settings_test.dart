@@ -135,7 +135,7 @@ void main() {
     expect(tester.widget<Switch>(toggle).value, isFalse);
     expect(
       find.text(
-        "Show where each channel's programs come from under its name in the Guide.",
+        "Show where each channel’s programs come from under its name in the Guide.",
       ),
       findsOneWidget,
     );

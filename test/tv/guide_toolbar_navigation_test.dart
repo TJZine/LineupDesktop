@@ -224,7 +224,7 @@ void main() {
       await _key(tester, _left);
       expect(controller.focusedChannelIndex, 0);
       expect(controller.focusedProgramId, isNull);
-      expect(find.text('Favourites'), findsNothing);
+      expect(find.text('Favorites'), findsNothing);
 
       final select = LogicalKeyboardKey.select;
       Finder countFor(String label, int count) {
@@ -240,7 +240,7 @@ void main() {
         await tester.pump();
         await _key(tester, select);
         expect(countFor('All channels', 3), findsOneWidget);
-        expect(countFor('Favourites', 1), findsOneWidget);
+        expect(countFor('Favorites', 1), findsOneWidget);
         expect(countFor('Custom', 3), findsOneWidget);
         await _key(tester, _down);
         if (dismiss == null) {
@@ -250,7 +250,7 @@ void main() {
           await _key(tester, dismiss);
         }
         expect(find.byType(GuideView), findsOneWidget);
-        expect(countFor('Favourites', 1), findsNothing);
+        expect(countFor('Favorites', 1), findsNothing);
         expect(controller.channelFilterKey, ChannelFilter.all);
         expect(picker.hasPrimaryFocus, isTrue);
       }
@@ -258,7 +258,7 @@ void main() {
       await _key(tester, _down);
       await _key(tester, select);
       expect(picker.hasPrimaryFocus, isTrue);
-      expectFilterSemantics('Favourites');
+      expectFilterSemantics('Favorites');
       expect(controller.channelFilterKey, ChannelFilter.favourites);
       final freshGuide = GuideController(lineup: lineup);
       expect(freshGuide.channelFilterKey, ChannelFilter.all);
@@ -266,7 +266,7 @@ void main() {
       freshGuide.dispose();
       expect(controller.channels.map((channel) => channel.number), [17]);
       expect(lineup.channels.map((channel) => channel.number), [1, 17, 3]);
-      expect(find.text('Favourites'), findsOneWidget);
+      expect(find.text('Favorites'), findsOneWidget);
       expect(find.byKey(const Key('guide-back-to-player')), findsNothing);
 
       await lineup.setFavorite(channels[1].id, false);
@@ -274,7 +274,7 @@ void main() {
       expect(controller.channelFilterKey, ChannelFilter.all);
       expect(controller.channels, hasLength(3));
       expect(find.text('All channels'), findsOneWidget);
-      expect(find.text('Favourites'), findsNothing);
+      expect(find.text('Favorites'), findsNothing);
       expect(
         find.text('Filter no longer available. Showing All channels.'),
         findsOneWidget,

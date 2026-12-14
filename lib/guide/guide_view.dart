@@ -1549,7 +1549,7 @@ class _GuideViewState extends State<GuideView>
                             Semantics(
                               header: true,
                               child: Text(
-                                "Schedules couldn't load",
+                                "Schedules couldn’t load",
                                 style: Theme.of(context).textTheme.titleLarge,
                                 textAlign: TextAlign.center,
                               ),
@@ -2163,7 +2163,7 @@ class _GuideControls extends StatelessWidget {
         content: Semantics(
           liveRegion: true,
           child: Text(
-            "Couldn't change visible hours. Still showing $restoredHours $unit.",
+            "Couldn’t change visible hours. Still showing $restoredHours $unit.",
             style: Theme.of(context).textTheme.bodyMedium!
                 .copyWith(color: roles.primaryText),
           ),

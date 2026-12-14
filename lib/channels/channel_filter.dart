@@ -30,11 +30,7 @@ class ChannelFilter {
     }
 
     add(all, 'All channels', snapshot);
-    add(
-      favourites,
-      'Favourites',
-      snapshot.where((channel) => channel.favorite),
-    );
+    add(favourites, 'Favorites', snapshot.where((channel) => channel.favorite));
     final byType = <BuilderStrategy?, List<Channel>>{};
     final byLibrary = <String, List<Channel>>{};
     final libraries = <String, String>{};

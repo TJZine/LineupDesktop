@@ -961,7 +961,7 @@ class _LineupShellState extends State<LineupShell> {
           builder: (context) => AlertDialog(
             title: const Text('Sign out of Plex?'),
             content: const Text(
-              "Playback will stop. You'll need to link Plex again to continue.",
+              "Playback will stop. You’ll need to link Plex again to continue.",
             ),
             actions: [
               TextButton(

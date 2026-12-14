@@ -601,7 +601,7 @@ class _SettingsViewState extends State<SettingsView> {
                 (onChanged) => _SettingsSwitchTile(
                   title: const Text('Show channel sources'),
                   subtitle: const Text(
-                    "Show where each channel's programs come from under its name in the Guide.",
+                    "Show where each channel’s programs come from under its name in the Guide.",
                   ),
                   value: value.guideShowChannelSources,
                   onChanged: onChanged,

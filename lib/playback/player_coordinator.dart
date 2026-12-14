@@ -29,11 +29,11 @@ enum PlayerOverlay {
 }
 
 enum PlaybackFailureCause {
-  serverUnreachable("Lineup can't reach your Plex server."),
+  serverUnreachable("Lineup can’t reach your Plex server."),
   serverTimeout('Your Plex server took too long to respond.'),
   authorization('Plex needs you to sign in again.'),
-  unsupportedVideo("This video can't play on this device."),
-  unsupportedAudio("This video's audio can't play on this device."),
+  unsupportedVideo("This video can’t play on this device."),
+  unsupportedAudio("This video’s audio can’t play on this device."),
   prematureEnd('Playback ended before the program finished.'),
   unknown('Playback could not start.');
 

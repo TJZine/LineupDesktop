@@ -5405,7 +5405,7 @@ class _StoppedSlate extends StatelessWidget {
     final title = unsupported
         ? 'Playback unavailable'
         : failed && !controller.hasStartedPlayback
-        ? "Couldn't start playback"
+        ? "Couldn’t start playback"
         : 'Playback stopped';
     final channel = controller.currentChannel;
     final slate = ColoredBox(

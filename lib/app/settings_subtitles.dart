@@ -442,7 +442,7 @@ class _SubtitleCustomiseLabel extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          'Customise',
+          'Customize',
           style: LineupTypography.control.copyWith(height: 1.2),
         ),
         const SizedBox(height: 4),

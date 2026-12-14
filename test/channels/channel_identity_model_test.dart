@@ -459,7 +459,7 @@ void main() {
       ]);
       expect(filter.entries.map((entry) => (entry.label, entry.count)), [
         ('All channels', 8),
-        ('Favourites', 1),
+        ('Favorites', 1),
         ('Collections', 3),
         ('Recently added', 2),
         ('Genres', 2),

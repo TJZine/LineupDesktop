@@ -7747,7 +7747,7 @@ void main() {
   for (final (category, cause) in [
     (null, 'Playback could not start.'),
     ('authorization-unavailable', 'Plex needs you to sign in again.'),
-    ('server-unreachable', "Lineup can't reach your Plex server."),
+    ('server-unreachable', "Lineup can’t reach your Plex server."),
   ]) {
     test(
       'failed authorization recovery is terminal (category=$category)',

@@ -148,7 +148,7 @@ void main() {
             hasLength(custom ? 1 : 0),
           );
           expect(
-            RegExp(r'\bFavourite\b').allMatches(label),
+            RegExp(r'\bFavorite\b').allMatches(label),
             hasLength(favourite ? 1 : 0),
           );
           expect(
@@ -458,7 +458,7 @@ void main() {
       expect(tester.getSize(row).height, 68);
       expect(
         tester.getSemantics(title).label,
-        contains('Channel 12, $name, Film, $library library, Favourite'),
+        contains('Channel 12, $name, Film, $library library, Favorite'),
       );
       // Selection review keeps the grouped row columns at narrower widths.
       await tester.tap(row);
@@ -476,7 +476,7 @@ void main() {
       expect(tag, findsNothing);
       expect(
         tester.getSemantics(title).label,
-        contains('Channel 12, $name, Film, $library library, Favourite'),
+        contains('Channel 12, $name, Film, $library library, Favorite'),
       );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
@@ -2210,12 +2210,12 @@ void main() {
       ]);
       await tester.tap(filter);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Favourites').last);
+      await tester.tap(find.text('Favorites').last);
       await tester.pumpAndSettle();
       expect(find.text('Custom station'), findsNothing);
       await tester.tap(find.byTooltip('Actions for Marisol de la Cruz'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Remove from favourites'));
+      await tester.tap(find.text('Remove from favorites'));
       await tester.pumpAndSettle();
       expect(controller.channels.first.favorite, isFalse);
       expect(find.text('Custom station'), findsOneWidget);
@@ -2256,7 +2256,7 @@ void main() {
                 .findAncestorWidgetOfExactType<InkWell>(),
             same(tester.widget<InkWell>(watchInk)),
           );
-          expect(find.text('Favourite'), findsOneWidget);
+          expect(find.text('Favorite'), findsOneWidget);
           expect(find.text('Edit'), findsOneWidget);
           expect(find.text('Duplicate as custom'), findsNothing);
           expect(find.text('Delete…'), findsOneWidget);
@@ -2386,19 +2386,19 @@ void main() {
         final filter = find.byKey(const Key('channels-filter'));
         await tester.tap(filter);
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Favourites').last);
+        await tester.tap(find.text('Favorites').last);
         await tester.pumpAndSettle();
 
         Future<void> remove() async {
           await tester.tap(find.byTooltip('Actions for Target'));
           await tester.pumpAndSettle();
-          await tester.tap(find.text('Remove from favourites'));
+          await tester.tap(find.text('Remove from favorites'));
           await tester.pumpAndSettle();
         }
 
         controller.favoriteFailure = true;
         await remove();
-        expect(find.text('The favourite could not be saved.'), findsOneWidget);
+        expect(find.text('The favorite could not be saved.'), findsOneWidget);
         controller.pendingFavorite = Completer<void>();
         await remove();
         expect(
@@ -2409,7 +2409,7 @@ void main() {
         );
         controller.pendingFavorite!.complete();
         await tester.pumpAndSettle();
-        expect(find.text('The favourite could not be saved.'), findsNothing);
+        expect(find.text('The favorite could not be saved.'), findsNothing);
         expect(
           tester.widget<DropdownButton<ChannelFilterKey>>(filter).value,
           last ? ChannelFilter.all : ChannelFilter.favourites,
@@ -2443,12 +2443,12 @@ void main() {
     await openDestination(tester, 'Channels');
     await tester.tap(find.byKey(const Key('channels-filter')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Favourites').last);
+    await tester.tap(find.text('Favorites').last);
     await tester.pumpAndSettle();
     controller.pendingFavorite = Completer<void>();
     await tester.tap(find.byTooltip('Actions for Target'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Remove from favourites'));
+    await tester.tap(find.text('Remove from favorites'));
     await tester.pumpAndSettle();
     final first = tester
         .widget<InkWell>(
@@ -2488,7 +2488,7 @@ void main() {
       Future<void> choose(String channel, String label) async {
         await tester.tap(find.byTooltip('Actions for $channel'));
         await tester.pumpAndSettle();
-        for (final item in ['Watch', 'Favourite', label, 'Delete…']) {
+        for (final item in ['Watch', 'Favorite', label, 'Delete…']) {
           final data = tester.getSemantics(find.text(item)).getSemanticsData();
           expect(data.role, SemanticsRole.menuItem);
           expect(data.flagsCollection.isButton, isTrue);
