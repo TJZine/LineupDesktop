@@ -367,7 +367,7 @@ final Map<String, Scene> _scenes = {
     final f = _readyFixture(
       useWordmarkArtwork: true,
       scenario: LineupScenario(
-        channels: _richPlayerChannels,
+        channels: _richChannels(guideEpisode: true),
         settings: const LineupSettings(reduceMotion: true),
       ),
     );
@@ -1088,7 +1088,7 @@ Future<void> _nowPlayingScene(
       message: 'Playing',
     ),
     scenario: LineupScenario(
-      channels: _richPlayerChannels,
+      channels: _richChannels(),
       settings: const LineupSettings(guideHours: 4, reduceMotion: true),
     ),
   );
@@ -1823,7 +1823,7 @@ final _channels = List.generate(
   growable: false,
 );
 
-final _richPlayerChannels = [
+List<Channel> _richChannels({bool guideEpisode = false}) => [
   for (final channel in _channels)
     if (channel.id != 'channel-1')
       channel
@@ -1836,12 +1836,14 @@ final _richPlayerChannels = [
           for (var program = 0; program < 8; program++)
             ChannelItem(
               id: 'program-1-$program',
-              title: const [
-                'The Last Frequency',
-                'Voices in the Static',
-                'A Light Below',
-                'The Silent Relay',
-              ][program % 4],
+              title: guideEpisode && program == 0
+                  ? 'Chapter Eight: Know Your Truth'
+                  : const [
+                      'The Last Frequency',
+                      'Voices in the Static',
+                      'A Light Below',
+                      'The Silent Relay',
+                    ][program % 4],
               showTitle: 'Signal After Midnight',
               duration: const Duration(minutes: 48),
               poster: Uri.parse('test://now-playing/poster'),
@@ -1852,7 +1854,11 @@ final _richPlayerChannels = [
               genres: const ['Mystery', 'Drama', 'Thriller'],
               year: 2026,
               seasonNumber: 1,
-              episodeNumber: program + 1,
+              episodeNumber: switch ((guideEpisode, program)) {
+                (true, 0) => 8,
+                (true, 7) => 1,
+                _ => program + 1,
+              },
               resolution: '4K',
               videoCodec: 'hevc',
               audioCodec: 'eac3',

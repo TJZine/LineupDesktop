@@ -4666,6 +4666,9 @@ class _Details extends StatelessWidget {
                         : _ProgramDetails(
                             program: program!,
                             channel: channel,
+                            reserveLogo:
+                                settings.preferClearLogos &&
+                                program!.scheduled.item.clearLogo != null,
                             clearLogo: settings.preferClearLogos
                                 ? clearLogo
                                 : null,
@@ -4771,11 +4774,46 @@ class _GuideDetailsPlaceholder extends StatelessWidget {
   }
 }
 
+// Match Text's ambient accessibility overrides when budgeting the desktop
+// identity. A larger font weight or wider spacing can add a whole line.
+T _measureIdentityText<T>(
+  BuildContext context,
+  TextMeasure<T> metric,
+  String text,
+  TextStyle style,
+  double width, {
+  int? lines,
+}) => metric(
+  text: text,
+  style: DefaultTextStyle.of(context).style
+      .merge(style)
+      .copyWith(
+        fontWeight: MediaQuery.boldTextOf(context) ? FontWeight.bold : null,
+        height: MediaQuery.maybeLineHeightScaleFactorOverrideOf(context),
+        letterSpacing: MediaQuery.maybeLetterSpacingOverrideOf(context),
+        wordSpacing: MediaQuery.maybeWordSpacingOverrideOf(context),
+      ),
+  textDirection: Directionality.of(context),
+  textScaler: MediaQuery.textScalerOf(context),
+  locale: Localizations.maybeLocaleOf(context),
+  maxWidth: width,
+  maxLines: lines,
+  ellipsis: lines == null ? null : '…',
+);
+
+typedef _EpisodeLayout = ({
+  String episode,
+  TextStyle style,
+  int lines,
+  String facts,
+});
+
 class _ProgramDetails extends StatelessWidget {
   const _ProgramDetails({
     required this.program,
     required this.channel,
     required this.clearLogo,
+    required this.reserveLogo,
     required this.compactLogo,
     required this.minimumIdentityWidth,
     required this.playbackMessage,
@@ -4784,6 +4822,7 @@ class _ProgramDetails extends StatelessWidget {
   final GuideProgram program;
   final Channel? channel;
   final Uint8List? clearLogo;
+  final bool reserveLogo;
   final bool compactLogo;
   final double minimumIdentityWidth;
   final String? playbackMessage;
@@ -4827,22 +4866,22 @@ class _ProgramDetails extends StatelessWidget {
       airing,
       if (current) '$remaining left' else if (!past) _duration(item.duration),
     ].join(metadataSeparator);
-    final factsLine = [
+    final facts = [
       if (item.year != null) '${item.year}',
       ...item.genres.take(3),
-    ].join(metadataSeparator);
+    ];
+    final factsLine = facts.join(metadataSeparator);
+    final channelLabel = channel == null
+        ? ''
+        : '${channel!.number}  ${channel!.name}';
     final eyebrow = Text(
-      channel == null ? '' : '${channel!.number}  ${channel!.name}',
+      channelLabel,
       key: const Key('guide-info-channel'),
       style: channelStyle,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
     final title = item.showTitle ?? item.title;
-    final episode = [
-      ?_episodeCode(item),
-      if (item.showTitle != null) item.title,
-    ].join(' · ');
     final badges = mediaBadges(item, surface: MediaBadgeSurface.guide);
     return LayoutBuilder(
       builder: (context, box) {
@@ -4950,7 +4989,114 @@ class _ProgramDetails extends StatelessWidget {
             timingReserve - metadataHeight + airtimeHeight + messageReserve;
         final scrollDetails =
             !isTv && box.maxHeight < minimumIdentityHeight + actualTimingHeight;
-        final identity = Column(
+        final adaptEpisode = !isTv && !mergeFacts && !scrollDetails;
+        final movie = adaptEpisode && item.mediaKind == ChannelMediaKind.movie;
+        final episodeCode = movie ? null : _episodeCode(item);
+        final episodeTitle = movie || item.title.trim() == title.trim()
+            ? ''
+            : item.title.trim();
+        final inline = (
+          episode: [
+            ?episodeCode,
+            if (!adaptEpisode && item.showTitle != null)
+              item.title
+            else if (episodeTitle.isNotEmpty)
+              episodeTitle,
+          ].join(' · '),
+          style: episodeStyle,
+          lines: 1,
+          facts: factsLine,
+        );
+
+        _EpisodeLayout desktopEpisode(double viewportHeight) {
+          if (inline.episode.isEmpty) return inline;
+          final standaloneFacts = [
+            if (episodeCode != null)
+              'S${item.seasonNumber}\u00a0E${item.episodeNumber}',
+            ...facts.where((fact) => fact.trim().isNotEmpty),
+          ].join(metadataSeparator);
+
+          double height(String text, TextStyle style, {int? lines}) =>
+              _measureIdentityText(
+                context,
+                TextMeasure.size,
+                text,
+                style,
+                identityWidth,
+                lines: lines,
+              ).height;
+
+          // Keep the original episode slot in reservedIdentity. Only the
+          // rendered text steps down, never the selected program's origin.
+          var style = episodeStyle;
+          var overflows = false;
+          if (episodeTitle.isNotEmpty) {
+            for (var size = 22; size >= 18; size--) {
+              style = episodeStyle.copyWith(fontSize: size * contentScale);
+              overflows = _measureIdentityText(
+                context,
+                TextMeasure.exceedsMaxLines,
+                episodeTitle,
+                style,
+                identityWidth,
+                lines: 1,
+              );
+              if (!overflows) break;
+            }
+          }
+
+          // The viewport already excludes centering and the pinned footer.
+          // Budget for both logo and fallback so decoding cannot change the fit.
+          late final fixedHeight =
+              height(channelLabel, channelStyle, lines: 1) +
+              gap +
+              math.max(
+                reserveLogo ? logoSlot : 0.0,
+                height(title, titleStyle, lines: 1),
+              ) +
+              (badges.isEmpty
+                  ? 0.0
+                  : gap +
+                        _GuideMediaBadge.wrapHeight(
+                          context,
+                          badges,
+                          identityWidth,
+                        ));
+
+          double factsHeight(String text) =>
+              text.isEmpty ? 0 : gap + height(text, metadataStyle);
+          late final newFactsHeight = factsHeight(standaloneFacts);
+          late final oldFactsHeight = factsHeight(factsLine);
+          bool fitsViewport(
+            String text,
+            TextStyle style,
+            int lines,
+            double metadata,
+          ) {
+            final episodeHeight = text.isEmpty
+                ? 0
+                : gap + height(text, style, lines: lines);
+            return fixedHeight + episodeHeight + metadata <= viewportHeight;
+          }
+
+          // Don't introduce scrolling by adding a row or wrapping the facts.
+          if (episodeCode != null &&
+              newFactsHeight > oldFactsHeight &&
+              !fitsViewport(episodeTitle, style, 1, newFactsHeight) &&
+              fitsViewport(inline.episode, episodeStyle, 1, oldFactsHeight)) {
+            return inline;
+          }
+          final wrap =
+              overflows && fitsViewport(episodeTitle, style, 2, newFactsHeight);
+          return (
+            episode: episodeTitle,
+            style: style,
+            lines: wrap ? 2 : 1,
+            facts: standaloneFacts,
+          );
+        }
+
+        Widget identity(_EpisodeLayout layout) => Column(
           key: const Key('guide-program-identity'),
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -4971,20 +5117,20 @@ class _ProgramDetails extends StatelessWidget {
               )
             else
               fallbackTitle,
-            if (episode.isNotEmpty) ...[
+            if (layout.episode.isNotEmpty) ...[
               SizedBox(height: gap),
               Text(
-                episode,
+                layout.episode,
                 key: const Key('guide-info-episode'),
-                maxLines: 1,
+                maxLines: layout.lines,
                 overflow: TextOverflow.ellipsis,
-                style: episodeStyle,
+                style: layout.style,
               ),
             ],
-            if (!mergeFacts && factsLine.isNotEmpty) ...[
+            if (!mergeFacts && layout.facts.isNotEmpty) ...[
               SizedBox(height: gap),
               Text(
-                factsLine,
+                layout.facts,
                 key: const Key('guide-info-genres'),
                 maxLines: isTv ? 1 : null,
                 overflow: isTv ? TextOverflow.ellipsis : null,
@@ -5019,8 +5165,8 @@ class _ProgramDetails extends StatelessWidget {
               else
                 Wrap(
                   key: const Key('guide-program-badges'),
-                  spacing: 6,
-                  runSpacing: 4,
+                  spacing: _GuideMediaBadge.spacing,
+                  runSpacing: _GuideMediaBadge.runSpacing,
                   children: [
                     for (final badge in badges) _GuideMediaBadge(label: badge),
                   ],
@@ -5043,8 +5189,16 @@ class _ProgramDetails extends StatelessWidget {
                 SizedBox(
                   width: identityWidth,
                   child: isTv || scrollDetails
-                      ? identity
-                      : SingleChildScrollView(child: identity),
+                      ? identity(inline)
+                      : LayoutBuilder(
+                          builder: (context, viewport) => SingleChildScrollView(
+                            child: identity(
+                              adaptEpisode
+                                  ? desktopEpisode(viewport.maxHeight)
+                                  : inline,
+                            ),
+                          ),
+                        ),
                 ),
               ),
               if (hasSynopsis && rowWidth > identityWidth) ...[
@@ -5140,6 +5294,40 @@ class _ProgramDetails extends StatelessWidget {
 class _GuideMediaBadge extends StatelessWidget {
   const _GuideMediaBadge({required this.label});
   final String label;
+
+  static const spacing = 6.0;
+  static const runSpacing = 4.0;
+  static const _padding = EdgeInsets.symmetric(horizontal: 10, vertical: 4);
+
+  static double wrapHeight(
+    BuildContext context,
+    List<String> labels,
+    double width,
+  ) {
+    final style = _GuideStyles.badge(context);
+    var height = 0.0;
+    var runWidth = 0.0;
+    var runHeight = 0.0;
+    for (final label in labels) {
+      final size = _measureIdentityText(
+        context,
+        TextMeasure.size,
+        label,
+        style,
+        math.max(0, width - _padding.horizontal),
+      );
+      final badgeWidth = size.width + _padding.horizontal;
+      if (runWidth > 0 && runWidth + spacing + badgeWidth > width) {
+        height += runHeight + runSpacing;
+        runWidth = 0;
+        runHeight = 0;
+      }
+      runWidth += (runWidth == 0 ? 0 : spacing) + badgeWidth;
+      runHeight = math.max(runHeight, size.height + _padding.vertical);
+    }
+    return height + runHeight;
+  }
+
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
@@ -5150,7 +5338,7 @@ class _GuideMediaBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        padding: _padding,
         child: Text(
           label,
           style: _GuideStyles.badge(context),
