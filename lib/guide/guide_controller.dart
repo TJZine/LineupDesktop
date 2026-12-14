@@ -411,6 +411,12 @@ class GuideController extends ChangeNotifier {
     return fallback;
   }
 
+  /// The enrichment [castFor] currently shows for [program], read without
+  /// admitting a load or refreshing its cache position. A visible cast surface
+  /// compares its identity to learn when the shown cast has changed.
+  CastView? loadedCastFor(GuideProgram program) =>
+      _disposed ? null : _cast[program.scheduled.item.id]?.view;
+
   void _pumpCast() {
     if (_disposed) return;
     while (_activeCastLoads < 2 && _pendingCast.isNotEmpty) {
