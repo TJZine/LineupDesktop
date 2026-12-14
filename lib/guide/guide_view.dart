@@ -4592,18 +4592,21 @@ class _Details extends StatelessWidget {
   Widget build(BuildContext context) {
     final channel = controller.focusedChannel;
     final roles = LineupTheme.of(context);
-    final bleedColor = dynamicColor ?? roles.progressFill;
     final settings = controller.lineup.settings;
     final backgroundMode = settings.guideInfoBackgroundMode;
     final backgroundGradient = switch (backgroundMode) {
       GuideInfoBackgroundMode.bleed => RadialGradient(
         center: const Alignment(0.52, -0.02),
         radius: 1.7,
+        // Without an artwork color the same gradient stays untinted, so
+        // AnimatedContainer lerps between the two without a type change.
         colors: [
-          Color.alphaBlend(
-            bleedColor.withValues(alpha: 0.65),
-            roles.primarySurface,
-          ),
+          dynamicColor == null
+              ? roles.primarySurface
+              : Color.alphaBlend(
+                  dynamicColor!.withValues(alpha: 0.65),
+                  roles.primarySurface,
+                ),
           roles.primarySurface,
           roles.deepBackground,
         ],

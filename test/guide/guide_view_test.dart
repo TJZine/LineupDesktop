@@ -2759,14 +2759,11 @@ void main() {
       }
 
       final roles = LineupTheme.of(tester.element(background));
-      final fallback = Color.alphaBlend(
-        roles.progressFill.withValues(alpha: 0.65),
-        roles.primarySurface,
-      );
+      final fallback = roles.primarySurface;
       final redKey = guide.artworkBandColorKey(
         guide.row('channel-0').programs.first,
       )!;
-      // No hash color while the first poster is pending.
+      // No hash color or accent wash while the first poster is pending.
       expect(guide.focusedChannel?.id, 'channel-0');
       expect(band(), fallback);
 
@@ -2803,6 +2800,136 @@ void main() {
       await tester.pump();
       expect(band(), teal);
       expect(guide.artworkBandColors.length, 2);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Guide band without an artwork color is the untinted theme gradient',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(1600, 900);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final tealPng = await _solidPng(tester, const Color(0xFF00897B));
+      final now = DateTime(2026, 12, 14, 12);
+      Channel channel(int index, String? poster) => Channel(
+        id: 'channel-$index',
+        number: index + 1,
+        name: 'Channel $index',
+        source: ManualSource([
+          ChannelItem(
+            id: 'program-$index',
+            title: 'Program $index',
+            duration: const Duration(hours: 24),
+            poster: poster == null ? null : Uri.parse(poster),
+          ),
+        ]),
+        playbackMode: PlaybackMode.sequential,
+        anchor: now.subtract(const Duration(hours: 1)),
+        shuffleSeed: index,
+      );
+      final lineup = _Lineup(
+        3,
+        artworkLoader: (path) async => path.path == '/poster-teal'
+            ? tealPng
+            : Uint8List.fromList([1, 2, 3, 4, 5]),
+        scenario: LineupScenario(
+          channels: [
+            channel(0, '/poster-teal'),
+            channel(1, '/poster-corrupt'),
+            channel(2, null),
+          ],
+        ),
+      );
+      addTearDown(lineup.dispose);
+      final guide = GuideController(
+        lineup: lineup,
+        clock: () => now,
+        loadSchedule: (channel) async => _schedule(channel),
+      );
+      addTearDown(guide.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: _guideCanvasBuilder,
+          home: GuideView(
+            controller: guide,
+            pictureInPicture: const ColoredBox(color: Colors.black),
+            onClose: (_, _) {},
+            onTune: (_) async {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final background = find.byKey(const Key('guide-info-dynamic-background'));
+      final roles = LineupTheme.of(tester.element(background));
+      RadialGradient target() =>
+          (tester.widget<AnimatedContainer>(background).decoration!
+                      as BoxDecoration)
+                  .gradient!
+              as RadialGradient;
+      Gradient? painted() =>
+          (tester
+                      .widget<DecoratedBox>(
+                        find
+                            .descendant(
+                              of: background,
+                              matching: find.byType(DecoratedBox),
+                            )
+                            .first,
+                      )
+                      .decoration
+                  as BoxDecoration)
+              .gradient;
+      Future<void> waitForBand(bool Function(Color) done) async {
+        for (var round = 0; round < 200; round++) {
+          if (done(target().colors.first)) return;
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump();
+        }
+        fail('The band color did not change within 5 seconds.');
+      }
+
+      void expectUntinted() {
+        final gradient = target();
+        expect(gradient.colors, [
+          roles.primarySurface,
+          roles.primarySurface,
+          roles.deepBackground,
+        ]);
+        expect(gradient.stops, const [0, 0.62, 1]);
+      }
+
+      await waitForBand((color) => color != roles.primarySurface);
+      await tester.pumpAndSettle();
+      final colored = target();
+      expect(colored.colors.first, isNot(roles.progressFill));
+
+      // An undecodable poster falls back to the untinted band, and the 400 ms
+      // transition stays radial the whole way.
+      guide.moveVertical(1);
+      await tester.pump();
+      await waitForBand((color) => color == roles.primarySurface);
+      expectUntinted();
+      expect(target().center, colored.center);
+      expect(target().radius, colored.radius);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(painted(), isA<RadialGradient>());
+      final midway = painted()! as RadialGradient;
+      expect(midway.colors.first, isNot(roles.primarySurface));
+      expect(midway.colors.first, isNot(colored.colors.first));
+      await tester.pumpAndSettle();
+      expect(painted(), isA<RadialGradient>());
+
+      // A program without a poster is untinted at once.
+      guide.moveVertical(1);
+      await tester.pump();
+      expect(guide.focusedChannel?.id, 'channel-2');
+      expectUntinted();
       expect(tester.takeException(), isNull);
     },
   );
@@ -2879,10 +3006,7 @@ void main() {
     await tester.pump();
     final background = find.byKey(const Key('guide-info-dynamic-background'));
     final roles = LineupTheme.of(tester.element(background));
-    final fallback = Color.alphaBlend(
-      roles.progressFill.withValues(alpha: 0.65),
-      roles.primarySurface,
-    );
+    final fallback = roles.primarySurface;
     Color band() {
       final decoration =
           tester.widget<AnimatedContainer>(background).decoration!

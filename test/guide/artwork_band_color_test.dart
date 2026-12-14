@@ -266,37 +266,40 @@ void main() {
   });
 
   // The band paints the color at 65% over primarySurface behind the
-  // information text. The brightest center uses the highest output lightness
-  // at every hue and chroma the sampler can produce.
-  test('band text keeps its contrast over the brightest band center', () {
+  // information text, or primarySurface alone without an artwork color. The
+  // brightest tinted center uses the highest output lightness at every hue and
+  // chroma the sampler can produce.
+  test('band text keeps its contrast over tinted and untinted bands', () {
     for (final name in LineupThemeName.values) {
       final roles = LineupTheme.forName(name).extension<LineupThemeRoles>()!;
       final badgeText = LineupTheme.forName(name).textTheme.labelMedium!.color!;
+      final bands = [
+        roles.primarySurface,
+        for (var degrees = 0; degrees < 360; degrees++)
+          for (var step = 0; step <= 12; step++)
+            Color.alphaBlend(
+              ArtworkBandColor.fromLch(
+                ArtworkBandColor.maximumLightness,
+                ArtworkBandColor.maximumChroma * step / 12,
+                degrees * math.pi / 180,
+              ).withValues(alpha: 0.65),
+              roles.primarySurface,
+            ),
+      ];
+      double over(Color text, Color background) =>
+          _contrast(Color.alphaBlend(text, background), background);
       var title = double.infinity;
       var body = double.infinity;
       var badge = double.infinity;
-      for (var degrees = 0; degrees < 360; degrees++) {
-        for (var step = 0; step <= 12; step++) {
-          final color = ArtworkBandColor.fromLch(
-            ArtworkBandColor.maximumLightness,
-            ArtworkBandColor.maximumChroma * step / 12,
-            degrees * math.pi / 180,
-          );
-          final band = Color.alphaBlend(
-            color.withValues(alpha: 0.65),
-            roles.primarySurface,
-          );
-          double over(Color text, Color background) =>
-              _contrast(Color.alphaBlend(text, background), background);
-          title = math.min(title, over(roles.primaryText, band));
-          // Channel line, synopsis, episode title, metadata, and airtime.
-          body = math.min(body, over(roles.secondaryText, band));
-          final pill = Color.alphaBlend(
-            roles.elevatedSurface.withValues(alpha: .82),
-            band,
-          );
-          badge = math.min(badge, over(badgeText, pill));
-        }
+      for (final band in bands) {
+        title = math.min(title, over(roles.primaryText, band));
+        // Channel line, synopsis, episode title, metadata, and airtime.
+        body = math.min(body, over(roles.secondaryText, band));
+        final pill = Color.alphaBlend(
+          roles.elevatedSurface.withValues(alpha: .82),
+          band,
+        );
+        badge = math.min(badge, over(badgeText, pill));
       }
       expect(title, greaterThanOrEqualTo(3), reason: '$name title');
       expect(body, greaterThanOrEqualTo(4.5), reason: '$name body');
