@@ -8,6 +8,8 @@
 
 ### Fixed
 
+- Restore design review captures for current navigation, TV, and scaled displays.
+
 ## 0.1.0 — 2026-11-28
 
 ### Across platforms

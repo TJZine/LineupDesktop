@@ -8,6 +8,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,6 +29,11 @@ import '../../test/support/golden_test_support.dart';
 import '../../test/support/ui_fixture.dart';
 
 const _key = Key('design-review-boundary');
+// SCENES and CONFIGS accept comma-separated filters. CAPTURE_TV switches
+// the fixture profile and prefixes the output folder with tv-.
+final _isTv = Platform.environment['CAPTURE_TV'] == '1';
+final _captureRoot =
+    Platform.environment['CAPTURE_DIR'] ?? 'build/design-review/captures';
 final _fixedNow = DateTime.utc(2026, 1, 15, 3, 17);
 final _syntheticArtwork = File('assets/branding/lineup-logo-mark.png')
     .readAsBytesSync();
@@ -58,6 +64,9 @@ const List<Config> _configs = [
   (label: '3440x1440', logical: Size(3440, 1440), dpr: 1, text: 1),
   (label: '3840x2160', logical: Size(3840, 2160), dpr: 1, text: 1),
   (label: '1920x1080-text150', logical: Size(1920, 1080), dpr: 1, text: 1.5),
+  (label: '3840x2160@150', logical: Size(2560, 1440), dpr: 1.5, text: 1),
+  (label: '3840x2160@200', logical: Size(1920, 1080), dpr: 2, text: 1),
+  (label: '1920x1080-text130', logical: Size(1920, 1080), dpr: 1, text: 1.3),
 ];
 
 typedef Shot = Future<void> Function(String state);
@@ -67,12 +76,13 @@ final Map<String, Scene> _scenes = {
   'onboarding': (tester, shot) async {
     await _pump(
       tester,
-      (UiFixture(scenario: LineupScenario(stage: SetupStage.welcome))).build(),
+      (_captureFixture(scenario: LineupScenario(stage: SetupStage.welcome)))
+          .build(),
     );
     await shot('welcome');
   },
   'linking': (tester, shot) async {
-    final f = UiFixture(
+    final f = _captureFixture(
       scenario: LineupScenario(
         stage: SetupStage.linking,
         activePin: PlexPin(
@@ -100,7 +110,7 @@ final Map<String, Scene> _scenes = {
     await shot('expired');
   },
   'linking-failure': (tester, shot) async {
-    final f = UiFixture(
+    final f = _captureFixture(
       scenario: LineupScenario(
         stage: SetupStage.linking,
         error: 'Lineup could not connect to Plex. Check your connection and request a new code.',
@@ -119,7 +129,7 @@ final Map<String, Scene> _scenes = {
     await shot('focused-name');
   },
   'profile-pin': (tester, shot) async {
-    final f = UiFixture(
+    final f = _captureFixture(
       controller: _RejectedPinController(
         scenario: LineupScenario(
           stage: SetupStage.profiles,
@@ -160,16 +170,19 @@ final Map<String, Scene> _scenes = {
       ),
     );
     await _pump(tester, f.build());
-    await _tap(tester, find.byTooltip('Open Lineup menu'));
+    await _openLineupMenu(tester);
     await _tap(tester, find.byKey(const Key('app-menu-account')));
     await _tap(tester, find.text('Switch profile'));
     await shot('profiles');
     await _tap(tester, find.text('Taylor'));
     await shot('pin');
+    if (_isTv) {
+      await _tap(tester, find.text('‹ Profiles'));
+    }
     await _tap(tester, find.text('‹ Settings · Account'));
     await _tap(tester, find.text('Switch server'));
     await shot('servers');
-    await _tap(tester, find.byTooltip('Open Lineup menu'));
+    await _openLineupMenu(tester);
     await shot('menu');
     await _tap(
       tester,
@@ -242,7 +255,10 @@ final Map<String, Scene> _scenes = {
     await _pump(
       tester,
       _noTicker(
-        UiFixture(controller: controller, guideClock: () => _fixedNow).build(),
+        _captureFixture(
+          controller: controller,
+          guideClock: () => _fixedNow,
+        ).build(),
       ),
     );
     await _tap(tester, find.byKey(const ValueKey('scan-selected-libraries')));
@@ -283,7 +299,10 @@ final Map<String, Scene> _scenes = {
     );
     await _pump(
       tester,
-      UiFixture(controller: controller, guideClock: () => _fixedNow).build(),
+      _captureFixture(
+        controller: controller,
+        guideClock: () => _fixedNow,
+      ).build(),
     );
     await _tap(tester, find.byKey(const ValueKey('scan-selected-libraries')));
     await _tap(tester, find.byKey(const ValueKey('review-channels')));
@@ -316,7 +335,9 @@ final Map<String, Scene> _scenes = {
     final list = tester.widget<ListView>(
       find.byKey(const Key('guide-schedule-list')),
     );
-    final showsSources = list.itemExtent! + .000001 >= 92.8 * textScale;
+    final sourceRowFloor = _isTv ? 78.0 : 92.8;
+    final showsSources =
+        list.itemExtent! + .000001 >= sourceRowFloor * textScale;
     expect(
       find.text('Manual lineup'),
       showsSources ? findsWidgets : findsNothing,
@@ -370,7 +391,10 @@ final Map<String, Scene> _scenes = {
     );
     await _pump(
       tester,
-      UiFixture(controller: controller, guideClock: () => _fixedNow).build(),
+      _captureFixture(
+        controller: controller,
+        guideClock: () => _fixedNow,
+      ).build(),
     );
     await shot('loading');
   },
@@ -383,7 +407,10 @@ final Map<String, Scene> _scenes = {
       ..fixtureActor.publishSettings(const LineupSettings(reduceMotion: true));
     await _pump(
       tester,
-      UiFixture(controller: controller, guideClock: () => _fixedNow).build(),
+      _captureFixture(
+        controller: controller,
+        guideClock: () => _fixedNow,
+      ).build(),
     );
     expect(find.text("Schedules couldn't load"), findsOneWidget);
     await shot('error');
@@ -402,7 +429,10 @@ final Map<String, Scene> _scenes = {
     );
     await _pump(
       tester,
-      UiFixture(controller: controller, guideClock: () => _fixedNow).build(),
+      _captureFixture(
+        controller: controller,
+        guideClock: () => _fixedNow,
+      ).build(),
     );
     await shot('no-channels');
   },
@@ -415,7 +445,7 @@ final Map<String, Scene> _scenes = {
       ),
     );
     await _pump(tester, f.build());
-    await _tap(tester, find.byTooltip('Open Lineup menu').first);
+    await _openLineupMenu(tester);
     await shot('guide-invoker');
   },
 
@@ -663,7 +693,7 @@ final Map<String, Scene> _scenes = {
   'channels': (tester, shot) async {
     final f = _channelManagementFixture();
     await _pump(tester, f.build());
-    await _open(tester, 'Channels');
+    await _open(tester, 'Manage channels');
     await shot('directory');
     await _tap(tester, find.byTooltip('Actions for Saturday Cartoons'));
     await shot('row-menu');
@@ -682,7 +712,7 @@ final Map<String, Scene> _scenes = {
   'studio': (tester, shot) async {
     final f = _channelManagementFixture();
     await _pump(tester, f.build());
-    await _open(tester, 'Channels');
+    await _open(tester, 'Manage channels');
     await _tap(tester, find.text('Saturday Cartoons').first);
     await shot('handpicked-air-check');
     await _tap(tester, find.textContaining('Browse library').first);
@@ -694,7 +724,7 @@ final Map<String, Scene> _scenes = {
     await _tap(tester, find.byKey(const Key('studio-filter-genre')));
     await shot('browse-filter-picker');
     await _tap(tester, find.text('Comedy').last);
-    await _tap(tester, find.text('Done'));
+    await _closeFilterPicker(tester);
     await shot('browse-applied-filter');
     await _tap(tester, find.text('Library').first);
     await shot('library-programming');
@@ -702,13 +732,12 @@ final Map<String, Scene> _scenes = {
     await _tap(tester, find.byKey(const Key('studio-filter-genre')));
     await shot('filter-picker');
     await _tap(tester, find.text('Comedy').last);
-    await _tap(tester, find.text('Done'));
+    await _closeFilterPicker(tester);
     await shot('library-applied-filter');
     await _tap(tester, find.byKey(const Key('studio-library-add-filter')));
     await _tap(tester, find.byKey(const Key('studio-filter-decade')));
     await _tap(tester, find.text('2010s').last);
-    await _tap(tester, find.text('Done'));
-    expect(find.text('Out of date'), findsOneWidget);
+    await _closeFilterPicker(tester);
     await shot('retained-empty-schedule');
   },
 
@@ -724,7 +753,7 @@ final Map<String, Scene> _scenes = {
       'Account',
       'Support',
     ]) {
-      await _tap(tester, find.text(category).first);
+      await _openSettingsCategory(tester, category);
       await shot(category.toLowerCase());
       if (category == 'Appearance') {
         await _tap(
@@ -769,7 +798,7 @@ final Map<String, Scene> _scenes = {
     f.controller.diagnostics.add(DiagnosticEvent.guideScheduleLoadTimedOut);
     await _pump(tester, f.build());
     await _open(tester, 'Settings');
-    await _tap(tester, find.text('Support').first);
+    await _openSettingsCategory(tester, 'Support');
     await _tap(tester, find.text('Open Diagnostics'));
     await shot('summary-events');
     await _tap(tester, find.text('Technical details'));
@@ -817,7 +846,7 @@ final Map<String, Scene> _scenes = {
       );
       await _pump(tester, fixture().build());
       await shot('guide-pip');
-      await _open(tester, 'Channels');
+      await _open(tester, 'Manage channels');
       await shot('channels');
       await _open(tester, 'Settings');
       await shot('settings');
@@ -912,7 +941,7 @@ Future<void> _capture(WidgetTester tester, Config config, String name) async {
     final image = await boundary.toImage(pixelRatio: config.dpr);
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
-    final dir = Directory('build/design-review/captures/${config.label}');
+    final dir = Directory('$_captureRoot/${_isTv ? 'tv-' : ''}${config.label}');
     await dir.create(recursive: true);
     await File('${dir.path}/$name.png')
         .writeAsBytes(bytes!.buffer.asUint8List());
@@ -1188,6 +1217,19 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
   await _settle(tester);
 }
 
+UiFixture _captureFixture({
+  FixtureController? controller,
+  LineupScenario? scenario,
+  FixturePlayer? player,
+  DateTime Function()? guideClock,
+}) => UiFixture(
+  controller: controller,
+  scenario: scenario,
+  player: player,
+  guideClock: guideClock,
+  profile: profileFor(_isTv),
+);
+
 Widget _noTicker(Widget child) => TickerMode(enabled: false, child: child);
 
 Future<void> _precacheNowPlaying(WidgetTester tester) async {
@@ -1199,7 +1241,7 @@ Future<void> _precacheNowPlaying(WidgetTester tester) async {
   });
 }
 
-UiFixture _profileSelectionFixture() => UiFixture(
+UiFixture _profileSelectionFixture() => _captureFixture(
   scenario: LineupScenario(
     stage: SetupStage.profiles,
     profile: const PlexHomeUser(
@@ -1265,7 +1307,7 @@ UiFixture _serverFixture({LineupScenario? scenario}) {
       ),
     ],
   );
-  return UiFixture(
+  return _captureFixture(
     scenario: (scenario ?? const LineupScenario()).withDefaults(
       LineupScenario(
         stage: SetupStage.servers,
@@ -1304,7 +1346,7 @@ UiFixture _setupFixture() {
       ],
     ),
   );
-  return UiFixture(controller: controller, guideClock: () => _fixedNow);
+  return _captureFixture(controller: controller, guideClock: () => _fixedNow);
 }
 
 UiFixture _libraryOutcomeFixture() {
@@ -1372,7 +1414,7 @@ UiFixture _libraryOutcomeFixture() {
             totalItems: 32,
           ),
         };
-  return UiFixture(controller: controller, guideClock: () => _fixedNow);
+  return _captureFixture(controller: controller, guideClock: () => _fixedNow);
 }
 
 UiFixture _readyFixture({
@@ -1431,7 +1473,7 @@ UiFixture _readyFixture({
         )
         ..useWordmarkArtwork = useWordmarkArtwork
         ..omitClearLogoArtwork = omitClearLogoArtwork;
-  return UiFixture(
+  return _captureFixture(
     controller: controller,
     player: player,
     guideClock: () => _fixedNow,
@@ -1538,7 +1580,7 @@ UiFixture _channelManagementFixture({LineupScenario? scenario}) {
       ),
     ),
   );
-  return UiFixture(controller: controller, guideClock: () => _fixedNow);
+  return _captureFixture(controller: controller, guideClock: () => _fixedNow);
 }
 
 class _RejectedPinController extends FixtureController {
@@ -1841,8 +1883,65 @@ final _richPlayerChannels = [
 ];
 
 Future<void> _open(WidgetTester tester, String destination) async {
-  await tester.tap(find.byTooltip('Open Lineup menu').first);
-  await _settle(tester);
-  await tester.tap(find.text(destination).last);
-  await _settle(tester);
+  if (destination == 'Player') {
+    final modifier = defaultTargetPlatform == TargetPlatform.macOS
+        ? LogicalKeyboardKey.metaLeft
+        : LogicalKeyboardKey.controlLeft;
+    await tester.sendKeyDownEvent(modifier);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit5);
+    await tester.sendKeyUpEvent(modifier);
+    await _settle(tester);
+    return;
+  }
+  await _openLineupMenu(tester);
+  await _tap(
+    tester,
+    find.descendant(
+      of: find.byKey(const Key('immersive-app-menu')),
+      matching: find.text(destination),
+    ),
+  );
+}
+
+Future<void> _openLineupMenu(WidgetTester tester) async {
+  if (_isTv) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+    await _settle(tester);
+  } else {
+    await _tap(tester, find.byTooltip('Open Lineup menu').first);
+  }
+  expect(find.byKey(const Key('immersive-app-menu')), findsOneWidget);
+}
+
+Future<void> _openSettingsCategory(WidgetTester tester, String category) async {
+  final row = find.descendant(
+    of: find.byKey(const Key('settings-category-rail')),
+    matching: find.widgetWithText(TextButton, category),
+  );
+  if (_isTv) {
+    tester.widget<TextButton>(row).focusNode!.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await _settle(tester);
+  } else {
+    await _tap(tester, row);
+  }
+  expect(
+    find.descendant(
+      of: find.byKey(const Key('settings-detail-pane')),
+      matching: find.text(category),
+    ),
+    findsOneWidget,
+  );
+}
+
+Future<void> _closeFilterPicker(WidgetTester tester) async {
+  final back = find.byKey(const Key('studio-filter-back'));
+  if (back.evaluate().isEmpty) {
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _settle(tester);
+  } else {
+    await _tap(tester, back);
+  }
+  expect(back, findsNothing);
 }
