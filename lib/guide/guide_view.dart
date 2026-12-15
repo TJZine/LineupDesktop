@@ -20,6 +20,7 @@ import '../ui/app_ui.dart';
 import '../ui/channel_identity.dart';
 import '../ui/lineup_canvas.dart';
 import '../ui/text_measure.dart';
+import 'artwork_band_color.dart';
 import 'focused_ticker.dart';
 import 'guide_controller.dart';
 import 'guide_playback_placeholder.dart';
@@ -2853,15 +2854,36 @@ class _GuideShowcaseState extends State<_GuideShowcase> {
     _artworkProgramId = artworkKey;
     _backdrop = null;
     _clearLogo = null;
-    _dynamicColor = null;
     _backdropSize = null;
     final token = ++_artworkToken;
-    if (program == null) return;
+    if (program == null) {
+      _dynamicColor = null;
+      return;
+    }
     if (settings.guideInfoBackgroundMode == GuideInfoBackgroundMode.artwork ||
         widget.showIdleArtwork) {
       _backdropSize = backdropNeed;
     }
-    unawaited(_loadArtwork(program, token, _backdropSize));
+    // Only Artwork colors paints the sample. A cached sample applies at once.
+    // Otherwise the previous color stays until the new poster is sampled;
+    // without a poster the theme color shows.
+    final sampling =
+        settings.guideInfoBackgroundMode == GuideInfoBackgroundMode.bleed;
+    final colorKey = sampling
+        ? widget.controller.artworkBandColorKey(program)
+        : null;
+    final cached = colorKey == null
+        ? null
+        : widget.controller.artworkBandColors.lookup(colorKey);
+    if (colorKey == null || cached != null) _dynamicColor = cached?.color;
+    unawaited(
+      _loadArtwork(
+        program,
+        token,
+        _backdropSize,
+        colorKey: cached == null ? colorKey : null,
+      ),
+    );
   }
 
   void _growBackdrop(GuideProgram program, _PixelSize need) {
@@ -2891,16 +2913,23 @@ class _GuideShowcaseState extends State<_GuideShowcase> {
     );
   }
 
+  /// Loads the backdrop and logo, and samples the poster's band color into
+  /// the controller's cache under [colorKey] when one is given.
   Future<void> _loadArtwork(
     GuideProgram program,
     int token,
-    _PixelSize? backdropSize,
-  ) async {
-    final settings = widget.controller.lineup.settings;
+    _PixelSize? backdropSize, {
+    required String? colorKey,
+  }) async {
+    final controller = widget.controller;
+    final settings = controller.lineup.settings;
     final artwork = await Future.wait([
-      widget.controller.artworkFor(program),
+      if (colorKey != null)
+        controller.artworkFor(program)
+      else
+        Future<Uint8List?>.value(),
       if (backdropSize != null)
-        widget.controller.backdropFor(
+        controller.backdropFor(
           program,
           width: backdropSize.width,
           height: backdropSize.height,
@@ -2908,7 +2937,7 @@ class _GuideShowcaseState extends State<_GuideShowcase> {
       else
         Future<Uint8List?>.value(),
       if (settings.preferClearLogos)
-        widget.controller.artworkFor(program, GuideArtworkKind.clearLogo)
+        controller.artworkFor(program, GuideArtworkKind.clearLogo)
       else
         Future<Uint8List?>.value(),
     ]);
@@ -2922,11 +2951,12 @@ class _GuideShowcaseState extends State<_GuideShowcase> {
         _backdrop = artwork[1];
       }
       _clearLogo = artwork[2];
-      _dynamicColor = poster == null ? null : _artworkHashColor(poster);
+      if (colorKey != null && poster == null) _dynamicColor = null;
     });
-    if (poster == null) return;
-    final color = await _artworkColor(poster);
-    if (!mounted || token != _artworkToken || color == null) return;
+    if (colorKey == null || poster == null) return;
+    final color = await ArtworkBandColor.sample(poster);
+    controller.artworkBandColors.store(colorKey, color);
+    if (!mounted || token != _artworkToken) return;
     setState(() => _dynamicColor = color);
   }
 
@@ -4562,18 +4592,21 @@ class _Details extends StatelessWidget {
   Widget build(BuildContext context) {
     final channel = controller.focusedChannel;
     final roles = LineupTheme.of(context);
-    final bleedColor = dynamicColor ?? roles.progressFill;
     final settings = controller.lineup.settings;
     final backgroundMode = settings.guideInfoBackgroundMode;
     final backgroundGradient = switch (backgroundMode) {
       GuideInfoBackgroundMode.bleed => RadialGradient(
         center: const Alignment(0.52, -0.02),
         radius: 1.7,
+        // Without an artwork color the same gradient stays untinted, so
+        // AnimatedContainer lerps between the two without a type change.
         colors: [
-          Color.alphaBlend(
-            bleedColor.withValues(alpha: 0.65),
-            roles.primarySurface,
-          ),
+          dynamicColor == null
+              ? roles.primarySurface
+              : Color.alphaBlend(
+                  dynamicColor!.withValues(alpha: 0.65),
+                  roles.primarySurface,
+                ),
           roles.primarySurface,
           roles.deepBackground,
         ],
@@ -4859,7 +4892,10 @@ class _ProgramDetails extends StatelessWidget {
       height: 1.3,
       color: roles.secondaryText,
     );
-    final channelStyle = _GuideStyles.channel.copyWith(color: roles.mutedText);
+    // Secondary rather than muted: the line sits over the artwork band.
+    final channelStyle = _GuideStyles.channel.copyWith(
+      color: roles.secondaryText,
+    );
     final airing =
         '${ScheduleWallTime(program.scheduled.start).timeLabel(context)}–${ScheduleWallTime(program.scheduled.end).timeLabel(context)}';
     final timeLine = [
@@ -5375,73 +5411,6 @@ String _duration(Duration duration) {
   if (hours == 0) return '${minutes}m';
   if (minutes == 0) return '${hours}h';
   return '${hours}h ${minutes}m';
-}
-
-Future<Color?> _artworkColor(Uint8List bytes) async {
-  ui.Codec? codec;
-  ui.Image? image;
-  try {
-    codec = await ui.instantiateImageCodec(
-      bytes,
-      targetWidth: 24,
-      targetHeight: 24,
-    );
-    final frame = await codec.getNextFrame();
-    image = frame.image;
-    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-    if (data == null) return _artworkHashColor(bytes);
-    var red = 0.0;
-    var green = 0.0;
-    var blue = 0.0;
-    var total = 0.0;
-    for (var offset = 0; offset < data.lengthInBytes; offset += 4) {
-      final alpha = data.getUint8(offset + 3);
-      if (alpha < 128) continue;
-      final r = data.getUint8(offset);
-      final g = data.getUint8(offset + 1);
-      final b = data.getUint8(offset + 2);
-      final range =
-          [r, g, b].reduce((a, b) => a > b ? a : b) -
-          [r, g, b].reduce((a, b) => a < b ? a : b);
-      final weight = 1 + range / 128;
-      red += r * weight;
-      green += g * weight;
-      blue += b * weight;
-      total += weight;
-    }
-    if (total == 0) return _artworkHashColor(bytes);
-    final sampled = Color.fromARGB(
-      255,
-      (red / total).round(),
-      (green / total).round(),
-      (blue / total).round(),
-    );
-    final hsl = HSLColor.fromColor(sampled);
-    return hsl
-        .withSaturation(hsl.saturation.clamp(0.35, 0.78))
-        .withLightness(hsl.lightness.clamp(0.28, 0.52))
-        .toColor();
-  } catch (_) {
-    return _artworkHashColor(bytes);
-  } finally {
-    image?.dispose();
-    codec?.dispose();
-  }
-}
-
-Color _artworkHashColor(Uint8List bytes) {
-  if (bytes.isEmpty) return const Color(0xFF455A64);
-  var hash = 0x811c9dc5;
-  final stride = (bytes.length ~/ 256).clamp(1, bytes.length);
-  for (var index = 0; index < bytes.length; index += stride) {
-    hash = ((hash ^ bytes[index]) * 0x01000193) & 0xffffffff;
-  }
-  return HSLColor.fromAHSL(
-    1,
-    (hash & 0xffff) * 360 / 0xffff,
-    0.62,
-    0.42,
-  ).toColor();
 }
 
 String _libraryName(GuideController controller, String id) =>

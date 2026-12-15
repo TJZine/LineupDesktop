@@ -232,6 +232,9 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       controller.telemetry,
       program?.id,
       program?.scheduled.item,
+      // Cast enrichment lands through the guide after Now Playing opens. Its
+      // identity keeps that notification from passing as a position tick.
+      program == null ? null : controller.guide.loadedCastFor(program),
       next?.id,
       next?.scheduled.item,
       controller.presentedState,

@@ -1148,6 +1148,105 @@ void main() {
     semanticsEnabled: true,
   );
 
+  for (final tv in [false, true]) {
+    testWidgets(
+      'open Now Playing adopts hydrated cast between position buckets tv=$tv',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final fixture = _Fixture(
+          PlayerState.playing,
+          richItemOverride: _fixtureItem(
+            0,
+            rich: true,
+            duration: const Duration(hours: 24),
+            summary: 'Short synopsis.',
+            cast: [
+              ChannelCastMember(name: 'Catalog Lead'),
+              ChannelCastMember(name: 'Catalog Second'),
+              ChannelCastMember(name: 'Catalog Third'),
+            ],
+          ),
+        );
+        final pending = Completer<List<PlexCastMember>?>();
+        fixture.lineup.castHandler = (_) => pending.future;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: LineupTheme.forName(
+              LineupThemeName.emberSteel,
+              formFactor: profileFor(tv).formFactor,
+            ),
+            builder: _playerCanvasBuilderFor(tv),
+            home: PlayerView(controller: fixture.player, openGuide: () {}),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await fixture.player.tune('channel');
+        fixture.player.showNowPlaying();
+        await tester.pumpAndSettle();
+        expect(fixture.lineup.castRequests, ['program']);
+        expect(find.text('Catalog Lead'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('player-now-playing-cast-role-0')),
+          findsNothing,
+        );
+        final focused = FocusManager.instance.primaryFocus;
+        final surface = tester.element(
+          find.byKey(const Key('player-now-playing-surface')),
+        );
+
+        // The first transport event settles the visible playback facts.
+        fixture.native.emitState(PlayerState.playing);
+        await tester.pumpAndSettle();
+        // Playback then advances inside one 250 ms visible-position bucket, so
+        // the coordinator records it without notifying. The next notification
+        // is the cast arrival and must not be mistaken for a position tick.
+        fixture.native.emitState(
+          PlayerState.playing,
+          at: fixture.native.position + const Duration(milliseconds: 100),
+        );
+        await tester.pump();
+        expect(
+          fixture.player.position,
+          fixture.native.position + const Duration(milliseconds: 100),
+        );
+        pending.complete(const [
+          PlexCastMember(
+            name: 'Catalog Lead',
+            role: 'Lead (voice)',
+            thumbPath: '/hydrated/lead',
+          ),
+          PlexCastMember(name: 'Catalog Second', role: 'Second (voice)'),
+          PlexCastMember(name: 'Catalog Third', role: 'Third (voice)'),
+          PlexCastMember(name: 'Detail Fourth', role: 'Fourth (voice)'),
+        ]);
+        await tester.pumpAndSettle();
+
+        expect(fixture.player.overlay, PlayerOverlay.nowPlaying);
+        expect(find.text('Detail Fourth'), findsOneWidget);
+        expect(find.text('Lead (voice)'), findsOneWidget);
+        expect(
+          find.byKey(const Key('player-now-playing-cast-portrait-0')),
+          findsOneWidget,
+        );
+        expect(
+          fixture.lineup.artworkRequests,
+          contains(Uri.parse('/hydrated/lead')),
+        );
+        // Updated in place: same surface element and the same focused control.
+        expect(
+          tester.element(find.byKey(const Key('player-now-playing-surface'))),
+          same(surface),
+        );
+        expect(FocusManager.instance.primaryFocus, same(focused));
+        expect(fixture.lineup.castRequests, ['program']);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        fixture.dispose();
+      },
+    );
+  }
+
   for (final size in [
     const Size(1280, 720),
     const Size(1920, 1080),
