@@ -378,7 +378,7 @@ body {
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 16 / 9;
   object-fit: contain;
   border: 1px solid var(--rule-strong);
   border-radius: 12px;
@@ -495,7 +495,7 @@ body:has(.lu-home) .md-content__inner > .md-typeset { max-width: none; }
 .lu-platforms-mini span { white-space: nowrap; margin-right: 18px; }
 .lu-platforms-mini span:last-child { margin-right: 0; }
 .lu-frame { margin: 0; overflow: hidden; border: 1px solid var(--rule-strong); border-radius: 12px; background: var(--inset); box-shadow: 0 0 0 6px var(--reel); }
-.lu-frame img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: contain; }
+.lu-frame img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: contain; }
 
 /* Home content. */
 .lu-home { max-width: none; padding: 0; }
@@ -541,7 +541,7 @@ body:has(.lu-home) .md-content__inner > .md-typeset { max-width: none; }
 .lu-card p { margin: 0; color: var(--support); font-size: 15px; }
 .lu-card .lu-kicker { font-size: 11.5px; }
 .lu-shot { margin: auto 0 0; }
-.lu-shot img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; border: 1px solid var(--rule-strong); border-radius: 6px; object-fit: contain; }
+.lu-shot img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border: 1px solid var(--rule-strong); border-radius: 6px; object-fit: contain; }
 .lu-card-guide .lu-shot img { aspect-ratio: 16 / 6.4; object-fit: cover; object-position: top; }
 .lu-card-playback .lu-shot img { aspect-ratio: 16 / 7; object-fit: cover; object-position: bottom; }
 .md-typeset ul.lu-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: auto 0 0; padding: 6px 0 0; list-style: none; }
@@ -560,7 +560,7 @@ body:has(.lu-home) .md-content__inner > .md-typeset { max-width: none; }
 .md-typeset .lu-platforms > article > p:last-child { margin: auto 0 0; }
 .lu-gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .lu-gallery figure { display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; }
-.lu-gallery img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; border: 1px solid var(--rule-strong); border-radius: var(--lu-radius); object-fit: contain; }
+.lu-gallery img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border: 1px solid var(--rule-strong); border-radius: var(--lu-radius); object-fit: contain; }
 .lu-gallery figure > a { display: block; border-radius: var(--lu-radius); }
 .lu-gallery figcaption { color: var(--support); font-size: 14px; }
 .lu-gallery figcaption strong { color: var(--paper); font-weight: 600; }

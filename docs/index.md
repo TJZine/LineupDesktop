@@ -73,7 +73,7 @@ A guide you can browse while the current channel keeps playing, channels that st
 
 The channel you're watching keeps playing in the corner while you look through the next two, three or four hours. In the Player, press ++arrow-up++ for a Mini Guide over the picture.
 
-<figure class="lu-shot"><img src="images/home-mini-guide.webp" alt="Mini Guide listing nearby channels over Ponyo playing in the Player." width="1600" height="1000"></figure>
+<figure class="lu-shot"><img src="images/home-mini-guide.webp" alt="Mini Guide listing nearby channels over Princess Mononoke playing in the Player." width="1920" height="1080"></figure>
 
 </article>
 
@@ -97,7 +97,7 @@ Generate a whole lineup at once, or hand-pick a custom channel in Channel Studio
 
 Files play directly from your Plex server. On Windows, fullscreen can switch your display to HDR to match the video.
 
-<figure class="lu-shot"><img src="images/home-osd.webp" alt="Player showing Ponyo with the on-screen controls along the bottom." width="1600" height="1000"></figure>
+<figure class="lu-shot"><img src="images/home-osd.webp" alt="Player showing Princess Mononoke with the on-screen controls along the bottom." width="1920" height="1080"></figure>
 
 </article>
 
@@ -211,9 +211,9 @@ Install
 
 <div class="lu-gallery" markdown>
 
-<figure><a href="images/home-now-playing.webp"><img src="images/home-now-playing.webp" alt="Now Playing for Ponyo with poster, synopsis, cast and what's on next." width="1600" height="1000"></a><figcaption><strong>Now Playing.</strong> Synopsis, cast and what's on next, without leaving the picture.</figcaption></figure>
-<figure><a href="images/home-air-check.webp"><img src="images/home-air-check.webp" alt="Channel Studio draft with the schedule preview showing what plays now and next." width="1600" height="1000"></a><figcaption><strong>Channel Studio.</strong> The schedule preview shows what a channel will play before you save it.</figcaption></figure>
-<figure><a href="images/home-tv-guide.webp"><img src="images/home-tv-guide.webp" alt="Lineup Guide on Android TV with This Is Us focused." width="1600" height="1000"></a><figcaption><strong>On the TV.</strong> The same Guide, laid out for the couch and a D‑pad.</figcaption></figure>
+<figure><a href="images/home-now-playing.webp"><img src="images/home-now-playing.webp" alt="Now Playing for Princess Mononoke with poster, synopsis, cast and what's on next." width="1920" height="1080"></a><figcaption><strong>Now Playing.</strong> Synopsis, cast and what's on next, without leaving the picture.</figcaption></figure>
+<figure><a href="images/home-air-check.webp"><img src="images/home-air-check.webp" alt="Channel Studio draft with the schedule preview showing what plays now and next." width="1920" height="1080"></a><figcaption><strong>Channel Studio.</strong> The schedule preview shows what a channel will play before you save it.</figcaption></figure>
+<figure><a href="images/home-tv-guide.webp"><img src="images/home-tv-guide.webp" alt="Lineup Guide on Android TV with My Neighbor Totoro focused." width="1920" height="1080"></a><figcaption><strong>On the TV.</strong> The same Guide, laid out for the couch and a D‑pad.</figcaption></figure>
 
 </div>
 
