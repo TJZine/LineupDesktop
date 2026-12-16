@@ -19,18 +19,28 @@ See [Architecture](https://github.com/TJZine/LineupDesktop/blob/main/docs/archit
 
 ## Testing status
 
+Lineup has automated tests, and some builds have also been tested on real devices. These areas still need further checks.
+
 ### Windows
 
-Windows playback and packaging still need the full physical test matrix on the exact release candidate. The current Guide uses picture-in-picture. Video layering, DPI and fullscreen behavior, keyboard and screen-reader support, and clean-system package and device coverage still need physical testing. Automated checks cover timed overlays, focus, and sequential parts. Windows end-of-file and schedule-continuation boundaries still need physical testing.
+- Playback on different PCs, including the transition from one program to the next
+- Video in the Guide and fullscreen Player
+- Fullscreen HDR matching on Windows 10 and 11, including switching between HDR and SDR and restoring your original display setting
+- HDR video, TrueHD and DTS audio decoded to PCM, and text and image subtitles
+- Multiple monitors, high-DPI scaling, keyboard controls, screen readers and gamepads
+- Running the portable ZIP on a clean PC
 
-Integrated fullscreen HDR, including content and display transitions, remains unverified on physical hardware. Both Windows matching routes are enabled according to detected capabilities. Windows 11 matching remains unverified on physical hardware. The format and device claims remain provisional. Deeper coverage includes codecs, HDR, TrueHD and DTS decoded to PCM, text and image subtitles, multiple monitors, and high-DPI setups. Gamepad testing and clean-system package coverage remain open.
-
-See [Windows Native Acceptance](https://github.com/TJZine/LineupDesktop/blob/main/docs/windows-native-validation.md) for the required checks.
+See [Windows Native Acceptance](https://github.com/TJZine/LineupDesktop/blob/main/docs/windows-native-validation.md) for the full checklist.
 
 ### Android TV and Fire TV
 
-Direct Play and couch-use checks remain open. You can reach Channel Studio's manual editor and the schedule preview, but they have not passed remote-only testing for this beta. Upgrade testing requires a production-signed APK. See [Android runtime](https://github.com/TJZine/LineupDesktop/blob/main/docs/android-runtime.md).
+- Direct Play and everyday use with a remote across different devices
+- Using Channel Studio's manual editor and schedule preview with only a remote
+- Updating from one signed release to the next while keeping your lineup and sign-in
+
+See [Android runtime](https://github.com/TJZine/LineupDesktop/blob/main/docs/android-runtime.md) for device and playback details.
 
 ### macOS
 
-The supported minimum is macOS 14 Sonoma. The current test build has so far been run on a newer macOS release; testing on Sonoma hardware, signed distribution and the remaining playback checks are still open.
+- Playback on Macs running macOS 14 Sonoma, the minimum supported version. The current test build has run on a newer version of macOS.
+- Signed distribution and the remaining playback checks

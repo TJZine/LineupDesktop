@@ -15,7 +15,9 @@ A protected profile opens a four-digit PIN keypad. You can also use the number r
 
 On TV, a ring in your theme's focus color marks the focused avatar. Turn on **Large focus indicators** for a thicker ring. **Reduce motion** keeps the avatar at its usual size.
 
-Your profile has its own sign-in, selected server, saved lineup, and related settings. Switching profiles keeps that setup separate. In **Settings** → **Account**, choose **Switch profile** or turn on **Show profile picker on startup** to ask who is watching when Plex returns multiple profiles.
+Each profile remembers its selected server. Your libraries, lineup, channel order and last channel are saved separately for each profile and server. App settings such as appearance, subtitles and diagnostic recording are shared on this device.
+
+In **Settings** → **Account**, choose **Switch profile** or turn on **Show profile picker on startup** to ask who is watching when Plex returns multiple profiles.
 
 ## Plex Media Server
 
@@ -23,7 +25,7 @@ On first run, Lineup opens **Choose libraries** if Plex lists one server and Lin
 
 Select anywhere on a row. **Yours** and **Shared with you** tell you who owns the server. **Current** marks your connection and **Previously used** marks a saved choice. If a connection check fails, the row shows **Unreachable**. Choose **Retry** to check again.
 
-If you see **No servers found**, confirm the server is online and reachable, then choose **Refresh servers**. Choose **Switch profile** if you expect to find the server under a different profile, or choose another server when one is available. In **Settings** → **Account**, you can see the connection route and latency or choose **Switch server** to reopen the list.
+If you see **No servers found**, confirm the server is online and reachable, then choose **Refresh servers**. If your server works in another Plex app but is missing here, check that Plex offers a secure HTTPS connection. Lineup skips servers that offer only HTTP. Choose **Switch profile** if you expect to find the server under a different profile, or choose another server when one is available. In **Settings** → **Account**, you can see the connection route and latency or choose **Switch server** to reopen the list.
 
 ??? note "Details"
     Each row shows the connection route and latency when Lineup has measured them. **Limited** means the connection uses a relay. **Very slow** means a delay of 500 ms or more.

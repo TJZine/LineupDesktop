@@ -18,7 +18,7 @@ Each channel keeps its own schedule, so tuning in joins the program already on.
 
 ## Program endings
 
-If a Plex item has several sequential parts, Lineup plays them back to back as one program. With **Pause and seek controls** on, the Player can show total progress and seek across parts when it knows all the durations it needs. Otherwise it shows the current part's timing.
+If a Plex item has several sequential parts, Lineup plays them back to back as one program. When Lineup knows every part's duration, the Player shows progress for the whole program. Otherwise it shows progress for the current part. Turn on **Pause and seek controls** to seek across parts when their durations are known.
 
 At the natural end of a channel's last media part, Lineup starts the next scheduled program from the beginning, even if the previous file ends before its slot ends. It allows small loading delays to preserve the next program's opening. After a longer delay, Lineup rejoins the live schedule. Manually tuning or choosing **Try again** also joins live.
 

@@ -32,6 +32,8 @@ If there are no usable movie or show libraries, choose **Switch server** or [sig
 
 Choose playlists, collections, recently added content, genres, studios, actors, decades, or directors. Pick sources from individual libraries or group libraries. Choose a [playback order](schedules.md#playback-order), minimum programs per channel, and a limit for generated channels.
 
+If no channels are suggested, open **Lineup rules** and lower **Minimum programs per channel** from 5 to 1.
+
 Under **Lineup rules**, set **Channel order**. The default, **Mixed, like live TV**, interleaves channel types. When you build or replace a lineup, **Grouped by type** numbers channels together in the source order shown, largest first within each type. Lineup reserves custom channel numbers and saves your choice for next time.
 
 A generated channel takes its name from its source, such as Drama. If two libraries share a channel name, Lineup shows the library beside it where space allows. Extra schedules can have numbers or playback labels, such as Drama 2 or Drama In Order. Icons distinguish TV, film, and mixed channels. Custom channels keep the names you give them.
@@ -60,6 +62,6 @@ On TV, press Right on a channel or group heading to jump to the main button, or 
 After an unchanged plan or a successful save, **View lineup** opens **Manage channels** on desktop. On TV, **Open guide** goes to the Guide. After a successful save, **Add a custom channel** opens Channel Studio.
 
 ??? note "Details"
-    Each new channel starts at its own point in its schedule. Lineup saves that starting point with the channel. **Update and add** keeps a matching channel's name, schedule starting point, shuffle order, and favorite status while updating its programming.
+    Each new channel starts at its own point in its schedule. Lineup saves that starting point with the channel. **Update and add** keeps a matching channel's name, schedule starting point and favorite status. Changes to its programs or their lengths can change what plays when.
 
     If your lineup changes during review, review it again and apply it explicitly. A failed save preserves the prior lineup and review choices. If there are no changes, you can view the lineup without saving.

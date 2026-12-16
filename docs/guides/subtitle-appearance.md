@@ -32,15 +32,17 @@ Adjust **Size** from 50% to 300% and choose a **Position** on the main page. Ope
 
 ## Device and track behavior
 
-On Android, **Use device subtitle settings** uses the caption style and size from Android for all subtitle formats, even if Android's captions switch is off. **Position** and **Bold** stay in Lineup. The Lineup look, font, and size controls are disabled while device style is on. Other platforms use Lineup's settings.
+On Android TV, **Use device subtitle settings** uses Android's caption style for plain text subtitles, even when Android's captions are off. Android's caption size also scales styled subtitles and supported image subtitles. Image subtitles keep their original colors and design.
+
+**Position** and **Bold** stay in Lineup. While device settings are on, Lineup's style, font and size controls are disabled. Other platforms use Lineup's settings.
 
 **Apply my style to styled subtitles** uses your style for ASS/SSA dialogue and drops signs and author positioning. Leave it off to preserve authored styling.
 
-| Track kind | Windows and macOS | Android TV, Fire OS, phone and tablet |
+| Track kind | Windows and macOS | Android TV, Google TV and Fire OS |
 | --- | --- | --- |
 | Plain text (SRT, WebVTT, mov_text, CEA-608/708) | All appearance settings. WebVTT cue positions are unavailable. | All appearance settings. WebVTT and CEA-608 positions map to top, middle, or bottom. |
 | ASS/SSA | Size, or all appearance settings with **Apply my style to styled subtitles** on. | Size, or all appearance settings with **Apply my style to styled subtitles** on. |
-| Image subtitles (PGS, VobSub, DVB) | Size and position. Large subtitles can extend beyond the picture. | Size and position. Subtitles stay inside the picture. |
+| Image subtitles (PGS, VobSub, DVB) | Size and position. Large subtitles can extend beyond the picture. | Size and position when the track supplies placement information Lineup can use. Otherwise, the original placement is preserved. |
 
 See [Known limitations](../reference/limitations.md) for paused seeking with ASS/SSA on Android.
 

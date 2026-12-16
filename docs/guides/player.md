@@ -7,11 +7,6 @@ description: Watch the tuned channel with Lineup's playback controls.
 Watch the tuned channel and open its controls without leaving the picture.
 { .lead }
 
-On Windows, Lineup runs in a single window. Opening it again brings that window to the front.
-
-??? note "Details"
-    Opening another copy ignores its launch arguments, including a local media file passed to it.
-
 ## On-screen controls
 
 Move the pointer, click or tap the picture, or press ++enter++ to show the controls. On TV, press Select while they're hidden.
@@ -48,13 +43,19 @@ On a keyboard, press ++arrow-up++ from the video or compact controls. On TV, pre
 
 ## Fullscreen HDR on Windows
 
-**Match display HDR in fullscreen** is on by default in **Settings** → **Playback**. Matching starts when you enter fullscreen playback in Player with the full Guide closed. Opening the Guide afterward keeps matching active. Lineup switches Windows HDR on for HDR programs and off for SDR programs, including when HDR was already on before fullscreen.
+**Match display HDR in fullscreen** is on by default in **Settings** → **Playback**. Matching starts when you enter fullscreen playback in Player with the full Guide closed. Opening the Guide afterward keeps matching active. On compatible displays, Lineup tries to switch Windows HDR on for HDR programs and off for SDR programs, even if HDR was already on.
 
-Leaving fullscreen, turning the setting off, stopping playback, an error, signing out, or closing Lineup releases the display and restores its original setting. A manual HDR change suspends matching and Lineup respects your choice. Moving to another display releases the old display and checks the new one.
+Leaving fullscreen, turning the setting off, stopping playback, an error, signing out, or closing Lineup ends matching, and Lineup tries to restore your original setting. A manual HDR change suspends matching and Lineup respects your choice. Moving to another display releases the old display and checks the new one.
+
+Fullscreen HDR matching still needs testing on physical Windows systems. See [Platform support](../reference/platforms.md#testing-status).
 
 ??? note "Details"
     Eligible starts can show **Preparing playback**, then **Starting playback…** after two seconds. Playback waits for a display switch and 1.5 seconds to settle. It starts sooner when a switch is unnecessary or cannot proceed. A switch request can hold playback for up to four seconds. If video information remains unknown, Lineup eventually proceeds. Play releases the hold immediately, and Pause cancels automatic resume if you've enabled **Pause and seek controls**. Holds also work with the setting off and count toward delays between programs.
 
-    Decoded PQ and HLG use HDR. Dolby Vision displays as HDR10, using the HDR10 base layer for profile 7. HDR10+ displays as static HDR10. Lineup chooses a Windows 10 or Windows 11 matching route based on detected capabilities. See [Platform support](../reference/platforms.md#testing-status) for what still needs physical testing.
+    Lineup treats PQ and HLG video as HDR. It aims to present Dolby Vision as HDR10, using the HDR10 base layer for profile 7, and HDR10+ as static HDR10.
 
     A separate recovery process attempts to restore the original display setting if Lineup exits unexpectedly. Lineup changes display state only after confirming that process is ready. Power loss, an operating system crash, an interrupted shutdown, or ending both processes can leave the display in its last state.
+
+## One window on Windows
+
+If Lineup is already running, opening it again brings the existing window to the front. Any media file you pass to the second copy is ignored.

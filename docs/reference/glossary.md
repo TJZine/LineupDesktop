@@ -10,7 +10,7 @@ Look up terms you see in Lineup and in these guides.
 | Term | Definition |
 | --- | --- |
 | Lineup | The app. "A lineup" is your set of channels. |
-| Lineup menu | The menu you open with **Open Lineup menu** in the header, **Lineup menu** in the Player, or Menu on a remote from any page after setup. When a channel is tuned and its current program is available without a playback error, the first row shows both and returns to the Player. **Guide**, **Manage channels** and **Settings** follow. The profile card opens Settings → Account. |
+| Lineup menu | The menu you open with the menu icon beside **LINEUP** in the header, **More** in the Player controls, or Menu on a remote after setup. When a channel is tuned and its current program is available without a playback error, the first row shows both and returns to the Player. **Guide**, **Manage channels** and **Settings** follow. The profile card opens Settings → Account. |
 | Guide | The program grid that shows what's on each channel now and for the next two to four hours, with the tuned channel playing in a picture-in-picture area. |
 | Mini Guide | A short channel list over the Player, opened with Up, for changing channel without leaving the picture. |
 | Player | The full view of the tuned channel. |

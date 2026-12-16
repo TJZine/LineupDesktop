@@ -11,7 +11,7 @@ Lineup keeps your Plex sign-in in your system's secure credential storage and sa
 
 Your Plex account and profile credentials stay out of ordinary app data. Each discovered Plex Media Server has a separate credential. Lineup uses it only to contact that server during the current session and keeps it out of saved app data and the interface.
 
-Cancelling Plex sign-in clears the pending credentials before returning you to the welcome screen. If Lineup cannot confirm secure cancellation, follow the [sign-in recovery steps](../guides/troubleshooting.md#plex-linking-and-servers).
+Canceling Plex sign-in clears the pending credentials before returning you to the welcome screen. If Lineup cannot confirm secure cancellation, follow the [sign-in recovery steps](../guides/troubleshooting.md#plex-linking-and-servers).
 
 ## Update or remove Lineup
 

@@ -41,7 +41,7 @@ Media keys and remote buttons depend on what your device and operating system re
 | Seek | ++arrow-left++ or ++j++ goes back 10 seconds. ++arrow-right++ or ++l++ goes forward 30 seconds. Requires **Pause and seek controls**. |
 | Play or pause | ++space++, ++k++, or Media Play/Pause with **Pause and seek controls** on |
 | Previous or next channel | ++page-up++ / ++page-down++ |
-| Enter a channel number | Number keys, then ++enter++, ++num-enter++, or Select while the number is visible |
+| Enter a channel number | Number keys. Lineup tunes after two seconds, or press ++enter++, ++num-enter++, or Select to tune immediately. |
 | Audio or subtitle tracks | ++a++ / ++c++ |
 | Sleep timer | ++s++ |
 | Toggle fullscreen | ++f++ or ++f11++. On macOS, also ++ctrl+command+f++. |
@@ -88,7 +88,7 @@ For text, first focus the field, then press Select to open the keyboard. Dismiss
 | Info | Expand Now Playing or collapse it to the compact controls. With no program, show the compact controls. |
 | Menu | Open or close the Lineup menu from any page after setup. |
 | Play/Pause, Rewind, Fast Forward | Control playback with **Pause and seek controls** on. |
-| Number buttons | Enter a channel number in Player, then press Select to confirm. |
+| Number buttons | Enter a channel number in Player. Lineup tunes after two seconds, or press Select to tune immediately. |
 
 Guide and Info depend on the remote. Fire TV remotes provide Menu and may lack Guide or Info.
 

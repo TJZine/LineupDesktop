@@ -17,7 +17,7 @@ Find the screen or task you need while watching or setting up Lineup.
 
 ## Lineup menu
 
-Choose **Open Lineup menu** in the header or **Lineup menu** in the Player. On TV, press Menu from any page after setup to open or close the menu.
+Choose the menu icon beside **LINEUP** in the header, or choose **More** in the Player controls. On TV, press Menu after setup to open or close the Lineup menu.
 
 When your tuned channel has a current program, the first row shows both and takes you back to the Player. This row stays hidden while Lineup tunes or shows a playback error. **Guide**, **Manage channels**, and **Settings** follow. The profile card shows your profile and server. Select it to open **Settings** → **Account**.
 

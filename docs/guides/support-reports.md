@@ -29,8 +29,8 @@ Choose **Copy redacted report** to copy the report. See [Privacy and stored data
 ## Share safely
 
 1. Review every line and screenshot.
-2. Remove private media titles and account details the report doesn't need.
-3. Keep your Plex token, authorization header, URLs with credentials, and credential-store content private.
+2. Remove account and profile details, private server and media information, and personal file paths from reports and screenshots.
+3. Never share Plex tokens, authorization headers, URLs containing credentials, credential-store contents, or unredacted crash dumps.
 
 Use the [bug-report template](https://github.com/TJZine/LineupDesktop/blob/main/.github/ISSUE_TEMPLATE/bug_report.md) for ordinary issues. Report vulnerabilities privately through the [security policy](https://github.com/TJZine/LineupDesktop/blob/main/SECURITY.md).
 

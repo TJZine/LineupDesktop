@@ -95,7 +95,7 @@ Generate a whole lineup at once, or hand-pick a custom channel in Channel Studio
 
 ### Plays your files as they are
 
-Files play directly from your Plex server. On Windows, fullscreen can switch your display to HDR to match the video.
+Files play directly from your Plex server. On Windows, Lineup can also try to match your display's HDR setting to the video in fullscreen. This feature still needs testing on physical Windows systems.
 
 <figure class="lu-shot"><img src="images/home-osd.webp" alt="Player showing Princess Mononoke with the on-screen controls along the bottom." width="1920" height="1080"></figure>
 
