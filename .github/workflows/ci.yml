@@ -409,7 +409,8 @@ jobs:
           # Versioned archive and publisher checksum: https://www.gyan.dev/ffmpeg/builds/
           $fixtureRoot = Join-Path $env:RUNNER_TEMP 'lineup-reference-tools'
           $fixtureArchive = Join-Path $env:RUNNER_TEMP 'lineup-reference-tools.zip'
-          Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip' -OutFile $fixtureArchive -ConnectionTimeoutSeconds 30 -OperationTimeoutSeconds 180
+          # The publisher's shared host can briefly answer 503; retry HTTP errors for about a minute.
+          Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.2-essentials_build.zip' -OutFile $fixtureArchive -ConnectionTimeoutSeconds 30 -OperationTimeoutSeconds 180 -MaximumRetryCount 4 -RetryIntervalSec 15
           if ((Get-FileHash -Algorithm SHA256 -LiteralPath $fixtureArchive).Hash -ne '60F467265B1E312373DBCD92200C2618A74850F98D3D078E94296BB3FA2047BA') {
             throw 'SHA-256 mismatch for the pinned authenticated-reference fixture tools.'
           }
