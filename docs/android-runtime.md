@@ -272,7 +272,10 @@ ships no LGPL runtime or Sources-and-rebuilding group.
 
 `build-release.sh` checks the full HEAD and clean source before and after the
 build, invokes the pinned Flutter checker, verifies official wrapper bytes and
-uses a fresh temporary Gradle home. The `build-environment.init.gradle` adapter
+uses a fresh temporary Gradle home. Each release starts with an empty Gradle
+dependency cache. `android/gradle.properties` extends Gradle's retry window to
+tolerate short-lived Maven Central rate limits (HTTP 429) on shared CI runners.
+The `build-environment.init.gradle` adapter
 uses Gradle's standard `DependencyReportTask` on the settings buildscript
 classpath. The ordinary app/root `buildEnvironment` reports are empty because
 this host declares its plugin dependencies in settings. It verifies committed notices and actual
