@@ -104,6 +104,8 @@ toggle.name = "Switch to dark mode"
 [project.extra]
 generator = false
 
+[project.markdown_extensions.smarty]
+smart_dashes = false
 [project.markdown_extensions.admonition]
 [project.markdown_extensions.attr_list]
 [project.markdown_extensions.def_list]

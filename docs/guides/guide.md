@@ -82,5 +82,5 @@ The synopsis uses the available height and ends with an ellipsis when it needs m
 
 A long title scrolls in the focused program cell. Other cells keep their titles still and shorten them to fit. **Reduce motion** turns the scrolling off.
 
-??? note "Details"
+??? note "When artwork is missing"
     A program with a poster keeps the same poster space while the image loads or if it fails. A program with no poster reference uses that space for details. A missing, failed, too short or too narrow title logo falls back to text.

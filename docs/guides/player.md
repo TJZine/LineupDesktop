@@ -11,7 +11,12 @@ Watch the tuned channel and open its controls without leaving the picture.
 
 Move the pointer, click or tap the picture, or press ++enter++ to show the controls. On TV, press Select while they're hidden.
 
-The channel badge appears in the upper right. The program title is on the lower left and other actions are on the lower right. One row shows elapsed and total time, an inset progress bar, and time left when known. **Up next** shows the next program's start time and title when available.
+<figure>
+<a href="../images/home-osd.webp"><img src="../images/home-osd.webp" alt="Player showing Princess Mononoke with its title, progress and actions along the bottom." width="1920" height="1080"></a>
+<figcaption>The controls over the picture: the title and progress on the left, actions on the right, and the channel badge at the top.</figcaption>
+</figure>
+
+The progress bar shows elapsed time, total time, and time left when known. **Up next** shows the next program's start time and title when available.
 
 With **Use title artwork** enabled, Lineup shows Plex title artwork when it can load and fit it. Otherwise it shows the title in text. The Player uses the duration reported during playback when available and the schedule duration otherwise.
 
@@ -28,6 +33,11 @@ Turn **Pause and seek controls** on under **Settings** → **Playback** for prev
 ## Now Playing
 
 On desktop, click the program title or artwork in the controls to open Now Playing. On a keyboard, press ++i++ or ++arrow-down++ to expand the controls when a program is available. On TV, press Info if your remote has it, or press Down from the compact controls’ action row.
+
+<figure>
+<a href="../images/home-now-playing.webp"><img src="../images/home-now-playing.webp" alt="Now Playing for Princess Mononoke with poster, synopsis and cast." width="1920" height="1080"></a>
+<figcaption>Now Playing adds the poster, synopsis and cast above the same controls.</figcaption>
+</figure>
 
 Now Playing stays open when the pointer moves. You still see the usual actions, inset progress bar, timing, and **Up next**. The panel shows the loaded program's title, episode, runtime, year, genres, poster, and up to three lines of synopsis when available. If a movie's title artwork appears, it takes the place of the title text. Format information can include rating, resolution, HDR, a video codec such as HEVC or H.264, the audio codec, and the audio channel count.
 
@@ -49,7 +59,7 @@ Leaving fullscreen, turning the setting off, stopping playback, an error, signin
 
 Fullscreen HDR matching still needs testing on physical Windows systems. See [Platform support](../reference/platforms.md#testing-status).
 
-??? note "Details"
+??? note "How HDR switching works"
     Eligible starts can show **Preparing playback**, then **Starting playback…** after two seconds. Playback waits for a display switch and 1.5 seconds to settle. It starts sooner when a switch is unnecessary or cannot proceed. A switch request can hold playback for up to four seconds. If video information remains unknown, Lineup eventually proceeds. Play releases the hold immediately, and Pause cancels automatic resume if you've enabled **Pause and seek controls**. Holds also work with the setting off and count toward delays between programs.
 
     Lineup treats PQ and HLG video as HDR. It aims to present Dolby Vision as HDR10, using the HDR10 base layer for profile 7, and HDR10+ as static HDR10.

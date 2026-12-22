@@ -35,5 +35,5 @@ If a setting or lineup change fails, the previous state should remain. Check tha
 
 If Lineup reports corrupt saved data, it moves the unreadable data to a separate file and starts with an empty setup. Review the setup before dismissing the banner.
 
-??? note "Details"
+??? note "Which problems this covers"
     This applies to saved data with invalid text encoding, malformed JSON, or an invalid structure. Other storage read failures stop startup and preserve your data.

@@ -21,7 +21,7 @@ Before you advance, you may see **Back to profiles** or **Back to sign-in**, dep
 
 If there are no usable movie or show libraries, choose **Switch server** or [sign out](profiles-and-servers.md#sign-out).
 
-??? note "Details"
+??? note "Scan limits and partial scans"
     Continuing saves the selected ready libraries. Canceled or failed scans preserve the previous selection. Successful libraries remain available when you retry failures with the same profile and server.
 
     Collection discovery supports up to 100,000 records per collection listing and 100,000 member occurrences per library scan. Each listing or member stream stops at 1,000 pages. Repeated members and reads used to recover recreated collections count toward the member limit. If you hit the limit, reduce the collection inventory in Plex before rescanning. Retrying the same inventory reaches the same limit.
@@ -38,7 +38,7 @@ Under **Lineup rules**, set **Channel order**. The default, **Mixed, like live T
 
 A generated channel takes its name from its source, such as Drama. If two libraries share a channel name, Lineup shows the library beside it where space allows. Extra schedules can have numbers or playback labels, such as Drama 2 or Drama In Order. Icons distinguish TV, film, and mixed channels. Custom channels keep the names you give them.
 
-??? note "Details"
+??? note "Numbering and which channels fit"
     When you update a grouped lineup without changing the order, new channels take the first free number after the last channel of their type within its group. If the group has no room, Lineup puts them after the highest channel number.
 
     Lineup takes one eligible original from each enabled source in order, then repeats the order and skips exhausted sources. Extra versions start off and come after originals when enabled. Review distinguishes exclusions caused by your configured limit from those caused by running out of channel numbers.
@@ -61,7 +61,7 @@ On TV, press Right on a channel or group heading to jump to the main button, or 
 
 After an unchanged plan or a successful save, **View lineup** opens **Manage channels** on desktop. On TV, **Open guide** goes to the Guide. After a successful save, **Add a custom channel** opens Channel Studio.
 
-??? note "Details"
+??? note "Starting points and changes during review"
     Each new channel starts at its own point in its schedule. Lineup saves that starting point with the channel. **Update and add** keeps a matching channel's name, schedule starting point and favorite status. Changes to its programs or their lengths can change what plays when.
 
     If your lineup changes during review, review it again and apply it explicitly. A failed save preserves the prior lineup and review choices. If there are no changes, you can view the lineup without saving.

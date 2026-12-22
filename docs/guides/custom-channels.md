@@ -41,6 +41,11 @@ A saved item missing from the current playable library shows **Unavailable — r
 
 ## Preview the schedule
 
+<figure>
+<a href="../images/home-air-check.webp"><img src="../images/home-air-check.webp" alt="Channel Studio draft with the schedule preview showing what plays now and next." width="1920" height="1080"></a>
+<figcaption>Channel Studio with the schedule preview on the right.</figcaption>
+</figure>
+
 Beside the channel name, **Draft**, **Unsaved changes**, or **Saved** tells you the current state.
 
 **Schedule preview** shows what's on now and next, how timing and the repeat cycle work, and why programs are included. It uses the same scheduling rules as Guide and Player. It flags unavailable or invalid programming so you can fix it. See [How schedules work](schedules.md) for ordering and schedule stability.
@@ -49,7 +54,7 @@ The list starts with **ON NOW**. Select a later program to see its details. Use 
 
 Scroll inside the preview. The footer shows how far the schedule reaches and whether it reflects your edits. Choose **Show next 6 hours** to extend the preview, up to 24 hours ahead.
 
-??? note "Details"
+??? note "When a new channel starts"
     Lineup staggers the start of each new or duplicated channel based on the length of its schedule cycle. This also applies to **Save as new custom channel**. Lineup saves the starting point that the schedule preview verified. If the available programs change before you save, Lineup verifies the new schedule first.
 
 ## Save, tune, or delete
@@ -58,7 +63,7 @@ Choose **Save channel** when you have valid changes. After saving, **Tune in** b
 
 Deletion requires confirmation and is permanent.
 
-??? note "Details"
+??? note "If a save fails or conflicts"
     A failed save keeps the previous lineup and the entire draft. Fix the source, schedule, channel number, or storage issue shown and try again.
 
     If the saved channel changes while Studio is open, choose **Use saved version…** or **Replace saved version with my draft…**. Both paths ask you to confirm. If the saved channel changes again before you finish, Lineup asks you to resolve the conflict again.

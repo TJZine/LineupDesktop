@@ -21,5 +21,5 @@ Settings save when you change them. The control you're editing is usually disabl
 | **Account** | See [Profiles and servers](profiles-and-servers.md) to change profile or server, show the picker on startup, or sign out. |
 | **Support** | Use **Record redacted diagnostics** and **Open Diagnostics** for [support reports](support-reports.md). On macOS and TV, **Open Licenses** opens third-party notices and source information. |
 
-??? note "Details"
+??? note "Text size scale"
     **Standard**, **Large**, and **Larger** multiply your device's text scale by 1.0, 1.15, and 1.3 respectively. The combined scale tops out at 2.0.

@@ -27,7 +27,7 @@ Select anywhere on a row. **Yours** and **Shared with you** tell you who owns th
 
 If you see **No servers found**, confirm the server is online and reachable, then choose **Refresh servers**. If your server works in another Plex app but is missing here, check that Plex offers a secure HTTPS connection. Lineup skips servers that offer only HTTP. Choose **Switch profile** if you expect to find the server under a different profile, or choose another server when one is available. In **Settings** → **Account**, you can see the connection route and latency or choose **Switch server** to reopen the list.
 
-??? note "Details"
+??? note "Connection labels"
     Each row shows the connection route and latency when Lineup has measured them. **Limited** means the connection uses a relay. **Very slow** means a delay of 500 ms or more.
 
 ## Sign out

@@ -19,7 +19,7 @@ Start a channel to see playback details. Four cards summarize **Playback**, **Vi
 
 Choose **Copy redacted report** to copy the report. See [Privacy and stored data](../reference/privacy.md#diagnostics) for what a report contains.
 
-??? note "Details"
+??? note "What the technical details cover"
     Open **Technical details** to see facts grouped under **Application**, **Video output**, **Media signal**, and, where supported, **Display**. You can see the Plex connection route and latency when measured, decoded dimensions, and hardware decoder information.
 
     Reports include the same platform-specific display facts. On Windows, source HDR, renderer output, and Windows display state are separate observations. Windows can't verify the picture on your TV.

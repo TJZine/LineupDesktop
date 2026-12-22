@@ -15,7 +15,7 @@ In a wide pane, the preview sits beside the controls. In a narrower pane, it app
 
 Changes appear in the preview while they save. A save failure restores the previous value and shows feedback beneath its control.
 
-??? note "Details"
+??? note "Changing several settings quickly"
     Later queued choices stay in order. A control stays focused and available during its own save.
 
 ## Style and layout
@@ -46,7 +46,7 @@ On Android TV, **Use device subtitle settings** uses Android's caption style for
 
 See [Known limitations](../reference/limitations.md) for paused seeking with ASS/SSA on Android.
 
-??? note "Details"
+??? note "Before a device style is available"
     Until an Android caption style is available, the preview uses your saved Lineup style. If an update fails, it keeps the latest valid device style.
 
 ## TV remote

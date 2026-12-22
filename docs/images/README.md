@@ -21,3 +21,7 @@ The macOS captures come from a 16:9 window (1600×900 points of content) taken
 at 3200×1800 and scaled to 1920×1080. Lineup lays out a fixed 1920×1080 design
 canvas, so these match what any 16:9 display shows. The TV capture is the
 emulator's native 1920×1080 frame.
+
+`docs/assets/brand/social-card.jpg` (1200×630) is the link preview image. It
+combines the logo, the home page headline and `home-guide.webp`, so remake it
+when that screenshot changes.
