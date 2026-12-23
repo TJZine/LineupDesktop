@@ -2477,12 +2477,12 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         }
         load.seekMode = SeekMode.exact;
         if (target.$1 != load.partIndex) {
-          final operation = _loadPartAtPosition(playback, target.$1, target.$2);
+          var operation = _loadPartAtPosition(playback, target.$1, target.$2);
           final tuneLoad = _preparingTuneLoad;
           if (tuneLoad != null &&
               tuneLoad.generation == tuneGeneration &&
               _ownsSeek(seekGeneration, tuneGeneration)) {
-            tuneLoad.adopt(operation);
+            operation = tuneLoad.adopt(operation);
           }
           if (await operation == null) return;
         } else if (load.pending || _loadRecovery != null) {
@@ -2541,7 +2541,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       try {
         final current = seek.load;
         if (!_ownsLoad(current)) return;
-        final operation = _loadPartAtPosition(
+        var operation = _loadPartAtPosition(
           current.request ?? request,
           target.$1,
           target.$2,
@@ -2551,7 +2551,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
               : PlexPartMode.restartSession,
         );
         final tune = _preparingTuneLoad;
-        if (tune?.generation == current.tuneGeneration) tune!.adopt(operation);
+        if (tune?.generation == current.tuneGeneration) {
+          operation = tune!.adopt(operation);
+        }
         if (await operation != null &&
             identical(_sessionSeek, seek) &&
             current.tuneGeneration == _tuneGeneration) {
@@ -3546,10 +3548,15 @@ class _TuneLoad {
   Future<LineupPlaybackRequest?>? replacement;
   Completer<void> _changed = Completer<void>();
 
-  void adopt(Future<LineupPlaybackRequest?> operation) {
+  Future<LineupPlaybackRequest?> adopt(
+    Future<LineupPlaybackRequest?> operation,
+  ) {
     replacement = operation;
     _changed.complete();
     _changed = Completer<void>();
+    // The tune observes the original failure through waitFor. The initiating
+    // seek still waits for completion, but must not publish a control error.
+    return operation.onError<Object>((_, _) => null);
   }
 
   Future<LineupPlaybackRequest> waitFor(

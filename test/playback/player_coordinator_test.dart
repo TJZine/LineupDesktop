@@ -106,7 +106,9 @@ void main() {
           expect(coordinator.canRetry, isTrue);
           expect(
             _supportReport(lineup, coordinator),
-            contains('(operation=authorization_stop, code=player_unavailable)'),
+            contains(
+              '(operation=authorization_stop, code=${failure == 'timeout' ? 'stop_timeout' : 'player_unavailable'})',
+            ),
           );
           expect(await coordinator.tune('channel-0'), isFalse);
           final background = coordinator.setApplicationForeground(false);
@@ -1156,6 +1158,155 @@ void main() {
       });
     }
 
+    testWidgets(
+      'a pending fullscreen exit cannot suppress a later session scope stop',
+      (tester) async {
+        final f = _SessionFixture(android: false);
+        await f.setUp(desktopPlatform: TargetPlatform.windows);
+        f.expectSession();
+        expect(await f.tune(tester), isTrue);
+        await f.coordinator.toggleFullscreen();
+        f.player.holdExit = Completer<void>();
+        f.lineup.fixtureActor.publishInventory();
+        await tester.pump();
+        expect(f.player.fullscreenValues.last, isFalse);
+        expect(f.player.stops, 1);
+        expect(f.stops, f.startIds);
+        f.expectSession();
+        expect(await f.tune(tester), isTrue);
+        f.lineup.fixtureActor.publishInventory();
+        await tester.pump();
+        expect(f.player.stops, 2);
+        expect(f.stops, f.startIds);
+        f.player.holdExit!.complete();
+        await f.close(tester);
+      },
+    );
+
+    for (final action in ['logout', 'profile', 'server']) {
+      testWidgets('coordinator retires a playing session before $action', (
+        tester,
+      ) async {
+        final f = _SessionFixture(
+          android: false,
+          secondServer: action == 'server',
+          secondProfile: action == 'profile',
+        );
+        await f.setUp();
+        f.expectSession(stop: false);
+        expect(await f.tune(tester), isTrue);
+        f.expected.addAll(['ping', 'stop']);
+        await tester.pump(const Duration(seconds: 30));
+        expect(f.pings, f.startIds);
+        f.player.holdStop = Completer<void>();
+        f.holdPmsStop = Completer<void>();
+        final change = switch (action) {
+          'profile' => f.coordinator.selectProfile(f.lineup.profiles.last),
+          'server' => f.coordinator.selectServer(f.lineup.servers.last),
+          _ => f.coordinator.logout(),
+        };
+        await tester.pump();
+        expect(f.lineup.profile?.id, 'owner');
+        expect(f.lineup.server?.id, 'server');
+        expect(f.stops, isEmpty);
+        f.player.holdStop!.complete();
+        await tester.pump();
+        expect(await change, isTrue);
+        switch (action) {
+          case 'profile':
+            expect(f.lineup.profile?.id, 'other-profile');
+          case 'server':
+            expect(f.lineup.server?.id, 'other-server');
+          default:
+            expect(f.lineup.account, isNull);
+        }
+        expect(f.player.stops, 1);
+        expect(f.stops, f.startIds);
+        f.holdPmsStop!.complete();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 60));
+        expect(f.pings, f.startIds);
+        await f.close(tester);
+      });
+    }
+
+    testWidgets(
+      'logout retires a pending session start without dispatching media',
+      (tester) async {
+        final f = _SessionFixture(android: false);
+        await f.setUp();
+        f.expected.addAll(['decision', 'start.m3u8', 'stop']);
+        f.holdStart = Completer<void>();
+        final tune = f.coordinator.tune('one');
+        await tester.pump();
+        expect(f.startIds, hasLength(1));
+        final logout = f.coordinator.logout();
+        await tester.pump();
+        expect(await logout, isTrue);
+        f.holdStart!.complete();
+        await tester.pump();
+        expect(await tune, isFalse);
+        expect(f.player.loads, isEmpty);
+        expect(f.player.stops, 1);
+        expect(f.stops, f.startIds);
+        await f.close(tester);
+      },
+    );
+
+    testWidgets('a failed session stop blocks authorization and new playback', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false);
+      await f.setUp();
+      f.expectSession();
+      expect(await f.tune(tester), isTrue);
+      f.player.failStop = true;
+      final change = f.coordinator.logout();
+      await tester.pump();
+      expect(await change, isFalse);
+      expect(f.coordinator.authorizationTransitionError, isNotNull);
+      expect(f.lineup.profile?.id, 'owner');
+      expect(f.lineup.server?.id, 'server');
+      expect(await f.tune(tester, 'two'), isFalse);
+      expect(f.player.loads, hasLength(1));
+      expect(f.stops, f.startIds);
+      f.player.failStop = false;
+      await f.close(tester);
+    });
+
+    testWidgets('the tune alone reports an adopted session seek failure', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false);
+      await f.setUp();
+      f.expectSession();
+      f.expectSession();
+      f.player.autoDesktopClock = false;
+      final tune = f.coordinator.tune('one');
+      await f.waitForNativeLoads(tester, 1);
+      f.player.beforeLoadResult = () => throw StateError('replacement failed');
+      final reports = <FlutterErrorDetails>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = reports.add;
+      try {
+        final seek = f.coordinator.seekTo(const Duration(seconds: 15));
+        await tester.pump(const Duration(milliseconds: 400));
+        await f.waitForNativeLoads(tester, 2);
+        await tester.pump();
+        await seek;
+        expect(await tune, isFalse);
+      } finally {
+        FlutterError.onError = previous;
+      }
+      expect(
+        reports.single.context.toString(),
+        contains('while tuning a channel'),
+      );
+      expect(f.coordinator.notice, isNull);
+      expect(f.coordinator.canRetry, isTrue);
+      await f.close(tester);
+    });
+
     testWidgets('automatic session restart keeps preparing surface mounted', (
       tester,
     ) async {
@@ -1388,6 +1539,27 @@ void main() {
       );
     }
 
+    for (final (code, cause) in [
+      (2000, PlaybackFailureCause.sessionUnsupported),
+      (2003, PlaybackFailureCause.sessionUnsupported),
+      (2001, PlaybackFailureCause.sessionBandwidth),
+      (2999, PlaybackFailureCause.sessionUnavailable),
+    ]) {
+      testWidgets(
+        'session decision $code retains the failed program and Retry',
+        (tester) async {
+          final f = _SessionFixture(android: false);
+          await f.setUp();
+          f.expected.add('decision');
+          f.decisionCode = code;
+          expect(await f.tune(tester), isFalse);
+          f.expectFailure(cause);
+          expect(f.startIds, isEmpty);
+          await f.close(tester);
+        },
+      );
+    }
+
     testWidgets('capacity decision surfaces Retry without issuing a session', (
       tester,
     ) async {
@@ -1396,6 +1568,7 @@ void main() {
       f.expected.add('decision');
       f.decisionCode = 2002;
       expect(await f.tune(tester), isFalse);
+      f.expectFailure(PlaybackFailureCause.sessionCapacity);
       expect(f.coordinator.canRetry, isTrue);
       expect(
         f.coordinator.error,
@@ -1485,6 +1658,7 @@ void main() {
           expect(f.startIds, hasLength(2));
           expect(f.coordinator.error, isNotNull);
           if (unauthorized) {
+            f.expectFailure(PlaybackFailureCause.sessionChildUnauthorized);
             expect(
               f.coordinator.status.failureCode,
               'session-child-unauthorized',
@@ -11032,6 +11206,35 @@ void main() {
     },
   );
 
+  test('the tune alone reports an adopted direct seek failure', () async {
+    final player = _FailedAdoptedSeekPlayer();
+    final f = _ContinuationFixture(
+      player: player,
+      parts: _parts(
+        first: const Duration(seconds: 60),
+        second: const Duration(seconds: 60),
+      ),
+    );
+    addTearDown(f.close);
+    final reports = <FlutterErrorDetails>[];
+    final previous = FlutterError.onError;
+    FlutterError.onError = reports.add;
+    addTearDown(() => FlutterError.onError = previous);
+    final tune = f.coordinator.tune('channel-b');
+    await player.firstLoadStarted.future;
+    await f.coordinator.seekTo(const Duration(seconds: 90));
+    expect(await tune, isFalse);
+    player.releaseFirstLoad.complete();
+    await pumpEventQueue();
+    expect(player.loads.last.path, '/part-2.mkv');
+    expect(
+      reports.single.context.toString(),
+      contains('while tuning a channel'),
+    );
+    expect(f.coordinator.notice, isNull);
+    expect(f.coordinator.canRetry, isTrue);
+  });
+
   test('explicit cross-part seek wins before any initial status', () async {
     final player = _BlockingEventPlayer();
     final f = _ContinuationFixture(
@@ -12853,6 +13056,8 @@ mixin _BlocksFirstLoad on _Player {
     if (loads.length == 1) {
       firstLoadStarted.complete();
       await releaseFirstLoad.future;
+    } else {
+      await super.afterLoad(generation);
     }
   }
 }
@@ -13232,6 +13437,14 @@ class _QueuedStopSecondLoadFailurePlayer extends _SecondLoadFailurePlayer {
     scheduleMicrotask(
       () => emitStatus(PlayerState.stopped, generation: loadGenerations.last),
     );
+  }
+}
+
+class _FailedAdoptedSeekPlayer extends _BlockingEventPlayer {
+  @override
+  Future<void> afterLoad(int? generation) async {
+    if (loads.length == 2) throw StateError('replacement failed');
+    await super.afterLoad(generation);
   }
 }
 
@@ -13757,6 +13970,20 @@ class _SessionFixture {
     );
   }
 
+  void expectFailure(PlaybackFailureCause cause) {
+    expect(coordinator.failureCause, cause);
+    expect(coordinator.error, cause.message);
+    expect(coordinator.canRetry, isTrue);
+    expect(coordinator.failedChannelId, 'one');
+    // Only the attached failed program is repaired on returning to the Guide.
+    final failed = guide.currentProgram('one')!;
+    guide.focusProgram(failed);
+    now = failed.scheduled.end;
+    expect(guide.isInspecting(failed), isTrue);
+    coordinator.showFullGuide();
+    expect(guide.isInspecting(guide.currentProgram('one')!), isTrue);
+  }
+
   void expectSession({bool stop = true}) {
     expected.addAll([
       'decision',
@@ -13984,6 +14211,14 @@ class _SessionNative extends FakeNativePlayer
   final playlists = <NativeSessionPlaylist?>[];
   final alignments = <Duration>[];
   Completer<SessionSeekLanding?>? landing;
+  Completer<void>? holdExit;
+
+  @override
+  Future<void> setFullscreen(bool fullscreen) async {
+    await super.setFullscreen(fullscreen);
+    if (!fullscreen) await holdExit?.future;
+  }
+
   bool autoDesktopClock = true;
   Completer<void>? holdStop;
   bool failStop = false;
