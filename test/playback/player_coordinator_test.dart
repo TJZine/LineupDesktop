@@ -8,7 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10075,8 +10075,8 @@ void main() {
           player: player,
           lineup: lineup,
           guide: guide,
-          suspendInBackground: domainFailure,
-          resumeOnInactive: domainFailure,
+          suspendInBackground: category != null,
+          resumeOnInactive: category != null,
         );
         addTearDown(player.close);
         addTearDown(lineup.dispose);
@@ -10084,7 +10084,7 @@ void main() {
         addTearDown(coordinator.dispose);
 
         await coordinator.tune('channel-b');
-        if (domainFailure) {
+        if (category != null) {
           coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
         }
         player.emitError(

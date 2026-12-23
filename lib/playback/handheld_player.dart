@@ -374,6 +374,18 @@ class _HandheldPlayerTiming extends StatelessWidget {
   }
 }
 
+String? _wholeMinutesLeft(Duration position, Duration duration) {
+  if (duration <= Duration.zero) return null;
+  final remaining = duration - position;
+  if (remaining <= Duration.zero) return '0m left';
+  const millisecondsPerMinute =
+      Duration.secondsPerMinute * Duration.millisecondsPerSecond;
+  final minutes =
+      (remaining.inMilliseconds + millisecondsPerMinute - 1) ~/
+      millisecondsPerMinute;
+  return '${minutes}m left';
+}
+
 String _scheduledMinutesLeft(GuideProgram program, DateTime now) {
   final scheduled = program.scheduled;
   return _wholeMinutesLeft(

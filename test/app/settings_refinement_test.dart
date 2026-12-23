@@ -223,7 +223,7 @@ void main() {
     });
   }
 
-  testWidgets('TV device subtitle style enters an enabled Customise control', (
+  testWidgets('TV device subtitle style enters an enabled Customize control', (
     tester,
   ) async {
     final controller = FixtureController(

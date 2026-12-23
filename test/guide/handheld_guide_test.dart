@@ -1,12 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart'
     show LineupScenario, SetupStage;
 import 'package:lineup_desktop/channels/channel.dart';
+import 'package:lineup_desktop/channels/channel_filter.dart';
 import 'package:lineup_desktop/channels/scheduler.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/guide/guide_view.dart';
@@ -79,7 +80,7 @@ void main() {
             size,
             formFactor: FormFactor.handheld,
           )) {
-            expect(find.byTooltip('Filter by library'), findsNothing);
+            expect(find.byTooltip('Channel filter'), findsNothing);
             final now = find.byKey(const Key('guide-now'));
             expect(now.hitTestable(), findsOneWidget);
             await tester.tap(now);
@@ -89,14 +90,14 @@ void main() {
             return;
           }
 
-          final filter = find.byTooltip('Filter by library');
+          final filter = find.byTooltip('Channel filter');
           final search = find.byTooltip('Search channels');
           final tile = _tile(0);
           final onNow = _card('Morning Cinema, channel 1.');
           final later = _card('Documentary and Discovery, channel 1.');
           final picture = find.byKey(const Key('guide-picture-in-picture'));
           for (final (control, label) in [
-            (filter, 'Filter by library'),
+            (filter, 'Channel filter'),
             (search, 'Search channels'),
             (tile, 'Channel 1, Documentary Stories. Watch.'),
             (onNow, 'Morning Cinema, channel 1. On now, 17m left. Watch.'),
@@ -204,28 +205,36 @@ void main() {
 
             await tester.tap(filter);
             await tester.pumpAndSettle();
+            expect(find.text('Favorites'), findsOneWidget);
+            expect(find.text('Custom'), findsOneWidget);
             await tester.tap(find.text('Cinema library'));
             await tester.pumpAndSettle();
-            expect(fixture.guide.libraryFilterId, 'cinema');
+            expect(fixture.guide.channelFilterKey, (
+              group: ChannelFilterGroup.library,
+              value: 'cinema',
+            ));
             final activeFilter = find.byTooltip(
-              'Filter by library: Cinema library',
+              'Channel filter: Cinema library',
             );
             _expectActivePill(
               tester,
               activeFilter,
               size,
-              'Filter by library: Cinema library',
+              'Channel filter: Cinema library',
             );
             await tester.tap(activeFilter);
             await tester.pumpAndSettle();
             await tester.binding.handlePopRoute();
             await tester.pumpAndSettle();
-            expect(fixture.guide.libraryFilterId, 'cinema');
+            expect(fixture.guide.channelFilterKey, (
+              group: ChannelFilterGroup.library,
+              value: 'cinema',
+            ));
             await tester.tap(activeFilter);
             await tester.pumpAndSettle();
-            await tester.tap(find.text('All libraries'));
+            await tester.tap(find.text('All channels'));
             await tester.pumpAndSettle();
-            expect(fixture.guide.libraryFilterId, isNull);
+            expect(fixture.guide.channelFilterKey, ChannelFilter.all);
           }
           expect(tester.takeException(), isNull);
           await fixture.unmount(tester);
@@ -233,6 +242,44 @@ void main() {
       );
     }
   }
+
+  _testGuideWidgets(
+    'Guide keeps the channel filter when clearing an empty search across resize',
+    (tester) async {
+      const portrait = Size(800, 1280);
+      _configure(tester, portrait, 2, 1);
+      final fixture = _GuideFixture();
+      await fixture.mount(tester);
+      await tester.tap(find.byTooltip('Channel filter'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Favorites'));
+      await tester.pumpAndSettle();
+      expect(fixture.guide.channels.single.id, 'ch-0');
+      tester.view.physicalSize = const Size(1280, 800) * 2;
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('guide-active-channel-filter-label')),
+        findsOneWidget,
+      );
+      expect(fixture.guide.channelFilterKey, ChannelFilter.favourites);
+      tester.view.physicalSize = portrait * 2;
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Channel filter: Favorites'), findsOneWidget);
+      await tester.tap(find.byTooltip('Search channels'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(_searchKey), 'Family Movies');
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('No matching channels'), findsOneWidget);
+      expect(find.text('Set up channels'), findsNothing);
+      await tester.tap(find.text('Clear search'));
+      await tester.pumpAndSettle();
+      expect(fixture.guide.searchQuery, isEmpty);
+      expect(fixture.guide.channelFilterKey, ChannelFilter.favourites);
+      expect(fixture.guide.channels.single.id, 'ch-0');
+      await fixture.unmount(tester);
+    },
+  );
 
   _testGuideWidgets('Guide program sheet follows a live height cap', (
     tester,
@@ -508,13 +555,13 @@ void main() {
     _configure(tester, const Size(360, 800), 3, 2);
     final fixture = _GuideFixture(channelCount: 3)..failAll = true;
     await fixture.mount(tester);
-    expect(find.text("Schedules couldn't load"), findsOneWidget);
+    expect(find.text("Schedules couldn’t load"), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
     expect(find.text('Schedule unavailable'), findsNothing);
     fixture.failAll = false;
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
-    expect(find.text("Schedules couldn't load"), findsNothing);
+    expect(find.text("Schedules couldn’t load"), findsNothing);
     expect(find.text('Morning Cinema'), findsWidgets);
     await fixture.unmount(tester);
   });
@@ -529,7 +576,7 @@ void main() {
     await fixture.mount(tester);
     expect(find.text('Schedule unavailable'), findsOneWidget);
     expect(find.text('Loading schedule…'), findsOneWidget);
-    expect(find.text("Schedules couldn't load"), findsNothing);
+    expect(find.text("Schedules couldn’t load"), findsNothing);
     fixture.failed.clear();
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
@@ -683,6 +730,10 @@ class _GuideFixture {
               id: 'ch-$index',
               number: index + 1,
               name: index.isEven ? 'Documentary Stories' : 'Family Movies',
+              favorite: index == 0,
+              sourceLibraries: index.isEven
+                  ? const {'cinema': 'Cinema library'}
+                  : const {},
               source: index.isEven
                   ? const LibrarySource(
                       libraryId: 'cinema',

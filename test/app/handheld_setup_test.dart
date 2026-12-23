@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/app/channel_setup/review_step.dart';
@@ -126,7 +126,7 @@ void main() {
             (tester.view.physicalSize / tester.view.devicePixelRatio);
         expect(tester.getRect(method).overlaps(window), isTrue);
       }
-      await _tap(tester, find.widgetWithText(TextButton, '182 Unchanged'));
+      await _tap(tester, find.widgetWithText(TextButton, 'Unchanged 182'));
       await tester.enterText(_search, 'Test');
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
@@ -157,7 +157,7 @@ void main() {
       roster.controller!.jumpTo(0);
       await tester.pumpAndSettle();
       final filter = find.ancestor(
-        of: find.text('182 Unchanged'),
+        of: find.text('Unchanged 182'),
         matching: find.byType(Semantics),
       );
       expect(
@@ -657,6 +657,8 @@ class _SetupController extends FixtureController {
     required ChannelBuildMode mode,
     required List<Channel> expectedBase,
     Set<String> removeChannelIds = const {},
+    ChannelOrder? channelOrder,
+    Map<String, int> reviewedNumbers = const {},
   }) async {
     applied++;
     if (failApply) throw StateError('Synthetic failure');

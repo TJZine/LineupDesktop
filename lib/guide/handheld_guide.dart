@@ -5,14 +5,14 @@ class _HandheldGuideHeader extends StatelessWidget {
     required this.onNow,
     required this.onFilter,
     required this.onSearch,
-    required this.library,
+    required this.filterLabel,
     required this.query,
   });
 
   final VoidCallback onNow;
   final VoidCallback onFilter;
   final VoidCallback onSearch;
-  final String? library;
+  final String? filterLabel;
   final String query;
 
   @override
@@ -48,10 +48,10 @@ class _HandheldGuideHeader extends StatelessWidget {
             ),
             _headerIcon(
               extent,
-              'Filter by library',
+              'Channel filter',
               Icons.tune,
               onFilter,
-              library,
+              filterLabel,
             ),
             _headerIcon(
               extent,
@@ -128,28 +128,20 @@ class _HandheldGuideIcon extends StatelessWidget {
   );
 }
 
-Future<void> _openHandheldLibraryFilter(
+Future<void> _openHandheldChannelFilter(
   BuildContext context,
   GuideController controller,
 ) async {
-  final libraryIds = controller.availableLibraryIds.toList()..sort();
-  // The record distinguishes selecting All libraries from dismissing.
-  final result = await showHandheldChoiceSheet<({String? libraryId})>(
+  final result = await showHandheldChoiceSheet<ChannelFilterKey>(
     context,
-    title: 'Filter by library',
-    selected: (libraryId: controller.libraryFilterId),
+    title: 'Channel filter',
+    selected: controller.channelFilterKey,
     choices: [
-      const HandheldChoice(value: (libraryId: null), label: 'All libraries'),
-      for (final id in libraryIds)
-        HandheldChoice(
-          value: (libraryId: id),
-          label: _libraryName(controller, id),
-        ),
+      for (final entry in controller.channelFilterEntries)
+        HandheldChoice(value: entry.key, label: entry.label),
     ],
   );
-  if (context.mounted && result != null) {
-    controller.setLibraryFilter(result.libraryId);
-  }
+  if (context.mounted && result != null) controller.setChannelFilter(result);
 }
 
 Future<void> _openHandheldChannelSearch(
@@ -283,7 +275,7 @@ extension _PortraitGuideLayout on _GuideViewState {
         .firstOrNull;
     final picture = widget.pictureInPicture;
     final openPlayer = widget.onOpenPlayer;
-    final library = controller.libraryFilterId;
+    final filter = controller.selectedChannelFilter;
     final rulerHeight = 32 * rowScale;
     return _HandheldGuideFrame(
       reservedScheduleHeight: rulerHeight + 2 * rowHeight,
@@ -294,10 +286,10 @@ extension _PortraitGuideLayout on _GuideViewState {
           valueListenable: _searchController,
           builder: (context, value, _) => _HandheldGuideHeader(
             onNow: _returnToNow,
-            onFilter: () => _openHandheldLibraryFilter(context, controller),
+            onFilter: () => _openHandheldChannelFilter(context, controller),
             onSearch: () =>
                 _openHandheldChannelSearch(context, _searchController),
-            library: library == null ? null : _libraryName(controller, library),
+            filterLabel: filter.key == ChannelFilter.all ? null : filter.label,
             query: controller.searchQuery.isEmpty ? '' : value.text.trim(),
           ),
         ),
@@ -354,8 +346,8 @@ extension _PortraitGuideLayout on _GuideViewState {
               watchingChannelId: widget.watchingChannelId,
               allFailed: _allVisibleFailed,
               retryFocus: _retryFocus,
-              setupFocus: _setupFocus,
-              onSetUpChannels: widget.onSetUpChannels,
+              clearSearchFocus: _clearResultsSearchFocus,
+              onClearSearch: _clearSearchAction,
               onTune: widget.onTune,
               onProgramTap: (channel, program) =>
                   _handleHandheldProgramTap(context, channel, program),
@@ -393,9 +385,7 @@ extension _PortraitGuideLayout on _GuideViewState {
     controller.focusProgram(program);
     final generation = controller.lineup.contentGeneration;
     final poster = controller.artworkFor(program);
-    final color = poster.then(
-      (bytes) => bytes == null ? null : _artworkColor(bytes),
-    );
+    final color = _handheldBandColor(controller, program, poster: poster);
     final sheetChanges = Listenable.merge([controller, _presentationClock]);
 
     GuideProgram? airingToWatch() {

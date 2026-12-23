@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -78,7 +78,7 @@ void main() {
           expect(find.text('‹ Back to Guide'), findsNothing);
         }
         await _tap(tester, playback);
-        expect(find.text('DVR playback controls'), findsOneWidget);
+        expect(find.text('Pause and seek controls'), findsOneWidget);
         expect(find.text('Match display HDR in fullscreen'), findsNothing);
         if (list) {
           final back = find.byTooltip('Back to Settings');
@@ -109,7 +109,7 @@ void main() {
         await _tap(tester, openDiagnostics);
         final diagnostics = find.byType(DiagnosticsView);
         if (handheldStacked(tester.element(diagnostics))) {
-          _oneTappableNode(tester, RegExp(r'^Back to Support$'));
+          _oneTappableNode(tester, RegExp(r'^Settings · Support$'));
           _oneTappableNode(tester, RegExp(r'^Copy redacted report$'));
         }
         await _tap(tester, find.text('Copy redacted report'));
@@ -146,7 +146,7 @@ void main() {
           size.shortestSide < 600 ? findsNothing : findsOneWidget,
         );
         expect(
-          find.text('Or scan with your phone'),
+          find.text('Scan with your camera'),
           size.shortestSide < 600 ? findsNothing : findsOneWidget,
         );
         final browser = find.text('Open browser');
@@ -179,7 +179,7 @@ void main() {
           tester,
           'A deliberately long synthetic profile name',
         );
-        _wordsStayOnOneLine(tester, "Who's watching?");
+        _wordsStayOnOneLine(tester, "Who’s watching?");
         final card = find.byKey(_profileAvatar);
         final badges = find.descendant(
           of: card,
@@ -344,7 +344,7 @@ void main() {
     await tester.pumpAndSettle();
     await roundTrip();
     expect(find.text('Playback'), findsOneWidget);
-    expect(find.text('DVR playback controls'), findsNothing);
+    expect(find.text('Pause and seek controls'), findsNothing);
 
     await _tap(tester, find.text('Appearance'));
     await roundTrip();
@@ -357,7 +357,7 @@ void main() {
 
     await _tap(tester, find.text('Support').first);
     await _tap(tester, find.text('Open Diagnostics'));
-    await _tap(tester, find.byTooltip('Back to Support'));
+    await _tap(tester, find.byTooltip('Settings · Support'));
     expect(find.byTooltip('Back to Settings'), findsOneWidget);
     expect(find.text('Open Diagnostics'), findsOneWidget);
   });
@@ -386,7 +386,7 @@ void main() {
         tester.view.physicalSize = const Size(412, 915);
         await tester.pumpAndSettle();
         if (open) {
-          expect(find.text('DVR playback controls'), findsOneWidget);
+          expect(find.text('Pause and seek controls'), findsOneWidget);
           await tester.binding.handlePopRoute();
           await tester.pumpAndSettle();
         }

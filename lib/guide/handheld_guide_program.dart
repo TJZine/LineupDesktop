@@ -58,6 +58,22 @@ class _GuidePoster extends StatelessWidget {
       ColoredBox(color: LineupTheme.of(context).elevatedSurface);
 }
 
+Future<Color?> _handheldBandColor(
+  GuideController controller,
+  GuideProgram program, {
+  Future<Uint8List?>? poster,
+}) async {
+  final key = controller.artworkBandColorKey(program);
+  if (key == null) return null;
+  final cached = controller.artworkBandColors.lookup(key);
+  if (cached != null) return cached.color;
+  final bytes = await (poster ?? controller.artworkFor(program));
+  if (bytes == null) return null;
+  final color = await ArtworkBandColor.sample(bytes);
+  controller.artworkBandColors.store(key, color);
+  return color;
+}
+
 class _HandheldNowStrip extends StatefulWidget {
   const _HandheldNowStrip({
     required this.controller,
@@ -101,9 +117,7 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
       _posterIdentity = posterIdentity;
       _color = program == null || mode != GuideInfoBackgroundMode.bleed
           ? null
-          : controller
-                .artworkFor(program)
-                .then((bytes) => bytes == null ? null : _artworkColor(bytes));
+          : _handheldBandColor(controller, program);
     }
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -139,9 +153,12 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
         final strip = FutureBuilder<Color?>(
           future: _color,
           builder: (context, tint) {
-            final fill = mode == GuideInfoBackgroundMode.bleed
+            final color = tint.connectionState == ConnectionState.done
+                ? tint.data
+                : null;
+            final fill = mode == GuideInfoBackgroundMode.bleed && color != null
                 ? Color.alphaBlend(
-                    (tint.data ?? roles.progressFill).withValues(alpha: .45),
+                    color.withValues(alpha: .45),
                     roles.primarySurface,
                   )
                 : roles.primarySurface;
@@ -264,8 +281,8 @@ class _HandheldProgramSheet extends StatelessWidget {
     final roles = LineupTheme.of(context);
     final item = program.scheduled.item;
     final current = program.isCurrentAt(now);
-    final start = _time(context, program.scheduled.start);
-    final end = _time(context, program.scheduled.end);
+    final start = ScheduleWallTime(program.scheduled.start).timeLabel(context);
+    final end = ScheduleWallTime(program.scheduled.end).timeLabel(context);
     final duration = program.scheduled.end.difference(program.scheduled.start);
     final episode = [
       ?_episodeCode(item),
@@ -292,10 +309,13 @@ class _HandheldProgramSheet extends StatelessWidget {
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               colors: [
-                Color.alphaBlend(
-                  (tint.data ?? roles.elevatedSurface).withValues(alpha: .5),
+                if (tint.data case final color?)
+                  Color.alphaBlend(
+                    color.withValues(alpha: .5),
+                    roles.primarySurface,
+                  )
+                else
                   roles.primarySurface,
-                ),
                 roles.primarySurface,
               ],
             ),

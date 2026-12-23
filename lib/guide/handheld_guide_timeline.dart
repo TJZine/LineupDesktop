@@ -14,8 +14,8 @@ class _HandheldGuideTimeline extends StatelessWidget {
     required this.watchingChannelId,
     required this.allFailed,
     required this.retryFocus,
-    required this.setupFocus,
-    required this.onSetUpChannels,
+    required this.clearSearchFocus,
+    required this.onClearSearch,
     required this.onTune,
     required this.onProgramTap,
     required this.onProgramDetails,
@@ -33,8 +33,8 @@ class _HandheldGuideTimeline extends StatelessWidget {
   final String? watchingChannelId;
   final bool allFailed;
   final FocusNode retryFocus;
-  final FocusNode setupFocus;
-  final VoidCallback? onSetUpChannels;
+  final FocusNode clearSearchFocus;
+  final VoidCallback? onClearSearch;
   final Future<void> Function(String) onTune;
   final void Function(Channel, GuideProgram) onProgramTap;
   final void Function(Channel, GuideProgram) onProgramDetails;
@@ -104,10 +104,9 @@ class _HandheldGuideTimeline extends StatelessWidget {
                       ),
                       Expanded(
                         child: channels.isEmpty
-                            ? _NoMatchingChannels(
-                                filtered: controller.lineup.channels.isNotEmpty,
-                                onSetUpChannels: onSetUpChannels,
-                                setupFocus: setupFocus,
+                            ? _GuideNoMatches(
+                                onClearSearch: onClearSearch,
+                                focusNode: clearSearchFocus,
                               )
                             : MediaQuery.withClampedTextScaling(
                                 maxScaleFactor: 1.3,
@@ -165,7 +164,7 @@ class _HandheldGuideTimeline extends StatelessWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  "Schedules couldn't load",
+                                  "Schedules couldn’t load",
                                   textAlign: TextAlign.center,
                                   style: Theme.of(context).textTheme.titleLarge,
                                 ),
@@ -270,10 +269,9 @@ class _HandheldGuideRuler extends StatelessWidget {
                       bottom: 0,
                       child: Center(
                         child: Text(
-                          _time(
-                            context,
+                          ScheduleWallTime(
                             geometry.start.add(Duration(minutes: minute)),
-                          ),
+                          ).timeLabel(context),
                           style: style,
                         ),
                       ),
@@ -556,7 +554,7 @@ class _HandheldGuideCard extends StatelessWidget {
     final current = program.isCurrentAt(now);
     final ended = !program.scheduled.end.isAfter(now);
     final watching = current && tuned;
-    final start = _time(context, program.scheduled.start);
+    final start = ScheduleWallTime(program.scheduled.start).timeLabel(context);
     final time = current
         ? '${_minutesLeft(program.scheduled.end.difference(now))} left'
         : start;
