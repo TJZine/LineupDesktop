@@ -1,10 +1,9 @@
-# Android TV runtime
+# Android runtime
 
-Lineup's Android host targets Android TV / Google TV and Android-based Fire TV
+Lineup's Android host targets phones, tablets, Android TV / Google TV and Android-based Fire TV
 (Fire OS), API 28 or later. Release builds use application ID
 `com.tjzine.lineup` with launcher label **Lineup**. Debug and profile builds use
-`com.tjzine.lineup.dev` with launcher label **Lineup Dev**. Vega OS, phones and
-tablets are outside this beta.
+`com.tjzine.lineup.dev` with launcher label **Lineup Dev**. Vega OS remains outside scope.
 The private sideload APK contains `armeabi-v7a` and `arm64-v8a` only.
 
 Flutter/Dart owns application policy, focus and interaction. `MainActivity` hosts
@@ -459,7 +458,9 @@ AFTKRT), Fire OS 8 / API 30, with a 32-bit userland. An arm64 emulator does not
 exercise its `armeabi-v7a` runtime. Record actual device/build identities with
 results; installation support is not media or performance acceptance.
 
-Direct Play is the beta media scope. Display-mode/HDR matching is unavailable;
+The 0.1.0 release uses Direct Play. The integrated Android host also supports
+Plex sessions at Original quality, pending live Plex and physical acceptance.
+Display-mode/HDR matching is unavailable and
 unsupported audio cannot use an FFmpeg extension. Built-in ASS styling is
 limited. The Studio manual editor and air check remain reachable but are not
 TV-accepted. Physical playback, HDR/DV, passthrough, remote feel and viewing-

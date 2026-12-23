@@ -777,8 +777,8 @@ Media3 reattaches on show), never only its container: a visible 0x0 SurfaceView 
 on Android 11/12, so backgrounding would orphan its layer and later loads would
 render black. It persists
 across loads/stops. Native views have no input or accessibility ownership.
-Fullscreen is always observed true, including after a false request; Flutter
-owns the approved TV control adaptation. Display matching validates revisions
+TV always reports fullscreen, including after a false request. Handheld reports
+system bar visibility as described above. Display matching validates revisions
 and reports `unavailable`/`unsupported_api` with route `none`, without changing
 OS display settings. Media3 retains its default seamless-only frame-rate
 strategy. KEEP_SCREEN_ON follows observed playback and clears on pause,
