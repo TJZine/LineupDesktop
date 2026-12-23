@@ -17,6 +17,7 @@ import 'package:http/testing.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/channels/channel.dart';
 import 'package:lineup_desktop/channels/scheduler.dart';
+import 'package:lineup_desktop/diagnostics/diagnostics.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/playback/native_player.dart';
 import 'package:lineup_desktop/playback/native_video_surface.dart';
@@ -11346,6 +11347,7 @@ void main() {
     'same-part seek during persistence recovery: Plex session fallback fails',
     (tester) async {
       final f = _SessionFixture(android: false, local: true);
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       await f.setUp();
       f.store.blockSave = true;
       final tune = f.coordinator.tune('two');
@@ -11380,13 +11382,256 @@ void main() {
       expect(reports, hasLength(1));
       expect(
         reports.single.context.toString(),
-        'while completing a playback part load',
+        'while recovering a Plex session',
       );
       expect(f.coordinator.canRetry, isTrue);
       expect(f.coordinator.notice, isNull);
       await f.close(tester);
     },
   );
+
+  group('chained active recovery', () {
+    Future<_SessionFixture> start(WidgetTester tester) async {
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final f = _SessionFixture(
+        android: false,
+        local: true,
+        suspendInBackground: true,
+      );
+      await f.setUp();
+      expect(await f.tune(tester), isTrue);
+      expect(f.player.kinds, [LoadKind.direct]);
+      return f;
+    }
+
+    // Reject the refreshed Direct Play load before its readiness settles.
+    void triggerFallback(_SessionFixture f, {VoidCallback? onDecodeError}) {
+      f.player.beforeLoadResult = () {
+        f.player.beforeLoadResult = null;
+        f.player.observe(
+          Duration.zero,
+          state: PlayerState.error,
+          failureCode: 'audio_decode_error',
+        );
+        onDecodeError?.call();
+      };
+      f.player.observe(
+        Duration.zero,
+        state: PlayerState.error,
+        failureCode: 'http_error',
+        httpStatus: 401,
+      );
+    }
+
+    Iterable<Object?> failures(_SessionFixture f) => f
+        .lineup
+        .diagnostics
+        .entries
+        .where(
+          (entry) =>
+              entry.message == DiagnosticEvent.playbackRequestFailed.message,
+        )
+        .map((entry) => entry.context['code']);
+
+    for (final withSeek in [false, true]) {
+      testWidgets('fallback rejection (waiting seek=$withSeek)', (
+        tester,
+      ) async {
+        final f = await start(tester);
+        f.expected.add('decision');
+        f.decisionCode = 2002;
+        final gate = f.holdDecision = Completer<void>();
+        var seekCompleted = false;
+        Future<void>? seek;
+        triggerFallback(
+          f,
+          onDecodeError: () {
+            if (withSeek) {
+              seek = f.coordinator
+                  .seekTo(const Duration(seconds: 45))
+                  .whenComplete(() {
+                    seekCompleted = true;
+                  });
+            }
+          },
+        );
+        await tester.pump();
+        expect(f.player.kinds, [LoadKind.direct, LoadKind.direct]);
+        expect(f.decisions.single['directPlay'], '0');
+        expect(seek != null, withSeek);
+        expect(seekCompleted, isFalse);
+        gate.complete();
+        await tester.pump();
+        await seek;
+        expect(seekCompleted, withSeek);
+        expect(failures(f), ['session-capacity']);
+        expect(f.coordinator.notice, isNull);
+        expect(f.coordinator.overlay, PlayerOverlay.error);
+        f.expectFailure(PlaybackFailureCause.sessionCapacity);
+        await f.close(tester);
+      });
+    }
+
+    testWidgets(
+      'unexpected fallback failure reports once through the outer recovery',
+      (tester) async {
+        final f = await start(tester);
+        f.expectSession();
+        final reports = <FlutterErrorDetails>[];
+        final previous = FlutterError.onError;
+        FlutterError.onError = reports.add;
+        try {
+          triggerFallback(
+            f,
+            onDecodeError: () {
+              f.player.beforeLoadResult = () =>
+                  throw StateError('Synthetic session failure');
+            },
+          );
+          await f.waitForNativeLoads(tester, 3);
+          await tester.pump();
+        } finally {
+          FlutterError.onError = previous;
+        }
+        expect(reports, hasLength(1));
+        expect(
+          reports.single.context.toString(),
+          'while recovering playback authorization',
+        );
+        expect(failures(f), ['unexpected']);
+        expect(f.coordinator.notice, isNull);
+        expect(f.coordinator.canRetry, isTrue);
+        await f.close(tester);
+      },
+    );
+
+    testWidgets('successful fallback updates the active request', (
+      tester,
+    ) async {
+      final f = await start(tester);
+      f.expectSession();
+      triggerFallback(f);
+      await f.waitForNativeLoads(tester, 3);
+      await tester.pump();
+      expect(f.player.kinds.last, LoadKind.plexSession);
+      expect(f.player.plays, 1);
+      expect(f.coordinator.notice, isNull);
+      f.player.observe(const Duration(seconds: 10), demuxerStartTime: 0);
+      expect(f.coordinator.watchingChannelId, 'one');
+      expect(f.coordinator.error, isNull);
+      expect(failures(f), isEmpty);
+      // Guide reuse requires a settled recovery and matching active request.
+      final activation = f.coordinator.activateFromGuide('one');
+      await tester.pump();
+      expect(await activation, isTrue);
+      expect(f.player.loads, hasLength(3));
+      await f.close(tester);
+    });
+
+    testWidgets('a pending fallback session can itself need a restart', (
+      tester,
+    ) async {
+      final f = await start(tester);
+      f.expectSession();
+      f.expected.add('decision');
+      triggerFallback(
+        f,
+        onDecodeError: () {
+          f.player.beforeLoadResult = () {
+            f.player.beforeLoadResult = null;
+            f.decisionCode = 2001;
+            f.player.observe(
+              Duration.zero,
+              state: PlayerState.error,
+              failureCode: 'source_open_error',
+            );
+          };
+        },
+      );
+      await f.waitForNativeLoads(tester, 3);
+      await tester.pump();
+      expect(f.player.kinds.last, LoadKind.plexSession);
+      expect(f.stops, f.startIds);
+      expect(f.decisions, hasLength(2));
+      expect(failures(f), ['session-bandwidth']);
+      expect(f.coordinator.notice, isNull);
+      f.expectFailure(PlaybackFailureCause.sessionBandwidth);
+      await f.close(tester);
+    });
+
+    testWidgets(
+      'an unrelated recovery in the same tune supersedes a pending fallback',
+      (tester) async {
+        final f = await start(tester);
+        f.expected.add('decision');
+        final gate = f.holdDecision = Completer<void>();
+        f.decisionCode = 2002;
+        f.player.observe(
+          Duration.zero,
+          state: PlayerState.error,
+          failureCode: 'audio_decode_error',
+        );
+        await tester.pump();
+        expect(f.decisions, hasLength(1));
+
+        // The viewer opens a new direct load, then that load needs its own refresh.
+        final seek = f.coordinator.seekTo(const Duration(seconds: 45));
+        await tester.pump(const Duration(milliseconds: 400));
+        await seek;
+        expect(f.player.kinds, [LoadKind.direct, LoadKind.direct]);
+        f.player.observe(
+          Duration.zero,
+          state: PlayerState.error,
+          failureCode: 'http_error',
+          httpStatus: 401,
+        );
+        await f.waitForNativeLoads(tester, 3);
+        gate.complete();
+        await tester.pump();
+        f.player.observe(const Duration(seconds: 45));
+        expect(f.coordinator.watchingChannelId, 'one');
+        expect(failures(f), isEmpty);
+        expect(f.coordinator.error, isNull);
+        expect(f.coordinator.notice, isNull);
+        await f.close(tester);
+      },
+    );
+
+    for (final action in ['tune', 'Stop', 'logout', 'background']) {
+      testWidgets('late fallback rejection after $action is silent', (
+        tester,
+      ) async {
+        final f = await start(tester);
+        f.expected.add('decision');
+        final gate = f.holdDecision = Completer<void>();
+        f.decisionCode = 2002;
+        triggerFallback(f);
+        await tester.pump();
+        expect(f.decisions, hasLength(1));
+        final c = f.coordinator;
+        final retire = switch (action) {
+          'tune' => c.tune('two'),
+          'Stop' => c.stop(),
+          'logout' => c.logout(),
+          _ => c.setApplicationForeground(false),
+        };
+        await tester.pump();
+        gate.complete();
+        await tester.pump();
+        await retire;
+        expect(failures(f), isEmpty);
+        expect(c.notice, isNull);
+        expect(c.failureCause, isNull);
+        expect(c.canRetry, isFalse);
+        if (action == 'tune') {
+          expect(f.lineup.currentChannelId, 'two');
+        } else {
+          expect(c.hasPlaybackIntent, isFalse);
+        }
+        await f.close(tester);
+      });
+    }
+  });
 
   for (final elapsed in [0, 2, 3, 119]) {
     test(

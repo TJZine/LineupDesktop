@@ -1609,6 +1609,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   _PlaybackLoad _startLoad(
     Uri media, {
     LineupPlaybackRequest? request,
+    _LoadRecovery? recovery,
     int partIndex = 0,
     Duration? target,
     Duration? sessionTarget,
@@ -1642,6 +1643,8 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       authorizationRetried: authorizationRetried,
     );
     _activeLoad = load;
+    // A synchronous native error can start another recovery during dispatch.
+    recovery?.replacement = load;
     final open = request?.openPart;
     final restart =
         mode == PlexPartMode.restartSession && previous?.partIndex == partIndex
@@ -1863,6 +1866,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final load = _startLoad(
       request.parts[partIndex].uri,
       request: request,
+      recovery: recovery,
       partIndex: partIndex,
       target: position,
       sessionTarget: sessionTarget,
@@ -1871,7 +1875,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       mode: mode,
       sessionRestarts: sessionRestarts,
     );
-    if (recovery != null) recovery.replacement = load;
     // A recovery can replace the load while the seek is still pending.
     // Transfer only the current intent owned by the load being replaced.
     if (seek != null &&
@@ -1959,9 +1962,12 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       final recovery = load.recovery;
       final ownsFailure = recovery == null
           ? _ownsLoad(load)
-          : identical(_loadRecovery, recovery) &&
-                _ownsLoad(recovery.replacement ?? recovery.rejected);
+          : _ownsRecoveryChain(recovery);
       if (!ownsFailure) return null;
+      // Replacement failures propagate to the original recovery, even when
+      // the replacement reused the active request for a session restart.
+      final root = _loadRecovery?.root;
+      if (root != null && !identical(root.rejected, load)) rethrow;
       if (identical(_active?.request, load.request)) {
         _reportUnexpectedPlaybackFailure(
           error,
@@ -1999,12 +2005,20 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     PlexPartMode mode = PlexPartMode.automatic,
     int sessionRestarts = 0,
   }) {
-    final recovery = _LoadRecovery(load, mode);
+    final current = _loadRecovery;
+    final recovery = _LoadRecovery(
+      load,
+      mode,
+      parent: load.pending && identical(current?.replacement, load)
+          ? current
+          : null,
+    );
     _loadRecovery = recovery;
     load.recovery = recovery;
     recovery.result = _recoverLoad(
       recovery,
-      identical(request, _active?.request),
+      identical(recovery.root, recovery) &&
+          identical(request, _active?.request),
       load.target ?? load.resumePosition,
       replacement,
       sessionRestarts: sessionRestarts,
@@ -2053,12 +2067,12 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       sessionRestarts: sessionRestarts,
     );
     if (loaded == null ||
-        !_ownsLoad(recovery.replacement!) ||
+        !_ownsRecoveryChain(recovery) ||
         (wasActive && !identical(_active?.request, rejected.request))) {
       throw const _PlaybackSuperseded();
     }
-    if (wasActive) _replaceActiveRequest(next);
-    return next;
+    if (wasActive) _replaceActiveRequest(loaded);
+    return loaded;
   }
 
   static bool _isAuthorizationFailure(PlayerStatus status) =>
@@ -2078,7 +2092,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _clearLoadRecovery(_LoadRecovery recovery) {
-    if (identical(_loadRecovery, recovery)) {
+    if (identical(_loadRecovery?.root, recovery)) {
       _invalidateLoadRecovery();
     }
   }
@@ -2112,10 +2126,16 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  bool _ownsRecoveryChain(_LoadRecovery recovery) {
+    final current = _loadRecovery;
+    return current != null &&
+        identical(current.root, recovery.root) &&
+        _ownsLoad(current.replacement ?? current.rejected);
+  }
+
   bool _ownsLoadRecoveryFailure(_LoadRecovery recovery) =>
-      identical(_loadRecovery, recovery) &&
       identical(_active?.request, recovery.rejected.request) &&
-      _ownsLoad(recovery.replacement ?? recovery.rejected);
+      _ownsRecoveryChain(recovery);
 
   bool _usesAggregateCoordinates(LineupPlaybackRequest request) =>
       request.parts.length == _partDurations.length &&
@@ -3655,8 +3675,13 @@ class _SessionSeek {
 }
 
 class _LoadRecovery {
-  _LoadRecovery(this.rejected, this.mode) : seekMode = rejected.seekMode;
+  _LoadRecovery(this.rejected, this.mode, {required _LoadRecovery? parent})
+    : seekMode = rejected.seekMode {
+    root = parent?.root ?? this;
+  }
 
+  // Only a pending replacement inherits the original recovery's ownership.
+  late final _LoadRecovery root;
   final _PlaybackLoad rejected;
   final PlexPartMode mode;
   final SeekMode seekMode;
