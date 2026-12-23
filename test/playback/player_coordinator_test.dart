@@ -835,6 +835,47 @@ void main() {
       );
     }
 
+    for (final matching in [false, true]) {
+      testWidgets(
+        'Play before session clock respects alignment and display hold (matching=$matching)',
+        (tester) async {
+          final f = _SessionFixture(android: false);
+          await f.setUp(
+            desktopPlatform: matching
+                ? TargetPlatform.windows
+                : TargetPlatform.macOS,
+          );
+          f.expectSession();
+          if (matching) f.player.emitFullscreen(true);
+          f.holdStart = Completer<void>();
+          final tune = f.coordinator.tune('one');
+          await tester.pump();
+          expect(f.startIds, hasLength(1));
+          expect(f.player.loads, isEmpty);
+          final pause = f.coordinator.pause();
+          await tester.pump();
+          final play = f.coordinator.play();
+          await tester.pump();
+          expect(f.player.plays, 0);
+          f.holdStart!.complete();
+          await f.waitForNativeLoads(tester, 1);
+          await tester.pump();
+          await Future.wait([pause, play]);
+          expect(await tune, isTrue);
+          expect(f.coordinator.sessionAlignmentHeld, isFalse);
+          expect(f.coordinator.displayHoldActive, matching);
+          if (matching) {
+            expect(f.player.plays, 0);
+            f.player.emitFullscreen(false);
+            await tester.pump();
+            expect(f.coordinator.displayHoldActive, isFalse);
+          }
+          expect(f.player.plays, 1);
+          await f.close(tester);
+        },
+      );
+    }
+
     for (final displayFirst in [true, false]) {
       testWidgets(
         'Windows HDR and session alignment holds (displayFirst=$displayFirst)',
@@ -1019,6 +1060,40 @@ void main() {
         await f.close(tester);
       },
     );
+
+    for (final sleep in [false, true]) {
+      testWidgets(
+        '${sleep ? 'sleep expiry' : 'viewer Stop'} retires a session replacement during native stop',
+        (tester) async {
+          final f = _SessionFixture(android: false);
+          await f.setUp();
+          f.expectSession();
+          expect(await f.tune(tester), isTrue);
+          f.player.holdStop = Completer<void>();
+          final seek = f.coordinator.seekTo(const Duration(minutes: 5));
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(f.player.stops, 1);
+          expect(f.stops, isEmpty);
+          if (sleep) {
+            f.coordinator.setSleepTimer(const Duration(seconds: 1));
+            f.now = f.now.add(const Duration(seconds: 1));
+          }
+          final stop = sleep
+              ? f.coordinator.checkSleepDeadline()
+              : f.coordinator.stop();
+          f.player.holdStop!.complete();
+          await tester.pump();
+          await Future.wait([seek, stop]);
+          expect(f.player.stops, 1);
+          expect(f.stops, f.startIds);
+          expect(f.startIds, hasLength(1));
+          expect(f.player.loads, hasLength(1));
+          expect(f.coordinator.status.state, PlayerState.stopped);
+          expect(f.coordinator.hasPlaybackIntent, isFalse);
+          await f.close(tester);
+        },
+      );
+    }
 
     for (final nativeOutcome in ['result', 'failure', 'timeout']) {
       testWidgets(
@@ -11206,34 +11281,44 @@ void main() {
     },
   );
 
-  test('the tune alone reports an adopted direct seek failure', () async {
-    final player = _FailedAdoptedSeekPlayer();
-    final f = _ContinuationFixture(
-      player: player,
-      parts: _parts(
-        first: const Duration(seconds: 60),
-        second: const Duration(seconds: 60),
-      ),
+  for (final secondSeek in [false, true]) {
+    test(
+      'the tune alone reports an adopted direct seek failure (secondSeek=$secondSeek)',
+      () async {
+        final player = _FailedAdoptedSeekPlayer();
+        final f = _ContinuationFixture(
+          player: player,
+          parts: _parts(
+            first: const Duration(seconds: 60),
+            second: const Duration(seconds: 60),
+          ),
+        );
+        addTearDown(f.close);
+        final reports = <FlutterErrorDetails>[];
+        final previous = FlutterError.onError;
+        FlutterError.onError = reports.add;
+        addTearDown(() => FlutterError.onError = previous);
+        final tune = f.coordinator.tune('channel-b');
+        await player.firstLoadStarted.future;
+        final first = f.coordinator.seekTo(const Duration(seconds: 90));
+        if (secondSeek) {
+          await f.coordinator.seekTo(const Duration(seconds: 100));
+        }
+        await first;
+        expect(await tune, isFalse);
+        player.releaseFirstLoad.complete();
+        await pumpEventQueue();
+        expect(player.loads.last.path, '/part-2.mkv');
+        expect(reports, hasLength(1));
+        expect(
+          reports.single.context.toString(),
+          contains('while tuning a channel'),
+        );
+        expect(f.coordinator.notice, isNull);
+        expect(f.coordinator.canRetry, isTrue);
+      },
     );
-    addTearDown(f.close);
-    final reports = <FlutterErrorDetails>[];
-    final previous = FlutterError.onError;
-    FlutterError.onError = reports.add;
-    addTearDown(() => FlutterError.onError = previous);
-    final tune = f.coordinator.tune('channel-b');
-    await player.firstLoadStarted.future;
-    await f.coordinator.seekTo(const Duration(seconds: 90));
-    expect(await tune, isFalse);
-    player.releaseFirstLoad.complete();
-    await pumpEventQueue();
-    expect(player.loads.last.path, '/part-2.mkv');
-    expect(
-      reports.single.context.toString(),
-      contains('while tuning a channel'),
-    );
-    expect(f.coordinator.notice, isNull);
-    expect(f.coordinator.canRetry, isTrue);
-  });
+  }
 
   test('explicit cross-part seek wins before any initial status', () async {
     final player = _BlockingEventPlayer();

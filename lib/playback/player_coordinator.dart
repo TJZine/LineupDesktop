@@ -2489,7 +2489,12 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           load.target = target.$2;
           final recovery = _loadRecovery;
           if (load.pending) {
-            if (await load.operation == null) return;
+            final tune = _preparingTuneLoad;
+            final completion =
+                tune != null && identical(load.operation, tune.replacement)
+                ? tune.seekCompletion
+                : load.operation;
+            if (await completion == null) return;
           } else if (recovery != null) {
             await recovery.result;
           }
@@ -2731,6 +2736,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final tuneGeneration = _tuneGeneration;
     final load = _activeLoad;
     final awaitingTuneLoad = _awaitingTuneLoad;
+    final awaitingPart = load != null && load.part == null;
     _userPaused = paused;
     if (paused) {
       if (load != null && _ownsLoad(load)) load.transientPause = false;
@@ -2762,6 +2768,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         // must follow it, and only the latest intent may survive this wait.
         if (load != null) await load.readiness;
         if (!current()) return;
+        // A session opened during this wait has already applied the latest
+        // intent at alignment release or handed the pause to display matching.
+        if (awaitingPart && load.session != null) return;
         await (paused ? player.pause() : player.play());
       }
     } catch (error) {
@@ -3311,9 +3320,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     bool preserveProgram = false,
   }) {
     final pending = _nativeStopOperation;
-    if (pending != null) {
-      return pending;
-    }
     final retiring = _activeLoad;
     final session = retiring?.session;
     final issuedNativeSession = session != null && retiring!.nativeDispatched;
@@ -3321,14 +3327,22 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     if (session != null && !issuedNativeSession) {
       unawaited(session.handle.stop());
     }
-    if (!preserveProgram) {
-      if (retiring != null) _retirePlaybackIntent();
-    } else {
+    if (preserveProgram) {
       _activeLoad = null;
+    } else if (retiring != null || force || _nativeCleanupRequired) {
+      // A replacement can be waiting on its predecessor's native stop.
+      _retirePlaybackIntent();
     }
-    if (!force && !_nativeCleanupRequired) return null;
+    if (pending == null && !force && !_nativeCleanupRequired) return null;
+    final operation = pending ?? _dispatchNativeStop();
+    if (issuedNativeSession) {
+      unawaited(session.handle.stop(nativeStop: operation));
+    }
+    return operation;
+  }
+
+  Future<void> _dispatchNativeStop() {
     _nativeCleanupRequired = true;
-    if (!preserveProgram && retiring == null) _retirePlaybackIntent();
     late final Future<void> operation;
     operation = Future<void>.sync(player.stop)
         .timeout(
@@ -3348,9 +3362,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         });
     unawaited(operation.catchError((_) {}));
     _nativeStopOperation = operation;
-    if (issuedNativeSession) {
-      unawaited(session.handle.stop(nativeStop: operation));
-    }
     return operation;
   }
 
@@ -3546,6 +3557,7 @@ class _TuneLoad {
 
   final int generation;
   Future<LineupPlaybackRequest?>? replacement;
+  Future<LineupPlaybackRequest?>? seekCompletion;
   Completer<void> _changed = Completer<void>();
 
   Future<LineupPlaybackRequest?> adopt(
@@ -3554,9 +3566,11 @@ class _TuneLoad {
     replacement = operation;
     _changed.complete();
     _changed = Completer<void>();
-    // The tune observes the original failure through waitFor. The initiating
-    // seek still waits for completion, but must not publish a control error.
-    return operation.onError<Object>((_, _) => null);
+    // Only the tune reports failure through waitFor. All seeks waiting for
+    // this replacement share a completion that cannot publish a control error.
+    final completion = operation.onError<Object>((_, _) => null);
+    seekCompletion = completion;
+    return completion;
   }
 
   Future<LineupPlaybackRequest> waitFor(
