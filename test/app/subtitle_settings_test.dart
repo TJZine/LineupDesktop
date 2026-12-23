@@ -16,9 +16,14 @@ import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/settings/subtitle_style.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
+import 'package:lineup_desktop/ui/lineup_controls.dart';
 
 import '../support/golden_test_support.dart';
 import '../support/ui_fixture.dart';
+
+Finder subtitleRow(String name) => name == 'subtitleCustomise'
+    ? field('Customise')
+    : find.byKey(ValueKey('subtitle-row-$name'));
 
 Finder field(String name) =>
     find.byKey(ValueKey('subtitle-field-subtitle$name'));
@@ -30,6 +35,7 @@ Future<void> showSettings(
   bool tv = false,
   double text = 1,
   SubtitleAppearanceSource? source,
+  KeyEventResult Function(FocusNode, KeyEvent)? parentOnKeyEvent,
 }) async {
   debugDefaultTargetPlatformOverride ??= TargetPlatform.macOS;
   addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -46,10 +52,19 @@ Future<void> showSettings(
         largeFocusIndicators: controller.settings.largeFocusIndicators,
         formFactor: profileFor(tv).formFactor,
       ),
-      builder: (context, child) => DeviceProfileScope(
-        profile: profileFor(tv),
-        child: LineupCanvas(child: child!),
-      ),
+      builder: (context, child) {
+        final content = DeviceProfileScope(
+          profile: profileFor(tv),
+          child: LineupCanvas(child: child!),
+        );
+        return parentOnKeyEvent == null
+            ? content
+            : Focus(
+                canRequestFocus: false,
+                onKeyEvent: parentOnKeyEvent,
+                child: content,
+              );
+      },
       home: Scaffold(
         body: SettingsView(
           controller: controller,
@@ -618,21 +633,27 @@ void main() {
       tv: true,
       size: const Size(960, 540),
     );
-    dropdown<SubtitlePreset>(tester, 'Preset').focusNode!.requestFocus();
+    final rail = tester
+        .widget<TextButton>(find.widgetWithText(TextButton, 'Subtitles').first)
+        .focusNode!;
+    rail.requestFocus();
     await tester.pumpAndSettle();
-    for (final name in [
+    expect(rail.hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'subtitlePreset');
+    final preset = dropdown<SubtitlePreset>(tester, 'Preset').focusNode!;
+    preset.requestFocus();
+    await tester.pumpAndSettle();
+    const expected = [
+      'subtitlePreset',
       'subtitleSize',
       'subtitlePosition',
       'subtitleCustomise',
-    ]) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pumpAndSettle();
-      expect(FocusManager.instance.primaryFocus!.debugLabel, name);
-    }
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-    expect(FocusManager.instance.primaryFocus!.debugLabel, 'subtitleTextColor');
-    for (final name in [
+      'subtitleStyled',
+    ];
+    const customize = [
+      'subtitleTextColor',
       'subtitleTextOpacity',
       'subtitleFont',
       'subtitleBold',
@@ -640,15 +661,341 @@ void main() {
       'subtitleEdgeColor',
       'subtitleBackgroundOpacity',
       'subtitleWindowOpacity',
-    ]) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pumpAndSettle();
-      expect(FocusManager.instance.primaryFocus!.debugLabel, name);
+    ];
+    bool focusedIn(Finder finder) {
+      final target = tester.element(finder);
+      final primary = FocusManager.instance.primaryFocus?.context as Element?;
+      var inside = identical(target, primary);
+      primary?.visitAncestorElements((element) {
+        inside |= identical(element, target);
+        return !inside;
+      });
+      return inside;
     }
+
+    void expectFocused(String name) {
+      expect(focusedIn(subtitleRow(name)), isTrue, reason: 'focused row $name');
+      final viewport = tester.getRect(
+        find.byKey(const ValueKey('subtitle-rows')),
+      );
+      final row = tester.getRect(subtitleRow(name));
+      expect(row.top, greaterThanOrEqualTo(viewport.top - .1), reason: name);
+      expect(row.bottom, lessThanOrEqualTo(viewport.bottom + .1), reason: name);
+    }
+
+    Future<void> traverse(
+      Iterable<String> names,
+      LogicalKeyboardKey key,
+    ) async {
+      for (final name in names) {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(FocusManager.instance.primaryFocus?.debugLabel, name);
+        expectFocused(name);
+      }
+    }
+
+    expectFocused('subtitlePreset');
+    await traverse(expected.skip(1).take(3), LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus!.debugLabel, 'subtitleTextColor');
+    expectFocused('subtitleTextColor');
+    await traverse(customize.skip(1), LogicalKeyboardKey.arrowDown);
+    await traverse(customize.reversed.skip(1), LogicalKeyboardKey.arrowUp);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(FocusManager.instance.primaryFocus!.debugLabel, 'subtitleCustomise');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'subtitleStyled');
+    expectFocused('subtitleStyled');
+    await traverse(['subtitleStyled'], LogicalKeyboardKey.arrowDown);
+    await traverse(expected.reversed.skip(1), LogicalKeyboardKey.arrowUp);
+
+    for (final key in [
+      LogicalKeyboardKey.arrowUp,
+      LogicalKeyboardKey.arrowUp,
+    ]) {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'subtitlePreset');
+    expectFocused('subtitlePreset');
+    final ancestorFocuses = tester
+        .widgetList<Focus>(
+          find.ancestor(
+            of: find.byKey(const ValueKey('subtitle-row-subtitlePreset')),
+            matching: find.byType(Focus),
+          ),
+        )
+        .where((focus) => focus.onKeyEvent != null)
+        .toList();
+    final columnFocus = ancestorFocuses.first;
+    expect(
+      columnFocus.onKeyEvent!(
+        FocusManager.instance.primaryFocus!,
+        const KeyRepeatEvent(
+          physicalKey: PhysicalKeyboardKey.arrowUp,
+          logicalKey: LogicalKeyboardKey.arrowUp,
+          timeStamp: Duration.zero,
+        ),
+      ),
+      KeyEventResult.handled,
+    );
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'subtitlePreset');
+    expect(
+      columnFocus.onKeyEvent!(
+        FocusManager.instance.primaryFocus!,
+        const KeyRepeatEvent(
+          physicalKey: PhysicalKeyboardKey.arrowDown,
+          logicalKey: LogicalKeyboardKey.arrowDown,
+          timeStamp: Duration.zero,
+        ),
+      ),
+      KeyEventResult.handled,
+    );
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'subtitleSize');
+    expectFocused('subtitleSize');
   });
+
+  subtitleTest(
+    'TV subtitle traversal keeps complete rows visible at text scale 2',
+    (tester) async {
+      final controller = FixtureController(
+        scenario: const LineupScenario(
+          settings: LineupSettings(largeFocusIndicators: true),
+        ),
+      );
+      addTearDown(controller.dispose);
+      await showSettings(
+        tester,
+        controller,
+        tv: true,
+        size: const Size(960, 540),
+        text: 2,
+      );
+      final rail = tester
+          .widget<TextButton>(
+            find.widgetWithText(TextButton, 'Subtitles').first,
+          )
+          .focusNode!;
+      dropdown<SubtitlePreset>(tester, 'Preset').focusNode!.requestFocus();
+      await tester.pumpAndSettle();
+      const expected = [
+        'subtitlePreset',
+        'subtitleSize',
+        'subtitlePosition',
+        'subtitleCustomise',
+        'subtitleTextColor',
+        'subtitleTextOpacity',
+        'subtitleFont',
+        'subtitleBold',
+        'subtitleEdge',
+        'subtitleEdgeColor',
+        'subtitleBackgroundOpacity',
+        'subtitleWindowOpacity',
+        'subtitleStyled',
+      ];
+      void checkVisible(String name) {
+        final viewport = tester.getRect(
+          find.byKey(const ValueKey('subtitle-rows')),
+        );
+        final row = tester.getRect(subtitleRow(name));
+        expect(row.top, greaterThanOrEqualTo(viewport.top - .1), reason: name);
+        expect(
+          row.bottom,
+          lessThanOrEqualTo(viewport.bottom + .1),
+          reason: name,
+        );
+      }
+
+      checkVisible('subtitlePreset');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'subtitlePreset');
+      checkVisible('subtitlePreset');
+      for (final name in expected.skip(1)) {
+        if (name == 'subtitleStyled') {
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          checkVisible('subtitleCustomise');
+        }
+        await tester.sendKeyEvent(
+          name == 'subtitleTextColor'
+              ? LogicalKeyboardKey.enter
+              : LogicalKeyboardKey.arrowDown,
+        );
+        await tester.pumpAndSettle();
+        expect(FocusManager.instance.primaryFocus?.debugLabel, name);
+        checkVisible(name);
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(rail.hasFocus, isTrue);
+    },
+  );
+
+  subtitleTest('TV subtitle traversal handles repeats at both ends', (
+    tester,
+  ) async {
+    final controller = FixtureController(
+      scenario: const LineupScenario(
+        settings: LineupSettings(subtitleStyle: SubtitleStyle(bold: true)),
+      ),
+    );
+    addTearDown(controller.dispose);
+    await showSettings(
+      tester,
+      controller,
+      tv: true,
+      size: const Size(960, 540),
+    );
+    final preset = dropdown<SubtitlePreset>(tester, 'Preset').focusNode!;
+    preset.requestFocus();
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<OutlinedButton>(
+            find.widgetWithText(OutlinedButton, 'Reset to standard'),
+          )
+          .onPressed,
+      isNotNull,
+    );
+    final reset = tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, 'Reset to standard'),
+    );
+    reset.focusNode!.requestFocus();
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'subtitleReset');
+    final columnFocus = tester
+        .widgetList<Focus>(
+          find.ancestor(
+            of: find.byKey(const ValueKey('subtitle-row-subtitleReset')),
+            matching: find.byType(Focus),
+          ),
+        )
+        .where((focus) => focus.onKeyEvent != null)
+        .first;
+    final node = FocusManager.instance.primaryFocus!;
+    expect(
+      columnFocus.onKeyEvent!(
+        node,
+        const KeyRepeatEvent(
+          physicalKey: PhysicalKeyboardKey.arrowDown,
+          logicalKey: LogicalKeyboardKey.arrowDown,
+          timeStamp: Duration.zero,
+        ),
+      ),
+      KeyEventResult.handled,
+    );
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'subtitleReset');
+  });
+
+  subtitleTest('TV subtitle traversal uses Android device-style order', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final controller = FixtureController(
+      scenario: const LineupScenario(
+        settings: LineupSettings(
+          subtitleStyle: SubtitleStyle(useDeviceStyle: true),
+        ),
+      ),
+    );
+    addTearDown(controller.dispose);
+    await showSettings(
+      tester,
+      controller,
+      tv: true,
+      size: const Size(960, 540),
+    );
+    final device = find.byKey(const ValueKey('subtitle-field-subtitleDevice'));
+    tester.widget<Switch>(device).focusNode!.requestFocus();
+    await tester.pumpAndSettle();
+    const expected = [
+      'subtitleDevice',
+      'subtitlePosition',
+      'subtitleCustomise',
+      'subtitleBold',
+      'subtitleStyled',
+    ];
+    for (final name in expected) {
+      expect(FocusManager.instance.primaryFocus?.debugLabel, name);
+      if (name != expected.last) {
+        if (name == 'subtitleBold') {
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+        }
+        await tester.sendKeyEvent(
+          name == 'subtitleCustomise'
+              ? LogicalKeyboardKey.enter
+              : LogicalKeyboardKey.arrowDown,
+        );
+        await tester.pumpAndSettle();
+      }
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'subtitleStyled');
+  });
+
+  subtitleTest('subtitle column leaves arrows to ordinary traversal off TV', (
+    tester,
+  ) async {
+    final controller = FixtureController();
+    addTearDown(controller.dispose);
+    var sawArrow = false;
+    await showSettings(
+      tester,
+      controller,
+      tv: false,
+      parentOnKeyEvent: (_, event) {
+        if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+          sawArrow = true;
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+    );
+    dropdown<SubtitlePreset>(tester, 'Preset').focusNode!.requestFocus();
+    await tester.pumpAndSettle();
+    final before = FocusManager.instance.primaryFocus;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(sawArrow, isTrue);
+    expect(FocusManager.instance.primaryFocus, same(before));
+  });
+
+  subtitleTest(
+    'TV subtitle dropdown keeps arrow movement inside its open menu',
+    (tester) async {
+      final controller = FixtureController();
+      addTearDown(controller.dispose);
+      await showSettings(tester, controller, tv: true);
+      final preset = dropdown<SubtitlePreset>(tester, 'Preset');
+      preset.focusNode!.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.tap(field('Preset'));
+      await tester.pumpAndSettle();
+      expect(find.text('Drop shadow', skipOffstage: false), findsWidgets);
+      bool isRowFocus(FocusNode? node) =>
+          node?.debugLabel?.startsWith('subtitle') == true;
+      final before = FocusManager.instance.primaryFocus;
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      final afterDown = FocusManager.instance.primaryFocus;
+      expect(afterDown, isNot(same(before)));
+      expect(isRowFocus(afterDown), isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      final afterUp = FocusManager.instance.primaryFocus;
+      expect(afterUp, same(before));
+      expect(isRowFocus(afterUp), isRowFocus(before));
+      expect(find.text('Standard', skipOffstage: false), findsWidgets);
+    },
+  );
 
   subtitleTest(
     'largest handheld focus context includes growing saving and error feedback',
@@ -887,6 +1234,54 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  subtitleTest(
+    'TV subtitle dropdown uses the page theme when its trigger is focused',
+    (tester) async {
+      final focusManager = FocusManager.instance;
+      final highlight = focusManager.highlightStrategy;
+      focusManager.highlightStrategy = FocusHighlightStrategy.alwaysTraditional;
+      addTearDown(() => focusManager.highlightStrategy = highlight);
+      final controller = FixtureController();
+      addTearDown(controller.dispose);
+      await showSettings(tester, controller, tv: true);
+      final focus = dropdown<SubtitlePreset>(tester, 'Preset').focusNode!;
+      focus.requestFocus();
+      await tester.pumpAndSettle();
+      expect(focus.hasPrimaryFocus, isTrue);
+      final pageRoles = LineupTheme.of(tester.element(find.byType(Scaffold)));
+      final popupColor = dropdown<SubtitlePreset>(
+        tester,
+        'Preset',
+      ).dropdownColor;
+      expect(popupColor, pageRoles.elevatedSurface);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      final option = tester.element(find.text('Drop shadow'));
+      expect(Focus.of(option).hasFocus, isFalse);
+      expect(LineupTheme.of(option).primaryText, pageRoles.primaryText);
+
+      final focusedRow = find.byWidgetPredicate(
+        (widget) => widget is LineupRowSurface && widget.focused,
+      );
+      expect(Focus.of(tester.element(focusedRow)).hasPrimaryFocus, isTrue);
+      final surface = tester.widget<Container>(
+        find
+            .descendant(
+              of: focusedRow,
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Container && widget.foregroundDecoration != null,
+              ),
+            )
+            .first,
+      );
+      final focusColor = (surface.decoration! as BoxDecoration).color;
+      expect(focusColor, pageRoles.focusedSurface);
+      expect(focusColor, isNot(popupColor));
+    },
+  );
 }
 
 class _QueuedStore extends MemoryAppStore {

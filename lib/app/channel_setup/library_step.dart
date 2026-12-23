@@ -6,6 +6,7 @@ import 'package:lineup_desktop/platform/device_profile.dart';
 import '../../channels/channel.dart';
 import '../../plex/plex_models.dart';
 import '../../ui/app_theme.dart';
+import '../../ui/handheld_management.dart';
 import '../../ui/app_ui.dart';
 import '../lineup_controller.dart' show LibraryScanFact, LibraryScanStatus;
 import '../lineup_restore_view.dart';
@@ -32,6 +33,7 @@ class SetupLibraryData {
     required this.busy,
     required this.canSwitchServer,
     required this.channelSetupCanCancel,
+    required this.canCancelSetup,
     required this.error,
     required this.profileCredentialRecoveryNotice,
     required Map<String, String> collectionRecoveryByLibrary,
@@ -62,6 +64,7 @@ class SetupLibraryData {
   final bool busy;
   final bool canSwitchServer;
   final bool channelSetupCanCancel;
+  final bool canCancelSetup;
   final String? error;
   final String? profileCredentialRecoveryNotice;
   final Map<String, String> collectionRecoveryByLibrary;
@@ -222,33 +225,135 @@ class SetupLibraryStep extends StatelessWidget {
         ? 'Retry scan'
         : 'Retry failed scans';
     final scanError = error ?? data.error;
+    final stacked = handheldStacked(context);
+    final switchServer = FilledButton(
+      key: const ValueKey('setup-switch-server'),
+      focusNode:
+          DeviceProfile.of(context).isTv && !data.busy && data.canSwitchServer
+          ? entryFocusNode
+          : null,
+      autofocus:
+          DeviceProfile.of(context).isTv && !data.busy && data.canSwitchServer,
+      onPressed: data.canSwitchServer ? onSwitchServer : null,
+      child: Text(
+        'Switch server',
+        style: LineupTypography.tvLabelStyle(context),
+      ),
+    );
+    final primaryAction = !hasLibraries && stacked
+        ? switchServer
+        : !hasLibraries
+        ? Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (onRequestLogout != null)
+                TextButton(
+                  onPressed: data.busy ? null : onRequestLogout,
+                  child: Text(
+                    'Sign out',
+                    style: LineupTypography.tvLabelStyle(context),
+                  ),
+                ),
+              switchServer,
+            ],
+          )
+        : scanning
+        ? TextButton(
+            autofocus: DeviceProfile.of(context).isTv,
+            onPressed: onCancelScan,
+            child: actionLabel('Cancel scan'),
+          )
+        : canContinue
+        ? FilledButton(
+            key: const ValueKey('continue-ready-libraries'),
+            focusNode: DeviceProfile.of(context).isTv ? entryFocusNode : null,
+            autofocus: DeviceProfile.of(context).isTv,
+            onPressed: data.busy ? null : () => onCommit(ready),
+            child: Text(
+              'Continue with ${ready.length} ${ready.length == 1 ? 'library' : 'libraries'}',
+              style: LineupTypography.tvLabelStyle(context),
+            ),
+          )
+        : canRetry
+        ? FilledButton(
+            key: const ValueKey('retry-failed-libraries'),
+            focusNode: DeviceProfile.of(context).isTv ? entryFocusNode : null,
+            autofocus: DeviceProfile.of(context).isTv,
+            onPressed: selectedLibraryIds.isEmpty || data.busy
+                ? null
+                : () => onScan(retryFailedOnly: true),
+            child: Text(
+              retryLabel,
+              style: LineupTypography.tvLabelStyle(context),
+            ),
+          )
+        : FilledButton(
+            key: const ValueKey('scan-selected-libraries'),
+            focusNode:
+                DeviceProfile.of(context).isTv &&
+                    (_settled ||
+                        data.libraryScanStatus == LibraryScanStatus.cancelled)
+                ? entryFocusNode
+                : null,
+            autofocus:
+                DeviceProfile.of(context).isTv &&
+                (_settled ||
+                    data.libraryScanStatus == LibraryScanStatus.cancelled),
+            onPressed: selectedLibraryIds.isEmpty || data.busy ? null : onScan,
+            child: Text(
+              _settled ? 'Scan again' : 'Scan selected libraries',
+              style: LineupTypography.tvLabelStyle(context),
+            ),
+          );
+    final secondaryActions = <Widget>[
+      if (hasLibraries)
+        TextButton(
+          key: const ValueKey('setup-switch-server'),
+          style: TextButton.styleFrom(
+            padding: DeviceProfile.of(context).isTv
+                ? const EdgeInsets.symmetric(horizontal: 20)
+                : EdgeInsets.zero,
+            minimumSize: const Size(0, 48),
+            alignment: Alignment.centerLeft,
+          ),
+          onPressed: data.canSwitchServer ? onSwitchServer : null,
+          child: actionLabel('Switch server'),
+        ),
+      if (!scanning && data.channelSetupCanCancel)
+        TextButton(
+          style: DeviceProfile.of(context).isTv
+              ? TextButton.styleFrom(minimumSize: const Size(0, 48))
+              : null,
+          onPressed: data.canCancelSetup ? onCancelSetup : null,
+          child: actionLabel('Cancel'),
+        ),
+    ];
+    final scanActions = <Widget>[
+      if (hasLibraries &&
+          !scanning &&
+          data.libraryScanReadyIds.intersection(selectedLibraryIds).isNotEmpty)
+        OutlinedButton(
+          key: const ValueKey('scan-again-libraries'),
+          onPressed: data.busy ? null : () => onScan(advanceWhenReady: false),
+          child: const Text('Scan again'),
+        ),
+      if (canRetry && canContinue)
+        OutlinedButton(
+          key: const ValueKey('retry-failed-libraries'),
+          onPressed: data.busy ? null : () => onScan(retryFailedOnly: true),
+          child: Text(retryLabel),
+        ),
+    ];
     final footer = SetupFooter(
       configuration: true,
       leading: const [],
       summary: Wrap(
         spacing: 8,
         children: [
-          if (hasLibraries)
-            TextButton(
-              key: const ValueKey('setup-switch-server'),
-              style: TextButton.styleFrom(
-                padding: DeviceProfile.of(context).isTv
-                    ? const EdgeInsets.symmetric(horizontal: 20)
-                    : EdgeInsets.zero,
-                minimumSize: const Size(0, 48),
-                alignment: Alignment.centerLeft,
-              ),
-              onPressed: data.canSwitchServer ? onSwitchServer : null,
-              child: actionLabel('Switch server'),
-            ),
-          if (!scanning && data.channelSetupCanCancel)
-            TextButton(
-              style: DeviceProfile.of(context).isTv
-                  ? TextButton.styleFrom(minimumSize: const Size(0, 48))
-                  : null,
-              onPressed: onCancelSetup,
-              child: actionLabel('Cancel'),
-            ),
+          ...secondaryActions,
           if (hasLibraries &&
               !scanning &&
               data.libraryScanReadyIds
@@ -263,95 +368,12 @@ class SetupLibraryStep extends StatelessWidget {
             ),
         ],
       ),
-      trailing: !hasLibraries
-          ? Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              alignment: WrapAlignment.end,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (onRequestLogout != null)
-                  TextButton(
-                    onPressed: data.busy ? null : onRequestLogout,
-                    child: Text(
-                      'Sign out',
-                      style: LineupTypography.tvLabelStyle(context),
-                    ),
-                  ),
-                FilledButton(
-                  key: const ValueKey('setup-switch-server'),
-                  focusNode:
-                      DeviceProfile.of(context).isTv &&
-                          !data.busy &&
-                          data.canSwitchServer
-                      ? entryFocusNode
-                      : null,
-                  autofocus:
-                      DeviceProfile.of(context).isTv &&
-                      !data.busy &&
-                      data.canSwitchServer,
-                  onPressed: data.canSwitchServer ? onSwitchServer : null,
-                  child: Text(
-                    'Switch server',
-                    style: LineupTypography.tvLabelStyle(context),
-                  ),
-                ),
-              ],
-            )
-          : scanning
-          ? TextButton(
-              autofocus: DeviceProfile.of(context).isTv,
-              onPressed: onCancelScan,
-              child: actionLabel('Cancel scan'),
-            )
-          : canContinue
-          ? FilledButton(
-              key: const ValueKey('continue-ready-libraries'),
-              focusNode: DeviceProfile.of(context).isTv ? entryFocusNode : null,
-              autofocus: DeviceProfile.of(context).isTv,
-              onPressed: data.busy ? null : () => onCommit(ready),
-              child: Text(
-                'Continue with ${ready.length} ${ready.length == 1 ? 'library' : 'libraries'}',
-                style: LineupTypography.tvLabelStyle(context),
-              ),
-            )
-          : canRetry
-          ? FilledButton(
-              key: const ValueKey('retry-failed-libraries'),
-              focusNode: DeviceProfile.of(context).isTv ? entryFocusNode : null,
-              autofocus: DeviceProfile.of(context).isTv,
-              onPressed: selectedLibraryIds.isEmpty || data.busy
-                  ? null
-                  : () => onScan(retryFailedOnly: true),
-              child: Text(
-                retryLabel,
-                style: LineupTypography.tvLabelStyle(context),
-              ),
-            )
-          : FilledButton(
-              key: const ValueKey('scan-selected-libraries'),
-              focusNode:
-                  DeviceProfile.of(context).isTv &&
-                      (_settled ||
-                          data.libraryScanStatus == LibraryScanStatus.cancelled)
-                  ? entryFocusNode
-                  : null,
-              autofocus:
-                  DeviceProfile.of(context).isTv &&
-                  (_settled ||
-                      data.libraryScanStatus == LibraryScanStatus.cancelled),
-              onPressed: selectedLibraryIds.isEmpty || data.busy
-                  ? null
-                  : onScan,
-              child: Text(
-                _settled ? 'Scan again' : 'Scan selected libraries',
-                style: LineupTypography.tvLabelStyle(context),
-              ),
-            ),
+      trailing: primaryAction,
     );
     final body = LayoutBuilder(
       builder: (context, constraints) {
         final singleScroll =
+            stacked ||
             DeviceProfile.of(context).isTv ||
             constraints.maxHeight < 800 ||
             MediaQuery.textScalerOf(context).scale(1) >= 1.5;
@@ -372,17 +394,18 @@ class SetupLibraryStep extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _header(
-              context,
-              'Choose libraries',
-              usableIds.length < data.libraries.length &&
-                      !scanning &&
-                      data.libraryScanStatus != LibraryScanStatus.cancelled
-                  ? '${data.libraryScanCommittableIds.length} of ${data.libraries.length} libraries can be used. The others are left out; you can scan again at any time.'
-                  : data.libraries.isEmpty || _settled || scanning
-                  ? ''
-                  : _summary(usableIds),
-            ),
+            if (!stacked)
+              _header(
+                context,
+                'Choose libraries',
+                usableIds.length < data.libraries.length &&
+                        !scanning &&
+                        data.libraryScanStatus != LibraryScanStatus.cancelled
+                    ? '${data.libraryScanCommittableIds.length} of ${data.libraries.length} libraries can be used. The others are left out; you can scan again at any time.'
+                    : data.libraries.isEmpty || _settled || scanning
+                    ? ''
+                    : _summary(usableIds),
+              ),
             if (scanning) ...[
               const SizedBox(height: 10),
               LibraryScanPhaseStatus(progress: data.progress, centered: false),
@@ -423,12 +446,50 @@ class SetupLibraryStep extends StatelessWidget {
                   ),
                 ),
               ),
-            if (!DeviceProfile.of(context).isTv) ...[
+            if (!stacked && !DeviceProfile.of(context).isTv) ...[
               const SizedBox(height: 24),
               footer,
             ],
           ],
         );
+        if (stacked) {
+          final secondary = [
+            if (!hasLibraries && onRequestLogout != null)
+              TextButton(
+                onPressed: data.busy ? null : onRequestLogout,
+                child: const Text('Sign out'),
+              ),
+            ...scanActions,
+            ...secondaryActions,
+          ];
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  key: const ValueKey('channel-setup-single-scroll'),
+                  padding: const EdgeInsets.fromLTRB(
+                    handheldGutter,
+                    4,
+                    handheldGutter,
+                    24,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ...content.children,
+                      if (secondary.isNotEmpty) ...[
+                        const SizedBox(height: 24),
+                        Wrap(spacing: 8, runSpacing: 8, children: secondary),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              HandheldSetupActionBar(primary: primaryAction),
+            ],
+          );
+        }
         if (DeviceProfile.of(context).isTv) {
           return Align(
             alignment: Alignment.topCenter,
@@ -517,66 +578,73 @@ class SetupLibraryStep extends StatelessWidget {
         : selected == 0
         ? false
         : null;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 0, 8, 16),
-      child: Row(
-        children: [
-          if (usableIds.length > 1)
-            FocusTraversalOrder(
-              order: const NumericFocusOrder(0),
-              // One focus target covers the checkbox and its label, matching
-              // the library rows. The button carries the tri-state semantics.
-              child: MergeSemantics(
-                child: Semantics(
-                  checked: value ?? false,
-                  mixed: value == null,
-                  child: TextButton(
-                    style: const ButtonStyle(
-                      padding: WidgetStatePropertyAll(
-                        EdgeInsets.symmetric(horizontal: 8),
-                      ),
-                    ),
-                    onPressed: editable ? toggleAll : null,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _checkbox(
-                          key: const ValueKey('select-all-libraries'),
-                          skipTraversal: true,
-                          tristate: true,
-                          value: value,
-                          onChanged: editable ? (_) => toggleAll() : null,
-                        ),
-                        const SizedBox(width: 8),
-                        Builder(
-                          builder: (context) {
-                            final ink = LineupTheme.of(context);
-                            return Text(
-                              'Select all',
-                              style: summaryStyle.copyWith(
-                                fontSize: 16,
-                                color: editable
-                                    ? ink.secondaryText
-                                    : ink.mutedText,
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
+    final actions = <Widget>[
+      if (usableIds.length > 1)
+        FocusTraversalOrder(
+          order: const NumericFocusOrder(0),
+          // One focus target covers the checkbox and its label, matching
+          // the library rows. The button carries the tri-state semantics.
+          child: MergeSemantics(
+            child: Semantics(
+              checked: value ?? false,
+              mixed: value == null,
+              child: TextButton(
+                style: const ButtonStyle(
+                  padding: WidgetStatePropertyAll(
+                    EdgeInsets.symmetric(horizontal: 8),
                   ),
+                ),
+                onPressed: editable ? toggleAll : null,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _checkbox(
+                      key: const ValueKey('select-all-libraries'),
+                      skipTraversal: true,
+                      tristate: true,
+                      value: value,
+                      onChanged: editable ? (_) => toggleAll() : null,
+                    ),
+                    const SizedBox(width: 8),
+                    Builder(
+                      builder: (context) {
+                        final ink = LineupTheme.of(context);
+                        return Text(
+                          'Select all',
+                          style: summaryStyle.copyWith(
+                            fontSize: 16,
+                            color: editable ? ink.secondaryText : ink.mutedText,
+                          ),
+                        );
+                      },
+                    ),
+                  ],
                 ),
               ),
             ),
-          Expanded(
-            child: Text(
-              '$displayCount $qualifier$libraryNoun selected',
-              style: summaryStyle,
-              textAlign: TextAlign.end,
-            ),
           ),
-        ],
-      ),
+        ),
+    ];
+    final summary = Text(
+      '$displayCount $qualifier$libraryNoun selected',
+      textAlign: TextAlign.end,
+      style: summaryStyle,
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 0, 8, 16),
+      child: handheldStacked(context)
+          ? Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              children: [...actions, summary],
+            )
+          : Row(
+              children: [
+                ...actions,
+                Expanded(child: summary),
+              ],
+            ),
     );
   }
 

@@ -140,6 +140,29 @@ class _StudioTitleState extends State<_StudioTitle> {
         );
       },
     );
+    if (handheldStacked(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: HandheldPageBar(
+              title: name,
+              subtitle: '$mode · $status',
+              onBack: widget.busy ? null : () => unawaited(widget.onLeave()),
+              backTooltip: 'Back to Channels',
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: handheldGutter),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _studioActions(persisted: persisted, saved: saved),
+            ),
+          ),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -153,6 +176,9 @@ class _StudioTitleState extends State<_StudioTitle> {
   Widget _pendingActionTooltip(Widget child) => widget.hasPendingChoice
       ? Tooltip(message: widget.pendingHint, child: child)
       : child;
+
+  Widget _touchTarget(Widget child, VoidCallback? onPressed) =>
+      LineupTouchTarget(onPressed: onPressed, child: child);
 
   Widget _studioActions({required bool persisted, required bool saved}) {
     final actionLabelStyle = LineupTypography.tvLabelStyle(context);
@@ -170,49 +196,63 @@ class _StudioTitleState extends State<_StudioTitle> {
         if (widget.generated && !recovering)
           FocusTraversalOrder(
             order: const NumericFocusOrder(4),
-            child: OutlinedButton(
-              onPressed: widget.busy ? null : widget.onDuplicate,
-              child: Text('Duplicate as custom', style: actionLabelStyle),
+            child: _touchTarget(
+              OutlinedButton(
+                onPressed: widget.busy ? null : widget.onDuplicate,
+                child: Text('Duplicate as custom', style: actionLabelStyle),
+              ),
+              widget.busy ? null : widget.onDuplicate,
             ),
           ),
         if (persisted && !recovering)
           FocusTraversalOrder(
             order: const NumericFocusOrder(4),
             child: _pendingActionTooltip(
-              saved
-                  ? FilledButton.icon(
-                      key: const Key('studio-tune'),
-                      onPressed: widget.busy || widget.hasPendingChoice
+              _touchTarget(
+                saved
+                    ? FilledButton.icon(
+                        key: const Key('studio-tune'),
+                        onPressed: widget.busy || widget.hasPendingChoice
+                            ? null
+                            : widget.onTune,
+                        icon: const Icon(Icons.play_arrow),
+                        label: Text('Tune in', style: actionLabelStyle),
+                      )
+                    : OutlinedButton.icon(
+                        key: const Key('studio-tune'),
+                        onPressed: canSave ? widget.onSaveAndTune : null,
+                        icon: const Icon(Icons.play_arrow),
+                        label: Text('Tune in', style: actionLabelStyle),
+                      ),
+                saved
+                    ? (widget.busy || widget.hasPendingChoice
                           ? null
-                          : widget.onTune,
-                      icon: const Icon(Icons.play_arrow),
-                      label: Text('Tune in', style: actionLabelStyle),
-                    )
-                  : OutlinedButton.icon(
-                      key: const Key('studio-tune'),
-                      onPressed: canSave ? widget.onSaveAndTune : null,
-                      icon: const Icon(Icons.play_arrow),
-                      label: Text('Tune in', style: actionLabelStyle),
-                    ),
+                          : widget.onTune)
+                    : (canSave ? widget.onSaveAndTune : null),
+              ),
             ),
           ),
         if (showSave)
           FocusTraversalOrder(
             order: const NumericFocusOrder(4),
             child: _pendingActionTooltip(
-              FilledButton(
-                focusNode: _saveFocus,
-                onPressed: canSave ? widget.onSave : null,
-                child: Text(
-                  widget.saving
-                      ? 'Saving…'
-                      : switch (widget.mode) {
-                          ChannelStudioMode.editCustom => 'Save changes',
-                          ChannelStudioMode.inspectGenerated => 'Save identity',
-                          _ => 'Save channel',
-                        },
-                  style: actionLabelStyle,
+              _touchTarget(
+                FilledButton(
+                  focusNode: _saveFocus,
+                  onPressed: canSave ? widget.onSave : null,
+                  child: Text(
+                    widget.saving
+                        ? 'Saving…'
+                        : switch (widget.mode) {
+                            ChannelStudioMode.editCustom => 'Save changes',
+                            ChannelStudioMode.inspectGenerated =>
+                              'Save identity',
+                            _ => 'Save channel',
+                          },
+                    style: actionLabelStyle,
+                  ),
                 ),
+                canSave ? widget.onSave : null,
               ),
             ),
           ),

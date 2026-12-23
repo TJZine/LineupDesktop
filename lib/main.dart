@@ -2,13 +2,18 @@ import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, debugPrintSynchronously, kReleaseMode;
+    show
+        defaultTargetPlatform,
+        debugPrint,
+        debugPrintSynchronously,
+        kDebugMode,
+        kReleaseMode;
 import 'package:material_ui/material_ui.dart';
 
 import 'app/lineup_app.dart';
 import 'app/lineup_controller.dart';
 import 'persistence/app_store.dart';
-import 'platform/device_profile.dart';
+import 'platform/device_profile_resolver.dart';
 import 'playback/native_player_factory.dart';
 import 'plex/plex_client.dart';
 
@@ -20,7 +25,14 @@ void nativeRunnerLifecycleTestMain() {
 void main(List<String> arguments) {
   configureRuntimeErrors();
   WidgetsFlutterBinding.ensureInitialized();
-  final profile = DeviceProfile.fallbackFor(defaultTargetPlatform);
+
+  final profile = resolveDeviceProfile(
+    host: defaultTargetPlatform,
+    arguments: arguments,
+  );
+  if (kDebugMode) {
+    debugPrint('Lineup device profile: ${profile.formFactor.name}');
+  }
   configureImageCache(PaintingBinding.instance.imageCache, isTv: profile.isTv);
 
   String? mediaArgument;
@@ -38,6 +50,7 @@ void main(List<String> arguments) {
         final store = await FileAppStore.create();
         final clientIdentifier = await store.clientIdentifier();
         return LineupBootstrap(
+          profile: profile,
           controller: LineupController(
             store: store,
             credentials: const KeychainCredentialStore(),

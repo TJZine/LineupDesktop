@@ -329,62 +329,68 @@ void main() {
         expect(player.subtitleCues.value.isEmpty, isTrue);
       },
     );
-    test('clears on stale rejection, track off, load, terminal states, stop and dispose', () async {
-      await beginLoad();
-      await cues(cue('fixture'));
-      await cues(cue('stale fixture'), loadId: -1);
-      expect(player.subtitleCues.value.isEmpty, isTrue);
-      await cues(cue('fixture'));
-      await _sendNativeEvent(messenger, {
-        'type': 'property',
-        'name': 'track-list',
-        'loadId': calls
-            .lastWhere((c) => c.method == 'load')
-            .arguments['loadId'],
-        'value': [],
-      });
-      expect(player.subtitleCues.value.isEmpty, isTrue);
-      for (final state in ['ended', 'error']) {
+    test(
+      'clears on track off, load, terminal states, stop and dispose',
+      () async {
         await beginLoad();
         await cues(cue('fixture'));
+        await cues(cue('stale fixture'), loadId: -1);
+        expect(
+          player.subtitleCues.value.cues.single.lines.single.single.text,
+          'fixture',
+        );
+        await cues(cue('fixture'));
         await _sendNativeEvent(messenger, {
-          'type': 'state',
-          'state': state,
+          'type': 'property',
+          'name': 'track-list',
           'loadId': calls
               .lastWhere((c) => c.method == 'load')
               .arguments['loadId'],
+          'value': [],
         });
         expect(player.subtitleCues.value.isEmpty, isTrue);
-        await cues(cue('late fixture'));
+        for (final state in ['ended', 'error']) {
+          await beginLoad();
+          await cues(cue('fixture'));
+          await _sendNativeEvent(messenger, {
+            'type': 'state',
+            'state': state,
+            'loadId': calls
+                .lastWhere((c) => c.method == 'load')
+                .arguments['loadId'],
+          });
+          expect(player.subtitleCues.value.isEmpty, isTrue);
+          await cues(cue('late fixture'));
+          expect(player.subtitleCues.value.isEmpty, isTrue);
+        }
+        await beginLoad();
+        await cues(cue('fixture'));
+        final load = player.load(Uri.parse('file:///replacement-fixture.mkv'));
         expect(player.subtitleCues.value.isEmpty, isTrue);
-      }
-      await beginLoad();
-      await cues(cue('fixture'));
-      final load = player.load(Uri.parse('file:///replacement-fixture.mkv'));
-      expect(player.subtitleCues.value.isEmpty, isTrue);
-      await pumpEventQueue(times: 2);
-      await _sendNativeEvent(messenger, {
-        'type': 'state',
-        'state': 'playing',
-        'loadId': calls.last.arguments['loadId'],
-      });
-      await load;
-      await cues(cue('fixture'));
-      final stop = player.stop();
-      expect(player.subtitleCues.value.isEmpty, isTrue);
-      await pumpEventQueue(times: 2);
-      await _sendNativeEvent(messenger, {
-        'type': 'stopResult',
-        'success': true,
-        'stopId': calls.last.arguments['stopId'],
-      });
-      await stop;
-      await beginLoad();
-      await cues(cue('fixture'));
-      final dispose = player.dispose();
-      expect(player.subtitleCues.value.isEmpty, isTrue);
-      await dispose;
-    });
+        await pumpEventQueue(times: 2);
+        await _sendNativeEvent(messenger, {
+          'type': 'state',
+          'state': 'playing',
+          'loadId': calls.last.arguments['loadId'],
+        });
+        await load;
+        await cues(cue('fixture'));
+        final stop = player.stop();
+        expect(player.subtitleCues.value.isEmpty, isTrue);
+        await pumpEventQueue(times: 2);
+        await _sendNativeEvent(messenger, {
+          'type': 'stopResult',
+          'success': true,
+          'stopId': calls.last.arguments['stopId'],
+        });
+        await stop;
+        await beginLoad();
+        await cues(cue('fixture'));
+        final dispose = player.dispose();
+        expect(player.subtitleCues.value.isEmpty, isTrue);
+        await dispose;
+      },
+    );
   });
 
   group('capability signal', () {
@@ -1380,7 +1386,26 @@ void main() {
         desired: DisplayMatchingState.sdr,
       ),
     );
+    await _sendNativeEvent(messenger, {
+      'type': 'display',
+      'revision': 8,
+      'session': 'active',
+      'observed': 'sdr',
+      'outcome': 'matched',
+      'wrote': true,
+      'owned': true,
+      'reason': null,
+      'route': 'hdr_state',
+      'activeColorMode': 'sdr',
+    });
+    expect(player.displayReport.owned, isTrue);
     await player.dispose();
+    expect(player.displayReport.revision, 0);
+    expect(player.displayReport.session, DisplayMatchingSessionState.inactive);
+    expect(player.displayReport.outcome, DisplayMatchingOutcome.idle);
+    expect(player.displayReport.owned, isFalse);
+    expect(player.displayReport.reason, isNull);
+    expect(player.displayReport.route, DisplayMatchingRoute.none);
     await player.initialize();
     await player.setDisplayMatching(
       const DisplayMatchingRequest(
@@ -1543,6 +1568,7 @@ void main() {
         width: 640,
         height: 360,
         scale: 2,
+        showSubtitles: false,
       ),
     );
     await player.setFullscreen(true);
@@ -1576,6 +1602,7 @@ void main() {
       'width': 640.0,
       'height': 360.0,
       'scale': 2.0,
+      'showSubtitles': false,
     });
     expect(calls[4].arguments, {'fullscreen': true});
     expect(calls[5].arguments, {
@@ -1591,6 +1618,24 @@ void main() {
       'requestId': 2,
     });
     expect(calls[7].arguments, {'volume': 42.5});
+    await player.setVideoRect(
+      const PlayerVideoRect(
+        left: 12,
+        top: 34,
+        width: 640,
+        height: 360,
+        scale: 2,
+      ),
+    );
+    expect(calls.last.method, 'setVideoRect');
+    expect(calls.last.arguments, {
+      'left': 12.0,
+      'top': 34.0,
+      'width': 640.0,
+      'height': 360.0,
+      'scale': 2.0,
+      'showSubtitles': true,
+    });
   });
 
   test(
@@ -1693,6 +1738,36 @@ void main() {
     final trackCalls = calls
         .where((call) => call.method == 'selectTrack')
         .toList(growable: false);
+
+    var firstSettled = false;
+    unawaited(
+      first.then<void>((_) {}, onError: (_, _) {}).whenComplete(() {
+        firstSettled = true;
+      }),
+    );
+    for (final malformed in <Map<String, Object?>>[
+      {
+        'loadId': loadId.toDouble(),
+        'requestId': trackCalls.first.arguments['requestId'],
+        'success': true,
+      },
+      {'loadId': loadId, 'requestId': trackCalls.first.arguments['requestId']},
+      {
+        'loadId': loadId,
+        'requestId': trackCalls.first.arguments['requestId'],
+        'success': 'true',
+      },
+      {
+        'loadId': loadId,
+        'requestId': (trackCalls.first.arguments['requestId'] as int)
+            .toDouble(),
+        'success': true,
+      },
+    ]) {
+      await _sendNativeEvent(messenger, {'type': 'trackResult', ...malformed});
+      expect(firstSettled, isFalse);
+      expect(secondCompleted, isFalse);
+    }
 
     await _sendNativeEvent(messenger, {
       'type': 'trackResult',
@@ -2533,6 +2608,20 @@ void main() {
       final secondId = calls.last.arguments!['loadId']! as int;
 
       expect(player.telemetry.videoCodec, isNull);
+      for (final malformed in <Map<String, Object?>>[
+        {'loadId': secondId},
+        {'loadId': secondId, 'state': 42},
+        {'loadId': secondId, 'state': 'unrecognized'},
+      ]) {
+        await _sendNativeEvent(messenger, {'type': 'state', ...malformed});
+        expect(player.status.state, PlayerState.loading);
+      }
+      await _sendNativeEvent(messenger, {
+        'type': 'state',
+        'loadId': secondId,
+        'state': 'idle',
+      });
+      expect(player.status.state, PlayerState.idle);
       await _sendNativeEvent(messenger, {
         'type': 'state',
         'loadId': firstId,
@@ -2545,7 +2634,7 @@ void main() {
         'message': 'Playback ended',
       });
       await _sendNativeEvent(messenger, {'type': 'state', 'state': 'playing'});
-      expect(player.status.state, PlayerState.loading);
+      expect(player.status.state, PlayerState.idle);
 
       await _sendNativeEvent(messenger, {
         'type': 'state',
@@ -2699,6 +2788,21 @@ void main() {
       await pumpEventQueue(times: 2);
       expect(settled, isFalse);
       final firstId = calls.last.arguments['stopId'];
+      var firstStopSettled = false;
+      unawaited(
+        stop.then<void>((_) {}, onError: (_, _) {}).whenComplete(() {
+          firstStopSettled = true;
+        }),
+      );
+      for (final malformed in <Map<String, Object?>>[
+        {'stopId': (firstId as int).toDouble(), 'success': true},
+        {'stopId': firstId},
+        {'stopId': firstId, 'success': 'true'},
+      ]) {
+        await _sendNativeEvent(messenger, {'type': 'stopResult', ...malformed});
+        expect(firstStopSettled, isFalse);
+        expect(settled, isFalse);
+      }
       await _sendNativeEvent(messenger, {
         'type': 'stopResult',
         'stopId': firstId,
@@ -3044,6 +3148,75 @@ void main() {
     });
     expect(player.status.state, PlayerState.error);
   });
+
+  test(
+    'position provenance distinguishes reset and READY from native zero',
+    () async {
+      final ids = <int>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'load') ids.add(call.arguments['loadId'] as int);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final player = MethodChannelNativePlayer();
+      addTearDown(player.dispose);
+      await player.initialize();
+      final events = <PlayerEvent>[];
+      final subscription = player.events.listen(events.add);
+      addTearDown(subscription.cancel);
+      Future<void> ready(int id) => _sendNativeEvent(messenger, {
+        'type': 'state',
+        'loadId': id,
+        'state': 'playing',
+      });
+      Future<void> position(int id, Object? value) => _sendNativeEvent(
+        messenger,
+        {'type': 'property', 'loadId': id, 'name': 'time-pos', 'value': value},
+      );
+      final load = player.load(
+        Uri.parse('https://media.test/first'),
+        generation: 7,
+      );
+      await pumpEventQueue();
+      expect(events.last.position, Duration.zero);
+      expect(events.last.positionUpdated, isFalse);
+      await ready(ids.single);
+      await load;
+      expect(events.last.positionUpdated, isFalse);
+      await position(ids.single, 0);
+      expect(events.last.position, Duration.zero);
+      expect(events.last.positionUpdated, isTrue);
+      for (final invalid in [null, '0', double.nan, double.infinity, -1]) {
+        await position(ids.single, invalid);
+        expect(events.last.positionUpdated, isFalse);
+      }
+      await position(ids.single, 1.25);
+      expect(events.last.positionUpdated, isTrue);
+      expect(events.last.position, const Duration(milliseconds: 1250));
+      await ready(ids.single);
+      expect(events.last.positionUpdated, isFalse);
+      final next = player.load(
+        Uri.parse('https://media.test/second'),
+        generation: 8,
+      );
+      await pumpEventQueue();
+      expect(events.last.generation, 8);
+      expect(events.last.position, Duration.zero);
+      expect(events.last.positionUpdated, isFalse);
+      final beforeStale = events.length;
+      await position(ids.first, 50);
+      expect(events, hasLength(beforeStale));
+      await ready(ids.last);
+      await next;
+      expect(events.last.positionUpdated, isFalse);
+      await position(ids.last, 0);
+      expect(events.last.positionUpdated, isTrue);
+      await player.dispose();
+      final beforeDisposed = events.length;
+      await position(ids.last, 70);
+      expect(events, hasLength(beforeDisposed));
+    },
+  );
 
   test('load timeout retires its load id', () async {
     var loadId = 0;

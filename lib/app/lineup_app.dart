@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../playback/native_player.dart';
 import '../persistence/app_store.dart';
 import '../platform/device_profile.dart';
+import '../platform/handheld_system_ui.dart';
 import '../settings/lineup_settings.dart';
 import '../ui/app_theme.dart';
 import '../ui/lineup_canvas.dart';
@@ -105,7 +106,8 @@ class LineupBootstrap extends StatefulWidget {
   final String? initialMediaPath;
   final DateTime Function()? guideClock;
 
-  /// Null follows the host platform for the production composition root.
+  /// Production passes the profile resolved before runApp.
+  /// Null preserves the host fallback for alternate compositions.
   /// Tests and alternate compositions can inject the form factor explicitly.
   final DeviceProfile? profile;
 
@@ -152,6 +154,11 @@ class _LineupBootstrapState extends State<LineupBootstrap> {
   PlatformKeyboardVisibility? _ownedKeyboardVisibility;
   DeviceProfile get _profile =>
       widget.profile ?? DeviceProfile.fallbackFor(defaultTargetPlatform);
+
+  Widget _startupSurface(Widget child) =>
+      _profile.host == TargetPlatform.android && _profile.isHandheld
+      ? HandheldSystemUi(playerVisible: false, osdVisible: true, child: child)
+      : child;
 
   void _configureKeyboardVisibility() {
     if (_profile.isTv && widget.keyboardVisibility == null) {
@@ -276,17 +283,19 @@ class _LineupBootstrapState extends State<LineupBootstrap> {
           builder: (context, snapshot) {
             if (snapshot.hasError) {
               final error = snapshot.error;
-              return _StartupFailureBody(
-                requiredEngineFailure:
-                    error is PlayerUnavailable &&
-                    error.failureCode == 'required_engine_unavailable',
-                unsupportedStateFormatFailure:
-                    error is UnsupportedStateFormatException,
+              return _startupSurface(
+                _StartupFailureBody(
+                  requiredEngineFailure:
+                      error is PlayerUnavailable &&
+                      error.failureCode == 'required_engine_unavailable',
+                  unsupportedStateFormatFailure:
+                      error is UnsupportedStateFormatException,
+                ),
               );
             }
             if (snapshot.connectionState != ConnectionState.done &&
                 !(_nativeInitialized && _restoreStarted)) {
-              return const _StartupProgress();
+              return _startupSurface(const _StartupProgress());
             }
             return Stack(
               children: [

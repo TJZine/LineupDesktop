@@ -1,8 +1,11 @@
 package com.tjzine.lineup.player
 
+import com.tjzine.lineup.DeviceForm
+
 /** Protocol/lifetime owner. Calls and completion callbacks use the application looper. */
 internal class NativePlayerController(
     private val host: PlayerHost,
+    private val deviceForm: DeviceForm = DeviceForm.TV,
     private val mediaCapabilities: () -> Map<String, Any> = { MediaCapabilitiesProbe.empty },
 ) {
     interface Reply {
@@ -23,6 +26,7 @@ internal class NativePlayerController(
     private var cleanupEngine: PlayerEngine? = null
     private val cleanupWaiters = mutableListOf<(Boolean) -> Unit>()
     private var cleanupRunning = false
+    private var lastFullscreen: Boolean? = null
     private var volume = 100.0
     private val commands = ArrayDeque<PlayerCommand>()
     private var queuedBytes = 0
@@ -37,8 +41,11 @@ internal class NativePlayerController(
         val epoch: Long,
         val loadId: Long,
         val engine: PlayerEngine,
+        val kind: LoadKind,
     ) {
         var ready = false
+        var alignmentSeekId: Long? = null
+        var alignmentSettled = false
         var terminal = false
         var clockState: SessionHlsClock.State? = null
     }
@@ -58,7 +65,9 @@ internal class NativePlayerController(
                         displayRevision = -1
                         events.clear()
                         initialized = true
-                        queue(mapOf("type" to "fullscreen", "fullscreen" to true))
+                        lastFullscreen = null
+                        if (deviceForm == DeviceForm.TV) publishFullscreen(true)
+                        else host.observedFullscreen()?.let(::publishFullscreen)
                         queue(
                             mapOf(
                                 "type" to "state",
@@ -74,7 +83,7 @@ internal class NativePlayerController(
                             "capabilities" to
                                 mapOf(
                                     "displayMatching" to false,
-                                    "fullscreen" to "fixed",
+                                    "fullscreen" to if (deviceForm == DeviceForm.TV) "fixed" else "systemBars",
                                 ),
                         )
                     reply.success(replyValue)
@@ -97,9 +106,14 @@ internal class NativePlayerController(
                             reply.success()
                         }
                         "setFullscreen" -> {
-                            PlayerProtocol.boolean(PlayerProtocol.map(arguments)["fullscreen"])
-                            queue(mapOf("type" to "fullscreen", "fullscreen" to true))
-                            drainEvents()
+                            val fullscreen =
+                                PlayerProtocol.boolean(PlayerProtocol.map(arguments)["fullscreen"])
+                            if (deviceForm == DeviceForm.TV) {
+                                queue(mapOf("type" to "fullscreen", "fullscreen" to true))
+                                drainEvents()
+                            } else {
+                                host.setFullscreen(fullscreen)
+                            }
                             reply.success()
                         }
                         "setDisplayMatching" -> {
@@ -145,8 +159,18 @@ internal class NativePlayerController(
         } catch (e: ProtocolError) {
             reply.error(e.code)
         } catch (_: Exception) {
-            reply.error(if (method == "initialize") "initialize_failed" else "native_command_error")
+            reply.error(when (method) {
+                "initialize" -> "initialize_failed"
+                "setFullscreen" -> "window_error"
+                else -> "native_command_error"
+            })
         }
+    }
+
+    fun publishFullscreen(observed: Boolean) {
+        if (!initialized || lastFullscreen == observed) return
+        lastFullscreen = observed
+        queue(mapOf("type" to "fullscreen", "fullscreen" to observed))
     }
 
     private fun postCommands() {
@@ -187,7 +211,12 @@ internal class NativePlayerController(
                     }
                     try {
                         val session =
-                            Session(generation, epoch, command.media.loadId, host.createEngine())
+                            Session(
+                                generation, epoch, command.media.loadId,
+                                if (command.media.kind == LoadKind.plexSession) host.createSessionEngine()
+                                else host.createEngine(),
+                                command.media.kind,
+                            )
                         current = session
                         state(session, "loading", "Loading media")
                         session.engine.volume(volume)
@@ -234,6 +263,19 @@ internal class NativePlayerController(
                                 ?.takeIf { live(it) }
                                 ?.engine
                                 ?.seek(command.seconds, command.exact)
+                        is PlayerCommand.Align -> {
+                            val s = current
+                            if (s != null && live(s) && s.loadId == command.loadId &&
+                                s.kind == LoadKind.plexSession && s.ready && s.alignmentSeekId == null
+                            ) {
+                                s.alignmentSeekId = command.seekId
+                                try {
+                                    s.engine.alignSession(command.positionMs, command.seekId)
+                                } catch (_: Exception) {
+                                    sessionSeekResult(s, command.seekId, "failed")
+                                }
+                            }
+                        }
                         is PlayerCommand.Volume -> {
                             volume = command.value
                             current?.takeIf { live(it) }?.engine?.volume(volume)
@@ -290,6 +332,11 @@ internal class NativePlayerController(
                 queue(mapOf("type" to "property", "name" to "session-clock",
                     "value" to SessionHlsClock.wire(state), "loadId" to session.loadId),
                     session.epoch, transition)
+            }
+
+            override fun sessionSeekLanded(seekId: Long) {
+                if (live(session) && session.alignmentSeekId == seekId)
+                    sessionSeekResult(session, seekId, "landed")
             }
 
             override fun ready(paused: Boolean) {
@@ -491,6 +538,17 @@ internal class NativePlayerController(
         retire {}
     }
 
+    private fun sessionSeekResult(session: Session, seekId: Long, outcome: String) {
+        if (session.alignmentSettled) return
+        session.alignmentSettled = true
+        queue(
+            mapOf("type" to "sessionSeekResult", "loadId" to session.loadId,
+                "seekId" to seekId, "outcome" to outcome),
+            session.epoch,
+            protectedTransition = true,
+        )
+    }
+
     private fun queue(value: Map<String, Any?>, mediaEpoch: Long? = null, protectedTransition: Boolean = false) {
         events.add(QueuedEvent(generation, mediaEpoch, value, protectedTransition))
         if (!eventPosted) {
@@ -521,6 +579,7 @@ internal class NativePlayerController(
                 "play",
                 "pause",
                 "seek",
+                "alignSession",
                 "stop",
                 "selectTrack",
                 "setVolume",

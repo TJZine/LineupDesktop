@@ -14,11 +14,13 @@ import '../playback/native_player.dart';
 import '../playback/player_coordinator.dart';
 import '../playback/player_view.dart';
 import '../platform/device_profile.dart';
+import '../platform/handheld_system_ui.dart';
 import '../ui/app_ui.dart';
 import '../ui/channel_identity.dart';
 import '../ui/app_theme.dart';
 import '../ui/lineup_canvas.dart';
 import '../ui/program_text.dart';
+import 'handheld_navigation.dart';
 import 'channel_setup_view.dart';
 import 'channels_view.dart';
 import 'diagnostics_view.dart';
@@ -58,6 +60,7 @@ class _LineupShellState extends State<LineupShell> {
           _ => false,
         }
       : _desktopDiagnosticsFromPlayer;
+  final List<ShellDestination> _handheldOrigins = [];
   late final GuideController _guide;
   late final PlayerCoordinator _player;
   final _playerKey = GlobalKey<PlayerViewState>();
@@ -105,6 +108,7 @@ class _LineupShellState extends State<LineupShell> {
   static const _appMenuChannel = MethodChannel('lineup/app_menu');
   bool _onboardingFromAccount = false;
   SettingsCategory _settingsCategory = SettingsCategory.appearance;
+  bool _settingsCategoryPageOpen = false;
   Object? _lastPlayerFacts;
   late SetupStage _lastStage;
   @override
@@ -128,7 +132,11 @@ class _LineupShellState extends State<LineupShell> {
       lineup: widget.controller,
       guide: _guide,
       clock: widget.guideClock,
-      suspendInBackground: widget.profile.isTv,
+      suspendInBackground: widget.profile.isTv || widget.profile.isHandheld,
+      resumeOnInactive: widget.profile.isHandheld,
+      controlsHandheldPresentation:
+          widget.profile.host == TargetPlatform.android &&
+          widget.profile.isHandheld,
     );
     _player.setPlayerDestinationVisible(
       _destination == ShellDestination.player,
@@ -158,6 +166,9 @@ class _LineupShellState extends State<LineupShell> {
       _player.canRetry,
       _player.status.state,
       _player.status.message,
+      widget.profile.isHandheld
+          ? (_player.overlay, _player.sleepPickerOpen)
+          : null,
       _player.currentChannel?.id,
       program?.id,
       program?.scheduled.item.title,
@@ -182,6 +193,7 @@ class _LineupShellState extends State<LineupShell> {
     final stage = widget.controller.stage;
     final returnedToApp =
         _lastStage != SetupStage.ready && stage == SetupStage.ready;
+    if (widget.profile.isHandheld && _lastStage != stage) _routeIntent++;
     if (widget.profile.isTv) {
       if (_lastStage != stage) _routeIntent++;
       if (_lastStage == SetupStage.channelSetup &&
@@ -211,6 +223,7 @@ class _LineupShellState extends State<LineupShell> {
         _retireSetup();
       }
       if (stage == SetupStage.welcome) {
+        _handheldOrigins.clear();
         _tvLocation = const _TvHome();
         _destination = ShellDestination.guide;
       }
@@ -264,10 +277,11 @@ class _LineupShellState extends State<LineupShell> {
     super.dispose();
   }
 
-  bool get _setupVisible =>
+  bool get _inChannelSetup =>
       widget.controller.stage == SetupStage.channelSetup &&
-      !widget.controller.restoringSavedLineup &&
-      !_onboardingSupport;
+      !widget.controller.restoringSavedLineup;
+
+  bool get _setupVisible => _inChannelSetup && !_onboardingSupport;
 
   void _restoreResumedSetupFocus() {
     final key = _setupKey;
@@ -337,6 +351,148 @@ class _LineupShellState extends State<LineupShell> {
       _TvDiagnostics() => location,
       _TvHome() => location,
     };
+  }
+
+  bool get _portraitComposition => LineupCanvas.usesPortraitCompositionFor(
+    LineupCanvas.windowSizeOf(context),
+    formFactor: widget.profile.formFactor,
+  );
+
+  ShellDestination get _handheldBackDestination {
+    final origin = _handheldOrigins.lastOrNull ?? ShellDestination.guide;
+    return origin == ShellDestination.player && !_hasPlaybackSurface
+        ? ShellDestination.guide
+        : origin;
+  }
+
+  ShellDestination get _channelsBackDestination =>
+      _portraitComposition ? ShellDestination.guide : _handheldBackDestination;
+
+  bool get _settingsCategoryPageApplies =>
+      _settingsCategoryPageOpen &&
+      SettingsView.usesCategoryPages(context, widget.profile);
+
+  void _closeSettingsCategoryPage() {
+    if (!_settingsCategoryPageOpen || !mounted) return;
+    setState(() => _settingsCategoryPageOpen = false);
+  }
+
+  // Unique ancestors retain each parent's context. Revisiting an ancestor
+  // consumes its child context instead of recording a new forward origin.
+  void _recordHandheldRoute(ShellDestination destination) {
+    if (_portraitComposition) {
+      if (destination == ShellDestination.guide ||
+          destination == ShellDestination.player) {
+        _handheldOrigins.clear();
+        return;
+      }
+      if (destination == ShellDestination.settings &&
+          _destination == ShellDestination.diagnostics &&
+          _handheldOrigins.lastOrNull == ShellDestination.settings) {
+        _handheldOrigins.removeLast();
+        return;
+      }
+      if (destination == ShellDestination.diagnostics &&
+          _destination == ShellDestination.settings) {
+        if (_handheldOrigins.isEmpty) {
+          _handheldOrigins.add(ShellDestination.guide);
+        }
+        if (!_handheldOrigins.contains(ShellDestination.settings)) {
+          _handheldOrigins.add(ShellDestination.settings);
+        }
+        return;
+      }
+      _handheldOrigins
+        ..clear()
+        ..add(ShellDestination.guide);
+      if (destination == ShellDestination.diagnostics) {
+        _handheldOrigins.add(ShellDestination.settings);
+      }
+      return;
+    }
+    if (destination == ShellDestination.guide ||
+        destination == ShellDestination.player) {
+      _handheldOrigins.clear();
+      return;
+    }
+    void visit(ShellDestination next, ShellDestination from) {
+      final ancestor = _handheldOrigins.indexOf(next);
+      if (ancestor >= 0) {
+        _handheldOrigins.removeRange(ancestor, _handheldOrigins.length);
+      } else if (next != from) {
+        _handheldOrigins.add(from);
+      }
+    }
+
+    if (destination == ShellDestination.diagnostics &&
+        _destination != ShellDestination.settings &&
+        _destination != ShellDestination.diagnostics) {
+      visit(ShellDestination.settings, _destination);
+      visit(destination, ShellDestination.settings);
+    } else {
+      visit(destination, _destination);
+    }
+  }
+
+  void _returnFromChannels() => unawaited(_select(_channelsBackDestination));
+
+  /// The OS route ingress is independent of touch/keyboard focus. Navigator
+  /// popup/dialog routes resolve before this root claim; shell overlays and
+  /// destination-owned states then resolve in visible stacking order.
+  bool _handleHandheldBack() {
+    if (_appMenu != null) {
+      _closeAppMenu();
+      return true;
+    }
+    if (_licensesOpen) {
+      _licensesKey.currentState?.back();
+      return true;
+    }
+    if (_onboardingSupport) {
+      setState(() => _onboardingSupport = false);
+      return true;
+    }
+    if (_selectionPending) return true;
+    final controller = widget.controller;
+    if (controller.stage != SetupStage.ready) {
+      if (controller.restoringSavedLineup) return false;
+      if (controller.stage == SetupStage.channelSetup) {
+        return _setupKey.currentState?.handleBack() ?? true;
+      }
+      // The leaf distinguishes cancellable steps, idle roots and protected
+      // in-flight state commits. Back never implicitly signs out.
+      return _onboardingKey.currentState?.handleBack() ?? true;
+    }
+    switch (_destination) {
+      case ShellDestination.guide:
+        if (_guide.searchQuery.isNotEmpty) {
+          _guide.setSearchQuery('');
+          return true;
+        }
+        // H2 owns the program-sheet and search-sheet route presentations.
+        return false;
+      case ShellDestination.channels:
+        if (_channelsKey.currentState?.handleBack() != true) {
+          _returnFromChannels();
+        }
+        return true;
+      case ShellDestination.settings:
+        if (_settingsCategoryPageApplies) {
+          _closeSettingsCategoryPage();
+          return true;
+        }
+        if (_settingsBackDestination == null) return false;
+        _returnFromSettings();
+        return true;
+      case ShellDestination.diagnostics:
+        _returnFromDiagnostics();
+        return true;
+      case ShellDestination.player:
+        if (_playerKey.currentState?.handleSystemBack() != true) {
+          unawaited(_select(ShellDestination.guide));
+        }
+        return true;
+    }
   }
 
   bool _handleTvBack() {
@@ -439,17 +595,25 @@ class _LineupShellState extends State<LineupShell> {
       }
       if (!mounted ||
           !tunedRowIsCurrent() ||
-          ((widget.profile.isTv || tunedRow != null) &&
+          ((widget.profile.isTv ||
+                  widget.profile.isHandheld ||
+                  tunedRow != null) &&
               (intent != _routeIntent ||
                   stage != widget.controller.stage ||
                   scope != _scopeStamp))) {
         return;
       }
-      if (!widget.profile.isTv && widget.controller.stage == SetupStage.ready) {
+      if (widget.profile.isHandheld &&
+          widget.controller.stage == SetupStage.ready) {
+        _recordHandheldRoute(destination);
+      } else if (!widget.profile.isTv &&
+          widget.controller.stage == SetupStage.ready) {
         if (destination == ShellDestination.settings &&
             _destination != ShellDestination.settings &&
             _destination != ShellDestination.diagnostics) {
-          _settingsReturnDestination = _destination;
+          _settingsReturnDestination = _portraitComposition
+              ? ShellDestination.guide
+              : _destination;
         } else if (destination != ShellDestination.settings &&
             destination != ShellDestination.diagnostics) {
           _settingsReturnDestination = null;
@@ -493,7 +657,11 @@ class _LineupShellState extends State<LineupShell> {
   bool get _hasPlaybackSurface =>
       _player.hasPlaybackIntent || _player.error != null;
 
-  ShellDestination? get _settingsBackDestination => widget.profile.isTv
+  ShellDestination? get _settingsBackDestination => _portraitComposition
+      ? ShellDestination.guide
+      : widget.profile.isHandheld
+      ? _handheldBackDestination
+      : widget.profile.isTv
       ? _validTvLocation(_tvSettings.origin).destination
       : _settingsReturnDestination == ShellDestination.player &&
             !_hasPlaybackSurface
@@ -509,7 +677,7 @@ class _LineupShellState extends State<LineupShell> {
   );
 
   void _openSupportSettings() {
-    _settingsCategory = SettingsCategory.support;
+    _showSettingsCategory(SettingsCategory.support);
     if (widget.profile.isTv) {
       _returnTv(_tvSettings);
     } else {
@@ -740,7 +908,7 @@ class _LineupShellState extends State<LineupShell> {
       _appMenu = null;
       _licensesOpen = false;
       _onboardingSupport = true;
-      _settingsCategory = SettingsCategory.support;
+      _showSettingsCategory(SettingsCategory.support);
     });
   }
 
@@ -782,8 +950,13 @@ class _LineupShellState extends State<LineupShell> {
         ],
       );
 
+  void _showSettingsCategory(SettingsCategory category) {
+    _settingsCategory = category;
+    _settingsCategoryPageOpen = true;
+  }
+
   Future<void> _openAccount() async {
-    _settingsCategory = SettingsCategory.account;
+    _showSettingsCategory(SettingsCategory.account);
     await _select(ShellDestination.settings);
   }
 
@@ -871,7 +1044,7 @@ class _LineupShellState extends State<LineupShell> {
       return KeyEventResult.handled;
     }
     if (_destination == ShellDestination.settings &&
-        _settingsReturnDestination != null &&
+        _settingsBackDestination != null &&
         _appMenu == null &&
         (event.logicalKey == LogicalKeyboardKey.escape ||
             event.logicalKey == LogicalKeyboardKey.backspace ||
@@ -1068,6 +1241,10 @@ class _LineupShellState extends State<LineupShell> {
     final menu = _appMenu;
     if (menu == null) return const SizedBox.shrink();
     final anchor = menu.anchor;
+    final window = LineupCanvas.windowSizeOf(context);
+    final portraitPlayer =
+        window.height > window.width &&
+        LineupCanvas.usesPortraitCompositionOf(context);
     final roles = LineupTheme.of(context);
     final textTheme = Theme.of(context).textTheme;
     final detailStyle = textTheme.bodyMedium?.copyWith(
@@ -1088,7 +1265,9 @@ class _LineupShellState extends State<LineupShell> {
         CustomSingleChildLayout(
           delegate: _AnchoredMenuLayout(
             anchor,
-            insets: DeviceProfile.of(context).isTv
+            insets:
+                (DeviceProfile.of(context).isTv ||
+                    DeviceProfile.of(context).isHandheld)
                 ? LineupCanvas.contentInsets(
                     context,
                     minimum: const EdgeInsets.all(16),
@@ -1123,6 +1302,17 @@ class _LineupShellState extends State<LineupShell> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (widget.profile.isHandheld &&
+                          _destination == ShellDestination.player &&
+                          !portraitPlayer)
+                        LineupNavigationRow(
+                          selected: false,
+                          onPressed: () {
+                            _closeAppMenu(restoreInvoker: false);
+                            _player.showMiniGuide();
+                          },
+                          child: const Text('Mini Guide'),
+                        ),
                       if (_canShowNowPlaying)
                         _nowPlayingMenuRow(menu.id, detailStyle),
                       _menuDestination(
@@ -1258,12 +1448,13 @@ class _LineupShellState extends State<LineupShell> {
   @override
   Widget build(BuildContext context) {
     Widget child = _buildShell(context);
-    if (widget.profile.isTv) {
+    if (!widget.profile.isHandheld) {
       final visibleSetup = _setupVisible;
+      final mountSetup = widget.profile.isTv ? _retainSetup : _inChannelSetup;
       child = Stack(
         fit: StackFit.expand,
         children: [
-          if (_retainSetup)
+          if (mountSetup)
             Offstage(
               offstage: !visibleSetup,
               child: ExcludeFocus(
@@ -1294,15 +1485,44 @@ class _LineupShellState extends State<LineupShell> {
     final rooted = defaultTargetPlatform == TargetPlatform.android
         ? AndroidBackScope(
             onUnhandledBack: widget.profile.isTv ? _handleTvBack : null,
+            onSystemBack: widget.profile.isHandheld
+                ? _handleHandheldBack
+                : null,
             child: child,
           )
         : child;
+    final managed =
+        widget.profile.host == TargetPlatform.android &&
+            widget.profile.isHandheld
+        ? ListenableBuilder(
+            listenable: _player,
+            child: rooted,
+            builder: (context, child) {
+              final playerVisible =
+                  widget.controller.stage == SetupStage.ready &&
+                  _destination == ShellDestination.player &&
+                  !_licensesOpen;
+              final window = LineupCanvas.windowSizeOf(context);
+              return HandheldSystemUi(
+                playerVisible: playerVisible,
+                osdVisible:
+                    (window.height > window.width &&
+                        LineupCanvas.usesPortraitCompositionOf(context)) ||
+                    _player.overlay != PlayerOverlay.none ||
+                    _appMenu != null,
+                fullscreen: _player.fullscreenOrientationRequested,
+                player: widget.player,
+                child: child!,
+              );
+            },
+          )
+        : rooted;
     return DeviceProfileScope(
       profile: widget.profile,
       child: Focus(
         focusNode: _shellFocus,
         canRequestFocus: false,
-        child: rooted,
+        child: managed,
       ),
     );
   }
@@ -1321,6 +1541,7 @@ class _LineupShellState extends State<LineupShell> {
               bottom: !DeviceProfile.of(context).isTv,
               child: _settingsWithLicenses(
                 SettingsView(
+                  displayMatching: widget.player.capabilities.displayMatching,
                   controller: controller,
                   category: SettingsCategory.support,
                   onCategoryChanged: (_) {},
@@ -1340,9 +1561,8 @@ class _LineupShellState extends State<LineupShell> {
       final onboarding = controller.restoringSavedLineup
           ? LineupRestoreView(controller: controller)
           : controller.stage == SetupStage.channelSetup
-          ? widget.profile.isTv
-                ? const SizedBox.shrink()
-                : UpstreamChannelSetupView(
+          ? widget.profile.isHandheld
+                ? UpstreamChannelSetupView(
                     key: _setupKey,
                     controller: controller,
                     onRequestLogout: _requestLogout,
@@ -1353,6 +1573,7 @@ class _LineupShellState extends State<LineupShell> {
                     onViewLineup: _completeSetup,
                     onAddCustomChannel: _completeSetupAndAdd,
                   )
+                : const SizedBox.shrink()
           : UpstreamOnboardingView(
               key: _onboardingKey,
               controller: controller,
@@ -1368,7 +1589,8 @@ class _LineupShellState extends State<LineupShell> {
               accountOrigin: _onboardingFromAccount,
               onOpenSettings:
                   (defaultTargetPlatform == TargetPlatform.macOS ||
-                      DeviceProfile.of(context).isTv)
+                      DeviceProfile.of(context).isTv ||
+                      DeviceProfile.of(context).isHandheld)
                   ? _showOnboardingSupport
                   : null,
               onOpenMenu: onboardingMenuAvailable ? _openAppMenu : null,
@@ -1427,9 +1649,13 @@ class _LineupShellState extends State<LineupShell> {
       setupFocusNode: _guideSetupFocus,
       onClose: _closeGuide,
       onBack: widget.profile.isTv ? _handleTvBack : null,
-      onOpenMenu: _openAppMenu,
+      onOpenMenu: _portraitComposition ? null : _openAppMenu,
       pictureInPicture: guideHasPicture
-          ? PlayerSurface(controller: _player, showErrors: true)
+          ? PlayerSurface(
+              controller: _player,
+              onOpenDiagnostics: _openPlayerDiagnostics,
+              showErrors: true,
+            )
           : ListenableBuilder(
               listenable: _guide,
               builder: (context, _) => GuidePlaybackPlaceholder(
@@ -1456,22 +1682,26 @@ class _LineupShellState extends State<LineupShell> {
           !guidePlaybackUnavailable,
     );
     final settingsView = SettingsView(
+      displayMatching: widget.player.capabilities.displayMatching,
       controller: controller,
       subtitleAppearance: _player.subtitleAppearance,
       focusNode: _settingsFocus,
       menuFocusNode: _settingsMenuFocus,
-      onOpenMenu: _openAppMenu,
+      onOpenMenu: _portraitComposition ? null : _openAppMenu,
       backLabel:
           '‹ Back to ${switch (_settingsBackDestination) {
             ShellDestination.player => "Player",
             ShellDestination.channels => "Manage channels",
             _ => "Guide",
           }}',
-      onBack: _settingsBackDestination == null ? null : _returnFromSettings,
+      onBack: _portraitComposition || _settingsBackDestination == null
+          ? null
+          : _returnFromSettings,
       category: _settingsCategory,
-      onCategoryChanged: (category) => setState(() {
-        _settingsCategory = category;
-      }),
+      categoryPageOpen: _settingsCategoryPageOpen,
+      onCategoryChanged: (category) =>
+          setState(() => _showSettingsCategory(category)),
+      onCloseCategoryPage: _closeSettingsCategoryPage,
       authorizationTransitionPending: _player.authorizationTransitionPending,
       onSwitchProfile: _openProfilePickerFromAccount,
       onSwitchServer: _openServerPickerFromAccount,
@@ -1495,12 +1725,30 @@ class _LineupShellState extends State<LineupShell> {
         menuFocusNode: _channelsMenuFocus,
         onOpenMenu: _openAppMenu,
         onOpenPlayer: () => unawaited(_select(ShellDestination.player)),
+        showNavigationMenu: !_portraitComposition,
+        onBack: widget.profile.isHandheld && !_portraitComposition
+            ? _returnFromChannels
+            : null,
+        backLabel:
+            '‹ Back to ${switch (_channelsBackDestination) {
+              ShellDestination.player => 'Player',
+              ShellDestination.settings => 'Settings',
+              ShellDestination.diagnostics => 'Diagnostics',
+              ShellDestination.channels => 'Channels',
+              ShellDestination.guide => 'Guide',
+            }}',
       ),
       ShellDestination.settings => Stack(
         fit: StackFit.expand,
         children: [
-          if (hasPlaybackSurface)
-            PlayerSurface(controller: _player, showSubtitles: false),
+          if (hasPlaybackSurface && !_portraitComposition)
+            PlayerSurface(
+              controller: _player,
+              onOpenDiagnostics: _openPlayerDiagnostics,
+              showSubtitles: false,
+            )
+          else if (widget.profile.isHandheld)
+            const SizedBox.shrink(),
           _settingsWithLicenses(settingsView),
         ],
       ),
@@ -1521,6 +1769,10 @@ class _LineupShellState extends State<LineupShell> {
       ShellDestination.player => playerView,
     };
     final roles = LineupTheme.of(context);
+    final showTabs =
+        _portraitComposition &&
+        _destination != ShellDestination.player &&
+        !(View.of(context).viewInsets.bottom > 0);
     final routeColor =
         _destination == ShellDestination.settings ||
             _destination == ShellDestination.player ||
@@ -1567,8 +1819,34 @@ class _LineupShellState extends State<LineupShell> {
             ),
           )
         : SafeArea(
+            bottom: !showTabs,
             child: ColoredBox(color: routeColor, child: routeView),
           );
+    // Keep the same route parent across rotation/class changes so local
+    // selection, drafts and scroll state are not recreated with the chrome.
+    final content = widget.profile.isHandheld
+        ? Column(
+            children: [
+              Expanded(child: paintedRoute),
+              if (showTabs &&
+                  hasPlaybackSurface &&
+                  (_destination == ShellDestination.channels ||
+                      _destination == ShellDestination.settings))
+                HandheldMiniPlayer(
+                  controller: _player,
+                  showSubtitles: _destination != ShellDestination.settings,
+                  onOpenDiagnostics: _openPlayerDiagnostics,
+                  onOpenPlayer: () =>
+                      unawaited(_select(ShellDestination.player)),
+                ),
+              if (showTabs)
+                HandheldTabBar(
+                  destination: _destination,
+                  onSelect: (destination) => unawaited(_select(destination)),
+                ),
+            ],
+          )
+        : paintedRoute;
     return _withGlobalKeys(
       Scaffold(
         backgroundColor: Colors.transparent,
@@ -1584,7 +1862,7 @@ class _LineupShellState extends State<LineupShell> {
                 visible: TooltipVisibility.of(context) && _appMenu == null,
                 child: ExcludeFocus(
                   excluding: _appMenu != null,
-                  child: paintedRoute,
+                  child: content,
                 ),
               ),
             ),

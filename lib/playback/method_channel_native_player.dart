@@ -6,7 +6,8 @@ import 'package:flutter/foundation.dart';
 
 import 'native_player.dart';
 
-class MethodChannelNativePlayer implements NativePlayer {
+class MethodChannelNativePlayer
+    implements NativePlayer, SessionAlignmentPlayer {
   static const _channel = MethodChannel('lineup/native_player');
   static const _nativePlaybackFailureCodes = {
     'http_error',
@@ -98,6 +99,11 @@ class MethodChannelNativePlayer implements NativePlayer {
   Future<MediaCapabilities>? _mediaCapabilitiesPending;
   int _nextStopId = 0;
   int _nextTrackRequestId = 0;
+  int _nextSessionSeekId = 0;
+  (int, int, Completer<SessionSeekLanding?>)? _pendingSessionSeek;
+  bool _sessionHasDesktopClock = false;
+  Duration? _sessionAdjustment;
+  LoadKind? _activeKind;
   (int, Completer<void>)? _pendingStop;
   final Map<int, (int, Completer<void>)> _pendingTrackSelections = {};
   Future<void>? _stopOperation;
@@ -298,6 +304,7 @@ class MethodChannelNativePlayer implements NativePlayer {
       throw const PlayerUnavailable('The media load was stopped.');
     }
     _requireInitialized();
+    _retireSessionSeek();
     final loadId = ++_nextLoadId;
     final pending = Completer<void>();
     _completePendingTrackSelectionErrors(
@@ -311,6 +318,8 @@ class MethodChannelNativePlayer implements NativePlayer {
     _pendingLoad = pending;
     _activeLoadId = loadId;
     _activeGeneration = generation;
+    _activeKind = kind;
+    _sessionHasDesktopClock = sessionPlaylist != null;
     _resetMediaState(startPaused: startPaused);
     _subtitleCuesActive = true;
     _setStatus(PlayerState.loading, 'Loading media');
@@ -395,12 +404,56 @@ class MethodChannelNativePlayer implements NativePlayer {
       });
 
   @override
+  Future<SessionSeekLanding?> alignSession(Duration position) async {
+    final loadId = _activeLoadId;
+    if (loadId == null ||
+        _activeKind != LoadKind.plexSession ||
+        _pendingSessionSeek != null) {
+      throw const PlayerUnavailable('No session alignment is available.');
+    }
+    final seekId = ++_nextSessionSeekId;
+    final landed = Completer<SessionSeekLanding?>();
+    final request = (loadId, seekId, landed);
+    _pendingSessionSeek = request;
+    // Attach the failure handler before command dispatch. A replacement may
+    // retire the seek while the method reply is still in flight.
+    final result = landed.future.then<(SessionSeekLanding?, Object?)>(
+      (clock) => (clock, null),
+      onError: (Object error) => (null, error),
+    );
+    try {
+      await _invoke('alignSession', {
+        'loadId': loadId,
+        'seekId': seekId,
+        'positionMs': position.inMilliseconds,
+      });
+      final (clock, failure) = await result;
+      // ignore: only_throw_errors
+      if (failure != null) throw failure;
+      return clock;
+    } finally {
+      if (identical(_pendingSessionSeek, request)) _pendingSessionSeek = null;
+    }
+  }
+
+  void _retireSessionSeek() {
+    final pending = _pendingSessionSeek;
+    _pendingSessionSeek = null;
+    if (pending != null && !pending.$3.isCompleted) {
+      pending.$3.completeError(
+        const PlayerUnavailable('The session alignment was retired.'),
+      );
+    }
+  }
+
+  @override
   Future<void> setVideoRect(PlayerVideoRect rect) => _invoke('setVideoRect', {
     'left': rect.left,
     'top': rect.top,
     'width': rect.width,
     'height': rect.height,
     'scale': rect.scale,
+    'showSubtitles': rect.showSubtitles,
   });
 
   @override
@@ -488,6 +541,7 @@ class MethodChannelNativePlayer implements NativePlayer {
   Future<void> stop() {
     // Even a coalesced stop cancels loads still waiting to register.
     final stopId = ++_nextStopId;
+    _retireSessionSeek();
     _retireSubtitleCues();
     final existing = _stopOperation;
     if (existing != null) return existing;
@@ -538,9 +592,12 @@ class MethodChannelNativePlayer implements NativePlayer {
 
   @override
   Future<void> dispose() {
+    _retireSessionSeek();
     _retireSubtitleCues();
     return _serializeLifecycle(() async {
       _capabilities = const PlayerCapabilities.unavailable();
+      _displayRevision = 0;
+      _displayReport = const DisplayMatchingReport.initial();
       _fullscreen = false;
       ++_nativeEventEpoch;
       _mediaCapabilities = null;
@@ -669,13 +726,14 @@ class MethodChannelNativePlayer implements NativePlayer {
       return;
     }
     if (event['type'] == 'stopResult') {
+      final stopId = event['stopId'];
+      final success = event['success'];
+      if (stopId is! int || success is! bool) return;
       final pending = _pendingStop;
-      if (pending == null ||
-          event['stopId'] != pending.$1 ||
-          pending.$2.isCompleted) {
+      if (pending == null || stopId != pending.$1 || pending.$2.isCompleted) {
         return;
       }
-      if (event['success'] == true) {
+      if (success) {
         pending.$2.complete();
       } else {
         pending.$2.completeError(
@@ -689,15 +747,14 @@ class MethodChannelNativePlayer implements NativePlayer {
     }
     if (event['type'] == 'trackResult') {
       final requestId = event['requestId'];
-      final pending = requestId is int
-          ? _pendingTrackSelections[requestId]
-          : null;
-      if (pending == null ||
-          event['loadId'] != pending.$1 ||
-          pending.$2.isCompleted) {
+      final loadId = event['loadId'];
+      final success = event['success'];
+      if (requestId is! int || loadId is! int || success is! bool) return;
+      final pending = _pendingTrackSelections[requestId];
+      if (pending == null || loadId != pending.$1 || pending.$2.isCompleted) {
         return;
       }
-      if (event['success'] == true) {
+      if (success) {
         pending.$2.complete();
       } else {
         pending.$2.completeError(
@@ -718,7 +775,6 @@ class MethodChannelNativePlayer implements NativePlayer {
     }
     if (event["type"] == "property" && event["name"] == "subtitle-cues") {
       if (!_isCurrentLoadEvent(event)) {
-        _clearSubtitleCues();
         return;
       }
       if (!_subtitleCuesActive) return;
@@ -738,6 +794,45 @@ class MethodChannelNativePlayer implements NativePlayer {
     }
     if (!_isCurrentLoadEvent(event)) return;
     switch (event['type']) {
+      case 'sessionSeekResult':
+        final pending = _pendingSessionSeek;
+        final seekId = event['seekId'];
+        if (pending == null ||
+            seekId is! int ||
+            event['loadId'] != pending.$1 ||
+            seekId != pending.$2 ||
+            pending.$3.isCompleted) {
+          return;
+        }
+        switch (event['outcome']) {
+          case 'landed':
+            if (!_sessionHasDesktopClock) {
+              pending.$3.complete();
+              return;
+            }
+            final position = event['positionSeconds'];
+            final start = event['demuxerStartSeconds'];
+            if (position is! num ||
+                !position.isFinite ||
+                position < 0 ||
+                position > 10000000 ||
+                start is! num ||
+                !start.isFinite ||
+                start < -1000000 ||
+                start > 1000000) {
+              return;
+            }
+            pending.$3.complete((
+              position: _durationFromSeconds(position),
+              demuxerStart: Duration(
+                microseconds: (start * Duration.microsecondsPerSecond).round(),
+              ),
+            ));
+          case 'failed':
+            pending.$3.completeError(
+              const PlayerUnavailable('The session alignment seek failed.'),
+            );
+        }
       case 'state':
         _handleState(event);
       case 'property':
@@ -753,15 +848,19 @@ class MethodChannelNativePlayer implements NativePlayer {
   }
 
   void _handleState(Map<Object?, Object?> event) {
-    final state = switch (event['state']) {
+    final rawState = event['state'];
+    if (rawState is! String) return;
+    final state = switch (rawState) {
+      'idle' => PlayerState.idle,
       'loading' => PlayerState.loading,
       'playing' => PlayerState.playing,
       'paused' => PlayerState.paused,
       'ended' => PlayerState.ended,
       'stopped' => PlayerState.stopped,
       'error' => PlayerState.error,
-      _ => PlayerState.idle,
+      _ => null,
     };
+    if (state == null) return;
     if (state == PlayerState.playing && event['paused'] is bool) {
       _paused = event['paused']! as bool;
     }
@@ -854,6 +953,15 @@ class MethodChannelNativePlayer implements NativePlayer {
         _position = _durationFromSeconds(value);
       case 'duration':
         _duration = _durationFromSeconds(value);
+      case 'session-clock':
+        if (_activeKind != LoadKind.plexSession || value is! Map) return;
+        final adjustment = value['adjustmentUs'];
+        _sessionAdjustment =
+            value['state'] == 'ready' &&
+                adjustment is int &&
+                adjustment.abs() <= 1000000000000
+            ? Duration(microseconds: adjustment)
+            : null;
       case 'demuxer-start-time':
         _telemetry = _copyTelemetry(demuxerStartTime: value);
       case 'track-list':
@@ -886,7 +994,11 @@ class MethodChannelNativePlayer implements NativePlayer {
       case 'video-target-params':
         _applyVideoTargetParameters(value);
     }
-    _emit(tracksUpdated: name == 'track-list' && value is List);
+    _emit(
+      tracksUpdated: name == 'track-list' && value is List,
+      positionUpdated:
+          name == 'time-pos' && value is num && value.isFinite && value >= 0,
+    );
   }
 
   Duration _durationFromSeconds(Object? value) {
@@ -1216,6 +1328,7 @@ class MethodChannelNativePlayer implements NativePlayer {
   }
 
   void _resetMediaState({bool startPaused = false}) {
+    _sessionAdjustment = null;
     _clearSubtitleCues();
     _subtitleTracksObserved = false;
     _subtitleTrackId = null;
@@ -1251,7 +1364,7 @@ class MethodChannelNativePlayer implements NativePlayer {
     _emit();
   }
 
-  void _emit({bool tracksUpdated = false}) {
+  void _emit({bool tracksUpdated = false, bool positionUpdated = false}) {
     if (_events.isClosed) return;
     _events.add(
       PlayerEvent(
@@ -1261,6 +1374,8 @@ class MethodChannelNativePlayer implements NativePlayer {
         telemetry: _telemetry,
         tracks: _tracks,
         tracksUpdated: tracksUpdated,
+        positionUpdated: positionUpdated,
+        sessionAdjustment: _sessionAdjustment,
         generation: _activeGeneration,
       ),
     );

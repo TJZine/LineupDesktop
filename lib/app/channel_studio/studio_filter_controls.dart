@@ -255,7 +255,13 @@ mixin _StudioFilterControls<T extends StatefulWidget> on State<T> {
                     ),
               onDeleted: _saving
                   ? null
-                  : () => _filtersChanged(() => filters.remove(entry.key)),
+                  : () {
+                      final key = entry.key.name;
+                      final hadFocus =
+                          _filterControlFocus[key]?.hasFocus ?? false;
+                      _filtersChanged(() => filters.remove(entry.key));
+                      if (hadFocus) _restoreFilterFocus(key);
+                    },
               deleteIcon: const Icon(Icons.close, size: 20),
             ),
             if (entry.value.length > 3)

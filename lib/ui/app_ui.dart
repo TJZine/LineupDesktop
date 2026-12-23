@@ -7,9 +7,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:lineup_desktop/platform/device_profile.dart';
 
 import 'app_theme.dart';
+import 'handheld_management.dart';
+import 'handheld_text.dart';
 import 'lineup_canvas.dart';
 import 'lineup_focus.dart';
+import 'lineup_controls.dart';
 
+export 'handheld_text.dart' show HandheldWordText;
 export 'lineup_controls.dart';
 export 'lineup_focus.dart';
 export 'lineup_text_field_activation.dart';
@@ -27,6 +31,24 @@ abstract final class LineupLayout {
 
   static EdgeInsets pageInsets(Size size) =>
       EdgeInsets.all((isCompactWidth(size.width) ? 20.0 : 32.0));
+}
+
+/// Handheld headline/display text keeps whole words even at large Android
+/// font scales. Only an over-wide word reduces its requested scaling, bounded
+/// by its unscaled size. Body text and the inherited nonlinear scaler are never
+/// changed. Surface owners opt in when applying their approved composition.
+class LineupHeading extends StatelessWidget {
+  const LineupHeading(this.text, {required this.style, super.key});
+  final String text;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!DeviceProfile.of(context).isHandheld || (style.fontSize ?? 0) < 28) {
+      return Text(text, style: style);
+    }
+    return HandheldWordText(text, style: style);
+  }
 }
 
 /// Shared shell geometry is expressed in canvas pixels; LineupCanvas scales it.
@@ -107,17 +129,21 @@ class LineupTopBar extends StatelessWidget {
               Builder(
                 builder: (invokerContext) => Tooltip(
                   message: 'Open Lineup menu',
-                  child: TextButton(
-                    key: menuKey,
-                    focusNode: menuFocusNode,
+                  child: LineupTouchTarget(
                     onPressed: () =>
                         onOpenMenu!(invokerContext, menuFocusNode!),
-                    style: TextButton.styleFrom(
-                      padding: DeviceProfile.of(context).isTv
-                          ? const EdgeInsets.symmetric(horizontal: 20)
-                          : EdgeInsets.zero,
+                    child: TextButton(
+                      key: menuKey,
+                      focusNode: menuFocusNode,
+                      onPressed: () =>
+                          onOpenMenu!(invokerContext, menuFocusNode!),
+                      style: TextButton.styleFrom(
+                        padding: DeviceProfile.of(context).isTv
+                            ? const EdgeInsets.symmetric(horizontal: 20)
+                            : EdgeInsets.zero,
+                      ),
+                      child: lockup,
                     ),
-                    child: lockup,
                   ),
                 ),
               )
@@ -138,23 +164,38 @@ class LineupContentWidth extends StatelessWidget {
     required this.child,
     this.maxWidth = 1824,
     this.vertical = 0,
+    this.handheldContent = false,
     super.key,
   });
   final Widget child;
   final double maxWidth;
   final double vertical;
 
+  /// Uses the UI-B stacked-surface gutter and content cap when enabled.
+  ///
+  /// The default remains the existing 48 cu gutter and caller-provided cap so
+  /// desktop and TV surfaces retain their current geometry.
+  final bool handheldContent;
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.symmetric(horizontal: 48, vertical: vertical),
-    child: Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: SizedBox(width: double.infinity, child: child),
+  Widget build(BuildContext context) {
+    if (handheldContent) {
+      return Padding(
+        padding: EdgeInsets.symmetric(vertical: vertical),
+        child: HandheldColumnWidth(child: child),
+      );
+    }
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: 48, vertical: vertical),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: SizedBox(width: double.infinity, child: child),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class LineupNotice extends StatelessWidget {
@@ -198,6 +239,7 @@ class LineupPage extends StatelessWidget {
     this.traversalPolicy,
     this.topBar,
     this.showTitle = true,
+    this.handheldContent = false,
     super.key,
   });
 
@@ -208,6 +250,9 @@ class LineupPage extends StatelessWidget {
   final FocusTraversalPolicy? traversalPolicy;
   final Widget? topBar;
   final bool showTitle;
+
+  /// Opts this page into the UI-B stacked-surface content geometry.
+  final bool handheldContent;
 
   @override
   Widget build(BuildContext context) => FocusTraversalGroup(
@@ -225,6 +270,7 @@ class LineupPage extends StatelessWidget {
                 Expanded(
                   child: LineupContentWidth(
                     vertical: 24,
+                    handheldContent: handheldContent,
                     child: Column(
                       key: const ValueKey('lineup-page-content'),
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -281,7 +327,10 @@ class _PageTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     header: true,
-    child: Text(title, style: Theme.of(context).textTheme.headlineMedium),
+    child: LineupHeading(
+      title,
+      style: Theme.of(context).textTheme.headlineMedium!,
+    ),
   );
 }
 
@@ -299,7 +348,10 @@ class LineupSection extends StatelessWidget {
         children: [
           Semantics(
             header: true,
-            child: Text(title, style: Theme.of(context).textTheme.titleLarge),
+            child: LineupHeading(
+              title,
+              style: Theme.of(context).textTheme.titleLarge!,
+            ),
           ),
           const SizedBox(height: 16),
           const Divider(),

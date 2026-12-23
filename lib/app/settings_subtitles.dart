@@ -7,7 +7,7 @@ extension _SubtitleSettingsPage on _SettingsViewState {
   FocusNode _subtitleNode(_SettingKey key) =>
       _subtitleFocus.putIfAbsent(key, () => FocusNode(debugLabel: key.name));
 
-  Widget _subtitleDetail(BuildContext context) {
+  Widget _subtitleDetail(BuildContext context, {required bool handheldPage}) {
     final style = _displaySettings.subtitleStyle;
     final android = defaultTargetPlatform == TargetPlatform.android;
     final device = android && style.useDeviceStyle;
@@ -322,7 +322,7 @@ extension _SubtitleSettingsPage on _SettingsViewState {
       ],
     ];
     final heading = _SettingsSection(
-      title: 'Subtitles',
+      title: handheldPage ? null : 'Subtitles',
       trailingGap: 16,
       description: 'How subtitles look over the picture.',
       children: [
@@ -359,20 +359,22 @@ extension _SubtitleSettingsPage on _SettingsViewState {
     final frame = LineupTheme.of(context).largeFocusIndicators
         ? LineupFocusFrame.contentClearance
         : 0.0;
-    Widget rows({Widget? before}) => LineupScrollEdgeFade.mask(
-      height: _fadeHeight,
-      child: SingleChildScrollView(
-        key: const ValueKey('subtitle-rows'),
-        padding: EdgeInsets.only(top: frame, bottom: frame + _fadeHeight),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (before != null) ...[before, const SizedBox(height: 24)],
-            ...children,
-          ],
-        ),
-      ),
-    );
+    Widget rows({Widget? before, required bool scrollHeading}) =>
+        LineupScrollEdgeFade.mask(
+          height: _fadeHeight,
+          child: SingleChildScrollView(
+            key: const ValueKey('subtitle-rows'),
+            padding: EdgeInsets.only(top: frame, bottom: frame + _fadeHeight),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (scrollHeading) heading,
+                if (before != null) ...[before, const SizedBox(height: 24)],
+                ...children,
+              ],
+            ),
+          ),
+        );
     return Focus(
       canRequestFocus: false,
       onKeyEvent: (_, event) {
@@ -387,49 +389,58 @@ extension _SubtitleSettingsPage on _SettingsViewState {
         }
         return KeyEventResult.ignored;
       },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          heading,
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                if (_subtitleUsesColumns(context, constraints.maxWidth)) {
-                  final previewWidth = math.min(
-                    800.0,
-                    constraints.maxWidth - 620 - 32,
-                  );
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 620,
-                        height: constraints.maxHeight,
-                        child: rows(),
-                      ),
-                      const SizedBox(width: 32),
-                      SizedBox(
-                        width: previewWidth,
-                        child: SingleChildScrollView(
-                          child: preview(previewWidth),
+      child: LayoutBuilder(
+        builder: (context, page) {
+          final scrollHeading =
+              DeviceProfile.of(context).isHandheld &&
+              heading.naturalHeadingHeight(context, page.maxWidth) >=
+                  page.maxHeight;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!scrollHeading) heading,
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (_subtitleUsesColumns(context, constraints.maxWidth)) {
+                      final previewWidth = math.min(
+                        800.0,
+                        constraints.maxWidth - 620 - 32,
+                      );
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: 620,
+                            height: constraints.maxHeight,
+                            child: rows(scrollHeading: scrollHeading),
+                          ),
+                          const SizedBox(width: 32),
+                          SizedBox(
+                            width: previewWidth,
+                            child: SingleChildScrollView(
+                              child: preview(previewWidth),
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+                    return rows(
+                      scrollHeading: scrollHeading,
+                      before: Align(
+                        alignment: Alignment.centerLeft,
+                        child: SizedBox(
+                          width: math.min(800.0, constraints.maxWidth),
+                          child: preview(math.min(800.0, constraints.maxWidth)),
                         ),
                       ),
-                    ],
-                  );
-                }
-                return rows(
-                  before: Align(
-                    alignment: Alignment.centerLeft,
-                    child: SizedBox(
-                      width: math.min(800.0, constraints.maxWidth),
-                      child: preview(math.min(800.0, constraints.maxWidth)),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

@@ -43,7 +43,8 @@ The native result is `null` unless a result map is shown.
 | `pause` | None | `null` or `command_queue_full`. |
 | `seek` | `seconds: num`, finite and >= 0; `mode: "exact"` or `"keyframes"`, optional, default `"exact"` | `null`, `invalid_argument`, or `command_queue_full`. |
 | `stop` | `stopId: int > 0` | `null`, `invalid_argument`, or `command_queue_full`. Completion is asynchronous through `stopResult`. |
-| `setVideoRect` | `left`, `top`, `width`, `height`, and `scale` are finite numbers; `width >= 0`, `height >= 0`, `scale > 0` | `null` or `invalid_argument`. The Windows implementation also returns `invalid_argument` if the host window is missing or `SetWindowPos` fails. |
+| `alignSession` | `loadId: int > 0`, `seekId: int > 0`, `positionMs: int` from 0 through `9223372036854775` | `null` on queue admission, `invalid_argument` for malformed input, `not_initialized`, or `command_queue_full`. The worker ignores stale, unready, non-session, and duplicate alignment commands without emitting a result. |
+| `setVideoRect` | `left`, `top`, `width`, `height`, and `scale` are finite numbers; `width >= 0`, `height >= 0`, `scale > 0`; optional Android `showSubtitles` boolean (omitted means `true`) | `null` or `invalid_argument`. The Windows implementation also returns `invalid_argument` if the host window is missing or `SetWindowPos` fails. |
 | `setFullscreen` | `fullscreen: bool` | `null`, `invalid_argument`, or `window_error`. |
 | `selectTrack` | `type: "video"`, `"audio"`, or `"subtitle"`; `id: int > 0` or null; `loadId: int > 0`; `requestId: int > 0` | `null`, `invalid_argument`, or `command_queue_full`. Completion is asynchronous through `trackResult`. |
 | `setSubtitlePresentation` | `scale: num`, finite, 0.25–4.0; `imageRaise: num`, finite, 0–0.25; `lineupDrawsStyled: bool`; all required | `null`, `not_initialized`, or `invalid_argument`; Android may return `native_command_error` for unexpected exceptions. Never `command_queue_full`. |
@@ -81,9 +82,10 @@ The desktop core accepts only the bounded reference/lexical/tag scope: one finit
 media playlist, sequence zero, one MAP, no encryption/master/rendition/range or
 unknown URI-bearing tags. Relative flat references resolve against the verified
 HTTPS session namespace; originally absolute references retain their resource
-identity. The trimmed view begins at the EXTINF-containing segment, renders
-absolute MAP/media targets, keeps EXTINF and media bytes unchanged, removes
-EXT-X-START and retains ENDLIST. No native or desktop alignment seek is added.
+identity. The trimmed view retains the segment immediately before the
+EXTINF-containing segment when available, renders absolute MAP/media targets,
+keeps EXTINF and media bytes unchanged, removes EXT-X-START and retains ENDLIST.
+The whole manifest must declare an integral EXT-X-TARGETDURATION of 1–120 s.
 
 One registered `lineup-session` stream callback serves a random 128-bit per-load
 opaque URI ending in `.m3u8`. It never exposes the manifest as a filename.
@@ -100,13 +102,15 @@ Overflow fails the accepted active load even when its START_FILE has not yet
 been observed. Classified raw-log errors remain observational until a terminal
 failure occurs.
 
-The session node-map has these per-file options, with no token, start or hr-seek:
+The session node-map has these per-file options. libmpv restores them on file
+retirement, including before a subsequent Direct Play load.
 
 ```text
 access-references=yes
 curl-max-redirects=0
 demuxer=lavf
 demuxer-lavf-o=format_whitelist=%7%hls,mov,protocol_whitelist=%13%https,tls,tcp
+hr-seek-demuxer-offset=<validated EXT-X-TARGETDURATION in seconds>
 ```
 
 The dictionary uses mpv's byte-count quoting for embedded commas. The lavf
@@ -119,14 +123,18 @@ lists and the HLS child-context I/O blocker; it does not inherit NET-origin
 sandboxing. Unexpected private playlist redirects fail closed. Direct-load
 global reference defaults remain unchanged.
 
-The core emits fresh finite or null `demuxer-start-time` seconds through the
-ordinary load-correlated property path, clearing it for a new load and rereading
-it at correlated FILE_LOADED rather than relabeling an old notification payload.
-Dart retains nullable signed finite `PlayerTelemetry.demuxerStartTime`; zero is
-valid, unavailable/invalid values clear it, and existing load/lifetime resets
-apply. `P + D - 10 s` mapping and schedule policy wait for T4. Manifest text and
-child references are never forwarded through logs, properties, errors or
-Diagnostics; internal libmpv errors are classified into fixed failures.
+The core clears `demuxer-start-time` for each desktop session load. After the
+current file's initial playback restart, it first publishes a fresh read of
+`demuxer-start-time` (`D`) through the load-correlated property path, followed
+by a fresh `time-pos` (`P`) when both are available. An unavailable or invalid
+`D` is sent as null. Zero is valid. The coordinator maps the part position as
+`P + D - 10 s`, clamped at zero. It estimates with the issued offset plus `P`
+until the first valid sample and retains the last valid `D` for that load. See
+[Seeks](#seeks) for the desktop alignment decision.
+
+Manifest text and child references are never forwarded through logs,
+properties, errors or Diagnostics; internal libmpv errors are classified into
+fixed failures.
 Bounded typed subtitle cues are authored media content, so their URL-like text
 and literals remain renderable. Only the native cue publisher marks that value
 as content; generic properties/platform events retain private-text redaction.
@@ -224,10 +232,29 @@ Keys:
 - `failureCode`: present for an error state.
 - `httpStatus`: optional integer, used with `http_error` for 4xx/5xx status.
 
+Dart drops a current-load `state` event whose `state` is missing, non-string or
+unrecognized.
+
 The stable native status messages are `Native libmpv player ready`, `Loading
 media`, `Playing`, `Playback ended`, and `Playback stopped`. Dart preserves
 native error messages where appropriate and uses its existing safe status
 messages for command, timeout, and local lifecycle failures.
+
+### `sessionSeekResult`
+
+`{type: "sessionSeekResult", loadId: int, seekId: int, outcome: "landed" | "failed"}`
+settles the matching alignment seek of the current session load. Android
+publishes `landed` after a qualified frame. Desktop waits until the current
+session's initial restart has been consumed before executing an alignment seek.
+Its `landed` event requires the command's post-command SEEK, a subsequent
+qualified PLAYBACK_RESTART and finite same-load `positionSeconds` (non-negative)
+and `demuxerStartSeconds` (signed). It includes both values for Dart to assess
+accuracy. A refused seek publishes `failed` without retiring playback.
+If an ordinary seek observation is pending or seek correlation is already
+ambiguous, the desktop worker consumes the load's alignment attempt and
+publishes `failed` without issuing the alignment seek.
+Replacement, stop, overlapping seeks and terminal native errors invalidate the
+pending observation.
 
 ### `property`
 
@@ -385,9 +412,11 @@ non-negative native `time-pos`. Fields are load ID, mode, target, observed
 seconds, and signed `observed-target` offset; no URI, token, title, or raw mpv
 output is included. Initial joins report `mode=keyframes`.
 
-Samples expire ten seconds after native command execution. Replacement, stop,
-matching end/error, command failure, overflow, and stale load identity invalidate
-them. An older file's end cannot retire the new load's pending initial sample.
+Desktop alignment observations expire five seconds after native command
+execution. Ordinary seek and initial join samples expire after ten seconds.
+Replacement, stop, matching end/error, command failure, overflow, and stale
+load identity invalidate them. An older file's end cannot retire the new load's
+pending initial sample.
 Overlapping seek commands (including an exact user override) or duplicate seek
 notifications make samples ambiguous and suppress logging until the next load.
 A load/seek without its matching restart produces no landing diagnostic.
@@ -405,6 +434,17 @@ protocol: mpv supplies no seek request ID, and `time-pos` is sampled when the
 worker consumes the restart. It may include playback progress since landing.
 Dart keeps commanded resume intent separate from observed UI position and never
 treats a commanded target as landing evidence.
+
+
+For a desktop session, Dart waits up to two seconds for the first qualified P
+and D. When `abs(x - (P + D - 10 s))` exceeds 0.5 s, it requests one exact seek to
+`max(0, x + 10 s - D)` in whole milliseconds and waits up to five seconds for
+landing. Dart records an absolute landing error exceeding 0.5 s as `imprecise`
+and reports the signed error in milliseconds. A timeout, refused seek or
+imprecise landing releases the alignment hold and uses observed playback.
+Session user seeks continue to restart the session.
+
+November 11, 2026 approval: desktop reuses the paused session load, mounted native surface, opaque `roles.deepBackground` cover, hidden subtitles and Preparing playback spinner until alignment releases, honoring the viewer's pause intent.
 
 ### Stops
 
@@ -547,12 +587,23 @@ with Media3 **1.11.1**; it does not use or duplicate the desktop libmpv core.
 The Dart composition root selects the existing method-channel transport on
 Android. Plex, schedule joins, recovery, persistence and navigation remain Dart
 policy. `clientApiVersion: 1` is an Android adapter constant, not an mpv version.
-Android also sends `capabilities: {displayMatching: false, fullscreen: "fixed"}`
-in its initialize reply. Dart's historical local ready message is unchanged
+Android sends `capabilities` with `displayMatching: false` and
+`fullscreen: "fixed"` on TV or `fullscreen: "systemBars"` on handheld.
+Dart's historical local ready message is unchanged
 for desktop compatibility. Desktop adapters may omit `capabilities`; Dart then
 uses the host defaults: Windows supports display matching and window fullscreen,
 while macOS supports window fullscreen only. Before initialization and after
 dispose, capabilities are unavailable (`false`, `fixed`).
+
+On TV the fullscreen observation is always true. On handheld,
+`setFullscreen` requests bar visibility. Completion acknowledges the request.
+The independent `fullscreen` observation is true when both status and
+navigation bars are hidden in the public window insets (API 30+) or decor
+visibility flags (API 28–29). Transient overlays may be drawn by Android
+without changing the application's visibility signal. A swipe that changes
+the public state is reported, and a transient overlay can leave the reported
+fullscreen state true. Dart owns MD-13 bar and orientation intent separately
+from these observations.
 
 `NativePlayerController` validates codec values, admits at most 64 commands and
 128 KiB of URI/header data, and owns load/stop/request correlation. Commands and
@@ -634,12 +685,23 @@ are protected from ordinary property eviction in the bounded native event queue;
 periodic repeats remain droppable. Exhausting critical queue capacity preserves
 the existing fail-closed overflow behavior.
 
-Clock unavailability is a diagnostic, **not a Player error**; native performs no
-seek, retry or fallback. `time-pos` remains raw Media3 position. T4 consumption
-and alignment policy are not implemented here: the alignment decision uses the
-first ready only, the alignment seek is the only in-session seek, and user seeks
-restart sessions. Post-seek ready(A1) updates position mapping only and must not
-trigger a second alignment seek.
+Clock unavailability is diagnostic. `time-pos` remains raw Media3 position.
+Dart maps the source part position as `P - A - 10 s`. It loads sessions paused
+and covers video while deciding, using the first qualified adjustment and a
+current-load position observation. It issues one exact alignment seek when the
+initial error exceeds 0.5 seconds. Post-seek ready(A1) updates position mapping
+only. The initial clock wait is bounded to two seconds. User seeks restart
+sessions.
+
+Android's additive `alignSession` command accepts positive `loadId` and
+`seekId` integers and a non-negative integer `positionMs`. It accepts one
+exact alignment seek per current session load. Media3's default renderer
+reports frame metadata on the playback looper. A positioned marker arms the
+paused seek at the target before rendering. The first qualifying frame must
+be at or after the target minus one frame.
+The adapter fences results by load lifetime. Dart releases the cover on a
+matching landing or failure, or after five seconds, and honors the current
+pause intent.
 
 ### Android engine failure mapping
 
@@ -700,9 +762,18 @@ the coordinator's join/user-seek policy or desktop behavior.
 Presentation uses a default-z-order native video `SurfaceView`, native
 `SubtitleView`, then Flutter with both transparent background and surface render
 mode. The rectangle is logical top-left × scale, with aspect fit including pixel
-aspect ratio; zero size hides presentation while retaining media. A zero rectangle
-hides the video `SurfaceView` itself (releasing its surface; Media3 reattaches on
-show), never only its container: a visible 0x0 SurfaceView skips surface updates
+aspect ratio; zero size hides presentation while retaining media. The optional
+`setVideoRect.showSubtitles` boolean controls only Android's native SubtitleView
+visibility, in the same surface update as geometry. Explicit null or non-boolean
+values fail with `invalid_argument`; omission restores visible captions. False
+keeps video, native cue updates, track selection, appearance and the media session
+alive. Returning to a surface with true restores current native cues. Dart's
+`NativeVideoSurface` includes this field in deduplication and latest-mounted
+surface ownership, so equal geometry still publishes visibility changes and an
+old surface cannot override its successor on disposal. Windows and macOS currently
+ignore this optional field; it does not suppress their engine-drawn subtitles.
+A zero rectangle hides the video `SurfaceView` itself (releasing its surface;
+Media3 reattaches on show), never only its container: a visible 0x0 SurfaceView skips surface updates
 on Android 11/12, so backgrounding would orphan its layer and later loads would
 render black. It persists
 across loads/stops. Native views have no input or accessibility ownership.
@@ -759,7 +830,7 @@ committed settings updates while a call is in flight. Rejection clears its sent
 value for retry on the next load and records only an allowlisted error code.
 Cue updates never emit a general Player snapshot or coordinator notification.
 Malformed cues are skipped with a fixed message. Cues clear on replacement load,
-stop, terminal state, subtitle-off, stale-load rejection and disposal.
+stop, terminal state, subtitle-off and disposal.
 
 The coordinator owns one `SubtitleAppearanceSource` for its app/controller
 scope. Engine presentation, Player text and the Settings preview consume this

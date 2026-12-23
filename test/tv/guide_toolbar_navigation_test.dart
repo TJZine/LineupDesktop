@@ -648,6 +648,30 @@ void main() {
       await _key(tester, LogicalKeyboardKey.info);
       expect(find.byKey(const Key('immersive-app-menu')), findsNothing);
 
+      // A search without results routes Down to the results action.
+      guide.controller.setSearchQuery('no such channel');
+      await _settle(tester);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      await _key(tester, _down);
+      final results = tester.widget<TextButton>(
+        find.byKey(const Key('guide-clear-search-results')),
+      );
+      expect(results.focusNode!.hasPrimaryFocus, isTrue);
+      await _key(tester, _up);
+      _expectToolbarFocus(tester, 'search');
+      await _key(tester, _right);
+      final clear = tester.widget<IconButton>(
+        find.byWidgetPredicate(
+          (widget) => widget is IconButton && widget.tooltip == 'Clear search',
+        ),
+      );
+      expect(clear.focusNode!.hasPrimaryFocus, isTrue);
+      await _key(tester, LogicalKeyboardKey.select);
+      expect(guide.controller.searchQuery, isEmpty);
+      _expectToolbarFocus(tester, 'search');
+      expect(guide.controller.focusedChannelId, 'fixture');
+
       guide.focusNode!.requestFocus();
       await tester.pumpAndSettle();
       await _key(tester, LogicalKeyboardKey.contextMenu);

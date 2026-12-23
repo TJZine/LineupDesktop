@@ -193,6 +193,7 @@ void main() {
         player: nativePlayer,
         lineup: controller,
         guide: guide,
+        clock: () => _ProductPlex.now,
       );
       addTearDown(player.dispose);
 
@@ -308,6 +309,7 @@ void main() {
         player: restoredNativePlayer,
         lineup: controller,
         guide: restoredGuide,
+        clock: () => _ProductPlex.now,
       );
       addTearDown(restoredPlayer.dispose);
       await restoredPlayer.tune(controller.channels.first.id);
@@ -364,7 +366,12 @@ class _ProductPlex extends PlexClient {
   _ProductPlex(this.events)
     : super(
         clientIdentifier: 'lineup-desktop-test-abcdefghijklmnopqrst',
-        httpClient: testPlexHttpClient(),
+        httpClient: testPlexHttpClient(
+          allowDirectPlayDecision: true,
+          unavailablePlaybackDetails: {
+            for (var index = 0; index < 12; index++) 'movie-$index',
+          },
+        ),
       );
 
   static final now = DateTime.utc(2026, 8, 13, 12);

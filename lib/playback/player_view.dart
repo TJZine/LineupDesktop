@@ -29,6 +29,8 @@ import 'player_coordinator.dart';
 import 'player_key_resolver.dart';
 import 'player_track_label.dart';
 
+part 'handheld_player.dart';
+
 class PlayerView extends StatefulWidget {
   const PlayerView({
     required this.controller,
@@ -88,6 +90,8 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   final _subtitleAvoidance = SubtitlePanelAvoidance();
   final _subtitleLayerKey = GlobalKey();
   final _overlayFocus = FocusNode(debugLabel: 'Player overlay controls');
+  final _handheldSurfaceKey = GlobalKey();
+  final _portraitScrollStorage = PageStorageBucket();
   late PlayerOverlay _renderedOverlay;
   late int _bottomPanelGeneration;
   var _overlayTransitionDuration = const Duration(milliseconds: 350);
@@ -106,7 +110,24 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   _PlayerControl _lastAction = _PlayerControl.subtitles;
   PlayerOverlay? _trackOrigin;
   bool _trackPopoverOpen = false;
+  _PlayerControl? _trackInvoker;
   bool get _isTv => DeviceProfile.of(context).isTv;
+  bool get _isHandheld => DeviceProfile.of(context).isHandheld;
+
+  bool get _portrait {
+    final window = LineupCanvas.windowSizeOf(context);
+    return window.height > window.width &&
+        LineupCanvas.usesPortraitCompositionOf(context);
+  }
+
+  void _openFullGuide() {
+    widget.controller.showFullGuide();
+    widget.openGuide();
+  }
+
+  bool get _handheldComposition =>
+      LineupCanvas.compositionOf(context) == LineupComposition.handheld;
+
   var _pickerAnchors = _newPickerAnchors();
 
   static Map<_PlayerControl, _PickerAnchorHandle> _newPickerAnchors() => {
@@ -133,7 +154,6 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     widget.controller.addListener(_changed);
     HardwareKeyboard.instance.addHandler(_trackKeyboardInput);
     FocusManager.instance.addListener(_scheduleFocusRecovery);
-    _syncVisibleClockTimer();
     for (final entry in _controls.entries) {
       entry.value.addListener(() {
         if (entry.value.hasPrimaryFocus &&
@@ -166,6 +186,12 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       node.dispose();
     }
     super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncVisibleClockTimer();
   }
 
   @override
@@ -240,7 +266,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       next?.scheduled.item,
       controller.presentedState,
       controller.playbackToggleWillPause,
-      controller.fullscreen,
+      controller.fullscreenControlActive,
       controller.sleepDuration,
       controller.sleepDeadline,
       sleepRemaining == null ? null : (sleepRemaining.inSeconds / 60).ceil(),
@@ -250,7 +276,6 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   }
 
   // These are the facts read by the hidden Player chrome and PlayerSurface.
-  // Position is visible only on the stopped/error slate at its zero boundary.
   Object get _hiddenFacts {
     final controller = widget.controller;
     return (
@@ -266,6 +291,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       controller.cursorVisible,
       controller.channelTagWindowActive,
       controller.displayHoldActive,
+      controller.sessionAlignmentHeld,
       controller.tuning,
       controller.hasPlaybackIntent,
       controller.lineup.settings,
@@ -288,7 +314,8 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     _lastBottomPanelFacts = bottomPanelFacts;
     _lastPosition = widget.controller.position;
     _lastTracks = widget.controller.tracks;
-    if (_renderedOverlay == nextOverlay &&
+    if (!_portrait &&
+        _renderedOverlay == nextOverlay &&
         ((nextOverlay == PlayerOverlay.none && hiddenUnchanged) ||
             ((nextOverlay == PlayerOverlay.osd ||
                     nextOverlay == PlayerOverlay.nowPlaying) &&
@@ -325,6 +352,14 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         );
       }
     }
+    if (enteringTracks && _handheldComposition && _keyboardInput) {
+      for (final entry in _controls.entries) {
+        if (entry.value.hasPrimaryFocus) {
+          _trackInvoker = entry.key;
+          break;
+        }
+      }
+    }
     final wasBottom = _isBottomPanel(_renderedOverlay);
     final isBottom = _isBottomPanel(nextOverlay);
     final wasPopover = _trackPopoverOpen;
@@ -347,15 +382,25 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     final bottomPanelChanged =
         _renderedOverlay != nextOverlay && wasBottom && isBottom;
     if (leavingTracks) {
-      if (!_isTv &&
-          _keyboardInput &&
-          isBottom &&
-          _isBottomPanel(_trackOrigin ?? PlayerOverlay.none)) {
-        final invoker = _controls[_trackControl(previousTrackType)]!;
+      final handheld = _handheldComposition;
+      final action = handheld
+          ? _trackInvoker
+          : _trackControl(previousTrackType);
+      final shouldRestore = handheld
+          ? nextOverlay == PlayerOverlay.osd
+          : isBottom && _isBottomPanel(_trackOrigin ?? PlayerOverlay.none);
+      if (!_isTv && _keyboardInput && shouldRestore && action != null) {
+        final invoker = _controls[action]!;
+        final generation = widget.controller.overlayPresentationGeneration;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (_canOwnFocus &&
-              _isBottomPanel(widget.controller.overlay) &&
-              _isLiveControl(invoker)) {
+          if (!_canOwnFocus || !_isLiveControl(invoker)) return;
+          if (handheld) {
+            if (_keyboardInput &&
+                widget.controller.overlay == PlayerOverlay.osd &&
+                widget.controller.overlayPresentationGeneration == generation) {
+              invoker.requestFocus();
+            }
+          } else if (_isBottomPanel(widget.controller.overlay)) {
             invoker.requestFocus();
             widget.controller.overlayFocusChanged(
               widget.controller.overlay,
@@ -366,10 +411,12 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         });
       }
       _trackOrigin = null;
+      _trackInvoker = null;
     }
     setState(() {
       _trackPopoverOpen = isPopover;
-      if (!(wasBottom || wasPopover) && (isBottom || isPopover)) {
+      if (!(wasBottom || (!_handheldComposition && wasPopover)) &&
+          (isBottom || (!_handheldComposition && isPopover))) {
         _bottomPanelGeneration =
             widget.controller.overlayPresentationGeneration;
         // The outgoing AnimatedSwitcher child may still have its leaders.
@@ -414,12 +461,13 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
 
   bool get _needsVisibleClock =>
       _appActive &&
-      switch (widget.controller.overlay) {
-        PlayerOverlay.miniGuide ||
-        PlayerOverlay.osd ||
-        PlayerOverlay.nowPlaying => true,
-        _ => false,
-      };
+      (_portrait ||
+          switch (widget.controller.overlay) {
+            PlayerOverlay.miniGuide ||
+            PlayerOverlay.osd ||
+            PlayerOverlay.nowPlaying => true,
+            _ => false,
+          });
 
   void _syncVisibleClockTimer() {
     if (!_needsVisibleClock) {
@@ -457,9 +505,31 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     return false;
   }
 
-  void _trackPointerInput() {
+  void _trackPointerInput({bool reveal = true}) {
     _keyboardInput = false;
-    widget.controller.handlePointerActivity();
+    if (reveal) widget.controller.handlePointerActivity();
+  }
+
+  bool handleSystemBack() {
+    final controller = widget.controller;
+    if (controller.sleepPickerOpen) return handleBack();
+    switch (controller.overlay) {
+      case PlayerOverlay.audioTracks ||
+          PlayerOverlay.subtitleTracks ||
+          PlayerOverlay.programInfo:
+        controller.closeOverlay();
+        return true;
+      case PlayerOverlay.miniGuide || PlayerOverlay.nowPlaying:
+        controller.showOsd();
+        return true;
+      default:
+        if (controller.canToggleFullscreen &&
+            controller.fullscreenControlActive) {
+          unawaited(controller.exitFullscreen());
+          return true;
+        }
+        return false;
+    }
   }
 
   bool handleBack() {
@@ -816,13 +886,17 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     final presentationGeneration = controller.overlayPresentationGeneration;
     final bottomPanel = _isBottomPanel(overlay);
     final trackType = _trackOverlayType(overlay);
-    final trackPopover = _trackPopoverOpen ? trackType : null;
+    final trackPopover = !_handheldComposition && _trackPopoverOpen
+        ? trackType
+        : null;
     final showsBottomPanel = bottomPanel || trackPopover != null;
     final presentationKey = ValueKey((
       showsBottomPanel ? PlayerOverlay.osd : overlay,
       showsBottomPanel ? _bottomPanelGeneration : presentationGeneration,
     ));
-    final desktop = DeviceProfile.of(context).formFactor == FormFactor.desktop;
+    final desktop =
+        !DeviceProfile.of(context).isTv &&
+        LineupCanvas.compositionOf(context) == LineupComposition.wide;
     final insets = _PlayerInsets.of(context);
     final channel = controller.currentChannel;
     final channelTagSuppressed =
@@ -834,6 +908,41 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     final showChannelTag =
         !channelTagSuppressed &&
         (bottomPanel || controller.channelTagWindowActive);
+    final portrait = _portrait;
+    final surface = PlayerSurface(
+      key: _isHandheld ? _handheldSurfaceKey : null,
+      controller: controller,
+      fullPlayer: true,
+      compactStopped: portrait,
+      onOpenDiagnostics: widget.onOpenDiagnostics,
+      subtitleAvoidance: _subtitleAvoidance,
+      subtitleLayerKey: _subtitleLayerKey,
+      onClose: _openFullGuide,
+    );
+    if (portrait) {
+      return Material(
+        color: Colors.transparent,
+        child: Focus(
+          focusNode: _rootFocus,
+          canRequestFocus: overlay != PlayerOverlay.fullGuide,
+          autofocus: true,
+          onKeyEvent: _key,
+          child: Listener(
+            onPointerDown: (_) => _trackPointerInput(reveal: false),
+            child: ListenableBuilder(
+              listenable: controller.guide,
+              builder: (context, _) => _HandheldPortraitPlayer(
+                controller: controller,
+                trackDisplays: _trackDisplays,
+                surface: surface,
+                scrollStorage: _portraitScrollStorage,
+                onMinimize: _openFullGuide,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final transitionDuration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : _overlayTransitionDuration;
@@ -845,7 +954,9 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         autofocus: true,
         onKeyEvent: _key,
         child: Listener(
-          onPointerDown: (_) => _trackPointerInput(),
+          onPointerDown: (event) => _trackPointerInput(
+            reveal: !_isHandheld || event.kind == PointerDeviceKind.mouse,
+          ),
           child: MouseRegion(
             cursor: controller.cursorVisible
                 ? SystemMouseCursors.basic
@@ -861,6 +972,9 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                 } else if (controller.sleepPickerOpen) {
                   controller.closeOverlay();
                   _restoreSleepFocus();
+                } else if (_isHandheld &&
+                    controller.overlay == PlayerOverlay.osd) {
+                  controller.closeOverlay();
                 } else {
                   controller.showOsd();
                 }
@@ -868,17 +982,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  PlayerSurface(
-                    controller: controller,
-                    fullPlayer: true,
-                    onOpenDiagnostics: widget.onOpenDiagnostics,
-                    subtitleAvoidance: _subtitleAvoidance,
-                    subtitleLayerKey: _subtitleLayerKey,
-                    onClose: () {
-                      controller.showFullGuide();
-                      widget.openGuide();
-                    },
-                  ),
+                  surface,
                   if (overlay != PlayerOverlay.channelNumber &&
                       overlay != PlayerOverlay.programInfo &&
                       (controller.notice != null ||
@@ -1069,6 +1173,7 @@ class PlayerSurface extends StatelessWidget {
     this.showErrors = false,
     this.showSubtitles = true,
     this.fullPlayer = false,
+    this.compactStopped = false,
     this.subtitleAvoidance,
     this.subtitleLayerKey,
     this.onClose,
@@ -1080,6 +1185,7 @@ class PlayerSurface extends StatelessWidget {
   final bool showErrors;
   final bool showSubtitles;
   final bool fullPlayer;
+  final bool compactStopped;
   final SubtitlePanelAvoidance? subtitleAvoidance;
   final GlobalKey? subtitleLayerKey;
   final VoidCallback? onClose;
@@ -1096,19 +1202,10 @@ class PlayerSurface extends StatelessWidget {
             state == PlayerState.loading ||
             controller.tuning);
     final roles = LineupTheme.of(context);
-    final unavailable =
-        hasError ||
-        state == PlayerState.error ||
-        state == PlayerState.unsupported;
-    final stopped =
-        !controller.hasPlaybackIntent &&
-        const {
-          PlayerState.stopped,
-          PlayerState.idle,
-          PlayerState.ended,
-        }.contains(state);
-    if (fullPlayer && !preparing && (unavailable || stopped)) {
-      if (unavailable && controller.overlay == PlayerOverlay.miniGuide) {
+    if (fullPlayer && _showStoppedVideo(controller)) {
+      if (compactStopped) return _HandheldStoppedVideo(controller: controller);
+      if ((hasError || state == PlayerState.error || unsupported) &&
+          controller.overlay == PlayerOverlay.miniGuide) {
         return ColoredBox(color: roles.deepBackground);
       }
       return _StoppedSlate(
@@ -1123,8 +1220,13 @@ class PlayerSurface extends StatelessWidget {
         if (unsupported)
           ColoredBox(color: roles.deepBackground)
         else
-          NativeVideoSurface(player: controller.player),
-        if (showSubtitles)
+          NativeVideoSurface(
+            player: controller.player,
+            showSubtitles: showSubtitles,
+          ),
+        if (controller.sessionAlignmentHeld)
+          ColoredBox(color: roles.deepBackground),
+        if (showSubtitles && !controller.sessionAlignmentHeld)
           SubtitleLayer(
             avoidance: fullPlayer ? subtitleAvoidance : null,
             cues: controller.subtitleCues,
@@ -1335,6 +1437,10 @@ class _Osd extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    Widget scrollOnHandheld(Widget panel) =>
+        LineupCanvas.compositionOf(context) == LineupComposition.handheld
+        ? SingleChildScrollView(child: panel)
+        : panel;
     final displays = trackDisplays.forTracks(controller.tracks);
     final roles = LineupTheme.of(context);
     final size = MediaQuery.sizeOf(context);
@@ -1368,7 +1474,9 @@ class _Osd extends StatelessWidget {
     final unsupported = controller.status.state == PlayerState.unsupported;
     final horizontal = size.width >= 1200 && size.height >= 640;
 
-    final desktop = DeviceProfile.of(context).formFactor == FormFactor.desktop;
+    final desktop =
+        !DeviceProfile.of(context).isTv &&
+        LineupCanvas.compositionOf(context) == LineupComposition.wide;
     final guideAction = desktop
         ? _osdAction(
             context,
@@ -1541,10 +1649,12 @@ class _Osd extends StatelessWidget {
             },
           ),
         ),
-      if (!DeviceProfile.of(context).isTv)
+      if (controller.canToggleFullscreen)
         IconButton(
           style: actionStyle,
-          tooltip: controller.fullscreen ? 'Exit full screen' : 'Full screen',
+          tooltip: controller.fullscreenControlActive
+              ? 'Exit full screen'
+              : 'Full screen',
           onPressed: unsupported
               ? null
               : () {
@@ -1554,8 +1664,10 @@ class _Osd extends StatelessWidget {
           padding: null,
           iconSize: 20,
           icon: Icon(
-            controller.fullscreen ? Icons.fullscreen_exit : Icons.fullscreen,
-            semanticLabel: controller.fullscreen
+            controller.fullscreenControlActive
+                ? Icons.fullscreen_exit
+                : Icons.fullscreen,
+            semanticLabel: controller.fullscreenControlActive
                 ? 'Exit full screen'
                 : 'Full screen',
           ),
@@ -1793,81 +1905,85 @@ class _Osd extends StatelessWidget {
                     Semantics(
                       container: true,
                       label: 'Playback controls',
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (detailsExpanded) ...[
-                            Flexible(
-                              fit: FlexFit.loose,
-                              child: _NowPlaying(
-                                closeFocus: controls[_PlayerControl.close]!,
-                                moreInfoFocus:
-                                    controls[_PlayerControl.moreInfo]!,
-                                controller: controller,
-                                maxHeight: math.max(
-                                  80,
-                                  size.height -
-                                      (wrapActions ? 280 : 190) -
-                                      (dvrControlsEnabled ? 40 : 0) +
-                                      // The additive compact More info action must
-                                      // not crop the shelf's four cast/role pairs.
-                                      (DeviceProfile.of(context).isTv ? 52 : 0),
+                      child: scrollOnHandheld(
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (detailsExpanded) ...[
+                              Flexible(
+                                fit: FlexFit.loose,
+                                child: _NowPlaying(
+                                  closeFocus: controls[_PlayerControl.close]!,
+                                  moreInfoFocus:
+                                      controls[_PlayerControl.moreInfo]!,
+                                  controller: controller,
+                                  maxHeight: math.max(
+                                    80,
+                                    size.height -
+                                        (wrapActions ? 280 : 190) -
+                                        (dvrControlsEnabled ? 40 : 0) +
+                                        // The additive compact More info action must
+                                        // not crop the shelf's four cast/role pairs.
+                                        (DeviceProfile.of(context).isTv
+                                            ? 52
+                                            : 0),
+                                  ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(height: 20),
-                            if (horizontal && !wrapActions)
+                              const SizedBox(height: 20),
+                              if (horizontal && !wrapActions)
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Expanded(child: playbackStatus),
+                                    const SizedBox(width: 24),
+                                    groupedActions,
+                                  ],
+                                )
+                              else ...[
+                                playbackStatus,
+                                const SizedBox(height: 6),
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: groupedActions,
+                                ),
+                              ],
+                            ] else if (horizontal && !wrapActions)
                               Row(
+                                key: const Key('player-osd-horizontal-layout'),
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
-                                  Expanded(child: playbackStatus),
-                                  const SizedBox(width: 24),
+                                  Expanded(child: identity),
+                                  SizedBox(width: 24),
                                   groupedActions,
                                 ],
                               )
                             else ...[
-                              playbackStatus,
-                              const SizedBox(height: 6),
+                              KeyedSubtree(
+                                key: horizontal
+                                    ? const Key('player-osd-horizontal-layout')
+                                    : null,
+                                child: identity,
+                              ),
+                              SizedBox(height: 6),
                               Align(
                                 alignment: Alignment.centerRight,
-                                child: groupedActions,
+                                child: wrapActions
+                                    ? groupedActions
+                                    : Row(
+                                        key: const Key(
+                                          'player-osd-stacked-controls',
+                                        ),
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [groupedActions],
+                                      ),
                               ),
                             ],
-                          ] else if (horizontal && !wrapActions)
-                            Row(
-                              key: const Key('player-osd-horizontal-layout'),
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Expanded(child: identity),
-                                SizedBox(width: 24),
-                                groupedActions,
-                              ],
-                            )
-                          else ...[
-                            KeyedSubtree(
-                              key: horizontal
-                                  ? const Key('player-osd-horizontal-layout')
-                                  : null,
-                              child: identity,
-                            ),
-                            SizedBox(height: 6),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: wrapActions
-                                  ? groupedActions
-                                  : Row(
-                                      key: const Key(
-                                        'player-osd-stacked-controls',
-                                      ),
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [groupedActions],
-                                    ),
-                            ),
+                            SizedBox(height: 10),
+                            progress,
                           ],
-                          SizedBox(height: 10),
-                          progress,
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -3218,6 +3334,7 @@ class _MiniGuideState extends State<_MiniGuide> {
     final controller = widget.controller;
     final channels = controller.miniGuideChannels;
     final roles = LineupTheme.of(context);
+    final touchExtent = LineupCanvas.minimumTouchExtentOf(context);
     final size = MediaQuery.sizeOf(context);
     final isTv = DeviceProfile.of(context).isTv;
     final horizontal =
@@ -3348,6 +3465,13 @@ class _MiniGuideState extends State<_MiniGuide> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     TextButton(
+                                      style: touchExtent == 0
+                                          ? null
+                                          : TextButton.styleFrom(
+                                              minimumSize: Size.square(
+                                                touchExtent,
+                                              ),
+                                            ),
                                       onPressed: () {
                                         controller.showFullGuide();
                                         widget.openGuide();
@@ -3370,6 +3494,13 @@ class _MiniGuideState extends State<_MiniGuide> {
                                       ),
                                     ),
                                     TextButton(
+                                      style: touchExtent == 0
+                                          ? null
+                                          : TextButton.styleFrom(
+                                              minimumSize: Size.square(
+                                                touchExtent,
+                                              ),
+                                            ),
                                       onPressed: controller.closeOverlay,
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
@@ -3464,8 +3595,8 @@ class _MiniGuideState extends State<_MiniGuide> {
                                     IconButton(
                                       tooltip: 'Previous channel',
                                       constraints: BoxConstraints(
-                                        minWidth: 44,
-                                        minHeight: 44,
+                                        minWidth: math.max(44, touchExtent),
+                                        minHeight: math.max(44, touchExtent),
                                       ),
                                       padding: EdgeInsets.zero,
                                       onPressed: () =>
@@ -3479,8 +3610,8 @@ class _MiniGuideState extends State<_MiniGuide> {
                                     IconButton(
                                       tooltip: 'Next channel',
                                       constraints: BoxConstraints(
-                                        minWidth: 44,
-                                        minHeight: 44,
+                                        minWidth: math.max(44, touchExtent),
+                                        minHeight: math.max(44, touchExtent),
                                       ),
                                       padding: EdgeInsets.zero,
                                       onPressed: () =>
@@ -4176,11 +4307,15 @@ TextStyle? _sleepTileTextStyle(BuildContext context) =>
             Theme.of(context).textTheme.bodyLarge)
         ?.copyWith(fontSize: 23, fontWeight: FontWeight.w600);
 
-TextButton _sleepCloseButton(VoidCallback onPressed) =>
-    TextButton(onPressed: onPressed, child: const _OverlayCloseLabel());
+TextButton _sleepCloseButton(BuildContext context, VoidCallback onPressed) =>
+    TextButton(
+      style: _overlayCloseStyle(context),
+      onPressed: onPressed,
+      child: const _OverlayCloseLabel(),
+    );
 
 double _sleepCloseWidth(BuildContext context) {
-  final button = _sleepCloseButton(() {});
+  final button = _sleepCloseButton(context, () {});
   final themeStyle = button.themeStyleOf(context);
   final defaultStyle = button.defaultStyleOf(context);
   // Match ButtonStyleButton's precedence for an enabled, resting Close button.
@@ -4344,7 +4479,7 @@ class _SleepTimerPicker extends StatelessWidget {
                           ),
                         ),
                       ),
-                      _sleepCloseButton(() {
+                      _sleepCloseButton(context, () {
                         controller.closeOverlay();
                         restoreFocus();
                       }),
@@ -4365,7 +4500,10 @@ class _SleepTimerPicker extends StatelessWidget {
                         key: Key(
                           'sleep-timer-${choice.$2?.inMinutes ?? 'off'}',
                         ),
-                        minTileHeight: 44,
+                        minTileHeight: math.max(
+                          44,
+                          LineupCanvas.minimumTouchExtentOf(context),
+                        ),
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: _sleepTilePadding,
                         ),
@@ -4577,6 +4715,7 @@ class _TracksState extends State<_Tracks> {
                 ),
               ),
               TextButton(
+                style: _overlayCloseStyle(context),
                 focusNode: _closeFocus,
                 autofocus:
                     tracks.isEmpty && widget.type != PlayerTrackType.subtitle,
@@ -4939,6 +5078,7 @@ class _NowPlayingInfoState extends State<_NowPlayingInfo> {
                   ),
                   TextButton(
                     key: const Key('player-more-info-close'),
+                    style: _overlayCloseStyle(context),
                     focusNode: _close,
                     onPressed: widget.controller.closeOverlay,
                     child: _OverlayCloseLabel(
@@ -5395,6 +5535,37 @@ class _StatusBug extends StatelessWidget {
   }
 }
 
+bool _showStoppedVideo(PlayerCoordinator controller) {
+  final state = controller.status.state;
+  final hasError = controller.error != null;
+  final preparing =
+      !hasError &&
+      (controller.displayHoldActive ||
+          state == PlayerState.loading ||
+          controller.tuning);
+  final unavailable =
+      hasError ||
+      state == PlayerState.error ||
+      state == PlayerState.unsupported;
+  final stopped =
+      !controller.hasPlaybackIntent &&
+      const {
+        PlayerState.stopped,
+        PlayerState.idle,
+        PlayerState.ended,
+      }.contains(state);
+  return !preparing && (unavailable || stopped);
+}
+
+String _stoppedTitle(PlayerCoordinator controller) =>
+    controller.status.state == PlayerState.unsupported
+    ? 'Playback unavailable'
+    : (controller.error != null ||
+              controller.status.state == PlayerState.error) &&
+          !controller.hasStartedPlayback
+    ? 'Couldn’t start playback'
+    : 'Playback stopped';
+
 class _StoppedSlate extends StatelessWidget {
   const _StoppedSlate({
     required this.controller,
@@ -5410,12 +5581,7 @@ class _StoppedSlate extends StatelessWidget {
     final failed =
         controller.error != null ||
         controller.status.state == PlayerState.error;
-    final unsupported = controller.status.state == PlayerState.unsupported;
-    final title = unsupported
-        ? 'Playback unavailable'
-        : failed && !controller.hasStartedPlayback
-        ? "Couldn’t start playback"
-        : 'Playback stopped';
+    final title = _stoppedTitle(controller);
     final channel = controller.currentChannel;
     final slate = ColoredBox(
       color: roles.deepBackground,
@@ -5819,7 +5985,9 @@ ButtonStyle _playerActionStyle(BuildContext context) {
           ? roles.onFocus
           : roles.secondaryText,
     ),
-    minimumSize: const WidgetStatePropertyAll(Size(44, 44)),
+    minimumSize: WidgetStatePropertyAll(
+      Size.square(math.max(44, LineupCanvas.minimumTouchExtentOf(context))),
+    ),
     padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10)),
   );
 }
@@ -5965,6 +6133,12 @@ class _OverlayTextTheme extends StatelessWidget {
       child: child,
     );
   }
+}
+
+ButtonStyle? _overlayCloseStyle(BuildContext context) {
+  final extent = LineupCanvas.minimumTouchExtentOf(context);
+  if (extent == 0) return null;
+  return TextButton.styleFrom(minimumSize: Size(math.max(64, extent), extent));
 }
 
 class _OverlayCloseLabel extends StatelessWidget {

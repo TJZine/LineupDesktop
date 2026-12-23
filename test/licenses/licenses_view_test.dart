@@ -37,7 +37,9 @@ void main() {
     VoidCallback? back,
     LineupThemeName theme = LineupThemeName.emberSteel,
     bool isTv = false,
+    DeviceProfile? profile,
   }) async {
+    final device = profile ?? profileFor(isTv);
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -47,7 +49,7 @@ void main() {
         theme: LineupTheme.forName(
           theme,
           largeFocusIndicators: true,
-          formFactor: profileFor(isTv).formFactor,
+          formFactor: device.formFactor,
         ),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(
@@ -55,7 +57,7 @@ void main() {
             disableAnimations: true,
           ),
           child: DeviceProfileScope(
-            profile: profileFor(isTv),
+            profile: device,
             child: LineupCanvas(child: child!),
           ),
         ),
@@ -81,6 +83,220 @@ void main() {
     await tester.pump();
     await tester.pump();
   }
+
+  testWidgets('handheld license names wrap at separators and speak intact', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    const handheld = DeviceProfile(
+      host: TargetPlatform.android,
+      formFactor: FormFactor.handheld,
+    );
+    // Observed in the Android package index and bundled runtime notices.
+    const fragment = 'androidx.fragment:fragment';
+    const okhttp =
+        'com.squareup.okhttp3:okhttp:4.12.0 · '
+        'okhttp3__internal__publicsuffix__NOTICE.txt';
+    const fitted = 'androidx/multiplatformregistration-notice';
+    const overwide =
+        'multiplatformregistrationmultiplatformregistrationmultiplatformregistration';
+    final names = [fragment, okhttp, fitted, overwide];
+    final semantics = tester.ensureSemantics();
+    try {
+      await show(
+        tester,
+        [
+          LicenseSource(
+            'Android packages',
+            () async => [
+              for (final (index, name) in names.indexed)
+                LicenseItem.document(
+                  'android/$index',
+                  name,
+                  () async => 'Notice',
+                ),
+            ],
+          ),
+        ],
+        size: const Size(360, 800),
+        scale: 2,
+        profile: handheld,
+      );
+      final scroll = find.byType(Scrollable).first;
+      for (final (index, name) in names.indexed) {
+        final row = find.byKey(ValueKey('license-row-android/$index'));
+        await tester.scrollUntilVisible(row, 150, scrollable: scroll);
+        final parts = find.descendant(
+          of: row,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is RichText &&
+                widget.text.toPlainText().contains(name.substring(0, 1)),
+          ),
+        );
+        expect(parts, findsOneWidget);
+        final paragraph = tester.renderObject<RenderParagraph>(parts);
+        final boxes = _originalCharacterBoxes(paragraph, name);
+        final lines = boxes.map((entry) => entry.box.top).toSet();
+        expect(
+          lines.length,
+          name == overwide ? greaterThan(1) : greaterThanOrEqualTo(1),
+        );
+        final nodes = find.semantics
+            .byAction(ui.SemanticsAction.tap)
+            .evaluate();
+        expect(
+          nodes.where(
+            (node) =>
+                !node.isInvisible &&
+                !node.isMergedIntoParent &&
+                node.getSemanticsData().label == name,
+          ),
+          hasLength(1),
+        );
+        if (name != overwide) {
+          for (var index = 0; index < boxes.length - 1; index++) {
+            final current = boxes[index];
+            final next = boxes[index + 1];
+            if (next.index == current.index + 1 &&
+                current.box.top != next.box.top) {
+              expect(
+                RegExp(r'[\s.:\-_/]').hasMatch(name[current.index]),
+                isTrue,
+                reason: name,
+              );
+            }
+          }
+        }
+        if (name == okhttp) {
+          expect(lines, hasLength(greaterThan(1)));
+        }
+        expect(find.bySemanticsLabel(name), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    } finally {
+      semantics.dispose();
+      await tester.pumpWidget(const SizedBox.shrink());
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('handheld license title wraps package names at separators', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    const handheld = DeviceProfile(
+      host: TargetPlatform.android,
+      formFactor: FormFactor.handheld,
+    );
+    const names = [
+      'androidx.fragment:fragment',
+      'androidx.lifecycle:lifecycle-common-java8',
+      'com.squareup.okhttp3:okhttp',
+    ];
+    final semantics = tester.ensureSemantics();
+    try {
+      await show(
+        tester,
+        [
+          LicenseSource(
+            'Android packages',
+            () async => [
+              for (final (index, name) in names.indexed)
+                LicenseItem.list('android/title/$index', name, [
+                  LicenseItem.document(
+                    'notice/$index',
+                    'Notice',
+                    () async => 'License text',
+                  ),
+                ]),
+            ],
+          ),
+        ],
+        size: const Size(360, 800),
+        scale: 2,
+        profile: handheld,
+      );
+      for (final (index, name) in names.indexed) {
+        final row = find.byKey(ValueKey('license-row-android/title/$index'));
+        await tester.ensureVisible(row);
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        final title = find.byKey(const ValueKey('handheld-page-bar-title'));
+        final richText = find.descendant(
+          of: title,
+          matching: find.byType(RichText),
+        );
+        expect(richText, findsOneWidget);
+        final paragraph = tester.renderObject<RenderParagraph>(richText);
+        final boxes = _originalCharacterBoxes(paragraph, name);
+        expect(find.bySemanticsLabel(name), findsOneWidget);
+        for (var index = 0; index < boxes.length - 1; index++) {
+          final current = boxes[index];
+          final next = boxes[index + 1];
+          if (next.index == current.index + 1 &&
+              current.box.top != next.box.top) {
+            expect(
+              RegExp(r'[\s.:\-_/]').hasMatch(name[current.index]),
+              isTrue,
+              reason: name,
+            );
+          }
+        }
+        await tester.tap(find.byTooltip('Back to Licenses'));
+        await tester.pumpAndSettle();
+      }
+      expect(tester.takeException(), isNull);
+    } finally {
+      semantics.dispose();
+      await tester.pumpWidget(const SizedBox.shrink());
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('handheld reading pages restore focus to the page-bar Back', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    const handheld = DeviceProfile(
+      host: TargetPlatform.android,
+      formFactor: FormFactor.handheld,
+    );
+    try {
+      await show(
+        tester,
+        [
+          LicenseSource(
+            'Packages',
+            () async => [
+              LicenseItem.list('component', 'Component', [
+                LicenseItem.document(
+                  'notice',
+                  'Notice',
+                  () async => 'License text',
+                ),
+              ]),
+            ],
+          ),
+        ],
+        size: const Size(360, 800),
+        profile: handheld,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'Licenses back');
+      expect(find.byTooltip('Back to Component'), findsOneWidget);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
 
   testWidgets('bundled subtitle fonts expose their offline OFL documents', (
     tester,
@@ -838,6 +1054,36 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     }
   });
+}
+
+List<({int index, TextBox box})> _originalCharacterBoxes(
+  RenderParagraph paragraph,
+  String original,
+) {
+  final rendered = paragraph.text.toPlainText(includeSemanticsLabels: false);
+  final result = <({int index, TextBox box})>[];
+  var renderedOffset = 0;
+  for (
+    var originalOffset = 0;
+    originalOffset < original.length;
+    originalOffset++
+  ) {
+    while (renderedOffset < rendered.length &&
+        rendered[renderedOffset] != original[originalOffset]) {
+      renderedOffset++;
+    }
+    if (renderedOffset >= rendered.length) break;
+    final boxes = paragraph.getBoxesForSelection(
+      TextSelection(
+        baseOffset: renderedOffset,
+        extentOffset: renderedOffset + 1,
+      ),
+    );
+    if (boxes.isEmpty) break;
+    result.add((index: originalOffset, box: boxes.first));
+    renderedOffset++;
+  }
+  return result;
 }
 
 class _PreloadedLicenseAssets extends CachingAssetBundle {

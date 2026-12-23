@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:lineup_desktop/platform/device_profile.dart';
 
@@ -10,10 +12,134 @@ import '../../channels/channel_builder.dart';
 import '../../ui/app_theme.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/channel_identity.dart';
+import '../../ui/handheld_management.dart';
+import '../../ui/lineup_canvas.dart';
 import '../setup_review.dart';
 import 'step_scaffold.dart';
 
 enum SetupReviewFilter { all, unchanged, updated, added, removed }
+
+/// Keeps a visible row stable when a handheld roster changes geometry.
+class HandheldRosterAnchor {
+  HandheldRosterAnchor(this.scroll, this.rows);
+
+  final ScrollController scroll;
+  final RenderSliverMultiBoxAdaptor? Function() rows;
+
+  ({bool stacked, Size size, TextScaler scaler})? _geometry;
+  List<String?> _ids = const [];
+  bool _separated = false;
+  int _generation = 0;
+  ({String? id})? _detachedAnchor;
+
+  // Call before replacing the roster with a leaf that shares its route.
+  void captureBeforeDetach() {
+    _detachedAnchor ??= _capture();
+    _generation++;
+  }
+
+  void update(
+    BuildContext context,
+    bool stacked,
+    List<String?> ids, {
+    bool separated = false,
+  }) {
+    final geometry = (
+      stacked: stacked,
+      size: LineupCanvas.windowSizeOf(context),
+      scaler: MediaQuery.textScalerOf(context),
+    );
+    final sameProjection = listEquals(_ids, ids);
+    if (!sameProjection) _generation++;
+    if (_geometry != null && _geometry != geometry) {
+      final anchor = _detachedAnchor ?? _capture();
+      if (anchor != null &&
+          (sameProjection || (anchor.id != null && ids.contains(anchor.id)))) {
+        unawaited(_restore(anchor.id, ++_generation));
+      }
+    }
+    _detachedAnchor = null;
+    _geometry = geometry;
+    _ids = ids;
+    _separated = separated;
+  }
+
+  bool cancelOnDrag(ScrollNotification notification) {
+    if (notification.depth == 0 &&
+        (notification is ScrollStartNotification &&
+                notification.dragDetails != null ||
+            notification is ScrollUpdateNotification &&
+                notification.dragDetails != null)) {
+      _generation++;
+    }
+    return false;
+  }
+
+  ({String? id})? _capture() {
+    if (!scroll.hasClients) return null;
+    final sliver = rows();
+    if (sliver == null || sliver.geometry == null) return null;
+    final top = sliver.constraints.scrollOffset;
+    if (top <= 0) return (id: null);
+
+    for (
+      var row = sliver.firstChild;
+      row != null;
+      row = sliver.childAfter(row)
+    ) {
+      final index = sliver.indexOf(row);
+      if (_separated && index.isOdd) continue;
+      if (sliver.childScrollOffset(row)! + row.size.height <= top) continue;
+      final rowIndex = _rowIndex(index);
+      if (rowIndex >= _ids.length) break;
+      // Group headers are absent from stacked lists. Anchor the next channel.
+      if (_ids[rowIndex] != null) return (id: _ids[rowIndex]);
+    }
+    return null;
+  }
+
+  int _rowIndex(int sliverIndex) => _separated ? sliverIndex ~/ 2 : sliverIndex;
+
+  Future<void> _restore(String? id, int generation) async {
+    // Seek through the lazy list, then use the actual row bounds to align it.
+    for (var attempt = 0; attempt <= _ids.length; attempt++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (generation != _generation || !scroll.hasClients) return;
+      final position = scroll.position;
+      if (id == null) {
+        position.jumpTo(0);
+        return;
+      }
+      final target = _ids.indexOf(id);
+      final sliver = rows();
+      if (target < 0 || sliver == null) return;
+      final childIndex = _separated ? target * 2 : target;
+      for (
+        var row = sliver.firstChild;
+        row != null;
+        row = sliver.childAfter(row)
+      ) {
+        if (sliver.indexOf(row) != childIndex) continue;
+        final offset = RenderAbstractViewport.of(row)
+            .getOffsetToReveal(row, 0)
+            .offset;
+        position.jumpTo(offset.clamp(0.0, position.maxScrollExtent));
+        return;
+      }
+      final first = sliver.firstChild;
+      final direction = first == null || childIndex > sliver.indexOf(first)
+          ? 1
+          : -1;
+      final next =
+          (position.pixels + direction * position.viewportDimension * .8).clamp(
+            0.0,
+            position.maxScrollExtent,
+          );
+      if (next == position.pixels) return;
+      position.jumpTo(next);
+    }
+  }
+}
 
 class SetupReviewStep extends StatefulWidget {
   const SetupReviewStep({
@@ -62,7 +188,8 @@ class SetupReviewStep extends StatefulWidget {
 }
 
 class _SetupReviewStepState extends State<SetupReviewStep> {
-  late SetupReviewFilter _filter = widget.restoreInitialFilter
+  late SetupReviewFilter _filter =
+      widget.restoreInitialFilter || DeviceProfile.of(context).isHandheld
       ? widget.initialFilter
       : _firstSetup
       ? SetupReviewFilter.all
@@ -75,6 +202,7 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
   final _primaryFocus = FocusNode(debugLabel: 'Review primary');
   final _rowScopes = <String, FocusNode>{};
   List<String> _returnOrder = const [];
+  LogicalKeyboardKey? _heldRegionKey;
   String? _returnId;
   double _returnOffset = 0;
   bool _rosterFocused = false;
@@ -87,11 +215,19 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
     (SetupReviewFilter.unchanged, widget.review.counts.unchanged),
   ].where((tab) => tab.$2 > 0).toList();
 
-  SetupReviewFilter get _selectedFilter => _firstSetup
+  SetupReviewFilter get _selectedFilter => DeviceProfile.of(context).isHandheld
+      ? _filter
+      : _firstSetup
       ? SetupReviewFilter.all
       : _tabs.any((tab) => tab.$1 == _filter)
       ? _filter
       : _tabs.firstOrNull?.$1 ?? SetupReviewFilter.all;
+  final _handheldRowsKey = GlobalKey();
+  late final _anchor = HandheldRosterAnchor(_rosterScroll, () => _handheldRows);
+
+  RenderSliverMultiBoxAdaptor? get _handheldRows =>
+      _handheldRowsKey.currentContext?.findRenderObject()
+          as RenderSliverMultiBoxAdaptor?;
 
   List<SetupReviewEntry> get _visibleEntries {
     final query = _search.text.trim().toLowerCase();
@@ -119,6 +255,16 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
     _returnOffset = _rosterScroll.offset;
   }
 
+  KeyEventResult _reviewKey(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent ||
+        (event is KeyUpEvent && event.logicalKey == _heldRegionKey)) {
+      _heldRegionKey = null;
+    }
+    return event is KeyRepeatEvent && event.logicalKey == _heldRegionKey
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored;
+  }
+
   KeyEventResult _rowKey(String id, KeyEvent event) {
     if (event.logicalKey != LogicalKeyboardKey.arrowRight ||
         event is KeyUpEvent) {
@@ -132,6 +278,7 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
     if (target == null) return KeyEventResult.ignored;
     _revealGeneration++;
     _rememberRow(id);
+    _heldRegionKey = event.logicalKey;
     target.requestFocus();
     return KeyEventResult.handled;
   }
@@ -235,6 +382,7 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
     }
     if (event is! KeyDownEvent) return KeyEventResult.handled;
     if (_returnId == null) return KeyEventResult.ignored;
+    _heldRegionKey = event.logicalKey;
     unawaited(_returnToRoster());
     return KeyEventResult.handled;
   }
@@ -315,6 +463,12 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
         !review.counts.hasChanges &&
         (!widget.orderChanged || review.finalChannels.isEmpty) &&
         !_firstSetup;
+    final profile = DeviceProfile.of(context);
+    if (profile.isHandheld) {
+      _anchor.update(context, handheldStacked(context), [
+        for (final entry in _visibleEntries) entry.channel.id,
+      ]);
+    }
     final body = SetupStage(
       footer: Focus(
         canRequestFocus: false,
@@ -323,6 +477,9 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
         onFocusChange: _footerFocusChanged,
         child: SetupFooter(
           configuration: true,
+          confirmation: handheldStacked(context) && review.counts.removed > 0
+              ? _stackedConfirmation(review.counts.removed)
+              : null,
           leading: [
             TextButton(
               key: const ValueKey('back-to-configure'),
@@ -374,6 +531,7 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
           // review. The overview gives it back to the rows in question.
           final compact =
               !isTv &&
+              !handheldStacked(context) &&
               short &&
               review.mode == ChannelBuildMode.replace &&
               review.counts.removed > 0;
@@ -392,7 +550,12 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
               const SizedBox(height: 8),
             ],
             _reviewOverview(compact: compact),
-            if (_missingSources.isNotEmpty && !isTv) ...[
+            if (handheldStacked(context) && !_firstSetup) ...[
+              const SizedBox(height: 16),
+              _stackedMethod(),
+            ],
+            if (_missingSources.isNotEmpty &&
+                !DeviceProfile.of(context).isTv) ...[
               const SizedBox(height: 16),
               _missingSourceReview(),
             ],
@@ -408,6 +571,7 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
           if (isTv) {
             return _roster(leading: orderedIntro, includeRemoval: true);
           }
+          if (handheldStacked(context)) return _stackedRoster(intro);
           if (short || MediaQuery.textScalerOf(context).scale(1) >= 1.5) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -430,10 +594,24 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
         },
       ),
     );
-    return DeviceProfile.of(context).isTv
+    if (profile.isHandheld) {
+      return NotificationListener<ScrollNotification>(
+        onNotification: _anchor.cancelOnDrag,
+        child: body,
+      );
+    }
+    return profile.isTv
         ? FocusTraversalGroup(
             policy: SetupVerticalTraversalPolicy(),
-            child: body,
+            child: Focus(
+              canRequestFocus: false,
+              skipTraversal: true,
+              onKeyEvent: _reviewKey,
+              onFocusChange: (focused) {
+                if (!focused) _heldRegionKey = null;
+              },
+              child: body,
+            ),
           )
         : body;
   }
@@ -571,6 +749,13 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
     );
   }
 
+  String _modeDescription(ChannelBuildMode mode) => switch (mode) {
+    ChannelBuildMode.merge when widget.review.ordering != null => 'Update generated channels and renumber them using the new Channel order. Custom channel numbers stay the same.',
+    ChannelBuildMode.merge => 'Update matching generated channels and add new ones. Existing channel numbers stay the same.',
+    ChannelBuildMode.replace => 'Replace generated channels. Favorites carry over for matching sources. Custom channels stay the same.',
+    ChannelBuildMode.append => 'Keep existing channel numbers. The chosen order applies to the new channels only.',
+  };
+
   Widget _methodDecision() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -608,7 +793,7 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
       Text(
         widget.notice == 'Updating review…'
             ? widget.notice!
-            : _modeDescription(widget.review),
+            : _modeDescription(widget.review.mode),
         style: TextStyle(
           color: LineupTheme.of(context).secondaryText,
           fontSize: 18,
@@ -698,13 +883,15 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
         borderRadius: BorderRadius.circular(8),
       ),
       child: Padding(
-        padding: compact
+        padding: handheldStacked(context)
+            ? const EdgeInsets.all(18)
+            : compact
             ? const EdgeInsets.symmetric(horizontal: 28, vertical: 12)
             : const EdgeInsets.all(28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (!_firstSetup) ...[
+            if (!_firstSetup && !handheldStacked(context)) ...[
               _methodDecision(),
               SizedBox(height: compact ? 8 : 16),
             ],
@@ -713,7 +900,16 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
                 final effectiveWidth =
                     constraints.maxWidth /
                     MediaQuery.textScalerOf(context).scale(1);
-                final inline = !_firstSetup && effectiveWidth >= 760;
+                final inline =
+                    !_firstSetup &&
+                    effectiveWidth >= 760 &&
+                    !handheldStacked(context);
+                if (handheldStacked(context)) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [total],
+                  );
+                }
                 if (inline) {
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
@@ -735,7 +931,7 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
             if (!_firstSetup && !compact) ...[
               const SizedBox(height: 24),
               Text(
-                'Changes in this review${review.counts.removed > 0 ? ' · Includes channels being removed' : ''}',
+                'Changes in this review${review.counts.removed > 0 && !handheldStacked(context) ? ' · Includes channels being removed' : ''}',
                 style: supportingStyle,
               ),
               const SizedBox(height: 12),
@@ -805,6 +1001,257 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
     );
   }
 
+  /// UI-B item 2: the removal consent sits in the action bar, beside the
+  /// primary action it unlocks, so it can never scroll or clip away.
+  Widget _stackedConfirmation(int count) {
+    final roles = LineupTheme.of(context);
+    return Material(
+      color: roles.elevatedSurface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: Theme.of(context).colorScheme.error),
+      ),
+      child: CheckboxListTile(
+        key: const ValueKey('channel-setup-replace-confirmation'),
+        controlAffinity: ListTileControlAffinity.leading,
+        contentPadding: const EdgeInsets.only(left: 4, right: 12),
+        minTileHeight: 56,
+        value: widget.removalConfirmed,
+        title: const Text('I understand'),
+        subtitle: Text(
+          '$count existing generated ${count == 1 ? 'channel will' : 'channels will'} be removed.',
+          style: TextStyle(color: roles.secondaryText, fontSize: 15),
+        ),
+        onChanged: (value) =>
+            widget.onRemovalConfirmationChanged(value == true),
+      ),
+    );
+  }
+
+  Widget _stackedMethod() {
+    final roles = LineupTheme.of(context);
+    final busy = widget.notice == 'Updating review…';
+    return Semantics(
+      key: const ValueKey('review-build-method'),
+      container: true,
+      label: 'Build method',
+      child: RadioGroup<ChannelBuildMode>(
+        groupValue: widget.review.mode,
+        onChanged: (mode) {
+          if (mode != null) widget.onModeChanged(mode);
+        },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'How to apply this setup',
+              style: TextStyle(color: roles.secondaryText, fontSize: 16),
+            ),
+            const SizedBox(height: 8),
+            for (final mode in const [
+              ChannelBuildMode.merge,
+              ChannelBuildMode.replace,
+              ChannelBuildMode.append,
+            ])
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
+                  color: widget.review.mode == mode
+                      ? roles.selectedSurface
+                      : Colors.transparent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    side: BorderSide(
+                      color: widget.review.mode == mode
+                          ? roles.progressFill
+                          : roles.defaultBorder,
+                    ),
+                  ),
+                  child: RadioListTile<ChannelBuildMode>(
+                    value: mode,
+                    contentPadding: const EdgeInsets.only(left: 4, right: 12),
+                    title: Text(switch (mode) {
+                      ChannelBuildMode.merge => 'Update and add',
+                      ChannelBuildMode.replace => 'Replace generated channels',
+                      ChannelBuildMode.append => 'Add as new channels',
+                    }),
+                    subtitle: Text(
+                      _modeDescription(mode),
+                      style: TextStyle(
+                        color: roles.secondaryText,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (busy)
+              Text(
+                widget.notice!,
+                style: TextStyle(color: roles.secondaryText, fontSize: 16),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pinnedSearch() => TextField(
+    key: const ValueKey('channel-setup-review-search'),
+    controller: _search,
+    focusNode: _searchFocus,
+    decoration: InputDecoration(
+      prefixIcon: const Icon(Icons.search),
+      suffixIconConstraints: BoxConstraints(
+        minWidth: LineupCanvas.minimumTouchExtentOf(context) + .001,
+        minHeight: LineupCanvas.minimumTouchExtentOf(context) + .001,
+      ),
+      hintText: 'Search by name or number',
+      suffixIcon: _search.text.isEmpty
+          ? null
+          : IconButton(
+              tooltip: 'Clear search',
+              onPressed: () {
+                _search.clear();
+                setState(() {});
+                widget.onSearchChanged('');
+              },
+              icon: const Icon(Icons.close),
+            ),
+    ),
+    onChanged: (value) {
+      setState(() {});
+      widget.onSearchChanged(value);
+    },
+  );
+
+  Widget _stackedRoster(List<Widget> intro) {
+    final review = widget.review;
+    final roles = LineupTheme.of(context);
+    final entries = _visibleEntries;
+    final filtered = _selectedFilter != SetupReviewFilter.all;
+    final query = _search.text.trim().toLowerCase();
+    final textStyle = TextStyle(color: roles.secondaryText, fontSize: 16);
+    Widget gutter(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: handheldGutter),
+      child: child,
+    );
+    final kinds = review.entries.map((entry) => entry.kind).toSet().length;
+    // B7/item 2: the search field sits outside the scroll view, so it never
+    // scrolls away under the keyboard and results scroll beneath it.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        gutter(_pinnedSearch()),
+        const SizedBox(height: 8),
+        Expanded(
+          child: CustomScrollView(
+            controller: _rosterScroll,
+            key: const ValueKey('channel-setup-review-roster'),
+            slivers: [
+              SliverList.list(
+                children: [for (final child in intro) gutter(child)],
+              ),
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    HandheldChipRow(
+                      children: [
+                        HandheldFilterChip(
+                          label: 'All',
+                          count: review.entries.length,
+                          selected: !filtered,
+                          onSelected: () {
+                            setState(() => _filter = SetupReviewFilter.all);
+                            widget.onFilterChanged(SetupReviewFilter.all);
+                          },
+                        ),
+                        for (final (filter, count) in [
+                          (SetupReviewFilter.added, review.counts.added),
+                          (SetupReviewFilter.updated, review.counts.updated),
+                          (SetupReviewFilter.removed, review.counts.removed),
+                          (
+                            SetupReviewFilter.unchanged,
+                            review.counts.unchanged,
+                          ),
+                        ])
+                          if (count > 0)
+                            HandheldFilterChip(
+                              label: _capitalized(filter.name),
+                              count: count,
+                              swatch: _changeColor(filter),
+                              selected: _selectedFilter == filter,
+                              onSelected: () {
+                                setState(() => _filter = filter);
+                                widget.onFilterChanged(filter);
+                              },
+                            ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    gutter(
+                      Text(
+                        filtered || query.isNotEmpty
+                            ? '${entries.length} matching ${entries.length == 1 ? 'channel' : 'channels'}'
+                            : '${entries.length} review entries',
+                        style: textStyle,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Divider(height: 1, color: roles.subtleBorder),
+                  ],
+                ),
+              ),
+              if (entries.isEmpty)
+                SliverToBoxAdapter(child: _emptyRoster(query, filtered))
+              else
+                SliverList.builder(
+                  key: _handheldRowsKey,
+                  itemCount: entries.length,
+                  itemBuilder: (_, index) {
+                    final entry = entries[index];
+                    final channel = entry.channel;
+                    final changes = entry.kind == SetupReviewKind.updated
+                        ? _changedFields(entry.before, channel)
+                        : const <String>[];
+                    final kind = SetupReviewFilter.values.byName(
+                      entry.kind.name,
+                    );
+                    return KeyedSubtree(
+                      key: ValueKey(channel.id),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: handheldGutter,
+                        ),
+                        child: HandheldStackedRow(
+                          key: ValueKey('review-channel-${channel.id}'),
+                          number: channel.number,
+                          name: channel.name,
+                          removed: entry.kind == SetupReviewKind.removed,
+                          facts: [
+                            '${widget.sourceLabel(channel.source)} · ${_playbackLabel(channel)}',
+                            ...changes,
+                          ].join('\n'),
+                          badge: kinds > 1
+                              ? HandheldBadge(
+                                  _capitalized(entry.kind.name),
+                                  color: _changeColor(kind),
+                                )
+                              : null,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _segment(int count, Color color, {required double height}) =>
       count == 0
       ? const SizedBox.shrink()
@@ -835,7 +1282,10 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
 
   Color _changeColor(SetupReviewFilter filter) => switch (filter) {
     SetupReviewFilter.added => LineupTheme.of(context).progressFill,
-    SetupReviewFilter.removed => LineupTheme.of(context).liveAccent,
+    SetupReviewFilter.removed =>
+      handheldStacked(context)
+          ? Theme.of(context).colorScheme.error
+          : LineupTheme.of(context).liveAccent,
     SetupReviewFilter.updated => LineupTheme.of(context).secondaryText,
     _ => LineupTheme.of(context).mutedText,
   };
@@ -884,7 +1334,8 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
     final query = _search.text.trim().toLowerCase();
     final entries = _visibleEntries;
     final filtered = _selectedFilter != SetupReviewFilter.all;
-    return LineupCompactControls(
+    final pinned = DeviceProfile.of(context).isHandheld;
+    final roster = LineupCompactControls(
       child: Focus(
         canRequestFocus: false,
         skipTraversal: true,
@@ -900,61 +1351,68 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
             if (leading.isNotEmpty) SliverList.list(children: leading),
             SliverList.list(
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    if (!_firstSetup) ...[
-                      Expanded(
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          children: [
-                            // Keep tabs after the intro (-1) and before search
-                            // (0), so vertical remote traversal reaches rows.
-                            for (final (index, tab) in _tabs.indexed)
-                              FocusTraversalOrder(
-                                order: NumericFocusOrder(-0.5 + index * 0.1),
-                                child: _filterChip(tab.$1, tab.$2),
-                              ),
-                          ],
+                if (!pinned || !_firstSetup)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      if (!_firstSetup) ...[
+                        Expanded(
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: [
+                              // Keep tabs after the intro (-1) and before search
+                              // (0), so vertical remote traversal reaches rows.
+                              for (final (index, tab) in _tabs.indexed)
+                                FocusTraversalOrder(
+                                  order: NumericFocusOrder(-0.5 + index * 0.1),
+                                  child: _filterChip(tab.$1, tab.$2),
+                                ),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 16),
-                    ],
-                    Expanded(
-                      child: FocusTraversalOrder(
-                        order: const NumericFocusOrder(0),
-                        child: LineupTextFieldActivation(
-                          focusNode: _searchFocus,
-                          builder: (fieldContext, fieldFocus, finishEditing) =>
-                              TextField(
-                                onEditingComplete: finishEditing,
-                                focusNode: fieldFocus,
-                                key: const ValueKey(
-                                  'channel-setup-review-search',
-                                ),
-                                controller: _search,
-                                style: searchStyle.copyWith(
-                                  color: LineupTheme.of(fieldContext)
-                                      .primaryText,
-                                ),
-                                decoration: InputDecoration(
-                                  hintText: 'Search channels by name or number',
-                                  hintStyle: searchStyle.copyWith(
-                                    color: LineupTheme.of(fieldContext)
-                                        .primaryText,
+                        if (!pinned) const SizedBox(width: 16),
+                      ],
+                      if (!pinned)
+                        Expanded(
+                          child: FocusTraversalOrder(
+                            order: const NumericFocusOrder(0),
+                            child: LineupTextFieldActivation(
+                              focusNode: _searchFocus,
+                              builder:
+                                  (
+                                    fieldContext,
+                                    fieldFocus,
+                                    finishEditing,
+                                  ) => TextField(
+                                    onEditingComplete: finishEditing,
+                                    focusNode: fieldFocus,
+                                    key: const ValueKey(
+                                      'channel-setup-review-search',
+                                    ),
+                                    controller: _search,
+                                    style: searchStyle.copyWith(
+                                      color: LineupTheme.of(fieldContext)
+                                          .primaryText,
+                                    ),
+                                    decoration: InputDecoration(
+                                      hintText:
+                                          'Search channels by name or number',
+                                      hintStyle: searchStyle.copyWith(
+                                        color: LineupTheme.of(fieldContext)
+                                            .primaryText,
+                                      ),
+                                    ),
+                                    onChanged: (value) {
+                                      setState(() {});
+                                      widget.onSearchChanged(value);
+                                    },
                                   ),
-                                ),
-                                onChanged: (value) {
-                                  setState(() {});
-                                  widget.onSearchChanged(value);
-                                },
-                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
                 if (_firstSetup) ...[
                   const SizedBox(height: 8),
                   Text(
@@ -970,6 +1428,7 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
               SliverToBoxAdapter(child: _emptyRoster(query, filtered))
             else
               SliverList.builder(
+                key: pinned ? _handheldRowsKey : null,
                 itemCount: entries.length,
                 itemBuilder: (_, index) => KeyedSubtree(
                   key: ValueKey(entries[index].channel.id),
@@ -1002,6 +1461,27 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
           ],
         ),
       ),
+    );
+    if (!pinned) return roster;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: _pinnedSearch()),
+            if (!_firstSetup)
+              TextButton(
+                key: const ValueKey('review-show-all'),
+                onPressed: () {
+                  setState(() => _filter = SetupReviewFilter.all);
+                  widget.onFilterChanged(SetupReviewFilter.all);
+                },
+                child: const Text('Show all'),
+              ),
+          ],
+        ),
+        Expanded(child: roster),
+      ],
     );
   }
 
@@ -1246,13 +1726,6 @@ String _applyLabel(ChannelBuildMode mode, bool firstSetup) => switch (mode) {
     firstSetup ? 'Create lineup' : 'Replace generated channels',
   ChannelBuildMode.append => 'Add channels',
   ChannelBuildMode.merge => 'Apply changes',
-};
-
-String _modeDescription(SetupReview review) => switch (review.mode) {
-  ChannelBuildMode.merge when review.ordering != null => 'Update generated channels and renumber them using the new Channel order. Custom channel numbers stay the same.',
-  ChannelBuildMode.merge => 'Update matching generated channels and add new ones. Existing channel numbers stay the same.',
-  ChannelBuildMode.replace => 'Replace generated channels. Favorites carry over for matching sources. Custom channels stay the same.',
-  ChannelBuildMode.append => 'Keep existing channel numbers. The chosen order applies to the new channels only.',
 };
 
 String _playbackLabel(Channel channel) => switch (channel.playbackMode) {

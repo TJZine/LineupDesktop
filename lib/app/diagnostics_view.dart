@@ -10,6 +10,7 @@ import '../diagnostics/diagnostics.dart';
 import '../playback/native_player.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
+import '../ui/handheld_management.dart';
 import 'lineup_controller.dart';
 
 class DiagnosticsView extends StatefulWidget {
@@ -159,6 +160,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
           ? LineupTypography.tvTextFloor
           : 14,
     );
+    final stacked = handheldStacked(context);
     final snapshot = _snapshot();
     final telemetry = snapshot.playback.receivedTelemetry;
     final currentEvents = widget.controller.diagnostics.entries;
@@ -172,20 +174,30 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              LineupTopBar(
-                menuKey: const Key('diagnostics-app-menu'),
-                menuFocusNode: widget.menuFocusNode,
-                onOpenMenu: widget.onOpenMenu,
-              ),
+              if (stacked)
+                HandheldColumnWidth(
+                  child: HandheldPageBar(
+                    title: 'Diagnostics',
+                    onBack: widget.onBack,
+                    backTooltip: widget.backLabel.replaceFirst('‹ ', ''),
+                  ),
+                )
+              else
+                LineupTopBar(
+                  menuKey: const Key('diagnostics-app-menu'),
+                  menuFocusNode: widget.menuFocusNode,
+                  onOpenMenu: widget.onOpenMenu,
+                ),
               Expanded(
                 child: Material(
                   color: Colors.transparent,
                   child: LineupContentWidth(
                     vertical: 24,
+                    handheldContent: stacked,
                     child: ListView(
                       controller: _scroll,
                       children: [
-                        _diagnosticsIntro(context),
+                        _diagnosticsIntro(context, stacked: stacked),
                         SizedBox(height: 28),
                         _summary(context, snapshot, telemetry),
                         SizedBox(height: 32),
@@ -210,8 +222,10 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                             ),
                           )
                         else if (_visibleEvents.isEmpty)
-                          SizedBox(
-                            height: 180,
+                          ConstrainedBox(
+                            constraints: stacked
+                                ? const BoxConstraints(minHeight: 180)
+                                : const BoxConstraints.tightFor(height: 180),
                             child: LineupEmptyState(
                               title: 'No events recorded yet',
                               message: 'Reproduce the issue to collect support events.',
@@ -242,8 +256,39 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
     );
   }
 
-  Widget _diagnosticsIntro(BuildContext context) {
+  Widget _diagnosticsIntro(BuildContext context, {required bool stacked}) {
     final roles = LineupTheme.of(context);
+    if (stacked) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Playback information and recent support events.',
+            style: TextStyle(color: roles.secondaryText, fontSize: 18),
+          ),
+          const SizedBox(height: 20),
+          LineupTouchTarget(
+            onPressed: _copying ? null : _copy,
+            child: FilledButton(
+              focusNode: widget.focusNode,
+              onPressed: _copying ? null : _copy,
+              child: const Text(
+                'Copy redacted report',
+                style: TextStyle(fontSize: 18),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              _copyFeedback ?? '',
+              style: TextStyle(color: roles.secondaryText, fontSize: 14),
+            ),
+          ),
+        ],
+      );
+    }
     final copyAction = Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
@@ -922,6 +967,28 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
     'dynamicRange' => 'Dynamic range',
     'videoOutput' => 'Video output',
     'hardwareDecoder' => 'Hardware decoder',
+    'method' => 'Playback method',
+    'reason' => 'Decision reason',
+    'ceiling' => 'Quality ceiling',
+    'generalDecisionCode' => 'General decision code',
+    'generalDecisionText' => 'General decision',
+    'directPlayDecisionCode' => 'Direct Play decision code',
+    'directPlayDecisionText' => 'Direct Play decision',
+    'transcodeDecisionCode' => 'Transcode decision code',
+    'transcodeDecisionText' => 'Transcode decision',
+    'outputVideoCodec' => 'Output video codec',
+    'outputResolution' => 'Output resolution',
+    'targetBitrateKbps' => 'Target bitrate (kbps)',
+    'hdrOutput' => 'Output transfer',
+    'connectionClass' => 'Connection class',
+    'sessionRestarts' => 'Session restarts',
+    'fallback' => 'Fallback',
+    'sessionSubtitles' => 'Session subtitles',
+    'positionBasis' => 'Position basis',
+    'alignmentOutcome' => 'Alignment outcome',
+    'landingErrorMs' => 'Landing error (ms)',
+    'leadMs' => 'Initial lead (ms)',
+    'landingMs' => 'Landing time (ms)',
     _ => key,
   };
 
