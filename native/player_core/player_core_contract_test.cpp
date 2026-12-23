@@ -1852,6 +1852,9 @@ void FreshSessionClock(PlayerCore& core) {
   ready(703);
   load(702, 704);
   ready(704);
+  mpv_event restart{};
+  restart.event_id = MPV_EVENT_PLAYBACK_RESTART;
+  PlayerCoreTestAccess::Event(core, restart);
   mpv_stream_cb_info cookie{};
   const auto capability = fake->authenticated_uri;
   Check(PlayerCoreTestAccess::OpenSession(core, capability, &cookie) == 0,
@@ -1878,9 +1881,12 @@ void FreshSessionClock(PlayerCore& core) {
   fake->demuxer_start = 19.25;
   changed(-999);
   Drain(core, events);
-  Check(events.received.size() == 1 &&
+  Check(events.received.size() == 2 &&
+        Has(events.received[0], "name", Value("demuxer-start-time")) &&
         Has(events.received[0], "loadId", Value(int64_t{702})) &&
-        Has(events.received[0], "value", Value(19.25)),
+        Has(events.received[0], "value", Value(19.25)) &&
+        Has(events.received[1], "name", Value("time-pos")) &&
+        Has(events.received[1], "loadId", Value(int64_t{702})),
         "replacement session clock remains live after an older occurrence ends");
   events.received.clear(); Reply stopped; Call(core,"stop",stopped,{{"stopId",int64_t{703}}});
   PlayerCoreTestAccess::RunQueuedCommands(core); PlayerCoreTestAccess::Drain(core,events.Sink());
