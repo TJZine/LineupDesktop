@@ -20,6 +20,7 @@ import '../ui/schedule_wall_time.dart';
 import '../ui/app_ui.dart';
 import '../ui/channel_identity.dart';
 import '../ui/lineup_canvas.dart';
+import '../ui/program_text.dart';
 import '../ui/text_measure.dart';
 import 'native_player.dart';
 import 'native_video_surface.dart';
@@ -1565,7 +1566,7 @@ class _Osd extends StatelessWidget {
         ? null
         : _artworkPath(program.scheduled.item, GuideArtworkKind.clearLogo);
     final item = program?.scheduled.item;
-    final primaryTitle = item == null ? title : _programTitle(item);
+    final primaryTitle = item == null ? title : programTitle(item);
     final episodeFacts = item == null ? null : _osdEpisodeFacts(item);
     final statusFacts = [
       episodeFacts,
@@ -1993,16 +1994,15 @@ class _OsdProgress extends StatelessWidget {
     final progressValue = duration <= 0 ? 0.0 : position.toDouble() / duration;
     final remaining = duration <= 0
         ? null
-        : _wholeMinutesLeft(
-            displayedPosition,
-            Duration(milliseconds: duration),
-          );
+        : _timeLeft(displayedPosition, Duration(milliseconds: duration));
     final osdSecondaryStyle = Theme.of(context).textTheme.bodySmall?.copyWith(
       color: roles.secondaryText,
       fontSize: 20,
       fontWeight: FontWeight.w400,
     );
     if (part == _OsdProgressPart.timing) {
+      String upNext(GuideProgram next, String name) =>
+          'Up next · ${ScheduleWallTime(next.scheduled.start).timeLabel(context)} · $name';
       return Row(
         key: const Key('player-osd-progress-block'),
         children: [
@@ -2037,7 +2037,11 @@ class _OsdProgress extends StatelessWidget {
               child: Align(
                 alignment: Alignment.centerRight,
                 child: Text(
-                  'Up next · ${ScheduleWallTime(next.scheduled.start).timeLabel(context)} · ${next.scheduled.item.title}',
+                  upNext(next, programTitle(next.scheduled.item)),
+                  semanticsLabel: upNext(
+                    next,
+                    programSemanticTitle(next.scheduled.item),
+                  ),
                   key: const Key('player-osd-next'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -2599,7 +2603,7 @@ class _NowPlaying extends StatelessWidget {
   ].join(' ');
   final editorial = [
     if (numberedEpisode.isNotEmpty) numberedEpisode,
-    if (duration > Duration.zero) '${duration.inMinutes} min',
+    if (duration > Duration.zero) durationLabel(duration),
     if (item.year != null) '${item.year}',
     ...item.genres.where((genre) => genre.trim().isNotEmpty).take(3),
   ].join(' · ');
@@ -2655,7 +2659,7 @@ class _NowPlayingIdentityState extends State<_NowPlayingIdentity> {
       final showTitle = item.showTitle?.trim();
       final useFilmLogoAsTitle =
           item.mediaKind == ChannelMediaKind.movie &&
-          _programTitle(item) == item.title;
+          programTitle(item) == item.title;
       final title = Text(
         item.title,
         key: const Key('player-now-playing-title'),
@@ -3664,13 +3668,13 @@ class _MiniGuideRow extends StatelessWidget {
                   ? 'Schedule unavailable'
                   : current == null
                   ? 'Loading schedule…'
-                  : _programTitle(current.scheduled.item);
+                  : programTitle(current.scheduled.item);
               final currentSupport = current == null
                   ? null
                   : _miniGuideProgramSupport(context, current);
               final nextText = next == null
                   ? null
-                  : _programTitle(next.scheduled.item);
+                  : programTitle(next.scheduled.item);
               final nextSupport = next == null
                   ? null
                   : _miniGuideProgramSupport(context, next, upcoming: true);
@@ -3685,21 +3689,18 @@ class _MiniGuideRow extends StatelessWidget {
                 children: [
                   currentTitle,
                   if (currentSupport != null)
-                    Text(
-                      currentSupport,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: metadataStyle,
-                    ),
+                    _MiniGuideSupport(currentSupport, style: metadataStyle),
                   if (current != null) ...[
                     SizedBox(height: 3),
                     LinearProgressIndicator(
                       value: progress.clamp(0, 1),
                       minHeight: 2,
-                      color: roles.progressFill,
-                      backgroundColor: roles.progressTrack.withValues(
-                        alpha: 0.72,
-                      ),
+                      color: filledFocus
+                          ? roles.primaryText
+                          : roles.progressFill,
+                      backgroundColor: filledFocus
+                          ? roles.primaryText.withValues(alpha: 0.5)
+                          : roles.progressTrack.withValues(alpha: 0.72),
                       semanticsLabel: 'Program progress',
                     ),
                   ],
@@ -3716,23 +3717,17 @@ class _MiniGuideRow extends StatelessWidget {
                           Key('mini-guide-next-${channel.id}'),
                           style: nextTitleStyle,
                         ),
-                        Text(
-                          nextSupport!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: metadataStyle,
-                        ),
+                        _MiniGuideSupport(nextSupport!, style: metadataStyle),
                       ],
                     );
               final semantics = [
                 identityLabel,
                 'Now $currentText',
-                if (current?.scheduled.item.showTitle?.trim().isNotEmpty ==
-                    true)
-                  ?currentSupport,
+                if (currentSupport?.episode != null)
+                  _miniGuideSupportText(currentSupport!),
                 if (nextText != null) 'Next $nextText',
-                if (next?.scheduled.item.showTitle?.trim().isNotEmpty == true)
-                  ?nextSupport,
+                if (nextSupport?.episode != null)
+                  _miniGuideSupportText(nextSupport!),
                 if (tuned) 'Now watching',
               ].join('. ');
               return Semantics(
@@ -4379,11 +4374,15 @@ class _SleepTimerPicker extends StatelessWidget {
                         autofocus: choice.$2 == selected,
                         title: Text(choice.$1),
                         trailing: choice.$2 == selected
-                            ? Icon(
-                                Icons.check,
-                                color: roles.progressFill,
-                                size: _sleepSelectionSize,
-                                semanticLabel: 'Selected preset',
+                            ? Builder(
+                                builder: (context) => Icon(
+                                  Icons.check,
+                                  color: LineupFocusInk.isActive(context)
+                                      ? LineupTheme.of(context).primaryText
+                                      : roles.progressFill,
+                                  size: _sleepSelectionSize,
+                                  semanticLabel: 'Selected preset',
+                                ),
                               )
                             : null,
                         onTap: () => _choose(choice.$2),
@@ -5283,20 +5282,27 @@ class _StatusBug extends StatelessWidget {
         : controller.guide.currentProgram(channel.id);
     final entryRemaining = entryProgram == null
         ? null
-        : _wholeMinutesLeft(
+        : _timeLeft(
             controller.guide.now.difference(entryProgram.scheduled.start),
             entryProgram.scheduled.end.difference(entryProgram.scheduled.start),
           );
     final entryDescription = entryProgram == null
         ? null
-        : [entryProgram.scheduled.item.title, ?entryRemaining].join(' · ');
+        : [
+            programTitle(entryProgram.scheduled.item),
+            ?entryRemaining,
+          ].join(' · ');
     final liveLabel = !numberEntry
         ? text
         : channel == null
         ? '$text. Not in this lineup'
         : [
             ChannelIdentity.label(channel, libraryTag: libraryTag),
-            ?entryDescription,
+            if (entryProgram != null)
+              [
+                programSemanticTitle(entryProgram.scheduled.item),
+                ?entryRemaining,
+              ].join(' · '),
           ].join('. ');
     final style = Theme.of(context).textTheme.bodyLarge
         ?.copyWith(color: roles.primaryText, shadows: _overlayTextShadow);
@@ -5576,17 +5582,8 @@ String _duration(Duration value) {
   return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
 }
 
-String? _wholeMinutesLeft(Duration position, Duration duration) {
-  if (duration <= Duration.zero) return null;
-  final remaining = duration - position;
-  if (remaining <= Duration.zero) return '0m left';
-  const millisecondsPerMinute =
-      Duration.secondsPerMinute * Duration.millisecondsPerSecond;
-  final minutes =
-      (remaining.inMilliseconds + millisecondsPerMinute - 1) ~/
-      millisecondsPerMinute;
-  return '${minutes}m left';
-}
+String? _timeLeft(Duration position, Duration duration) =>
+    duration <= Duration.zero ? null : remainingLabel(duration - position);
 
 Widget _osdAction(
   BuildContext context, {
@@ -5675,28 +5672,55 @@ String? _episodeLabel(ChannelItem item) {
   ].join(' · ');
 }
 
-String _programTitle(ChannelItem item) {
-  final showTitle = item.showTitle?.trim();
-  return showTitle?.isNotEmpty == true ? showTitle! : item.title;
-}
-
-String _miniGuideProgramSupport(
+({String? episode, String time}) _miniGuideProgramSupport(
   BuildContext context,
   GuideProgram program, {
   bool upcoming = false,
 }) {
   final scheduled = program.scheduled;
-  final start = ScheduleWallTime(scheduled.start).timeLabel(context);
-  final end = ScheduleWallTime(scheduled.end).timeLabel(context);
   final episode = scheduled.item.showTitle?.trim().isNotEmpty == true;
-  if (!episode) return upcoming ? start : '$start–$end';
+  return (
+    episode: episode ? scheduled.item.title : null,
+    time: upcoming && !episode
+        ? ScheduleWallTime(scheduled.start).timeLabel(context)
+        : programTimeRange(context, scheduled.start, scheduled.end),
+  );
+}
 
-  // In 12-hour locales, say the period once when both times share it.
-  final period = RegExp(r' (AM|PM)$').firstMatch(end)?.group(0);
-  final rangeStart = period != null && start.endsWith(period)
-      ? start.substring(0, start.length - period.length)
-      : start;
-  return '${scheduled.item.title} · $rangeStart–$end';
+String _miniGuideSupportText(({String? episode, String time}) support) =>
+    [?support.episode, support.time].join(' · ');
+
+/// The episode name gives way before the time does.
+class _MiniGuideSupport extends StatelessWidget {
+  const _MiniGuideSupport(this.support, {required this.style});
+
+  final ({String? episode, String time}) support;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget line(String text) =>
+        Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+    final episode = support.episode;
+    if (episode == null) return line(support.time);
+    return Semantics(
+      label: _miniGuideSupportText(support),
+      excludeSemantics: true,
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Flexible(child: line(episode)),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+              child: line(' · ${support.time}'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 String? _osdEpisodeFacts(ChannelItem item) {
@@ -5760,6 +5784,21 @@ Widget _consumeOverlayPadding(BuildContext context, Widget child) {
   );
 }
 
+/// Keeps action text legible over video, and crisp on a filled TV focus.
+WidgetStateProperty<TextStyle> _actionTextStyle(
+  LineupThemeRoles roles,
+  TextStyle style,
+) => WidgetStateProperty.resolveWith(
+  (states) => style.copyWith(
+    shadows:
+        roles.focusTreatment == LineupFocusTreatment.fill &&
+            states.contains(WidgetState.focused) &&
+            !states.contains(WidgetState.disabled)
+        ? const []
+        : _overlayTextShadow,
+  ),
+);
+
 ButtonStyle _playerActionStyle(BuildContext context) {
   final roles = LineupTheme.of(context);
   return LineupTheme.buttonStyle(
@@ -5768,10 +5807,9 @@ ButtonStyle _playerActionStyle(BuildContext context) {
     compact: true,
     focusVisible: LineupFocusScope.visible(context),
   ).copyWith(
-    textStyle: WidgetStatePropertyAll(
-      LineupTypography.button
-          .copyWith(fontSize: 16)
-          .copyWith(shadows: _overlayTextShadow),
+    textStyle: _actionTextStyle(
+      roles,
+      LineupTypography.button.copyWith(fontSize: 16),
     ),
     foregroundColor: WidgetStateProperty.resolveWith(
       (states) => states.contains(WidgetState.disabled)
@@ -5789,10 +5827,12 @@ ButtonStyle _playerActionStyle(BuildContext context) {
 ButtonStyle _osdOptionStyle(BuildContext context) {
   final roles = LineupTheme.of(context);
   return _playerActionStyle(context).copyWith(
-    textStyle: WidgetStatePropertyAll(
-      LineupTypography.button
-          .copyWith(fontSize: 22, fontWeight: FontWeight.w600)
-          .copyWith(shadows: _overlayTextShadow),
+    textStyle: _actionTextStyle(
+      roles,
+      LineupTypography.button.copyWith(
+        fontSize: 22,
+        fontWeight: FontWeight.w600,
+      ),
     ),
     foregroundColor: WidgetStateProperty.resolveWith(
       (states) => states.contains(WidgetState.disabled)

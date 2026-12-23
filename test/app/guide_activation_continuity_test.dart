@@ -152,6 +152,93 @@ void main() {
     controller.dispose();
   });
 
+  testWidgets('Guide banner names the paused program past its scheduled end', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1920, 1080));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var now = _now;
+    // The two series share an episode title.
+    final controller = _RequestSpyController()
+      ..items = const [
+        ChannelItem(
+          id: 'first',
+          title: 'Pilot',
+          showTitle: 'First Series',
+          duration: Duration(minutes: 30),
+        ),
+        ChannelItem(
+          id: 'second',
+          title: 'Pilot',
+          showTitle: 'Second Series',
+          duration: Duration(minutes: 30),
+        ),
+      ];
+    await controller.prepare();
+    final native = FakeNativePlayer();
+    await tester.pumpWidget(
+      LineupBootstrap(
+        player: native,
+        controller: controller,
+        profile: profileFor(false),
+        guideClock: () => now,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    native.emit(
+      const PlayerStatus(state: PlayerState.playing, message: 'Playing'),
+      position: const Duration(minutes: 1),
+      duration: const Duration(minutes: 30),
+    );
+    await tester.pump();
+    final coordinator = tester
+        .widget<PlayerView>(find.byType(PlayerView))
+        .controller;
+    await coordinator.pause();
+    native.emit(
+      const PlayerStatus(state: PlayerState.paused, message: 'Paused'),
+    );
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+    await tester.pumpAndSettle();
+    final banner = find.byKey(const Key('guide-now-playing-context'));
+    const paused = '7  Synthetic Seven · First Series';
+    expect(tester.widget<Text>(banner).data, paused);
+    expect(
+      tester.getSemantics(banner).label.split('\n').first,
+      '$paused, Pilot',
+    );
+
+    now = _now.add(const Duration(minutes: 40));
+    for (var second = 0; second < 60; second++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    final guide = tester.widget<GuideView>(find.byType(GuideView));
+    expect(coordinator.status.state, PlayerState.paused);
+    expect(
+      guide.controller.currentProgram('channel')?.scheduled.item.id,
+      'second',
+    );
+    expect(guide.watchingProgram, same(coordinator.watchingProgram));
+    expect(tester.widget<Text>(banner).data, paused);
+
+    // Tuning again joins the program that is on now.
+    await coordinator.tune('channel');
+    native.emit(
+      const PlayerStatus(state: PlayerState.playing, message: 'Playing'),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(banner).data,
+      '7  Synthetic Seven · Second Series',
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    controller.dispose();
+  });
+
   for (final scope in ['profile', 'server', 'connection', 'inventory']) {
     test(
       'Guide activation respects real controller $scope retirement',
@@ -244,6 +331,13 @@ class _RequestSpyController extends LineupController {
         plex: _SyntheticPlex(),
       );
   final requests = <LineupPlaybackRequest>[];
+  List<ChannelItem> items = const [
+    ChannelItem(
+      id: 'program',
+      title: 'Synthetic Program',
+      duration: Duration(hours: 24),
+    ),
+  ];
   @override
   Future<void> initialize() async {}
 
@@ -253,13 +347,14 @@ class _RequestSpyController extends LineupController {
     await selectServer(servers.single);
     fixtureActor.publishInventory(
       media: [
-        PlexMediaItem(
-          id: 'program',
-          title: 'Synthetic Program',
-          type: 'movie',
-          duration: Duration(hours: 24),
-          parts: [PlexMediaPart(path: '/library/parts/synthetic/file.mkv')],
-        ),
+        for (final item in items)
+          PlexMediaItem(
+            id: item.id,
+            title: item.title,
+            type: 'movie',
+            duration: item.duration,
+            parts: [PlexMediaPart(path: '/library/parts/synthetic/file.mkv')],
+          ),
       ],
     );
     fixtureActor.replaceChannels([
@@ -267,13 +362,7 @@ class _RequestSpyController extends LineupController {
         id: 'channel',
         number: 7,
         name: 'Synthetic Seven',
-        source: const ManualSource([
-          ChannelItem(
-            id: 'program',
-            title: 'Synthetic Program',
-            duration: Duration(hours: 24),
-          ),
-        ]),
+        source: ManualSource(items),
         playbackMode: PlaybackMode.sequential,
         anchor: _now.subtract(const Duration(hours: 1)),
         shuffleSeed: 7,

@@ -3568,7 +3568,7 @@ void main() {
         await tester.pumpAndSettle();
         await _settleNowPlayingArtwork(tester);
         expect(
-          find.text('S2 E6 · 60 min · 2026 · Drama · Adventure'),
+          find.text('S2 E6 · 1h · 2026 · Drama · Adventure'),
           findsOneWidget,
         );
         expect(find.textContaining('Season 2'), findsNothing);
@@ -6063,6 +6063,11 @@ void main() {
         const Duration(minutes: 1),
         '00:00 / 01:00 · 1m left',
       ),
+      (
+        const Duration(minutes: 6),
+        const Duration(hours: 2),
+        '06:00 / 2:00:00 · 1h 54m left',
+      ),
       (const Duration(seconds: 10), Duration.zero, '00:10 / 00:00'),
     ]) {
       final fixture = _Fixture(
@@ -8198,7 +8203,7 @@ void main() {
     fixture.player.showNowPlaying();
     await tester.pumpAndSettle();
 
-    expect(find.text('E0 · 60 min'), findsOneWidget);
+    expect(find.text('E0 · 1h'), findsOneWidget);
     expect(find.textContaining('Season'), findsNothing);
     expect(find.text('Zero Episode'), findsOneWidget);
 
@@ -9219,12 +9224,10 @@ void main() {
       Finder inRow(String id, Finder child) =>
           find.descendant(of: row(id), matching: child);
       expect(inRow('channel', find.text('Signal Station')), findsOneWidget);
-      expect(
-        inRow('channel', find.text('The Lost Frequency · 3:15–4:15 AM')),
-        findsOneWidget,
-      );
+      expect(inRow('channel', find.text('The Lost Frequency')), findsOneWidget);
+      expect(inRow('channel', find.text(' · 3:15–4:15 AM')), findsOneWidget);
       expect(inRow('channel-1', find.text('Program 1')), findsOneWidget);
-      expect(inRow('channel-1', find.text('3:15 AM–4:15 AM')), findsOneWidget);
+      expect(inRow('channel-1', find.text('3:15–4:15 AM')), findsOneWidget);
       expect(inRow('channel', find.text('Watching')), findsOneWidget);
       expect(inRow('channel-1', find.text('Watching')), findsNothing);
 
@@ -9266,6 +9269,225 @@ void main() {
       fixture.dispose();
     },
   );
+
+  testWidgets('one-line program slots show the series and announce both', (
+    tester,
+  ) async {
+    DateTime clock() => DateTime(2026, 1, 15, 3, 45);
+    final fixture = _Fixture(
+      PlayerState.playing,
+      shortPrograms: true,
+      richProgram: true,
+      guideClock: clock,
+      playerClock: clock,
+    );
+    addTearDown(fixture.dispose);
+    await fixture.guide.ensureCurrentProgram('channel');
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: _playerDesktopCanvasBuilder,
+        home: PlayerView(controller: fixture.player, openGuide: () {}),
+      ),
+    );
+    fixture.player.showOsd();
+    await tester.pumpAndSettle();
+    final next = tester.widget<Text>(find.byKey(const Key('player-osd-next')));
+    expect(next.data, 'Up next · 4:15 AM · Lineup Stories');
+    expect(
+      next.semanticsLabel,
+      'Up next · 4:15 AM · Lineup Stories, Replacement Program',
+    );
+
+    fixture.player.appendChannelDigit('7');
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(find.byKey(const Key('channel-number-program'))).data,
+      'Lineup Stories · 30m left',
+    );
+    expect(
+      find.bySemanticsLabel(
+        'Channel 7, Channel. Lineup Stories, Program · 30m left',
+      ),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Mini Guide shortens a long episode name, never the time', (
+    tester,
+  ) async {
+    var now = DateTime(2026, 1, 15, 3, 45);
+    DateTime clock() => now;
+    const name =
+        'An episode name long enough to overrun either program column '
+        'of the Mini Guide at any supported width or text size';
+    final fixture = _Fixture(
+      PlayerState.playing,
+      shortPrograms: true,
+      guideClock: clock,
+      playerClock: clock,
+      richItemOverride: const ChannelItem(
+        id: 'episode',
+        title: name,
+        showTitle: 'Signal Station',
+        duration: Duration(hours: 1),
+      ),
+    );
+    addTearDown(fixture.dispose);
+    fixture.player.showMiniGuide();
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await fixture.guide.ensureCurrentProgram('channel');
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: _playerDesktopCanvasBuilder,
+        home: PlayerView(controller: fixture.player, openGuide: () {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    bool cut(String text) {
+      final rich = find.descendant(
+        of: find.text(text),
+        matching: find.byType(RichText),
+      );
+      return tester.renderObject<RenderParagraph>(rich).didExceedMaxLines;
+    }
+
+    expect(cut(name), isTrue);
+    expect(cut(' · 3:15–4:15 AM'), isFalse);
+
+    // An hour later the film is on and the episode is next.
+    now = DateTime(2026, 1, 15, 4, 45);
+    fixture.lineup.notifyListeners();
+    fixture.player.closeOverlay();
+    await tester.pumpAndSettle();
+    fixture.player.showMiniGuide();
+    await tester.pumpAndSettle();
+    expect(find.text('4:15–5:15 AM'), findsOneWidget);
+    expect(cut(name), isTrue);
+    expect(cut(' · 5:15–6:15 AM'), isFalse);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  for (final theme in [LineupThemeName.emberSteel, LineupThemeName.directv]) {
+    testWidgets('TV filled focus paints crisp dark ink: ${theme.name}', (
+      tester,
+    ) async {
+      final fixture = _Fixture(PlayerState.playing, channelCount: 2);
+      addTearDown(fixture.dispose);
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await fixture.player.tune('channel');
+      fixture.player.setSleepTimer(const Duration(minutes: 30));
+      fixture.player.showOsd();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LineupTheme.forName(theme, formFactor: tvProfile.formFactor),
+          builder: _playerTvCanvasBuilder,
+          home: PlayerView(controller: fixture.player, openGuide: () {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final roles = LineupTheme.of(tester.element(find.byType(PlayerView)));
+
+      // Every painted run in the action: icon glyph, label and value.
+      Iterable<TextStyle> runs(Finder action) sync* {
+        for (final rich in tester.widgetList<RichText>(
+          find.descendant(of: action, matching: find.byType(RichText)),
+        )) {
+          final styles = <TextStyle>[];
+          void visit(InlineSpan span, TextStyle inherited) {
+            final style = inherited.merge(span.style);
+            if (span is! TextSpan) return;
+            if (span.text != null) styles.add(style);
+            for (final child in span.children ?? const <InlineSpan>[]) {
+              visit(child, style);
+            }
+          }
+
+          visit(rich.text, const TextStyle());
+          yield* styles;
+        }
+      }
+
+      final sleep = find.byKey(const Key('player-osd-sleep'));
+      Color surface() => tester
+          .widget<Material>(
+            find.descendant(of: sleep, matching: find.byType(Material)).first,
+          )
+          .color!;
+      expect(runs(sleep), hasLength(3));
+      expect(
+        runs(sleep).where((run) => run.shadows?.isNotEmpty == true),
+        hasLength(2),
+        reason: 'Unfocused label and value keep the shadow over video.',
+      );
+      tester.widget<TextButton>(sleep).focusNode!.requestFocus();
+      await tester.pumpAndSettle();
+      expect(surface(), roles.focusedSurface);
+      for (final run in runs(sleep)) {
+        expect(run.shadows ?? const [], isEmpty);
+        expect(_contrast(run.color!, surface()), greaterThanOrEqualTo(4.5));
+      }
+
+      fixture.player.showSleepTimer();
+      await tester.pumpAndSettle();
+      final check = find.descendant(
+        of: find.byKey(const Key('sleep-timer-30')),
+        matching: find.byIcon(Icons.check),
+      );
+      expect(
+        _contrast(runs(check).single.color!, roles.focusedSurface),
+        greaterThanOrEqualTo(4.5),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(runs(check).single.color, roles.progressFill);
+      expect(
+        _contrast(
+          roles.progressFill,
+          Color.alphaBlend(roles.selectedSurface, roles.deepBackground),
+        ),
+        greaterThanOrEqualTo(3),
+      );
+
+      fixture.player.showMiniGuide();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      final focusedId = fixture.player.miniGuideChannelId!;
+      LinearProgressIndicator progress(String id) => tester.widget(
+        find.descendant(
+          of: find.byKey(Key('mini-guide-row-$id')),
+          matching: find.byType(LinearProgressIndicator),
+        ),
+      );
+      final filled = progress(focusedId);
+      final track = Color.alphaBlend(
+        filled.backgroundColor!,
+        roles.focusedSurface,
+      );
+      expect(
+        _contrast(filled.color!, roles.focusedSurface),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(_contrast(track, roles.focusedSurface), greaterThanOrEqualTo(3));
+      expect(_contrast(filled.color!, track), greaterThanOrEqualTo(3));
+      final resting = progress(
+        focusedId == 'channel' ? 'channel-1' : 'channel',
+      );
+      expect(resting.color, roles.progressFill);
+      expect(
+        resting.backgroundColor,
+        roles.progressTrack.withValues(alpha: 0.72),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 
   testWidgets('Mini Guide selection keeps its primary foreground', (
     tester,
@@ -9467,10 +9689,7 @@ void main() {
       find.byType(Image),
       findsOneWidget,
     ); // Poster; the logo owns a RawImage.
-    expect(
-      find.text('S2 E6 · 60 min · 2026 · Drama · Adventure'),
-      findsOneWidget,
-    );
+    expect(find.text('S2 E6 · 1h · 2026 · Drama · Adventure'), findsOneWidget);
     final title = tester.widget<Text>(
       find.byKey(const Key('player-now-playing-title')),
     );
@@ -10809,6 +11028,12 @@ class _Fixture {
     guide.dispose();
     lineup.dispose();
   }
+}
+
+double _contrast(Color first, Color second) {
+  final a = first.computeLuminance() + .05;
+  final b = second.computeLuminance() + .05;
+  return a > b ? a / b : b / a;
 }
 
 class _Lineup extends LineupController {

@@ -3859,6 +3859,114 @@ void main() {
     expect(find.text('Showing 5 of 7 matching programs.'), findsOneWidget);
   });
 
+  testWidgets('matching programs carry their facts and their own search', (
+    tester,
+  ) async {
+    final controller = _RecordingSaveController(
+      scenario: LineupScenario(
+        libraries: const [
+          PlexLibrary(id: 'shows', title: 'Shows', type: PlexLibraryType.show),
+        ],
+        selectedLibraryIds: {'shows'},
+        availableMedia: [
+          _media(
+            'pilot',
+            title: 'Pilot',
+            libraryId: 'shows',
+            type: 'episode',
+            showTitle: 'Alpha Show',
+            seasonNumber: 1,
+            episodeNumber: 2,
+            duration: const Duration(minutes: 41, seconds: 10),
+          ),
+          _media(
+            'extra',
+            title: 'Extra',
+            libraryId: 'shows',
+            type: 'episode',
+            showTitle: 'Alpha Show',
+            episodeNumber: 3,
+          ),
+          _media('single', title: 'Single', libraryId: 'shows'),
+          _media('seen', title: 'Alpha seen', libraryId: 'shows', viewed: true),
+        ],
+      ),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _studio(controller, ChannelStudioMode.createCustom),
+    );
+    await _settleAirCheck(tester);
+    final watched = find.byKey(const Key('studio-filter-include-watched'));
+    if (tester.widget<SwitchListTile>(watched).value) {
+      await tester.ensureVisible(watched);
+      await tester.tap(watched);
+      await _settleAirCheck(tester);
+    }
+
+    final heading = find.text('Matching programs');
+    final label = find.text('Search matching programs');
+    final field = find.byKey(const Key('studio-library-search'));
+    expect(
+      tester.getTopLeft(label).dy,
+      greaterThan(tester.getTopLeft(heading).dy),
+    );
+    expect(
+      tester.getTopLeft(field).dy,
+      lessThan(tester.getTopLeft(find.text('Pilot').first).dy),
+    );
+    expect(
+      tester.widget<TextField>(field).decoration!.hintText,
+      'Title or show title',
+    );
+    expect(find.text('3 matching programs'), findsOneWidget);
+    expect(find.text('Alpha Show · S1 E2 · 42m'), findsOneWidget);
+    expect(find.text('Alpha Show · E3 · 30m'), findsOneWidget);
+    expect(find.text('30m'), findsOneWidget);
+
+    await tester.enterText(field, 'alpha');
+    await tester.pumpAndSettle();
+    expect(find.text('2 of 3 found'), findsOneWidget);
+    expect(find.text('3 matching programs'), findsNothing);
+
+    await tester.enterText(field, 'nothing');
+    await tester.pumpAndSettle();
+    expect(find.text('0 of 3 found'), findsOneWidget);
+    expect(find.text('No programs match your search.'), findsOneWidget);
+    expect(field, findsOneWidget);
+
+    await tester.enterText(field, ' ');
+    await tester.pumpAndSettle();
+    expect(find.text('3 matching programs'), findsOneWidget);
+  });
+
+  testWidgets('a retained program omits a length it does not know', (
+    tester,
+  ) async {
+    final channel = _channel(
+      id: 'unknown-length',
+      number: 1,
+      name: 'Unknown length',
+      source: const ManualSource([
+        ChannelItem(
+          id: 'gone',
+          title: 'Gone',
+          showTitle: 'Alpha Show',
+          duration: Duration.zero,
+        ),
+      ]),
+    );
+    final controller = FixtureController(
+      scenario: LineupScenario(channels: [channel]),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _studio(controller, ChannelStudioMode.editCustom, channel: channel),
+    );
+    await _settleAirCheck(tester);
+    expect(find.text('1 of 1 · Alpha Show'), findsOneWidget);
+  });
+
   testWidgets('missing live sources and zero matches remain actionable', (
     tester,
   ) async {
@@ -6711,7 +6819,8 @@ void main() {
         rundownTitles.indexOf('Two'),
         lessThan(rundownTitles.indexOf('One')),
       );
-      expect(find.textContaining('S2 E7'), findsOneWidget);
+      expect(find.text('1 of 2 · Show · S2 E7 · 30m'), findsOneWidget);
+      expect(find.text('2 of 2 · 30m'), findsOneWidget);
 
       await tester.ensureVisible(find.textContaining('Browse library'));
       await tester.tap(find.textContaining('Browse library'));
@@ -7521,6 +7630,56 @@ void main() {
       expect(find.text('Enter a channel name.'), findsOneWidget);
       expect(controller.saved, isNull);
       _expectStudioFieldNavigating(tester, name);
+    });
+
+    _studioTvTest('matching program search follows the watched switch', (
+      tester,
+    ) async {
+      final controller = _RecordingSaveController(
+        scenario: _studioGenreScenario(),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(
+          controller,
+          ChannelStudioMode.createCustom,
+          theme: tvTheme,
+          profile: tvProfile,
+        ),
+      );
+      await _settleAirCheck(tester);
+      final search = find.byKey(const Key('studio-library-search'));
+      void expectNavigating() {
+        final focus = FocusManager.instance.primaryFocus!;
+        expect(focus.debugLabel, 'TV text field');
+        expect(
+          find.ancestor(
+            of: search,
+            matching: find.byWidget(focus.context!.widget),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.testTextInput.isVisible, isFalse);
+      }
+
+      final watched = Focus.of(
+        tester.element(find.text('Include watched items')),
+      );
+      watched.requestFocus();
+      await tester.pumpAndSettle();
+      await _studioKey(tester, LogicalKeyboardKey.arrowDown);
+      expectNavigating();
+      expect(search.hitTestable(), findsOneWidget);
+
+      await _studioKey(tester, LogicalKeyboardKey.select);
+      _expectStudioFieldEditing(tester, search);
+      tester.testTextInput.enterText('no such program');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('No programs match your search.'), findsOneWidget);
+      expectNavigating();
+      await _studioKey(tester, LogicalKeyboardKey.arrowUp);
+      expect(watched.hasFocus, isTrue);
     });
 
     _studioTvTest('manual browse search edits only after Select', (

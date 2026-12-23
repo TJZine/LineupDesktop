@@ -1282,6 +1282,7 @@ class _SettingsRow extends StatelessWidget {
     required this.label,
     required this.helper,
     required this.control,
+    this.fillControl = true,
     this.first = false,
     this.toggleSurface = false,
   });
@@ -1289,8 +1290,14 @@ class _SettingsRow extends StatelessWidget {
   final Widget label;
   final Widget helper;
   final Widget control;
+
+  /// Whether the control fills its column or keeps its own size at the edge.
+  final bool fillControl;
   final bool first;
   final bool toggleSurface;
+
+  static double _valueSize(BuildContext context) =>
+      DeviceProfile.of(context).isTv ? LineupTypography.tvTextFloor : 18;
 
   @override
   Widget build(BuildContext context) {
@@ -1299,7 +1306,37 @@ class _SettingsRow extends StatelessWidget {
         final reflow =
             constraints.maxWidth < 900 ||
             MediaQuery.textScalerOf(context).scale(1) >= 1.5;
-        final controlWidth = math.min(280.0, constraints.maxWidth);
+        final inset = DeviceProfile.of(context).isTv
+            ? _SettingsViewState._rowInset
+            : 0.0;
+        final padding = EdgeInsets.fromLTRB(
+          inset > 0 && toggleSurface
+              ? _SettingsViewState._toggleContentInset
+              : inset,
+          (first ? 16 : 28),
+          inset,
+          28,
+        );
+        // One width for every row keeps controls in one column, which Up and
+        // Down rely on. It grows with the values, whose scaling a platform may
+        // apply unevenly across sizes.
+        final valueSize = _valueSize(context);
+        final valueScale =
+            MediaQuery.textScalerOf(context).scale(valueSize) / valueSize;
+        final sizedControl = SizedBox(
+          width: math.min(
+            280 * math.max(1, valueScale),
+            math.max(0, constraints.maxWidth - padding.horizontal),
+          ),
+          child: fillControl
+              ? control
+              : Align(
+                  alignment: reflow
+                      ? Alignment.centerLeft
+                      : Alignment.centerRight,
+                  child: control,
+                ),
+        );
         final theme = Theme.of(context);
         final roles = LineupTheme.of(context);
         final description = Column(
@@ -1325,19 +1362,9 @@ class _SettingsRow extends StatelessWidget {
             ),
           ],
         );
-        final inset = DeviceProfile.of(context).isTv
-            ? _SettingsViewState._rowInset
-            : 0.0;
         return Container(
           constraints: BoxConstraints(minHeight: 132),
-          padding: EdgeInsets.fromLTRB(
-            inset > 0 && toggleSurface
-                ? _SettingsViewState._toggleContentInset
-                : inset,
-            (first ? 16 : 28),
-            inset,
-            28,
-          ),
+          padding: padding,
           decoration: BoxDecoration(
             border: Border(bottom: BorderSide(color: roles.subtleBorder)),
           ),
@@ -1347,10 +1374,7 @@ class _SettingsRow extends StatelessWidget {
                   children: [
                     description,
                     SizedBox(height: 16),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: SizedBox(width: controlWidth, child: control),
-                    ),
+                    Align(alignment: Alignment.centerLeft, child: sizedControl),
                   ],
                 )
               : Row(
@@ -1358,7 +1382,7 @@ class _SettingsRow extends StatelessWidget {
                   children: [
                     Expanded(child: description),
                     SizedBox(width: 32),
-                    SizedBox(width: controlWidth, child: control),
+                    sizedControl,
                   ],
                 ),
         );
@@ -1395,23 +1419,15 @@ class _SettingsSwitchTile extends StatelessWidget {
       toggleSurface: true,
       label: title,
       helper: subtitle,
-      control: Builder(
-        builder: (context) {
-          return SizedBox(
-            height: 48,
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: SizedBox(
-                width: 56,
-                child: Switch(
-                  value: value,
-                  onChanged: onChanged,
-                  padding: EdgeInsets.zero,
-                ),
-              ),
-            ),
-          );
-        },
+      fillControl: false,
+      control: SizedBox(
+        width: 56,
+        height: 48,
+        child: Switch(
+          value: value,
+          onChanged: onChanged,
+          padding: EdgeInsets.zero,
+        ),
       ),
       first: first,
     );
@@ -1469,7 +1485,9 @@ class _Dropdown<T> extends StatelessWidget {
                 ),
         ),
       );
-      selectedItems.add(Text(label));
+      selectedItems.add(
+        Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      );
     }
     return _SettingsRow(
       toggleSurface: true,
@@ -1485,15 +1503,11 @@ class _Dropdown<T> extends StatelessWidget {
           itemHeight: null,
           icon: const Icon(Icons.arrow_drop_down, size: 20),
           style: theme.textTheme.bodyLarge?.copyWith(
-            fontSize: DeviceProfile.of(context).isTv
-                ? LineupTypography.tvTextFloor
-                : 18,
+            fontSize: _SettingsRow._valueSize(context),
           ),
           decoration: InputDecoration(),
           items: items,
-          selectedItemChildren: choiceDescription == null
-              ? null
-              : selectedItems,
+          selectedItemChildren: selectedItems,
           onChanged: changed == null
               ? null
               : (item) {

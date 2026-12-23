@@ -193,6 +193,20 @@ void main() {
     }
   });
 
+  test('every desktop palette rings focus in its own color', () {
+    const expected = {
+      LineupThemeName.emberSteel: Color(0xFFF0D39A),
+      LineupThemeName.slatePine: Color(0xFFA8C49E),
+      LineupThemeName.swiss: Color(0xFF6EE7B7),
+      LineupThemeName.directv: Color(0xFFFFCC00),
+    };
+    for (final name in LineupThemeName.values) {
+      final roles = LineupTheme.forName(name).extension<LineupThemeRoles>()!;
+      expect(roles.focusTreatment, LineupFocusTreatment.ring);
+      expect(roles.focusBorder, expected[name]);
+    }
+  });
+
   test('TV field focus fills without a border except in large-focus mode', () {
     final normal = LineupTheme.forName(
       LineupThemeName.emberSteel,

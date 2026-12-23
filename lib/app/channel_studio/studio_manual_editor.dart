@@ -453,12 +453,7 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
                     subtitleTextStyle: _studioSupportStyle(context),
                     subtitle: Text(
                       [
-                        if (item.grandparentTitle?.isNotEmpty == true)
-                          item.grandparentTitle!,
-                        if (item.seasonNumber != null ||
-                            item.episodeNumber != null)
-                          'S${item.seasonNumber ?? '—'} E${item.episodeNumber ?? '—'}',
-                        _compactDuration(item.duration),
+                        ..._studioMediaFacts(item),
                         if (!available)
                           'Unavailable — retained off air if added',
                       ].join(' · '),
@@ -691,14 +686,14 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
     );
     focus.debugLabel = 'Selected program $positionedTitle';
     final liveItem = inventoryById[entry.id];
-    final duration = liveItem?.duration ?? entry.item.duration;
-    final season = liveItem?.seasonNumber ?? entry.item.seasonNumber;
-    final episode = liveItem?.episodeNumber ?? entry.item.episodeNumber;
     final facts = [
       '${index + 1} of ${entries.length}',
-      _compactDuration(duration),
-      if (season != null || episode != null)
-        'S${season ?? '—'} E${episode ?? '—'}',
+      ..._studioProgramFacts(
+        series: liveItem?.grandparentTitle ?? entry.item.showTitle,
+        season: liveItem?.seasonNumber ?? entry.item.seasonNumber,
+        episode: liveItem?.episodeNumber ?? entry.item.episodeNumber,
+        duration: liveItem?.duration ?? entry.item.duration,
+      ),
     ];
     final actions = Row(
       mainAxisSize: MainAxisSize.min,

@@ -458,6 +458,11 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       ? _active?.channel?.id
       : null;
 
+  /// The program behind [watchingChannelId]. Paused past its scheduled end, it
+  /// stays the picture's program while the channel's schedule moves on.
+  GuideProgram? get watchingProgram =>
+      watchingChannelId == null ? null : _active?.program;
+
   /// A display hold presents loading while preserving the native state used
   /// for playback intent, including the ability to pause during preparation.
   PlayerState get presentedState =>

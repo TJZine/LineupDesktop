@@ -139,6 +139,28 @@ void main() {
     expect(tester.getTopLeft(find.text(text)).dx, resetX);
   });
 
+  testWidgets('overflow is measured with the inherited style', (tester) async {
+    await tester.pumpWidget(
+      const _Harness(
+        child: DefaultTextStyle(
+          style: TextStyle(fontSize: 14, letterSpacing: 20),
+          child: SizedBox(
+            width: 140,
+            child: FocusedTicker(
+              text: 'Seven77',
+              focused: true,
+              style: TextStyle(fontSize: 14),
+            ),
+          ),
+        ),
+      ),
+    );
+    final start = tester.getTopLeft(find.text('Seven77')).dx;
+    await tester.pump(const Duration(milliseconds: 1200));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.getTopLeft(find.text('Seven77')).dx, lessThan(start));
+  });
+
   testWidgets('text measurement is reused until text or style changes', (
     tester,
   ) async {

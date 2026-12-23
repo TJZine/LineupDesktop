@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../ui/text_measure.dart';
+import 'resolved_text_style.dart';
 
 @visibleForTesting
 int debugFocusedTickerMeasureCount = 0;
@@ -56,7 +57,7 @@ class _FocusedTickerState extends State<FocusedTicker>
   Widget build(BuildContext context) {
     final textDirection = Directionality.of(context);
     final textScaler = MediaQuery.textScalerOf(context);
-    final style = widget.style ?? DefaultTextStyle.of(context).style;
+    final style = resolvedTextStyle(context, widget.style);
 
     return LayoutBuilder(
       builder: (context, constraints) {

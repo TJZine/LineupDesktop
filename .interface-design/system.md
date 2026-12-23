@@ -141,7 +141,8 @@ and filled accent favourite star, within the existing row height. Accessible
 labels retain the full identity and applicable marker facts once. Channel
 order keeps the single Source line for type and library. The optional Grouped
 by source view shows Custom first and the remaining source groups in lineup
-source order; Custom starts open, others collapsed. Its rows replace Source
+source order; Custom starts open, others collapsed, and a search opens every
+matching group until it changes or clears. Its rows replace Source
 with current program and time left, omit Custom tags and keep channel numbers. At TV 1080p
 and 1.3 text scale, the directory aims for about nine visible rows. Add a custom
 channel is the filled action for populated lineups. Generate lineup… fills
@@ -201,6 +202,14 @@ marks now. Opaque 6 px text backings mask the line under both cell lines. Remove
 airing dot; place the existing episode code 8 px after the title, use a 19 px second
 line and hide text in cells narrower than four title characters. Keep the episode title
 when its time range will not fit.
+
+UI review decision, 2026-12-22. One-line program slots name an episode by its series and
+announce both titles: the Guide watching context, Up next, the channel-number card, the
+Lineup menu and On now. The watching context follows the playing program, including one
+paused past its scheduled end; the grid stays on wall time. Studio lists put the episode
+title first, then series, episode and length. Time ranges name a shared period once
+(10:56–11:42 PM), and total and remaining time read 1h 54m, rounded up. With no matching
+channels the Guide shows one message, no now-line and no information text.
 
 ## Player: Protected Baseline
 

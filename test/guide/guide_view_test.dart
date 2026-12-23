@@ -846,7 +846,7 @@ void main() {
       expect(tester.getRect(facts).bottom, lessThan(tester.getRect(time).top));
       expect(
         tester.widget<Text>(time).data!.replaceAll('\u00a0', ' '),
-        '${_testTime(start.toLocal())}–${_testTime(start.add(const Duration(minutes: 48)).toLocal())} · 43m left',
+        '${_testRange(start, start.add(const Duration(minutes: 48)))} · 43m left',
       );
       expect(
         _detailsMetadata(tester),
@@ -1121,8 +1121,7 @@ void main() {
         final end = start.add(const Duration(minutes: 48));
         expect(program.scheduled.start, start);
         expect(program.scheduled.end, end);
-        final range =
-            '${_testTime(start.toLocal())}–${_testTime(end.toLocal())}';
+        final range = _testRange(start, end);
         final time = find.byKey(const Key('guide-program-meta'));
         final timeOrigin = tester.getTopLeft(time);
         for (final (at, suffix, progressLabel) in [
@@ -1135,8 +1134,8 @@ void main() {
           ),
           (
             end.subtract(const Duration(seconds: 1)),
-            ' · 0m left',
-            '47m elapsed, 0m remaining',
+            ' · 1m left',
+            '47m elapsed, 1m remaining',
           ),
           (end, '', null),
           (end.add(const Duration(seconds: 1)), '', null),
@@ -1322,6 +1321,19 @@ void main() {
           contains('2026 · Drama · Science Fiction'),
         );
         final cell = find.byKey(ValueKey(guide.focusedProgram!.id));
+        expect(
+          find.descendant(
+            of: cell,
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Semantics &&
+                  (w.properties.label ?? '').startsWith(
+                    'Signal House, The Last Frequency, ',
+                  ),
+            ),
+          ),
+          findsOneWidget,
+        );
         final episode = find.descendant(
           of: cell,
           matching: find.text('The Last Frequency'),
@@ -2330,7 +2342,12 @@ void main() {
     final current = guide.currentProgram('semantic-channel')!;
     final startLabel = _testTime(current.scheduled.start.toLocal());
     final endLabel = _testTime(current.scheduled.end.toLocal());
-    expect(find.textContaining('$startLabel–$endLabel'), findsWidgets);
+    expect(
+      find.textContaining(
+        _testRange(current.scheduled.start, current.scheduled.end),
+      ),
+      findsWidgets,
+    );
     expect(
       find.bySemanticsLabel(
         'Current Program, $startLabel to $endLabel, currently airing',
@@ -3557,17 +3574,17 @@ void main() {
         loadSchedule: (channel) async => _schedule(channel),
       );
       addTearDown(guide.dispose);
-      await tester.pumpWidget(
-        MaterialApp(
-          builder: LineupCanvas.builder,
-          home: GuideView(
-            controller: guide,
-            watchingChannelId: 'channel-0',
-            onClose: (_, _) {},
-            onTune: (_) async {},
-          ),
+      Widget view([GuideProgram? watching]) => MaterialApp(
+        builder: LineupCanvas.builder,
+        home: GuideView(
+          controller: guide,
+          watchingChannelId: 'channel-0',
+          watchingProgram: watching,
+          onClose: (_, _) {},
+          onTune: (_) async {},
         ),
       );
+      await tester.pumpWidget(view());
       await tester.pumpAndSettle();
       final earlier = guide
           .row('channel-0')
@@ -3582,6 +3599,7 @@ void main() {
                 start.add(const Duration(minutes: 10)),
           );
       guide.focusProgram(earlier);
+      await tester.pumpWidget(view(earlier));
       await tester.pumpAndSettle();
       Finder cell(GuideProgram program) => find.byKey(ValueKey(program.id));
       String label(GuideProgram program) => tester
@@ -3647,7 +3665,8 @@ void main() {
         tester
             .widget<Text>(find.byKey(const Key('guide-now-playing-context')))
             .data,
-        '1  Channel 0 · Next 0',
+        '1  Channel 0 · Earlier 0',
+        reason: 'the banner names the picture, not the wall-clock schedule',
       );
       expect(label(next), contains('currently airing'));
       final headerMarker = find.byKey(const Key('guide-now-marker'));
@@ -5723,6 +5742,10 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        final nowLine = find.byKey(const Key('guide-now-line'));
+        final nowMarker = find.byKey(const Key('guide-now-marker'));
+        expect(nowLine, findsOneWidget);
+        expect(nowMarker, findsOneWidget);
         guide.moveVertical(1);
         expect(guide.focusedChannelId, 'channel-1');
         await _openGuideSearch(tester);
@@ -5733,17 +5756,19 @@ void main() {
         final results = find.byKey(const Key('guide-clear-search-results'));
         expect(results, findsOneWidget);
         expect(find.text('Clear search'), findsOneWidget);
+        expect(find.textContaining('No matching channels'), findsOneWidget);
         final band = find.byKey(const Key('guide-information-details'));
         expect(
-          find.descendant(
-            of: band,
-            matching: find.textContaining('No matching channels'),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.descendant(of: band, matching: find.byType(TextButton)),
+          find.descendant(of: band, matching: find.byType(RichText)),
           findsNothing,
+        );
+        expect(nowLine, findsNothing);
+        expect(nowMarker, findsNothing);
+        expect(find.byKey(const Key('guide-window-date')), findsOneWidget);
+        expect(find.byKey(const Key('guide-time-label-2')), findsOneWidget);
+        expect(
+          find.byKey(const Key('guide-picture-in-picture')),
+          findsOneWidget,
         );
         final resultsAction = tester.getSemantics(results).getSemanticsData();
         expect(resultsAction.label, 'Clear search');
@@ -5778,11 +5803,103 @@ void main() {
         expect(guide.focusedChannelId, 'channel-0');
         expect(grid.hasPrimaryFocus, isTrue);
         expect(results, findsNothing);
+        expect(nowLine, findsOneWidget);
+        expect(nowMarker, findsOneWidget);
         expect(tunes, 0);
         await tester.pumpWidget(const SizedBox.shrink());
       },
       semanticsEnabled: true,
     );
+  }
+
+  for (final overrides in [false, true]) {
+    testWidgets('Guide cell text is measured as drawn, overrides=$overrides', (
+      tester,
+    ) async {
+      await tester.runAsync(loadPinnedTestFonts);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(1920, 1080);
+      addTearDown(tester.view.reset);
+      final now = DateTime.utc(2026, 1, 15, 12);
+      final lineup = _Lineup(
+        1,
+        scenario: LineupScenario(
+          channels: [
+            Channel(
+              id: 'digits',
+              number: 1,
+              name: 'Digits',
+              source: const ManualSource([
+                ChannelItem(
+                  id: 'episode',
+                  title: '11:11',
+                  showTitle: '9-1-1',
+                  seasonNumber: 1,
+                  episodeNumber: 11,
+                  duration: Duration(hours: 24),
+                ),
+              ]),
+              playbackMode: PlaybackMode.sequential,
+              anchor: now.subtract(const Duration(hours: 1)),
+              shuffleSeed: 1,
+            ),
+          ],
+          settings: const LineupSettings(reduceMotion: true),
+        ),
+      );
+      addTearDown(lineup.dispose);
+      final guide = GuideController(
+        lineup: lineup,
+        clock: () => now,
+        loadSchedule: (channel) async => _schedule(channel),
+      );
+      addTearDown(guide.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LineupTheme.forName(LineupThemeName.emberSteel),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(boldText: overrides)
+                .applyTextStyleOverrides(
+                  lineHeightScaleFactorOverride: null,
+                  letterSpacingOverride: overrides ? 3 : null,
+                  wordSpacingOverride: overrides ? 5 : null,
+                  paragraphSpacingOverride: null,
+                ),
+            child: _guideCanvasBuilder(context, child),
+          ),
+          home: GuideView(
+            controller: guide,
+            onClose: (_, _) {},
+            onTune: (_) async {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final drawn = tester
+          .renderObjectList<RenderParagraph>(
+            find.descendant(
+              of: find.byKey(ValueKey(guide.focusedProgram!.id)),
+              matching: find.byType(RichText),
+            ),
+          )
+          .toList();
+      expect(
+        drawn.map((paragraph) => paragraph.text.toPlainText()),
+        containsAll(['9-1-1', 'S01E11', '11:11', ' · ']),
+      );
+      for (final paragraph in drawn) {
+        final text = paragraph.text.toPlainText();
+        expect(paragraph.didExceedMaxLines, isFalse, reason: text);
+        expect(
+          paragraph.size.width,
+          closeTo(paragraph.getMaxIntrinsicWidth(double.infinity), .01),
+          reason: text,
+        );
+      }
+      expect(tester.takeException(), isNull);
+    });
   }
 
   testWidgets('search owns Escape and Enter focus without tuning', (
@@ -6509,6 +6626,13 @@ ScheduleIndex _schedule(Channel channel) => buildSchedule(
   mode: channel.playbackMode,
   seed: channel.shuffleSeed,
 );
+
+String _testRange(DateTime start, DateTime end) {
+  final from = _testTime(start.toLocal());
+  final to = _testTime(end.toLocal());
+  final period = to.substring(to.length - 3);
+  return '${from.endsWith(period) ? from.substring(0, from.length - 3) : from}–$to';
+}
 
 String _testTime(DateTime value) =>
     const DefaultMaterialLocalizations().formatTimeOfDay(

@@ -77,13 +77,16 @@ class _StudioFilterEditorState extends State<_StudioFilterEditor>
     final roles = LineupTheme.of(context);
     final facets = _facetOptions(_session.filterLibraryId);
     final search = _librarySearch.text;
+    final searching = search.trim().isNotEmpty;
     final hasFilters = _session.filters.isNotEmpty;
-    final matches = _filteredInventory(
+    final ruleMatches = _filteredInventory(
       libraryId: _session.filterLibraryId,
       filters: _session.filters,
       includeWatched: _session.filterIncludeWatched,
-      search: search,
     );
+    final matches = searching
+        ? _filteredInventory(inventory: ruleMatches, search: search)
+        : ruleMatches;
     if (_activeFilterKey case final key?) {
       return _filterPickerPanel(key);
     }
@@ -91,22 +94,6 @@ class _StudioFilterEditorState extends State<_StudioFilterEditor>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         widget.inventoryStatus,
-        LineupField(
-          label: 'Search',
-          child: LineupTextFieldActivation(
-            builder: (fieldContext, fieldFocus, finishEditing) => TextField(
-              key: const Key('studio-library-search'),
-              controller: _librarySearch,
-              focusNode: fieldFocus,
-              onEditingComplete: finishEditing,
-              decoration: const InputDecoration(
-                hintText: 'Search title or show title',
-              ),
-              onChanged: (_) => setState(() {}),
-            ),
-          ),
-        ),
-        SizedBox(height: 12),
         LayoutBuilder(
           builder: (context, constraints) {
             final double gap = 16;
@@ -232,14 +219,32 @@ class _StudioFilterEditorState extends State<_StudioFilterEditor>
               style: _studioSectionHeadingStyle(context),
             ),
             Text(
-              _studioProgramCount(matches.length, 'matching'),
+              searching
+                  ? '${matches.length} of ${ruleMatches.length} found'
+                  : _studioProgramCount(matches.length, 'matching'),
               style: _studioSupportStyle(context),
             ),
           ],
         ),
+        SizedBox(height: 12),
+        LineupField(
+          label: 'Search matching programs',
+          child: LineupTextFieldActivation(
+            builder: (fieldContext, fieldFocus, finishEditing) => TextField(
+              key: const Key('studio-library-search'),
+              controller: _librarySearch,
+              focusNode: fieldFocus,
+              onEditingComplete: finishEditing,
+              decoration: const InputDecoration(
+                hintText: 'Title or show title',
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+        ),
+        SizedBox(height: 12),
         _studioSourceExplanation(context, widget.sourceExplanation),
-        if (matches.isEmpty &&
-            (widget.programmingError == null || search.trim().isNotEmpty))
+        if (matches.isEmpty && (widget.programmingError == null || searching))
           Text(
             _studioNoMatchMessage(
               search: search,
@@ -265,7 +270,18 @@ class _StudioFilterEditorState extends State<_StudioFilterEditor>
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Text(item.title, style: _studioBodyStyle(context)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(item.title, style: _studioBodyStyle(context)),
+                        if (_studioMediaFacts(item) case final facts
+                            when facts.isNotEmpty)
+                          Text(
+                            facts.join(' · '),
+                            style: _studioSupportStyle(context),
+                          ),
+                      ],
+                    ),
                   ),
                 ],
               ),

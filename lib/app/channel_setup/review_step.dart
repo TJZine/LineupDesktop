@@ -368,6 +368,15 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
+          final isTv = DeviceProfile.of(context).isTv;
+          final short = constraints.maxHeight < 650;
+          // Replacing asks for consent, whose notice takes height from a short
+          // review. The overview gives it back to the rows in question.
+          final compact =
+              !isTv &&
+              short &&
+              review.mode == ChannelBuildMode.replace &&
+              review.counts.removed > 0;
           final intro = <Widget>[
             if (widget.notice != null &&
                 widget.notice != 'Updating review…') ...[
@@ -382,13 +391,12 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
               const Text('No changes needed.'),
               const SizedBox(height: 8),
             ],
-            _reviewOverview(),
-            if (_missingSources.isNotEmpty &&
-                !DeviceProfile.of(context).isTv) ...[
+            _reviewOverview(compact: compact),
+            if (_missingSources.isNotEmpty && !isTv) ...[
               const SizedBox(height: 16),
               _missingSourceReview(),
             ],
-            const SizedBox(height: 24),
+            SizedBox(height: compact ? 12 : 24),
           ];
           final orderedIntro = [
             for (final child in intro)
@@ -397,11 +405,10 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
                 child: child,
               ),
           ];
-          if (DeviceProfile.of(context).isTv) {
+          if (isTv) {
             return _roster(leading: orderedIntro, includeRemoval: true);
           }
-          if (constraints.maxHeight < 650 ||
-              MediaQuery.textScalerOf(context).scale(1) >= 1.5) {
+          if (short || MediaQuery.textScalerOf(context).scale(1) >= 1.5) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -611,7 +618,7 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
     ],
   );
 
-  Widget _reviewOverview() {
+  Widget _reviewOverview({required bool compact}) {
     final review = widget.review;
     final roles = LineupTheme.of(context);
     final textTheme = Theme.of(context).textTheme;
@@ -649,7 +656,9 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
               ),
             ),
           );
-    final counts = Wrap(
+    final changeSummary =
+        '${review.counts.unchanged} unchanged, ${review.counts.updated} updated, ${review.counts.added} added, ${review.counts.removed} removed. ${review.finalChannels.length} channels after applying.';
+    final countLabels = Wrap(
       spacing: 20,
       runSpacing: 8,
       children: [
@@ -669,6 +678,13 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
           ),
       ],
     );
+    // The change bar carries this summary when it is shown.
+    final counts = compact
+        ? Semantics(
+            label: changeSummary,
+            child: ExcludeSemantics(child: countLabels),
+          )
+        : countLabels;
     final sourceCounts = [
       for (final strategy in widget.sourceOrder)
         if ((generated.byStrategy[strategy] ?? 0) > 0)
@@ -682,13 +698,15 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
         borderRadius: BorderRadius.circular(8),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(28),
+        padding: compact
+            ? const EdgeInsets.symmetric(horizontal: 28, vertical: 12)
+            : const EdgeInsets.all(28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (!_firstSetup) ...[
               _methodDecision(),
-              const SizedBox(height: 16),
+              SizedBox(height: compact ? 8 : 16),
             ],
             LayoutBuilder(
               builder: (context, constraints) {
@@ -714,7 +732,7 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
                 );
               },
             ),
-            if (!_firstSetup) ...[
+            if (!_firstSetup && !compact) ...[
               const SizedBox(height: 24),
               Text(
                 'Changes in this review${review.counts.removed > 0 ? ' · Includes channels being removed' : ''}',
@@ -723,8 +741,7 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
               const SizedBox(height: 12),
               if (review.entries.isNotEmpty)
                 Semantics(
-                  label:
-                      '${review.counts.unchanged} unchanged, ${review.counts.updated} updated, ${review.counts.added} added, ${review.counts.removed} removed. ${review.finalChannels.length} channels after applying.',
+                  label: changeSummary,
                   child: ExcludeSemantics(
                     child: Row(
                       children: [
@@ -753,9 +770,13 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
                   ),
                 ),
             ],
-            const SizedBox(height: 24),
-            Divider(height: 1, color: roles.subtleBorder),
-            const SizedBox(height: 16),
+            if (compact)
+              const SizedBox(height: 8)
+            else ...[
+              const SizedBox(height: 24),
+              Divider(height: 1, color: roles.subtleBorder),
+              const SizedBox(height: 16),
+            ],
             Text(
               'By source: ${sourceCounts.join(' · ')}',
               style: supportingStyle,
@@ -763,7 +784,7 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
             if (review.mode == ChannelBuildMode.append &&
                 review.plan.existingSkipped > 0)
               Padding(
-                padding: const EdgeInsets.only(top: 8),
+                padding: EdgeInsets.only(top: compact ? 4 : 8),
                 child: Text(
                   '${review.plan.existingSkipped} already in your lineup',
                   key: const ValueKey('existing-sources-skipped'),
@@ -772,7 +793,7 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
               ),
             if (review.base.any((channel) => channel.builderKey == null))
               Padding(
-                padding: const EdgeInsets.only(top: 8),
+                padding: EdgeInsets.only(top: compact ? 4 : 8),
                 child: Text(
                   '${review.base.where((channel) => channel.builderKey == null).length} custom channels will be kept.',
                   style: supportingStyle,

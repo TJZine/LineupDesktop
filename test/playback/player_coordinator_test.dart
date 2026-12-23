@@ -4411,8 +4411,11 @@ void main() {
       expect(coordinator.overlay, PlayerOverlay.osd);
       expect(tuned, isTrue);
       expect(coordinator.watchingChannelId, 'channel-b');
+      expect(coordinator.watchingProgram, same(coordinator.currentProgram));
+      expect(coordinator.watchingProgram?.channelId, 'channel-b');
       await coordinator.stop();
       expect(coordinator.watchingChannelId, isNull);
+      expect(coordinator.watchingProgram, isNull);
     },
   );
 

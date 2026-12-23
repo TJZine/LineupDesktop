@@ -19,11 +19,13 @@ import '../ui/schedule_wall_time.dart';
 import '../ui/app_ui.dart';
 import '../ui/channel_identity.dart';
 import '../ui/lineup_canvas.dart';
+import '../ui/program_text.dart';
 import '../ui/text_measure.dart';
 import 'artwork_band_color.dart';
 import 'focused_ticker.dart';
 import 'guide_controller.dart';
 import 'guide_playback_placeholder.dart';
+import 'resolved_text_style.dart';
 
 const _guideNoMatchesMessage =
     'No matching channels\nTry another channel name or number.';
@@ -406,6 +408,7 @@ class GuideView extends StatefulWidget {
     this.onOpenPlayer,
     this.playbackMessage,
     this.watchingChannelId,
+    this.watchingProgram,
     this.focusNode,
     super.key,
   });
@@ -422,6 +425,7 @@ class GuideView extends StatefulWidget {
   final VoidCallback? onOpenPlayer;
   final String? playbackMessage;
   final String? watchingChannelId;
+  final GuideProgram? watchingProgram;
   final FocusNode? focusNode;
 
   @override
@@ -1270,6 +1274,7 @@ class _GuideViewState extends State<GuideView>
     clock: _presentationClock,
     showBackToPlayer: _showBackToPlayer,
     watchingChannelId: widget.watchingChannelId,
+    watchingProgram: widget.watchingProgram,
     onClose: widget.onClose,
     onOpenMenu: widget.onOpenMenu,
     menuFocus: _menuFocus,
@@ -1465,7 +1470,8 @@ class _GuideViewState extends State<GuideView>
                           widget.controller.windowEnd
                               .difference(widget.controller.windowStart)
                               .inMicroseconds;
-                      if (!(fraction >= 0 && fraction < 1)) {
+                      if (channels.isEmpty ||
+                          !(fraction >= 0 && fraction < 1)) {
                         return const SizedBox.shrink();
                       }
                       return Positioned(
@@ -1813,6 +1819,7 @@ class _Toolbar extends StatelessWidget {
     required this.controller,
     required this.clock,
     required this.watchingChannelId,
+    required this.watchingProgram,
     required this.showBackToPlayer,
     required this.onClose,
     required this.onOpenMenu,
@@ -1825,6 +1832,7 @@ class _Toolbar extends StatelessWidget {
   final GuideController controller;
   final Listenable clock;
   final String? watchingChannelId;
+  final GuideProgram? watchingProgram;
   final bool showBackToPlayer;
   final LineupMenuCallback onClose;
   final LineupMenuCallback? onOpenMenu;
@@ -1841,6 +1849,10 @@ class _Toolbar extends StatelessWidget {
         .firstOrNull;
     final showPlaying =
         tunedChannel != null && controller.lineup.settings.nowWatchingBanner;
+    String watchingLabel(String Function(ChannelItem) title) => [
+      '${tunedChannel!.number}  ${tunedChannel.name}',
+      if (watchingProgram case final program?) title(program.scheduled.item),
+    ].join(' · ');
     final showDate =
         size.width >= _guideDateMinWidth &&
         controller.lineup.channels.isNotEmpty;
@@ -1865,21 +1877,17 @@ class _Toolbar extends StatelessWidget {
             if (showPlaying) ...[
               const SizedBox(width: _guideWatchingGap),
               Expanded(
-                child: ListenableBuilder(
-                  listenable: Listenable.merge([controller.focus, clock]),
-                  builder: (context, _) {
-                    final tunedProgram = controller.currentProgram(
-                      tunedChannel.id,
-                    );
-                    return Text(
-                      '${tunedChannel.number}  ${tunedChannel.name}${tunedProgram == null ? '' : ' · ${tunedProgram.scheduled.item.title}'}',
-                      key: const Key('guide-now-playing-context'),
-                      maxLines: 1,
-                      textAlign: TextAlign.right,
-                      overflow: TextOverflow.ellipsis,
-                      style: supportingStyle,
-                    );
-                  },
+                child: Semantics(
+                  label: watchingLabel(programSemanticTitle),
+                  excludeSemantics: true,
+                  child: Text(
+                    watchingLabel(programTitle),
+                    key: const Key('guide-now-playing-context'),
+                    maxLines: 1,
+                    textAlign: TextAlign.right,
+                    overflow: TextOverflow.ellipsis,
+                    style: supportingStyle,
+                  ),
                 ),
               ),
             ] else
@@ -3263,7 +3271,10 @@ class _TimeHeader extends StatelessWidget {
                     controller.windowEnd
                         .difference(controller.windowStart)
                         .inMicroseconds;
-                final showMarker = fraction >= 0 && fraction < 1;
+                final showMarker =
+                    controller.channels.isNotEmpty &&
+                    fraction >= 0 &&
+                    fraction < 1;
                 final markerLabel = ScheduleWallTime(now).markerLabel;
                 final style = DefaultTextStyle.of(context).style;
                 final roles = LineupTheme.of(context);
@@ -4079,7 +4090,7 @@ class _ProgramCellState extends State<_ProgramCell> {
           focused: widget.focused,
           onTap: widget.onDoubleTap ?? widget.onTap,
           label:
-              '${program.item.title}, $startLabel to $endLabel${widget.current
+              '${programSemanticTitle(program.item)}, $startLabel to $endLabel${widget.current
                   ? ', currently airing'
                   : widget.past
                   ? ', ended'
@@ -4167,39 +4178,46 @@ class _ProgramCellContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final item = program.scheduled.item;
     final episodeCode = _episodeCode(item);
-    final isEpisode = item.showTitle != null || episodeCode != null;
-    final primaryTitle = isEpisode ? item.showTitle ?? item.title : item.title;
-    final episodeTitle = isEpisode && item.title != primaryTitle
-        ? item.title
-        : null;
+    final primaryTitle = programTitle(item);
+    final episodeTitle = item.title != primaryTitle ? item.title : null;
     return LayoutBuilder(
       builder: (context, constraints) {
         const gap = 8.0;
         final scaler = MediaQuery.textScalerOf(context);
         final direction = Directionality.of(context);
         final roles = LineupTheme.of(context);
-        final titleStyle = _GuideStyles.rowTitle.copyWith(
-          color: focused
-              ? roles.focusedText
-              : past
-              ? roles.mutedText
-              : null,
+        // Resolved once, so every width and height below matches the paint.
+        final titleStyle = resolvedTextStyle(
+          context,
+          _GuideStyles.rowTitle.copyWith(
+            color: focused
+                ? roles.focusedText
+                : past
+                ? roles.mutedText
+                : null,
+          ),
         );
-        final secondaryStyle = _GuideStyles.rowSecondary(context).copyWith(
-          color: filledFocus
-              ? roles.focusMutedText
-              : focused
-              ? roles.secondaryText
-              : roles.mutedText,
+        final secondaryStyle = resolvedTextStyle(
+          context,
+          _GuideStyles.rowSecondary(context).copyWith(
+            color: filledFocus
+                ? roles.focusMutedText
+                : focused
+                ? roles.secondaryText
+                : roles.mutedText,
+          ),
         );
-        final tagStyle = Theme.of(context).textTheme.labelSmall!.copyWith(
-          height: 1.1,
-          fontSize: DeviceProfile.of(context).isTv
-              ? LineupTypography.tvTextFloor
-              : 14,
-          color: filledFocus ? roles.focusSecondaryText : roles.secondaryText,
-          fontWeight: FontWeight.w500,
-          letterSpacing: 0.2,
+        final tagStyle = resolvedTextStyle(
+          context,
+          Theme.of(context).textTheme.labelSmall!.copyWith(
+            height: 1.1,
+            fontSize: DeviceProfile.of(context).isTv
+                ? LineupTypography.tvTextFloor
+                : 14,
+            color: filledFocus ? roles.focusSecondaryText : roles.secondaryText,
+            fontWeight: FontWeight.w500,
+            letterSpacing: 0.2,
+          ),
         );
         if (constraints.maxWidth <
             _textWidth(
@@ -4210,8 +4228,11 @@ class _ProgramCellContent extends StatelessWidget {
             )) {
           return const SizedBox.shrink();
         }
-        final time =
-            '${ScheduleWallTime(program.scheduled.start).timeLabel(context)}–${ScheduleWallTime(program.scheduled.end).timeLabel(context)}';
+        final time = programTimeRange(
+          context,
+          program.scheduled.start,
+          program.scheduled.end,
+        );
         final titleWidth = _textWidth(
           primaryTitle,
           titleStyle,
@@ -4764,10 +4785,8 @@ class _GuideDetailsPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (controller.channels.isEmpty && controller.lineup.channels.isNotEmpty) {
-      return const Align(
-        alignment: Alignment.centerLeft,
-        child: Text(_guideNoMatchesMessage),
-      );
+      // The schedule area carries the message and its action.
+      return const SizedBox.shrink();
     }
     final inspected = channel;
     if (inspected == null) {
@@ -4818,17 +4837,9 @@ T _measureIdentityText<T>(
   int? lines,
 }) => metric(
   text: text,
-  style: DefaultTextStyle.of(context).style
-      .merge(style)
-      .copyWith(
-        fontWeight: MediaQuery.boldTextOf(context) ? FontWeight.bold : null,
-        height: MediaQuery.maybeLineHeightScaleFactorOverrideOf(context),
-        letterSpacing: MediaQuery.maybeLetterSpacingOverrideOf(context),
-        wordSpacing: MediaQuery.maybeWordSpacingOverrideOf(context),
-      ),
+  style: resolvedTextStyle(context, style),
   textDirection: Directionality.of(context),
   textScaler: MediaQuery.textScalerOf(context),
-  locale: Localizations.maybeLocaleOf(context),
   maxWidth: width,
   maxLines: lines,
   ellipsis: lines == null ? null : '…',
@@ -4881,7 +4892,7 @@ class _ProgramDetails extends StatelessWidget {
           .inMilliseconds
           .clamp(0, math.max(0, duration.inMilliseconds)),
     );
-    final remaining = _duration(duration - elapsed);
+    final remaining = duration - elapsed;
     final current = program.isCurrentAt(now);
     final past = !now.isBefore(program.scheduled.end);
     final metadataStyle = _GuideStyles.metadata.copyWith(
@@ -4896,11 +4907,17 @@ class _ProgramDetails extends StatelessWidget {
     final channelStyle = _GuideStyles.channel.copyWith(
       color: roles.secondaryText,
     );
-    final airing =
-        '${ScheduleWallTime(program.scheduled.start).timeLabel(context)}–${ScheduleWallTime(program.scheduled.end).timeLabel(context)}';
+    final airing = programTimeRange(
+      context,
+      program.scheduled.start,
+      program.scheduled.end,
+    );
     final timeLine = [
       airing,
-      if (current) '$remaining left' else if (!past) _duration(item.duration),
+      if (current)
+        remainingLabel(remaining)
+      else if (!past)
+        durationLabel(item.duration),
     ].join(metadataSeparator);
     final facts = [
       if (item.year != null) '${item.year}',
@@ -4917,7 +4934,7 @@ class _ProgramDetails extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
-    final title = item.showTitle ?? item.title;
+    final title = programTitle(item);
     final badges = mediaBadges(item, surface: MediaBadgeSurface.guide);
     return LayoutBuilder(
       builder: (context, box) {
@@ -5034,7 +5051,7 @@ class _ProgramDetails extends StatelessWidget {
         final inline = (
           episode: [
             ?episodeCode,
-            if (!adaptEpisode && item.showTitle != null)
+            if (!adaptEpisode && item.showTitle?.trim().isNotEmpty == true)
               item.title
             else if (episodeTitle.isNotEmpty)
               episodeTitle,
@@ -5304,7 +5321,7 @@ class _ProgramDetails extends StatelessWidget {
                   if (current)
                     Semantics(
                       label:
-                          '${_duration(elapsed)} elapsed, $remaining remaining',
+                          '${durationLabel(elapsed, roundUp: false)} elapsed, ${durationLabel(remaining)} remaining',
                       child: LinearProgressIndicator(
                         key: const Key('guide-program-progress'),
                         value: duration.inMilliseconds <= 0
@@ -5402,15 +5419,6 @@ String? _episodeCode(ChannelItem item) {
   final episode = item.episodeNumber;
   if (season == null || episode == null) return null;
   return 'S${season.toString().padLeft(2, '0')}E${episode.toString().padLeft(2, '0')}';
-}
-
-String _duration(Duration duration) {
-  final totalMinutes = duration.inMinutes;
-  final hours = totalMinutes ~/ 60;
-  final minutes = totalMinutes.remainder(60);
-  if (hours == 0) return '${minutes}m';
-  if (minutes == 0) return '${hours}h';
-  return '${hours}h ${minutes}m';
 }
 
 String _libraryName(GuideController controller, String id) =>

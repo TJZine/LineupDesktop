@@ -21,6 +21,7 @@ import 'package:lineup_desktop/channels/channel.dart';
 import 'package:lineup_desktop/channels/scheduler.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/plex/plex_models.dart';
+import 'package:lineup_desktop/ui/program_text.dart';
 
 import '../support/ui_fixture.dart';
 
@@ -973,7 +974,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining(twelveHourStart), findsWidgets);
+    expect(
+      find.text(joinTimeLabels(twelveHourStart, twelveHourEnd)),
+      findsOneWidget,
+    );
     expect(
       find.bySemanticsLabel(
         RegExp(
@@ -1180,6 +1184,36 @@ void main() {
     await tester.pump();
     expect(find.text('Three'), findsWidgets);
     expect(controller.requests, 3);
+  });
+
+  testWidgets('cycle and program lengths round up once, after summing', (
+    tester,
+  ) async {
+    final controller = _AirController();
+    addTearDown(controller.dispose);
+    ChannelItem item(String title) => ChannelItem(
+      id: title,
+      title: title,
+      duration: const Duration(minutes: 29, seconds: 20),
+    );
+    await tester.pumpWidget(
+      _airCheck(
+        controller,
+        _channel(items: [item('One'), item('Two')]),
+        inclusionReason: 'Source',
+        clock: () => DateTime.utc(2026),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Ch 4 · 2 playable · 59m cycle · In order'),
+      findsOneWidget,
+    );
+    final upcoming = find.text('Two').first;
+    await _revealAirProgram(tester, upcoming);
+    await tester.tap(upcoming);
+    await tester.pumpAndSettle();
+    expect(find.text('30m · Source'), findsOneWidget);
   });
 
   testWidgets(

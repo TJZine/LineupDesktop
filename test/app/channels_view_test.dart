@@ -784,7 +784,7 @@ void main() {
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final now = DateTime.utc(2026, 1, 1, 0, 5);
-      final longTitle = 'A long synthetic program title ' * 8;
+      final longTitle = List.filled(8, 'A long synthetic series').join(' ');
       var clock = now;
       final controller = _GroupedScheduleController(
         scenario: LineupScenario(
@@ -799,8 +799,9 @@ void main() {
                     ? ManualSource([
                         ChannelItem(
                           id: 'lazy-0-program',
-                          title: longTitle,
-                          duration: const Duration(minutes: 30),
+                          title: 'Pilot',
+                          showTitle: longTitle,
+                          duration: const Duration(hours: 2, minutes: 3),
                         ),
                       ])
                     : null,
@@ -851,9 +852,14 @@ void main() {
       expect(find.text('—'), findsWidgets);
       controller.release.complete();
       await tester.pumpAndSettle();
-      void expectOnNow(String id, String title, int minutes) {
+      void expectOnNow(
+        String id,
+        String title,
+        String remaining, {
+        String? spoken,
+      }) {
         final cell = find.byKey(ValueKey('channel-on-now-$id'));
-        final countdown = ' · ${minutes}m left';
+        final countdown = ' · $remaining left';
         final timeLeft = find.descendant(
           of: cell,
           matching: find.text(countdown),
@@ -874,15 +880,16 @@ void main() {
         );
         expect(
           tester.getSemantics(timeLeft).label,
-          contains('$title$countdown'),
+          contains('${spoken ?? title}$countdown'),
         );
       }
 
-      expectOnNow('lazy-0', longTitle, 25);
+      final spoken = '$longTitle, Pilot';
+      expectOnNow('lazy-0', longTitle, '1h 58m', spoken: spoken);
       clock = now.add(const Duration(minutes: 2));
       await tester.pump(const Duration(seconds: 30));
       await tester.pump();
-      expectOnNow('lazy-0', longTitle, 23);
+      expectOnNow('lazy-0', longTitle, '1h 56m', spoken: spoken);
       final requestedBeforeDrag = controller.requests.toSet();
       await tester.drag(
         find.byKey(const PageStorageKey('channels-directory-grouped')),
@@ -903,7 +910,7 @@ void main() {
           );
       expect(newlyVisible, isNotEmpty);
       final id = newlyVisible.first;
-      expectOnNow(id, 'Station ${id.substring('lazy-'.length)} program', 23);
+      expectOnNow(id, 'Station ${id.substring('lazy-'.length)} program', '23m');
       await tester.pumpWidget(const SizedBox());
     },
     semanticsEnabled: true,
@@ -967,6 +974,9 @@ void main() {
     final genreHeader = find.byKey(const ValueKey('channel-group-genres'));
     final genreRow = find.byKey(const ValueKey('channel-row-genre'));
     expect(genreHeader, findsOneWidget);
+    expect(genreRow, findsOneWidget);
+    await tester.tap(genreHeader);
+    await tester.pumpAndSettle();
     expect(genreRow, findsNothing);
     await tester.tap(find.text('Select'));
     await tester.pumpAndSettle();
@@ -1016,6 +1026,126 @@ void main() {
       'second',
     ]);
   });
+
+  testWidgets(
+    'grouped search opens its matches and restores the groups after it',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        UiFixture(
+          scenario: LineupScenario(
+            stage: SetupStage.ready,
+            channels: [
+              _channel('custom', 1, 'Custom station'),
+              _sourceChannel('genre', 2, 'Genre station', LibraryFilter.genre),
+            ],
+          ),
+        ).build(),
+      );
+      await tester.pumpAndSettle();
+      await openDestination(tester, 'Channels');
+      await _chooseDirectoryView(tester, 'Grouped by source');
+      final search = find.byKey(const Key('channels-search'));
+      void expectGroups({required bool custom, required bool genre}) {
+        for (final (group, row, open) in [
+          ('custom', 'custom', custom),
+          ('genres', 'genre', genre),
+        ]) {
+          expect(
+            find.byKey(ValueKey('channel-row-$row')),
+            open ? findsOneWidget : findsNothing,
+            reason: row,
+          );
+          expect(
+            tester
+                .getSemantics(find.byKey(ValueKey('channel-group-$group')))
+                .getSemanticsData()
+                .flagsCollection
+                .isExpanded,
+            open ? Tristate.isTrue : Tristate.isFalse,
+            reason: group,
+          );
+        }
+      }
+
+      Future<void> enter(String text) async {
+        await tester.enterText(search, text);
+        await tester.pumpAndSettle();
+      }
+
+      final customHeader = find.byKey(const ValueKey('channel-group-custom'));
+      await tester.tap(customHeader);
+      await tester.pumpAndSettle();
+      expectGroups(custom: false, genre: false);
+
+      await enter('stat');
+      expectGroups(custom: true, genre: true);
+      await tester.tap(customHeader);
+      await tester.pumpAndSettle();
+      expectGroups(custom: false, genre: true);
+      await enter(' STAT ');
+      expectGroups(custom: false, genre: true);
+      await enter('station');
+      expectGroups(custom: true, genre: true);
+      await tester.tap(customHeader);
+      await tester.pumpAndSettle();
+      await enter('');
+      expectGroups(custom: false, genre: false);
+      await enter('station');
+      expectGroups(custom: true, genre: true);
+    },
+    semanticsEnabled: true,
+  );
+
+  for (final (name, toggled, focused) in const [
+    ('the first channel', <String>[], 'Open Custom station'),
+    (
+      'the first channel in an open group',
+      ['custom', 'genres'],
+      'Open Genre station',
+    ),
+    ('a heading when every group is collapsed', ['custom'], 'Custom group'),
+  ]) {
+    testWidgets('grouped Clear search focuses $name', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        UiFixture(
+          scenario: LineupScenario(
+            stage: SetupStage.ready,
+            channels: [
+              _channel('custom', 1, 'Custom station'),
+              _sourceChannel('genre', 2, 'Genre station', LibraryFilter.genre),
+            ],
+          ),
+        ).build(),
+      );
+      await tester.pumpAndSettle();
+      await openDestination(tester, 'Channels');
+      await _chooseDirectoryView(tester, 'Grouped by source');
+      for (final group in toggled) {
+        await tester.tap(find.byKey(ValueKey('channel-group-$group')));
+        await tester.pumpAndSettle();
+      }
+      await tester.enterText(
+        find.byKey(const Key('channels-search')),
+        'no matching channel',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('channels-clear-search-results')));
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, focused);
+      expect(
+        find.byKey(const ValueKey('channel-row-custom')),
+        toggled.contains('custom') ? findsNothing : findsOneWidget,
+      );
+    });
+  }
 
   testWidgets('TV grouped header Select toggles and Down reaches its rows', (
     tester,
