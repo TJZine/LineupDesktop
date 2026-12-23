@@ -4,6 +4,8 @@
 
 ### New
 
+- A documentation site covers installing Lineup, first-run setup, the Guide and Player, channels, settings and troubleshooting.
+
 ### Improved
 
 - See more of each episode title beside the desktop Guide preview, with season and episode numbers alongside the year and genres.
