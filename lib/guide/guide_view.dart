@@ -1013,6 +1013,13 @@ class _GuideViewState extends State<GuideView>
       _menuFocus.requestFocus();
       return KeyEventResult.handled;
     }
+    if (key == LogicalKeyboardKey.arrowUp &&
+        DeviceProfile.of(context).isTv &&
+        _canClearSearchFromResults &&
+        (_clearResultsSearchFocus.hasPrimaryFocus || node.hasPrimaryFocus)) {
+      _searchFocus.requestFocus();
+      return KeyEventResult.handled;
+    }
     if (!node.hasPrimaryFocus) return KeyEventResult.ignored;
     return _gridKey(node, event);
   }

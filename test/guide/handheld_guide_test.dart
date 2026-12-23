@@ -19,6 +19,7 @@ import 'package:lineup_desktop/ui/lineup_canvas.dart';
 
 import '../support/golden_test_support.dart';
 import '../support/handheld_probe.dart';
+import '../support/material_tooltip.dart';
 import '../support/ui_fixture.dart';
 
 const _handheld = DeviceProfile(
@@ -80,7 +81,7 @@ void main() {
             size,
             formFactor: FormFactor.handheld,
           )) {
-            expect(find.byTooltip('Channel filter'), findsNothing);
+            expect(materialTooltip('Channel filter'), findsNothing);
             final now = find.byKey(const Key('guide-now'));
             expect(now.hitTestable(), findsOneWidget);
             await tester.tap(now);
@@ -90,8 +91,8 @@ void main() {
             return;
           }
 
-          final filter = find.byTooltip('Channel filter');
-          final search = find.byTooltip('Search channels');
+          final filter = materialTooltip('Channel filter');
+          final search = materialTooltip('Search channels');
           final tile = _tile(0);
           final onNow = _card('Morning Cinema, channel 1.');
           final later = _card('Documentary and Discovery, channel 1.');
@@ -171,7 +172,7 @@ void main() {
           expect(field.hitTestable(), findsOneWidget);
           await tester.enterText(field, 'Documentary');
           await tester.pumpAndSettle();
-          final clear = find.byTooltip('Clear search');
+          final clear = materialTooltip('Clear search');
           _expectTapTarget(
             tester,
             clear,
@@ -183,7 +184,7 @@ void main() {
           await tester.tap(find.text('Done'));
           await tester.pumpAndSettle();
           expect(field, findsNothing);
-          final activeSearch = find.byTooltip('Search channels: Documentary');
+          final activeSearch = materialTooltip('Search channels: Documentary');
           _expectActivePill(
             tester,
             activeSearch,
@@ -213,7 +214,7 @@ void main() {
               group: ChannelFilterGroup.library,
               value: 'cinema',
             ));
-            final activeFilter = find.byTooltip(
+            final activeFilter = materialTooltip(
               'Channel filter: Cinema library',
             );
             _expectActivePill(
@@ -250,7 +251,7 @@ void main() {
       _configure(tester, portrait, 2, 1);
       final fixture = _GuideFixture();
       await fixture.mount(tester);
-      await tester.tap(find.byTooltip('Channel filter'));
+      await tester.tap(materialTooltip('Channel filter'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Favorites'));
       await tester.pumpAndSettle();
@@ -264,8 +265,8 @@ void main() {
       expect(fixture.guide.channelFilterKey, ChannelFilter.favourites);
       tester.view.physicalSize = portrait * 2;
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Channel filter: Favorites'), findsOneWidget);
-      await tester.tap(find.byTooltip('Search channels'));
+      expect(materialTooltip('Channel filter: Favorites'), findsOneWidget);
+      await tester.tap(materialTooltip('Search channels'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(_searchKey), 'Family Movies');
       await tester.tap(find.text('Done'));

@@ -526,20 +526,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(fixture.controller.channels, hasLength(1));
     expect(find.byTooltip('Actions for Newsroom'), findsOneWidget);
-    expect(
-      find.descendant(
-        of: find.byWidgetPredicate(
-          (widget) =>
-              widget is PopupMenuButton &&
-              widget.tooltip == 'Actions for Newsroom',
-        ),
-        matching: find.byElementPredicate(
-          (element) =>
-              identical(element, FocusManager.instance.primaryFocus?.context),
-        ),
+    final actions = tester.widget<IconButton>(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is IconButton && widget.tooltip == 'Actions for Newsroom',
       ),
-      findsOneWidget,
     );
+    expect(actions.focusNode?.hasPrimaryFocus, isTrue);
 
     await tester.tap(find.byTooltip('Actions for Newsroom'));
     await tester.pumpAndSettle();

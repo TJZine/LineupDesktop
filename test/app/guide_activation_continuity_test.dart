@@ -393,7 +393,7 @@ class _SyntheticPlex extends PlexClient {
         clientIdentifier: 'lineup-desktop-test-abcdefghijklmnopqrst',
         httpClient: testPlexHttpClient(
           allowDirectPlayDecision: true,
-          unavailablePlaybackDetails: {'program'},
+          unavailablePlaybackDetails: {'program', 'first', 'second'},
         ),
       );
   final syntheticServer = PlexServer(

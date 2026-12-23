@@ -1833,10 +1833,7 @@ void main() {
     expect(controller.activePin, isNull);
     expect(controller.error, 'The Plex link code expired. Request a new code.');
     await show(tester, controller);
-    expect(
-      find.text('That code expired before sign-in finished.'),
-      findsOneWidget,
-    );
+    expect(find.text('Get a new code to continue signing in.'), findsOneWidget);
     expect(find.text('Code expired'), findsOneWidget);
     expect(find.text('Get a new code'), findsOneWidget);
     expect(find.text('Lineup could not complete that request.'), findsNothing);
@@ -1900,21 +1897,17 @@ void main() {
     await expire(first);
     await show(tester, controller);
     expect(controller.pinExpired, isTrue);
-    expect(
-      find.text('That code expired before sign-in finished.'),
-      findsOneWidget,
-    );
+    expect(find.text('Get a new code to continue signing in.'), findsOneWidget);
     expect(find.text('Code expired'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Get a new code'));
+    await tester.pump();
     await tester.tap(find.text('Get a new code'));
     await tester.pump();
     expect(controller.activePin?.id, second.id);
     expect(controller.pinUsable, isTrue);
     expect(controller.pinExpired, isFalse);
-    expect(
-      find.text('That code expired before sign-in finished.'),
-      findsNothing,
-    );
+    expect(find.text('Get a new code to continue signing in.'), findsNothing);
     expect(find.text('Code expired'), findsNothing);
     expect(find.text('SECOND'), findsOneWidget);
 
@@ -1922,6 +1915,8 @@ void main() {
     await tester.pump();
     expect(controller.activePin?.id, third.id);
     await expire(third);
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.pump();
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(controller.stage, SetupStage.welcome);
@@ -1957,10 +1952,7 @@ void main() {
     expect(controller.activePin, isNull);
     expect(controller.pinExpired, isFalse);
     expect(find.text('Unavailable'), findsOneWidget);
-    expect(
-      find.text('That code expired before sign-in finished.'),
-      findsNothing,
-    );
+    expect(find.text('Get a new code to continue signing in.'), findsNothing);
     await controller.cancelLinking();
   });
 
@@ -3380,7 +3372,7 @@ class _ProfileRecoveryStore extends MemoryAppStore {
 }
 
 class _PickerBoundaryPlex extends _ProfileRecoveryPlex {
-  _PickerBoundaryPlex() : super('none');
+  _PickerBoundaryPlex() : super('none', allowMoviePlayback: true);
 
   @override
   Future<List<PlexHomeUser>> homeUsers(String token) async => const [
@@ -3464,11 +3456,17 @@ class _InlineScheduleWorker extends ScheduleWorker {
 }
 
 class _ProfileRecoveryPlex extends PlexClient {
-  _ProfileRecoveryPlex(this.failure, {this.includeSecondServer = false})
-    : super(
-        clientIdentifier: 'synthetic-client',
-        httpClient: testPlexHttpClient(),
-      );
+  _ProfileRecoveryPlex(
+    this.failure, {
+    this.includeSecondServer = false,
+    bool allowMoviePlayback = false,
+  }) : super(
+         clientIdentifier: 'synthetic-client',
+         httpClient: testPlexHttpClient(
+           allowDirectPlayDecision: allowMoviePlayback,
+           unavailablePlaybackDetails: {if (allowMoviePlayback) 'movie'},
+         ),
+       );
   final String failure;
   final bool includeSecondServer;
   final gate = Completer<void>();

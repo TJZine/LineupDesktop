@@ -10,6 +10,7 @@ import '../channels/channel.dart';
 import '../channels/scheduler.dart';
 import '../guide/guide_controller.dart';
 import '../ui/app_theme.dart';
+import '../ui/handheld_management.dart' show handheldStacked;
 import '../ui/lineup_scroll_edge_fade.dart';
 import '../ui/program_text.dart';
 import '../ui/text_measure.dart';
@@ -736,9 +737,10 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     final programs = preview.window.programs;
     final first = _firstVisibleProgram(programs, now);
     final labels = _timeLabelsFor(preview);
-    final timeColumnWidth = _measureTimeColumn(
-      labels.visibleStartsFrom(first, context),
-    );
+    final stacked = handheldStacked(context);
+    final timeColumnWidth = stacked
+        ? (widget.compact ? 76.0 : 94.0)
+        : _measureTimeColumn(labels.visibleStartsFrom(first, context));
     return SliverList.separated(
       itemCount: programs.length - first,
       separatorBuilder: (_, _) =>
@@ -779,6 +781,15 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
                       DeviceProfile.of(context).isTv &&
                       Focus.of(context).hasFocus &&
                       LineupFocusScope.visible(context);
+                  final timeStyle = stacked
+                      ? TextStyle(
+                          fontWeight: current
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                        )
+                      : current
+                      ? _onNowStyle
+                      : _timeLabelStyle;
                   return Padding(
                     padding: EdgeInsets.symmetric(
                       horizontal: 12,
@@ -790,30 +801,30 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
                         SizedBox(
                           width: timeColumnWidth,
                           child: Padding(
-                            padding: const EdgeInsetsDirectional.only(
-                              end: _timeColumnTrailing,
+                            padding: EdgeInsetsDirectional.only(
+                              end: stacked ? 0 : _timeColumnTrailing,
                             ),
                             child: Text(
                               current ? _onNow : startLabel,
-                              maxLines: 1,
-                              softWrap: false,
-                              style: (current ? _onNowStyle : _timeLabelStyle)
-                                  .copyWith(
-                                    color: current
-                                        ? (focused
-                                              ? roles.primaryText
-                                              : roles.liveAccent)
-                                        : roles.secondaryText,
-                                  ),
+                              maxLines: stacked ? null : 1,
+                              softWrap: stacked,
+                              style: timeStyle.copyWith(
+                                color: current
+                                    ? (focused
+                                          ? roles.primaryText
+                                          : roles.liveAccent)
+                                    : roles.secondaryText,
+                              ),
                             ),
                           ),
                         ),
-                        StudioProgramArtwork(
-                          controller: widget.controller,
-                          path:
-                              program.scheduled.item.poster ??
-                              _artworkPath(program.scheduled.item),
-                        ),
+                        if (!stacked)
+                          StudioProgramArtwork(
+                            controller: widget.controller,
+                            path:
+                                program.scheduled.item.poster ??
+                                _artworkPath(program.scheduled.item),
+                          ),
                         SizedBox(width: 12),
                         Expanded(
                           child: Column(

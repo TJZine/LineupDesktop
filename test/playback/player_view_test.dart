@@ -457,7 +457,7 @@ void main() {
               await tester.pumpAndSettle();
               await tester.tap(audioChip);
               await tester.pumpAndSettle();
-              await tester.tap(find.text('Français'));
+              await tester.tap(find.text('French'));
               await tester.pump();
               expect(f.native.selectedTracks, [(PlayerTrackType.audio, 2)]);
               expect(

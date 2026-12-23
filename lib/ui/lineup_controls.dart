@@ -786,47 +786,151 @@ Widget lineupDropdownField<T>({
   FormFieldValidator<T>? validator,
   FocusNode? focusNode,
   bool autofocus = false,
-}) {
-  final baseTheme = Theme.of(context);
-  final dropdownColor = LineupTheme.of(context).elevatedSurface;
-  final tv = DeviceProfile.of(context).isTv;
-  Widget field(BuildContext context) {
-    final roles = LineupTheme.of(context);
-    return DropdownButtonFormField<T>(
-      key: key,
-      initialValue: initialValue,
-      onChanged: onChanged,
-      items: lineupMenuItems(
-        items,
-        initialValue,
-        menuTheme: tv ? baseTheme : null,
-      ),
-      selectedItemBuilder: (_) =>
-          selectedItemChildren ??
-          (items ?? <DropdownMenuItem<T>>[]).map((item) => item.child).toList(),
-      dropdownColor: dropdownColor,
-      borderRadius: BorderRadius.circular(8),
-      isExpanded: isExpanded,
-      isDense: isDense,
-      iconSize: iconSize,
-      itemHeight: itemHeight,
-      icon: icon ?? const Icon(Icons.keyboard_arrow_down),
-      style: tv
-          ? (style ?? LineupTypography.control).copyWith(
-              color: onChanged == null ? roles.mutedText : roles.primaryText,
-            )
-          : style ?? LineupTypography.control,
-      iconEnabledColor: tv ? roles.secondaryText : null,
-      iconDisabledColor: tv ? roles.mutedText : null,
-      decoration: decoration,
-      validator: validator,
-      focusNode: focusNode,
-      autofocus: autofocus,
-    );
+}) => _LineupDropdownField<T>(
+  // Capture popup colors before the trigger inherits the row's focus ink.
+  menuTheme: Theme.of(context),
+  dropdownColor: LineupTheme.of(context).elevatedSurface,
+  fieldKey: key,
+  items: items,
+  onChanged: onChanged,
+  selectedItemChildren: selectedItemChildren,
+  initialValue: initialValue,
+  isExpanded: isExpanded,
+  isDense: isDense,
+  iconSize: iconSize,
+  itemHeight: itemHeight,
+  icon: icon,
+  style: style,
+  decoration: decoration,
+  validator: validator,
+  focusNode: focusNode,
+  autofocus: autofocus,
+);
+
+class _LineupDropdownField<T> extends StatefulWidget {
+  const _LineupDropdownField({
+    required this.menuTheme,
+    required this.dropdownColor,
+    required this.fieldKey,
+    required this.items,
+    required this.onChanged,
+    required this.selectedItemChildren,
+    required this.initialValue,
+    required this.isExpanded,
+    required this.isDense,
+    required this.iconSize,
+    required this.itemHeight,
+    required this.icon,
+    required this.style,
+    required this.decoration,
+    required this.validator,
+    required this.focusNode,
+    required this.autofocus,
+  });
+
+  final ThemeData menuTheme;
+  final Color dropdownColor;
+  final Key? fieldKey;
+  final List<DropdownMenuItem<T>>? items;
+  final ValueChanged<T?>? onChanged;
+  final List<Widget>? selectedItemChildren;
+  final T? initialValue;
+  final bool isExpanded;
+  final bool isDense;
+  final double iconSize;
+  final double? itemHeight;
+  final Widget? icon;
+  final TextStyle? style;
+  final InputDecoration decoration;
+  final FormFieldValidator<T>? validator;
+  final FocusNode? focusNode;
+  final bool autofocus;
+
+  @override
+  State<_LineupDropdownField<T>> createState() =>
+      _LineupDropdownFieldState<T>();
+}
+
+class _LineupDropdownFieldState<T> extends State<_LineupDropdownField<T>> {
+  FormFieldState<T>? _fieldState;
+  bool _reconciliationScheduled = false;
+  bool _reconciling = false;
+
+  void _selected(T? value) {
+    if (_reconciling) return;
+    widget.onChanged?.call(value);
+    if (_reconciliationScheduled) return;
+    _reconciliationScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _reconciliationScheduled = false;
+      final field = _fieldState;
+      if (!mounted ||
+          field == null ||
+          !field.mounted ||
+          field.value == widget.initialValue) {
+        return;
+      }
+      // The owner can reject a selection without changing initialValue.
+      // Reset restores its value and also calls onChanged.
+      _reconciling = true;
+      try {
+        field.reset();
+      } finally {
+        _reconciling = false;
+      }
+    });
   }
 
-  if (!tv) return field(context);
-  return _LineupDropdownFocus(enabled: onChanged != null, builder: field);
+  @override
+  Widget build(BuildContext context) {
+    final tv = DeviceProfile.of(context).isTv;
+    Widget field(BuildContext context) {
+      final roles = LineupTheme.of(context);
+      return DropdownButtonFormField<T>(
+        key: widget.fieldKey,
+        initialValue: widget.initialValue,
+        onChanged: widget.onChanged == null ? null : _selected,
+        items: lineupMenuItems(
+          widget.items,
+          widget.initialValue,
+          menuTheme: tv ? widget.menuTheme : null,
+        ),
+        selectedItemBuilder: (context) {
+          _fieldState = context.findAncestorStateOfType<FormFieldState<T>>();
+          return widget.selectedItemChildren ??
+              (widget.items ?? <DropdownMenuItem<T>>[])
+                  .map((item) => item.child)
+                  .toList();
+        },
+        dropdownColor: widget.dropdownColor,
+        borderRadius: BorderRadius.circular(8),
+        isExpanded: widget.isExpanded,
+        isDense: widget.isDense,
+        iconSize: widget.iconSize,
+        itemHeight: widget.itemHeight,
+        icon: widget.icon ?? const Icon(Icons.keyboard_arrow_down),
+        style: tv
+            ? (widget.style ?? LineupTypography.control).copyWith(
+                color: widget.onChanged == null
+                    ? roles.mutedText
+                    : roles.primaryText,
+              )
+            : widget.style ?? LineupTypography.control,
+        iconEnabledColor: tv ? roles.secondaryText : null,
+        iconDisabledColor: tv ? roles.mutedText : null,
+        decoration: widget.decoration,
+        validator: widget.validator,
+        focusNode: widget.focusNode,
+        autofocus: widget.autofocus,
+      );
+    }
+
+    if (!tv) return field(context);
+    return _LineupDropdownFocus(
+      enabled: widget.onChanged != null,
+      builder: field,
+    );
+  }
 }
 
 class _LineupDropdownFocus extends StatefulWidget {

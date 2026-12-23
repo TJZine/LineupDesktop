@@ -1,4 +1,5 @@
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_theme.dart';
@@ -53,6 +54,12 @@ class _LineupScrollEdgeFadeState extends State<LineupScrollEdgeFade> {
     };
     if (metrics != null && metrics.axisDirection == AxisDirection.down) {
       final hasMoreBelow = metrics.extentAfter > 0;
+      // IME resize can start a ballistic scroll during viewport layout.
+      // The subsequent metrics notification carries the final dimensions.
+      if (SchedulerBinding.instance.schedulerPhase ==
+          SchedulerPhase.persistentCallbacks) {
+        return false;
+      }
       if (hasMoreBelow != _hasMoreBelow) {
         setState(() => _hasMoreBelow = hasMoreBelow);
       }

@@ -1013,13 +1013,15 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                                 children: [
                                   for (final child in previousChildren)
                                     if (overlay != PlayerOverlay.programInfo)
-                                      ExcludeFocus(
-                                        child: ExcludeSemantics(
-                                          // Dispose tooltip overlays with their retiring
-                                          // semantics origin, before further label updates.
-                                          child: TooltipVisibility(
-                                            visible: false,
-                                            child: child,
+                                      IgnorePointer(
+                                        child: ExcludeFocus(
+                                          child: ExcludeSemantics(
+                                            // Dispose tooltip overlays with their retiring
+                                            // semantics origin, before further label updates.
+                                            child: TooltipVisibility(
+                                              visible: false,
+                                              child: child,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -4438,14 +4440,11 @@ class _SleepTimerPicker extends StatelessWidget {
     final theme = Theme.of(context);
     final selected = controller.sleepDuration;
     final remaining = controller.sleepRemaining;
-    // A newly opened TV picker must take focus from its invoking action.
-    // Its selected preset can autofocus within this fresh scope; without it,
-    // the already-focused OSD scope keeps the arrow keys on the action row.
-    Widget pickerFocus(Widget child) => DeviceProfile.of(context).isTv
-        ? FocusScope(autofocus: true, child: child)
-        : child;
-    return pickerFocus(
-      FocusTraversalGroup(
+    // A fresh scope lets the selected preset take focus even when the
+    // invoking OSD action already owns keyboard or remote input.
+    return FocusScope(
+      autofocus: true,
+      child: FocusTraversalGroup(
         child: Shortcuts(
           shortcuts: <ShortcutActivator, Intent>{
             const SingleActivator(LogicalKeyboardKey.arrowUp):

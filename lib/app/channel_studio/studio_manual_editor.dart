@@ -452,18 +452,20 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
                           'Unavailable — retained off air if added',
                       ].join(' · '),
                     ),
-                    leading: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (_browseSelecting) browseCheckbox,
-                        StudioProgramArtwork(
-                          controller: widget.controller,
-                          path: item.thumbPath == null
-                              ? null
-                              : Uri.tryParse(item.thumbPath!),
-                        ),
-                      ],
-                    ),
+                    leading: handheldStacked(context)
+                        ? (_browseSelecting ? browseCheckbox : null)
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (_browseSelecting) browseCheckbox,
+                              StudioProgramArtwork(
+                                controller: widget.controller,
+                                path: item.thumbPath == null
+                                    ? null
+                                    : Uri.tryParse(item.thumbPath!),
+                              ),
+                            ],
+                          ),
                     trailing: selectedIds.contains(item.id)
                         ? Row(
                             mainAxisSize: MainAxisSize.min,
@@ -758,25 +760,28 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
             ],
           ),
           trailing: wrapActions ? null : actions,
-          leading: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (dragIndex != null)
-                Tooltip(
-                  message: 'Drag $positionedTitle to reorder',
-                  child: ReorderableDragStartListener(
-                    index: dragIndex,
-                    child: const Icon(Icons.drag_handle, size: 24),
-                  ),
+          leading: handheldStacked(context) && dragIndex == null
+              ? null
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (dragIndex != null)
+                      Tooltip(
+                        message: 'Drag $positionedTitle to reorder',
+                        child: ReorderableDragStartListener(
+                          index: dragIndex,
+                          child: const Icon(Icons.drag_handle, size: 24),
+                        ),
+                      ),
+                    if (!handheldStacked(context))
+                      StudioProgramArtwork(
+                        controller: widget.controller,
+                        path: liveItem?.thumbPath == null
+                            ? entry.item.poster
+                            : Uri.tryParse(liveItem!.thumbPath!),
+                      ),
+                  ],
                 ),
-              StudioProgramArtwork(
-                controller: widget.controller,
-                path: liveItem?.thumbPath == null
-                    ? entry.item.poster
-                    : Uri.tryParse(liveItem!.thumbPath!),
-              ),
-            ],
-          ),
         );
       },
     );

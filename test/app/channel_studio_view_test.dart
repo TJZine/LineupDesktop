@@ -7160,6 +7160,15 @@ void main() {
       await _settleAirCheck(tester);
       final addFilter = find.byKey(const Key('studio-library-add-filter'));
       final back = find.byKey(const Key('studio-filter-back'));
+      expect(find.text('None in this library'), findsOneWidget);
+      expect(
+        tester
+            .widget<LineupFieldButton>(
+              find.byKey(const Key('studio-filter-collection')),
+            )
+            .onPressed,
+        isNull,
+      );
       await tester.ensureVisible(addFilter);
       await tester.tap(addFilter);
       await tester.pumpAndSettle();

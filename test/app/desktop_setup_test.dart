@@ -781,7 +781,7 @@ void main() {
 
     controller.commitGate!.complete();
     await tester.pumpAndSettle();
-    expect(find.text('Shape your lineup'), findsOneWidget);
+    expect(find.text('Choose channels'), findsOneWidget);
   });
 
   testWidgets('D4 settled scan commit rebuilds Cancel for held save', (
@@ -800,11 +800,9 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('scan-selected-libraries')));
     await tester.pumpAndSettle();
-    expect(find.text('Couldn’t scan · Try again.'), findsOneWidget);
+    expect(find.text('Couldn’t scan'), findsOneWidget);
 
-    await tester.tap(find.text('Shows'));
-    await tester.tap(find.text('Long Form Archive'));
-    await tester.pumpAndSettle();
+    expect(find.text('Only Movies will be used.'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('continue-ready-libraries')),
       findsOneWidget,
@@ -824,7 +822,7 @@ void main() {
 
     controller.commitGate!.complete();
     await tester.pumpAndSettle();
-    expect(find.text('Shape your lineup'), findsOneWidget);
+    expect(find.text('Choose channels'), findsOneWidget);
   });
 
   testWidgets('D4 held library commit claims Back before cancellation', (
@@ -847,7 +845,7 @@ void main() {
 
     controller.commitGate!.complete();
     await tester.pumpAndSettle();
-    expect(find.text('Shape your lineup'), findsOneWidget);
+    expect(find.text('Choose channels'), findsOneWidget);
   });
 
   testWidgets('D4 review apply callback rejects unconfirmed removals', (
@@ -869,7 +867,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(controller.applyCalls, 0);
-    expect(find.text('Review your lineup'), findsOneWidget);
+    expect(find.text('Review channels'), findsOneWidget);
     expect(
       tester
           .widget<FilledButton>(
@@ -1425,7 +1423,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(fixture.controller.stage, SetupStage.ready);
       } else {
-        expect(find.text('Shape your lineup'), findsOneWidget);
+        expect(find.text('Choose channels'), findsOneWidget);
       }
     });
   }
@@ -1489,7 +1487,7 @@ void main() {
             {true},
           );
         } else {
-          expect(find.text('Shape your lineup'), findsOneWidget);
+          expect(find.text('Choose channels'), findsOneWidget);
         }
 
         controller.completeChannelSetup();
@@ -1500,7 +1498,7 @@ void main() {
           find.byKey(const ValueKey('library-selection-list')),
           findsOneWidget,
         );
-        expect(find.text('3 of 3 selected'), findsOneWidget);
+        expect(find.text('3 usable libraries selected'), findsOneWidget);
 
         await tester.tap(find.byKey(const ValueKey('setup-switch-server')));
         await tester.pumpAndSettle();
@@ -2615,7 +2613,7 @@ void main() {
         if (!navigate) reviewCallback();
         await tester.pump();
         final stayedOnConfigure = find
-            .text('Shape your lineup')
+            .text('Choose channels')
             .evaluate()
             .isNotEmpty;
         if (navigate && stayedOnConfigure) {
@@ -2652,12 +2650,12 @@ void main() {
               find.byKey(const ValueKey('continue-ready-libraries')),
             );
             await tester.pumpAndSettle();
-            expect(find.text('Shape your lineup'), findsOneWidget);
+            expect(find.text('Choose channels'), findsOneWidget);
             expect(controller.commitCalls, commits + 1);
           }
         } else {
           expect((pendingReview, stayedOnConfigure), (null, true));
-          expect(find.text('Shape your lineup'), findsOneWidget);
+          expect(find.text('Choose channels'), findsOneWidget);
           expect(controller.commitCalls, commits + 1);
         }
       },
@@ -3151,7 +3149,7 @@ void main() {
         find.byKey(const ValueKey('library-selection-list')),
         findsOneWidget,
       );
-      expect(find.text('0 of 3 selected'), findsOneWidget);
+      expect(find.text('0 usable libraries selected'), findsOneWidget);
     },
   );
 

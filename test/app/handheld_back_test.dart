@@ -238,7 +238,8 @@ void main() {
           await navigate(tester, second);
           await focusElsewhere(tester);
           if (visibleBack) {
-            await tester.tap(find.text('‹ Back to $first'));
+            final label = first == 'Channels' ? 'Manage channels' : first;
+            await tester.tap(find.text('‹ Back to $label'));
           } else {
             await tester.binding.handlePopRoute();
           }
@@ -251,7 +252,7 @@ void main() {
             await tester.binding.handlePopRoute();
           }
           await tester.pumpAndSettle();
-          expect(find.byKey(const Key('guide-channel-search')), findsOneWidget);
+          expect(find.byKey(const Key('guide-search-button')), findsOneWidget);
           expect(fixture.player.loads.length, loads);
           expect(fixture.controller.currentChannelId, selected);
           expect(backgrounded, 0);
@@ -280,7 +281,7 @@ void main() {
       await focusElsewhere(tester);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('guide-channel-search')), findsOneWidget);
+      expect(find.byKey(const Key('guide-search-button')), findsOneWidget);
       expect(fixture.player.loads.length, loads);
       expect(fixture.controller.currentChannelId, selected);
     });
@@ -345,10 +346,14 @@ void main() {
       await showFixture(tester, fixture);
       await tester.pumpAndSettle();
       await navigate(tester, 'Settings');
-      await tester.tap(
-        find.byKey(const ValueKey('settings-field-Player overlays')),
+      final field = find.byKey(
+        const ValueKey('settings-field-Player overlays'),
       );
+      await tester.ensureVisible(field);
       await tester.pumpAndSettle();
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      expect(find.text('Most solid, easiest to read'), findsOneWidget);
       await focusElsewhere(tester);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
@@ -356,7 +361,7 @@ void main() {
       expect(backgrounded, 0);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('guide-channel-search')), findsOneWidget);
+      expect(find.byKey(const Key('guide-search-button')), findsOneWidget);
       expect(backgrounded, 0);
     },
   );
@@ -412,7 +417,7 @@ void main() {
         await focusElsewhere(tester);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
-        expect(find.byKey(const Key('guide-channel-search')), findsOneWidget);
+        expect(find.byKey(const Key('guide-search-button')), findsOneWidget);
         expect(fixture.player.loads.length, loads);
         expect(fixture.controller.currentChannelId, selected);
         await focusElsewhere(tester);

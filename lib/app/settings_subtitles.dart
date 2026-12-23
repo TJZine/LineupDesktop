@@ -113,6 +113,31 @@ extension _SubtitleSettingsPage on _SettingsViewState {
       helper: helper,
       toggle: true,
     );
+    _SubtitleRowReveal customizeButton() {
+      final tv = DeviceProfile.of(context).isTv;
+      final inset = tv ? _SettingsViewState._rowInset : 0.0;
+      final focus = _subtitleNode(_SettingKey.subtitleCustomise);
+      return _SubtitleRowReveal(
+        focusNode: focus,
+        child: TextButton(
+          key: const ValueKey('subtitle-field-subtitleCustomise'),
+          focusNode: focus,
+          onPressed: _openSubtitleCustomise,
+          style: TextButton.styleFrom(
+            minimumSize: const Size(0, 72),
+            padding: EdgeInsets.fromLTRB(tv ? inset : 8, 12, inset, 12),
+          ),
+          child: const Row(
+            children: [
+              Expanded(child: _SubtitleCustomiseLabel()),
+              SizedBox(width: 24),
+              Icon(Icons.chevron_right),
+            ],
+          ),
+        ),
+      );
+    }
+
     final children = <Widget>[
       if (!_subtitleCustomising) ...[
         if (android)
@@ -159,33 +184,7 @@ extension _SubtitleSettingsPage on _SettingsViewState {
           (s, v) => s.copyWith(position: v),
         ),
       ],
-      if (!_subtitleCustomising)
-        Builder(
-          builder: (context) {
-            final tv = DeviceProfile.of(context).isTv;
-            final inset = tv ? _SettingsViewState._rowInset : 0.0;
-            final focus = _subtitleNode(_SettingKey.subtitleCustomise);
-            return _SubtitleRowReveal(
-              focusNode: focus,
-              child: TextButton(
-                key: const ValueKey('subtitle-field-subtitleCustomise'),
-                focusNode: focus,
-                onPressed: _openSubtitleCustomise,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 72),
-                  padding: EdgeInsets.fromLTRB(tv ? inset : 8, 12, inset, 12),
-                ),
-                child: const Row(
-                  children: [
-                    Expanded(child: _SubtitleCustomiseLabel()),
-                    SizedBox(width: 24),
-                    Icon(Icons.chevron_right),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
+      if (!_subtitleCustomising) customizeButton(),
       if (_subtitleCustomising) ...[
         const _SubtitleGroup('TEXT'),
         dropdown(
@@ -387,7 +386,30 @@ extension _SubtitleSettingsPage on _SettingsViewState {
           if (event is KeyDownEvent) _closeSubtitleCustomise();
           return KeyEventResult.handled;
         }
-        return KeyEventResult.ignored;
+        if (!DeviceProfile.of(context).isTv ||
+            (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
+          return KeyEventResult.ignored;
+        }
+        final direction = switch (event.logicalKey) {
+          LogicalKeyboardKey.arrowUp => -1,
+          LogicalKeyboardKey.arrowDown => 1,
+          _ => null,
+        };
+        if (direction == null) return KeyEventResult.ignored;
+        // Directional traversal can leave the column for a nearby rail row.
+        // Consume repeats at both ends, including on the Customize subpage.
+        final order = [
+          for (final child in children)
+            if (child is _SubtitleSettingRow && child.enabled)
+              child.focusNode
+            else if (child is _SubtitleRowReveal)
+              child.focusNode,
+        ];
+        final current = order.indexWhere((node) => node.hasPrimaryFocus);
+        if (current < 0) return KeyEventResult.ignored;
+        final next = current + direction;
+        if (next >= 0 && next < order.length) order[next].requestFocus();
+        return KeyEventResult.handled;
       },
       child: LayoutBuilder(
         builder: (context, page) {

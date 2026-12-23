@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/app/channels_view.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/channels/channel.dart';
+import 'package:lineup_desktop/channels/channel_filter.dart';
 import 'package:lineup_desktop/playback/player_coordinator.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
@@ -525,6 +526,51 @@ void main() {
       _topRow(tester, _directory, 'channel-row-'),
       'channel-row-channel-5',
     );
+  });
+
+  _handheldTest('B0 remembers layout-specific filters until another choice', (
+    tester,
+  ) async {
+    _window(tester, const Size(1280, 800), 2);
+    await tester.runAsync(loadPinnedTestFonts);
+    final fixture = _DirectoryFixture();
+    fixture.controller.fixtureActor.replaceChannels([
+      for (final channel in fixture.controller.channels)
+        channel.copyWith(favorite: channel.number == 2),
+    ]);
+    Finder chip(String label) => find.byWidgetPredicate(
+      (widget) => widget is HandheldFilterChip && widget.label == label,
+    );
+    bool selected(String label) =>
+        tester.widget<HandheldFilterChip>(chip(label)).selected;
+    final filter = _key('channels-filter');
+    ChannelFilterKey? wideSelection() =>
+        tester.widget<DropdownButton<ChannelFilterKey>>(filter).value;
+
+    await fixture.pump(tester, 2);
+    await _tap(tester, chip('Generated'));
+    await fixture.pump(tester, 1);
+    expect(wideSelection(), ChannelFilter.all);
+    await fixture.pump(tester, 2);
+    expect(selected('Generated'), isTrue);
+    expect(_key('channel-row-channel-2'), findsNothing);
+
+    await fixture.pump(tester, 1);
+    await _tap(tester, filter);
+    await _tap(tester, find.text('Favorites').last);
+    await fixture.pump(tester, 2);
+    expect(selected('All'), isTrue);
+    await fixture.pump(tester, 1);
+    expect(wideSelection(), ChannelFilter.favourites);
+    expect(_key('channel-row-channel-1'), findsNothing);
+
+    await fixture.pump(tester, 2);
+    await _tap(tester, chip('Custom'));
+    await fixture.pump(tester, 1);
+    expect(wideSelection(), (
+      group: ChannelFilterGroup.sourceType,
+      value: 'custom',
+    ));
   });
 
   _handheldTest('selection, filter, search, reorder and anchor survive B0', (
