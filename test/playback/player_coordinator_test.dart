@@ -835,6 +835,160 @@ void main() {
       );
     }
 
+    for (final session in [false, true]) {
+      for (final endPaused in [false, true]) {
+        testWidgets(
+          'pending decision records ${endPaused ? 'Play then Pause' : 'Pause then Play'} (session=$session)',
+          (tester) async {
+            final f = _SessionFixture(android: false);
+            await f.setUp();
+            if (session) {
+              f.expectSession();
+            } else {
+              f.decisionCode = 1000;
+              f.expected.add('decision');
+            }
+            final gate = f.holdDecision = Completer<void>();
+            final tune = f.coordinator.tune('one');
+            await tester.pump();
+            expect(f.decisions, hasLength(1));
+
+            final c = f.coordinator;
+            var completed = 0;
+            for (final paused in [!endPaused, endPaused]) {
+              c.closeOverlay();
+              unawaited(
+                (paused ? c.pause() : c.play()).then((_) {
+                  completed++;
+                }),
+              );
+              await tester.pump();
+              expect(c.playbackToggleWillPause, !paused);
+            }
+            final earlyCompletions = completed;
+            final feedback = c.overlay;
+            expect(f.player.loads, isEmpty);
+            gate.complete();
+            await f.waitForNativeLoads(tester, 1);
+            expect(await tune, isTrue);
+            expect(earlyCompletions, 2);
+            expect(feedback, PlayerOverlay.osd);
+            expect(f.player.loadStartPaused, [session || endPaused]);
+            expect(f.player.pauseCalls, 0);
+            expect(f.player.plays, session && !endPaused ? 1 : 0);
+            await f.close(tester);
+          },
+        );
+      }
+    }
+
+    testWidgets('pending decision Play respects a Direct Play display hold', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false);
+      await f.setUp(desktopPlatform: TargetPlatform.windows);
+      f.player.emitFullscreen(true);
+      f.decisionCode = 1000;
+      f.expected.add('decision');
+      final gate = f.holdDecision = Completer<void>();
+      final tune = f.coordinator.tune('one');
+      await tester.pump();
+      expect(f.decisions, hasLength(1));
+      final play = f.coordinator.play();
+      await tester.pump();
+      gate.complete();
+      await tester.pump();
+      await play;
+      expect(await tune, isTrue);
+      expect(f.player.kinds, [LoadKind.direct]);
+      expect(f.player.loadStartPaused, [true]);
+      expect(f.coordinator.displayHoldActive, isTrue);
+      expect(f.player.plays, 0);
+      f.player.emitFullscreen(false);
+      await tester.pump();
+      expect(f.player.plays, 1);
+      await f.close(tester);
+    });
+
+    testWidgets(
+      'pending decision rejection after Play has no controls notice',
+      (tester) async {
+        final f = _SessionFixture(android: false);
+        await f.setUp();
+        f.decisionCode = 2002;
+        f.expected.add('decision');
+        final gate = f.holdDecision = Completer<void>();
+        final tune = f.coordinator.tune('one');
+        await tester.pump();
+        expect(f.decisions, hasLength(1));
+        final notices = <String>[];
+        f.coordinator.addListener(() {
+          if (f.coordinator.notice case final message?) notices.add(message);
+        });
+        var completed = false;
+        final play = f.coordinator.play().then((_) {
+          completed = true;
+        });
+        await tester.pump();
+        final completedBeforeRejection = completed;
+        gate.complete();
+        await tester.pump();
+        await play;
+        expect(await tune, isFalse);
+        expect(
+          f.coordinator.failureCause,
+          PlaybackFailureCause.sessionCapacity,
+        );
+        expect(f.player.loads, isEmpty);
+        expect(notices, isEmpty);
+        expect(completedBeforeRejection, isTrue);
+        expect(f.coordinator.notice, isNull);
+        await f.close(tester);
+      },
+    );
+
+    for (final timeout in [false, true]) {
+      testWidgets(
+        'retiring display hold cannot resume on ${timeout ? 'timeout' : 'fullscreen exit'} during session replacement',
+        (tester) async {
+          final f = _SessionFixture(android: false);
+          await f.setUp(desktopPlatform: TargetPlatform.windows);
+          f.player.emitFullscreen(true);
+          f.expectSession();
+          expect(await f.tune(tester), isTrue);
+          expect(f.coordinator.displayHoldActive, isTrue);
+          expect(f.player.plays, 0);
+          final stop = f.player.holdStop = Completer<void>();
+          f.expectSession();
+          final seek = f.coordinator.seekTo(const Duration(minutes: 5));
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(f.player.stops, 1);
+          if (timeout) {
+            const delay = Duration(seconds: 6);
+            f.now = f.now.add(delay);
+            await tester.pump(delay);
+          } else {
+            f.player.emitFullscreen(false);
+            await tester.pump();
+          }
+          expect(f.player.loads, hasLength(1));
+          expect(f.player.plays, 0);
+          expect(f.coordinator.displayHoldActive, isFalse);
+          stop.complete();
+          await f.waitForNativeLoads(tester, 2);
+          await seek;
+          expect(f.player.plays, timeout ? 0 : 1);
+          if (timeout) {
+            expect(f.coordinator.displayHoldActive, isTrue);
+            f.player.emitFullscreen(false);
+            await tester.pump();
+            expect(f.player.plays, 1);
+          }
+          await f.close(tester);
+        },
+      );
+    }
+
     for (final matching in [false, true]) {
       testWidgets(
         'Play before session clock respects alignment and display hold (matching=$matching)',
@@ -1060,6 +1214,119 @@ void main() {
         await f.close(tester);
       },
     );
+
+    for (final replacing in [false, true]) {
+      for (final action in [
+        'Stop',
+        'sleep',
+        'background',
+        'outside pause',
+        'retune',
+      ]) {
+        testWidgets(
+          'early Play then $action during ${replacing ? 'replacement' : 'preparation'}',
+          (tester) async {
+            final f = _SessionFixture(
+              android: false,
+              suspendInBackground: true,
+            );
+            final outsidePause = action == 'outside pause';
+            await f.setUp(resumeOnInactive: outsidePause);
+            final c = f.coordinator;
+            final gate = Completer<void>();
+            final resume = action == 'background';
+            final retune = action == 'retune';
+            Future<bool>? initial;
+            Future<void>? seek;
+            if (replacing || outsidePause) {
+              f.expectSession();
+              expect(await f.tune(tester, replacing ? 'one' : 'two'), isTrue);
+              f.player.observe(
+                const Duration(seconds: 10),
+                demuxerStartTime: 1800,
+              );
+            }
+            if (replacing) {
+              f.player.holdStop = gate;
+              seek = c.seekTo(const Duration(minutes: 5));
+              await tester.pump(const Duration(milliseconds: 400));
+              expect(f.player.stops, 1);
+            } else {
+              f.holdDecision = gate;
+              if (outsidePause) {
+                f.expectSession();
+              } else {
+                f.expected.add('decision');
+              }
+              final previousDecisions = f.decisions.length;
+              initial = c.tune('one');
+              await tester.pump();
+              expect(f.decisions, hasLength(previousDecisions + 1));
+            }
+            final plays = f.player.plays;
+            final loads = f.player.loads.length;
+            final play = c.play();
+            await tester.pump();
+            Future<void>? retire;
+            Future<bool>? next;
+            switch (action) {
+              case 'Stop':
+                retire = c.stop();
+              case 'sleep':
+                c.setSleepTimer(const Duration(seconds: 1));
+                f.now = f.now.add(const Duration(seconds: 1));
+                retire = c.checkSleepDeadline();
+              case 'background':
+                retire = c.setApplicationForeground(false);
+              case 'outside pause':
+                // A late observation from an older native generation cannot
+                // change the intent of the load that has yet to be dispatched.
+                f.player.observe(
+                  Duration.zero,
+                  state: PlayerState.paused,
+                  fromGeneration: f.player.loadGenerations.last,
+                );
+              case 'retune':
+                next = c.tune('two');
+            }
+            if ((replacing && outsidePause) || resume || retune) {
+              f.expectSession();
+            }
+            await tester.pump();
+            expect(f.player.plays, plays);
+            expect(f.player.loads, hasLength(loads));
+            gate.complete();
+            await tester.pump();
+            if (resume) {
+              await retire;
+              expect(c.hasPlaybackIntent, isFalse);
+              retire = c.setApplicationForeground(true);
+            }
+            await tester.pump();
+            await tester.pump();
+            await play;
+            await retire;
+            await seek;
+            if (initial != null) expect(await initial, outsidePause);
+            if (next != null) expect(await next, isTrue);
+            final active = resume || retune || outsidePause;
+            expect(f.player.loads, hasLength(loads + (active ? 1 : 0)));
+            expect(f.player.plays, plays + (active ? 1 : 0));
+            expect(c.hasPlaybackIntent, active);
+            if (active) {
+              expect(f.lineup.currentChannelId, retune ? 'two' : 'one');
+            }
+            if (replacing) {
+              expect(f.player.stops, 1);
+              expect(f.stops, [f.startIds.first]);
+            }
+            expect(c.notice, isNull);
+            expect(c.error, isNull);
+            await f.close(tester);
+          },
+        );
+      }
+    }
 
     for (final sleep in [false, true]) {
       testWidgets(
@@ -11281,6 +11548,39 @@ void main() {
     },
   );
 
+  test(
+    'the tune alone reports an initial failure with a pending same-part seek',
+    () async {
+      final player = _BlockingEventPlayer();
+      final f = _ContinuationFixture(
+        player: player,
+        parts: _parts(
+          first: const Duration(seconds: 60),
+          second: const Duration(seconds: 60),
+        ),
+      );
+      addTearDown(f.close);
+      final reports = <FlutterErrorDetails>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = reports.add;
+      addTearDown(() => FlutterError.onError = previous);
+      final tune = f.coordinator.tune('channel-b');
+      await player.firstLoadStarted.future;
+      final seek = f.coordinator.seekTo(const Duration(seconds: 20));
+      player.releaseFirstLoad.completeError(StateError('initial load failed'));
+      await seek;
+      expect(await tune, isFalse);
+      expect(player.loads, hasLength(1));
+      expect(reports, hasLength(1));
+      expect(
+        reports.single.context.toString(),
+        contains('while tuning a channel'),
+      );
+      expect(f.coordinator.notice, isNull);
+      expect(f.coordinator.canRetry, isTrue);
+    },
+  );
+
   for (final secondSeek in [false, true]) {
     test(
       'the tune alone reports an adopted direct seek failure (secondSeek=$secondSeek)',
@@ -13936,6 +14236,7 @@ class _SessionFixture {
   int startStatus = 200;
   int variantStatus = 200;
   String playlistText = playlist;
+  Completer<void>? holdDecision;
   Completer<void>? holdStart;
   Completer<void>? holdPmsStop;
   late final LineupController lineup;
@@ -13947,6 +14248,7 @@ class _SessionFixture {
 
   Future<void> setUp({
     TargetPlatform desktopPlatform = TargetPlatform.macOS,
+    bool resumeOnInactive = false,
   }) async {
     debugDefaultTargetPlatformOverride = android
         ? TargetPlatform.android
@@ -14052,6 +14354,7 @@ class _SessionFixture {
       guide: guide,
       clock: () => now,
       suspendInBackground: suspendInBackground,
+      resumeOnInactive: resumeOnInactive,
     );
   }
 
@@ -14190,6 +14493,7 @@ class _SessionFixture {
       switch (step) {
         case 'decision':
           decisions.add(query);
+          if (holdDecision case final gate?) await gate.future;
           if (decisionStatus != 200) return http.Response('', decisionStatus);
           expectSync(isPlexSessionId(session!), isTrue);
           expectSync(request.headers['x-plex-session-identifier'], session);

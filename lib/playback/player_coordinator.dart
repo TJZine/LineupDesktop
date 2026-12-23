@@ -2487,16 +2487,16 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           if (await operation == null) return;
         } else if (load.pending || _loadRecovery != null) {
           load.target = target.$2;
-          final recovery = _loadRecovery;
-          if (load.pending) {
+          final operation = load.pending
+              ? load.operation
+              : _loadRecovery?.result;
+          if (operation != null) {
             final tune = _preparingTuneLoad;
             final completion =
-                tune != null && identical(load.operation, tune.replacement)
-                ? tune.seekCompletion
-                : load.operation;
+                tune != null && tune.generation == load.tuneGeneration
+                ? tune.forSeek(operation)
+                : operation;
             if (await completion == null) return;
-          } else if (recovery != null) {
-            await recovery.result;
           }
         } else {
           load.target = target.$2;
@@ -2752,7 +2752,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         identical(load, _activeLoad);
     try {
       if (!paused && await _expireSleepIfNeeded()) return;
-      if (!current() || sessionAlignmentHeld) return;
+      if (!current() || (!awaitingPart && sessionAlignmentHeld)) return;
       if (!paused && load?.transientPause == true) {
         load!.transientPause = false;
         final channelId = _active?.channel?.id;
@@ -2761,16 +2761,13 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           return;
         }
       }
-      // A deferred tune consumes the intent when its load starts. There is no
-      // current native load for an unscoped play/pause command to control yet.
-      if (!awaitingTuneLoad) {
+      // Until a part is chosen, dispatch and session alignment consume the
+      // latest intent. Waiting here could replay it over a display hold.
+      if (!awaitingTuneLoad && !awaitingPart) {
         // Load applies its captured pause flag on the native worker. A control
         // must follow it, and only the latest intent may survive this wait.
         if (load != null) await load.readiness;
         if (!current()) return;
-        // A session opened during this wait has already applied the latest
-        // intent at alignment release or handed the pause to display matching.
-        if (awaitingPart && load.session != null) return;
         await (paused ? player.pause() : player.play());
       }
     } catch (error) {
@@ -3329,6 +3326,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (preserveProgram) {
       _activeLoad = null;
+      _displayMatching.cancelLoad();
     } else if (retiring != null || force || _nativeCleanupRequired) {
       // A replacement can be waiting on its predecessor's native stop.
       _retirePlaybackIntent();
@@ -3557,7 +3555,6 @@ class _TuneLoad {
 
   final int generation;
   Future<LineupPlaybackRequest?>? replacement;
-  Future<LineupPlaybackRequest?>? seekCompletion;
   Completer<void> _changed = Completer<void>();
 
   Future<LineupPlaybackRequest?> adopt(
@@ -3566,12 +3563,14 @@ class _TuneLoad {
     replacement = operation;
     _changed.complete();
     _changed = Completer<void>();
-    // Only the tune reports failure through waitFor. All seeks waiting for
-    // this replacement share a completion that cannot publish a control error.
-    final completion = operation.onError<Object>((_, _) => null);
-    seekCompletion = completion;
-    return completion;
+    return forSeek(operation);
   }
+
+  // The tune observes failures on the original operation. A seek waiting on
+  // the same load must not report it again or publish a controls notice.
+  Future<LineupPlaybackRequest?> forSeek(
+    Future<LineupPlaybackRequest?> operation,
+  ) => operation.onError<Object>((_, _) => null);
 
   Future<LineupPlaybackRequest> waitFor(
     Future<LineupPlaybackRequest?> scheduled,
