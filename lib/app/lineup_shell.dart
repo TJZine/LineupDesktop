@@ -459,8 +459,7 @@ class _LineupShellState extends State<LineupShell> {
     if (controller.stage != SetupStage.ready) {
       if (controller.restoringSavedLineup) return false;
       if (controller.stage == SetupStage.channelSetup) {
-        return _setupKey.currentState?.handleBack(handheldSystemBack: true) ??
-            true;
+        return _setupKey.currentState?.handleBack() ?? true;
       }
       // The leaf distinguishes cancellable steps, idle roots and protected
       // in-flight state commits. Back never implicitly signs out.
@@ -1569,7 +1568,6 @@ class _LineupShellState extends State<LineupShell> {
                     key: _setupKey,
                     controller: controller,
                     onRequestLogout: _requestLogout,
-                    onFirstLibrariesBack: _backFromFirstLibraries,
                     setupActionsBlocked: _setupActionsBlocked,
                     authorizationTransitionPending:
                         _authorizationTransitionPending,

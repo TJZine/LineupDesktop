@@ -477,6 +477,8 @@ void main() {
             origin,
             reason: '${controller.stage} ${controller.error}',
           );
+          expect(find.text('Back to sign-in'), findsNothing);
+          expect(find.text('Back to profiles'), findsNothing);
           expect(controller.channelSetupCanCancel, isFalse);
           expect(controller.busy, isFalse);
           expect(fixture.credentials.accountToken, _accountToken);
