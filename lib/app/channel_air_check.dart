@@ -11,6 +11,7 @@ import '../channels/scheduler.dart';
 import '../guide/guide_controller.dart';
 import '../ui/app_theme.dart';
 import '../ui/lineup_scroll_edge_fade.dart';
+import '../ui/program_text.dart';
 import '../ui/text_measure.dart';
 import '../ui/schedule_wall_time.dart';
 import '../ui/app_ui.dart';
@@ -661,7 +662,13 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
   );
 
   Widget _facts(AirCheckPreview preview) => Text(
-    'Ch ${preview.channel.number} · ${preview.schedule.items.length} playable · ${_duration(preview.schedule.loopDuration)} cycle · ${_rhythm(preview.channel.playbackMode, preview.channel.blockSize)}',
+    [
+      'Ch ${preview.channel.number}',
+      '${preview.schedule.items.length} playable',
+      if (preview.schedule.loopDuration > Duration.zero)
+        '${durationLabel(preview.schedule.loopDuration)} cycle',
+      _rhythm(preview.channel.playbackMode, preview.channel.blockSize),
+    ].join(' · '),
     style: TextStyle(color: LineupTheme.of(context).secondaryText),
   );
 
@@ -829,7 +836,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
                                       program.scheduled.item.episodeNumber !=
                                           null)
                                     'S${program.scheduled.item.seasonNumber ?? '—'} E${program.scheduled.item.episodeNumber ?? '—'}',
-                                  '$startLabel–$endLabel',
+                                  joinTimeLabels(startLabel, endLabel),
                                 ].join(' · '),
                                 style: _airCheckButtonTextStyle(
                                   color: roles.mutedText,
@@ -918,7 +925,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          '${_temporal(selected, now).toUpperCase()} · ${_dateContext(selected.scheduled.start)} · ${ScheduleWallTime(selected.scheduled.start).timeLabel(context)}–${ScheduleWallTime(selected.scheduled.end).timeLabel(context)}',
+          '${_temporal(selected, now).toUpperCase()} · ${_dateContext(selected.scheduled.start)} · ${programTimeRange(context, selected.scheduled.start, selected.scheduled.end)}',
           style: TextStyle(
             color: LineupTheme.of(context).secondaryText,
             fontSize: (widget.compact ? 11 : 16),
@@ -937,7 +944,13 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
         if (episode.isNotEmpty) Text(episode),
         SizedBox(height: 6),
         Text(
-          '${_duration(selected.scheduled.end.difference(selected.scheduled.start))} · ${preview.sourceLabel}',
+          [
+            if (selected.scheduled.end.isAfter(selected.scheduled.start))
+              durationLabel(
+                selected.scheduled.end.difference(selected.scheduled.start),
+              ),
+            preview.sourceLabel,
+          ].join(' · '),
           style: TextStyle(color: LineupTheme.of(context).secondaryText),
         ),
         if (summary?.isNotEmpty == true) ...[
@@ -1140,14 +1153,6 @@ String _temporal(GuideProgram program, DateTime now) => program.isCurrentAt(now)
 
 String _weekday(int weekday) =>
     const ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'][weekday - 1];
-
-String _duration(Duration value) {
-  final hours = value.inHours;
-  final minutes = value.inMinutes.remainder(60);
-  if (hours == 0) return '${minutes}m';
-  if (minutes == 0) return '${hours}h';
-  return '${hours}h ${minutes}m';
-}
 
 String _rhythm(PlaybackMode mode, int? blockSize) => switch (mode) {
   PlaybackMode.sequential => 'In order',

@@ -2,10 +2,12 @@ import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/app/settings_view.dart';
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show SemanticsAction, SemanticsRole, Tristate;
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
@@ -14,6 +16,7 @@ import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/lineup_controls.dart';
 
+import '../support/golden_test_support.dart';
 import '../support/ui_fixture.dart';
 
 const _longProfileName =
@@ -333,6 +336,10 @@ void main() {
   testWidgets('settings controls share one right edge across categories', (
     tester,
   ) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final controller = FixtureController(
       scenario: LineupScenario(
         account: const PlexAccount(
@@ -431,6 +438,82 @@ void main() {
       expect(find.text('Saved setting'), findsNothing);
     },
   );
+
+  for (final (:size, :scale, :tv, :stacked) in [
+    (size: const Size(1280, 720), scale: 1.0, tv: false, stacked: false),
+    (size: const Size(1280, 720), scale: 1.5, tv: false, stacked: true),
+    (size: const Size(1920, 1080), scale: 1.0, tv: true, stacked: false),
+    (size: const Size(1920, 1080), scale: 1.3, tv: true, stacked: false),
+    (size: const Size(520, 600), scale: 3.0, tv: false, stacked: true),
+  ]) {
+    testWidgets(
+      'dropdown rows fit their widest choice at $size, text $scale, TV $tv',
+      (tester) async {
+        await tester.runAsync(loadPinnedTestFonts);
+        tester.view
+          ..physicalSize = size
+          ..devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final controller = FixtureController();
+        addTearDown(controller.dispose);
+        await _showSettings(tester, controller, isTv: tv);
+        await _openCategory(tester, SettingsCategory.guide);
+
+        final field = find.byKey(
+          const ValueKey('settings-field-Visible hours'),
+        );
+        final row = find
+            .ancestor(of: field, matching: find.byType(LineupFocusReveal))
+            .first;
+        final width = tester.getSize(field).width;
+        var widest = 0.0;
+        var available = 0.0;
+        for (final label in [
+          'Detailed (2 hours)',
+          'Wide (3 hours)',
+          'Extended (4 hours)',
+        ]) {
+          final value = tester.renderObject<RenderParagraph>(
+            find.descendant(
+              of: field,
+              matching: find.text(label, skipOffstage: false),
+              skipOffstage: false,
+            ),
+          );
+          widest = math.max(
+            widest,
+            value.getMaxIntrinsicWidth(double.infinity),
+          );
+          available = value.constraints.maxWidth;
+          // The value never wraps, so a short row ellipsizes it instead.
+          expect(value.maxLines, 1);
+          expect(value.overflow, TextOverflow.ellipsis);
+        }
+        if (size.width == 520) {
+          // Even the full row is too narrow, so the value ellipsizes.
+          expect(width, closeTo(tester.getSize(row).width, .1));
+          expect(available, lessThan(widest));
+        } else {
+          expect(available, greaterThanOrEqualTo(widest));
+          expect(width, closeTo(280 * scale, .1));
+        }
+
+        final title = tester.getRect(find.text('Visible hours'));
+        final toggle = tester.getRect(find.byType(Switch).first);
+        if (stacked) {
+          expect(tester.getRect(field).left, closeTo(title.left, .1));
+          expect(toggle.left, closeTo(title.left, .1));
+          expect(toggle.top, greaterThan(tester.getRect(field).bottom));
+        } else {
+          expect(tester.getRect(field).left, greaterThan(title.right));
+          expect(toggle.right, closeTo(tester.getRect(field).right, .1));
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 }
 
 Future<void> _showSettings(

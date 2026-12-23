@@ -600,7 +600,7 @@ void main() {
             if (!paragraphs.evaluate().any(
               (e) =>
                   (e.renderObject! as RenderParagraph).text.toPlainText() ==
-                  '6:00 AM–8:00 AM',
+                  '6:00–8:00 AM',
             )) {
               violations.add(
                 'Grid row ${i + 1} dropped its existing time line',

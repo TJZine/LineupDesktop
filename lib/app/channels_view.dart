@@ -13,6 +13,7 @@ import '../playback/player_coordinator.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
 import '../ui/channel_identity.dart';
+import '../ui/program_text.dart';
 import '../ui/text_measure.dart';
 import 'channel_health_monitor.dart';
 import 'channel_studio_view.dart';
@@ -68,6 +69,8 @@ class ChannelsViewState extends State<ChannelsView> {
   _DirectoryView _view = _DirectoryView.channelOrder;
   bool _restoredView = false;
   final _openGroups = <String>{'custom'};
+  final _collapsedSearchGroups = <String>{};
+  String _searchQuery = '';
   final _groupFocus = <String, FocusNode>{};
   final _scheduleRequests = <String, Channel>{};
   bool _scheduleRequestPending = false;
@@ -102,6 +105,7 @@ class ChannelsViewState extends State<ChannelsView> {
   @override
   void initState() {
     super.initState();
+    _search.addListener(_searchChanged);
     widget.player.guide.addListener(_guideChanged);
     _clockTick = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted && _view == _DirectoryView.groupedBySource && !_studioOpen) {
@@ -600,7 +604,7 @@ class ChannelsViewState extends State<ChannelsView> {
                     message: _showSelected
                         ? 'Return to results and select channels to inspect.'
                         : 'Adjust the search or channel filter.',
-                    action: !_showSelected && _search.text.trim().isNotEmpty
+                    action: !_showSelected && _searchQuery.isNotEmpty
                         ? TextButton(
                             key: const Key('channels-clear-search-results'),
                             onPressed: _saving ? null : _clearSearch,
@@ -628,36 +632,54 @@ class ChannelsViewState extends State<ChannelsView> {
     );
   }
 
-  void _clearSearch() {
+  void _searchChanged() {
+    final query = _search.text.trim().toLowerCase();
+    if (query == _searchQuery) return;
     setState(() {
-      _search.clear();
-      if (!_usesFlatDirectory) {
-        final matching = _matchingChannels(_sortedChannels());
-        final first = _groupedEntries(matching).firstOrNull;
-        if (first is _DirectoryGroupHeader) _openGroups.add(first.key);
-      }
+      _searchQuery = query;
+      _collapsedSearchGroups.clear();
     });
-    final first = _visibleChannels().firstOrNull;
-    if (first == null) {
+  }
+
+  void _clearSearch() {
+    _search.clear();
+    final entries = _directoryEntries(_matchingChannels(_sortedChannels()));
+    final row = entries.whereType<Channel>().firstOrNull;
+    final group = entries.whereType<_DirectoryGroupHeader>().firstOrNull;
+    if (entries.isEmpty) {
       _searchFocus.requestFocus();
       return;
     }
+    void focusFirst() {
+      if (!mounted || _studioOpen || _searchQuery.isNotEmpty) return;
+      final target = [
+        _openFocus[row?.id],
+        _groupFocus[group?.key],
+      ].where(_usableFocus).firstOrNull;
+      (target ?? _searchFocus).requestFocus();
+    }
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _studioOpen || _search.text.isNotEmpty) return;
+      if (!mounted) return;
       if (_directoryScroll.hasClients && _directoryScroll.offset != 0) {
         // The list may restore its previous position from PageStorage.
         _directoryScroll.jumpTo(0);
-        _restoreNavigationFocus(
-          preferredId: first.id,
-          preferredIndex: 0,
-          visibleIndex: true,
-        );
+        WidgetsBinding.instance.addPostFrameCallback((_) => focusFirst());
       } else {
-        final row = _openFocus[first.id];
-        (_usableFocus(row) ? row! : _searchFocus).requestFocus();
+        focusFirst();
       }
     });
   }
+
+  /// A search opens every group it matches without touching [_openGroups].
+  bool _groupExpanded(String key) => _searchQuery.isEmpty
+      ? _openGroups.contains(key)
+      : !_collapsedSearchGroups.contains(key);
+
+  void _toggleGroup(String key) => setState(() {
+    final toggled = _searchQuery.isEmpty ? _openGroups : _collapsedSearchGroups;
+    if (!toggled.remove(key)) toggled.add(key);
+  });
 
   Widget _directoryList(List<Channel> visible) {
     if (_usesFlatDirectory) {
@@ -685,7 +707,7 @@ class ChannelsViewState extends State<ChannelsView> {
           );
         }
         final group = entry as _DirectoryGroupHeader;
-        final expanded = _openGroups.contains(group.key);
+        final expanded = _groupExpanded(group.key);
         return LineupRowSurface(
           selected: false,
           child: TextButton(
@@ -694,13 +716,7 @@ class ChannelsViewState extends State<ChannelsView> {
               group.key,
               () => FocusNode(debugLabel: '${group.label} group'),
             ),
-            onPressed: _saving
-                ? null
-                : () => setState(() {
-                    if (!_openGroups.remove(group.key)) {
-                      _openGroups.add(group.key);
-                    }
-                  }),
+            onPressed: _saving ? null : () => _toggleGroup(group.key),
             child: Semantics(
               expanded: expanded,
               child: Padding(
@@ -761,7 +777,7 @@ class ChannelsViewState extends State<ChannelsView> {
     return [
       for (final key in keys) ...[
         (key: key, label: labels[key]!, count: groups[key]!.length),
-        if (_openGroups.contains(key)) ...groups[key]!,
+        if (_groupExpanded(key)) ...groups[key]!,
       ],
     ];
   }
@@ -784,14 +800,12 @@ class ChannelsViewState extends State<ChannelsView> {
     final now = widget.clock?.call() ?? DateTime.now();
     final program = widget.player.guide.currentProgram(channel.id, now);
     if (program == null) return Text('—', style: style);
-    final minutes = (program.scheduled.end.difference(now).inSeconds / 60)
-        .ceil()
-        .clamp(0, 999999);
-    final title = program.scheduled.item.title;
-    final timeLeft = ' · ${minutes}m left';
+    final item = program.scheduled.item;
+    final timeLeft =
+        ' · ${remainingLabel(program.scheduled.end.difference(now))}';
     return Semantics(
       key: ValueKey('channel-on-now-${channel.id}'),
-      label: '$title$timeLeft',
+      label: '${programSemanticTitle(item)}$timeLeft',
       excludeSemantics: true,
       child: LayoutBuilder(
         builder: (context, constraints) => Row(
@@ -800,7 +814,7 @@ class ChannelsViewState extends State<ChannelsView> {
           children: [
             Flexible(
               child: Text(
-                title,
+                programTitle(item),
                 style: style,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -950,7 +964,7 @@ class ChannelsViewState extends State<ChannelsView> {
   }
 
   List<Channel> _matchingChannels(List<Channel> channels) {
-    final query = _search.text.trim().toLowerCase();
+    final query = _searchQuery;
     return _filterFor(channels)
         .channelsFor(_filter)
         .where(
@@ -1089,9 +1103,11 @@ class ChannelsViewState extends State<ChannelsView> {
               .where((channel) => _selectedIds.contains(channel.id))
               .toList(growable: false)
         : matching;
-    if (_usesFlatDirectory) return visible;
-    return _groupedEntries(visible).whereType<Channel>().toList();
+    return _directoryEntries(visible).whereType<Channel>().toList();
   }
+
+  List<Object> _directoryEntries(List<Channel> visible) =>
+      _usesFlatDirectory ? visible : _groupedEntries(visible);
 
   bool _usableFocus(FocusNode? node) {
     final nodeContext = node?.context;
@@ -1564,7 +1580,6 @@ class ChannelsViewState extends State<ChannelsView> {
               focusNode: fieldFocus,
               style: _channelBodyStyle(fieldContext),
               decoration: InputDecoration(hintText: 'Search by name or number'),
-              onChanged: (_) => setState(() {}),
             ),
           ),
         );

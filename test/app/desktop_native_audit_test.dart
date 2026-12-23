@@ -18,6 +18,7 @@ final _now = DateTime.utc(2026, 9, 14, 12);
 const _program = ChannelItem(
   id: 'audit-program',
   title: 'Audit program',
+  showTitle: 'Audit series',
   duration: Duration(hours: 1),
 );
 final _channel = Channel(
@@ -83,7 +84,7 @@ void main() {
       final action = find.byKey(const Key('app-menu-now-playing'));
       expect(action, findsOneWidget);
       final semantics = find.bySemanticsLabel(
-        'Now Playing, Channel ${_channel.number}, ${_channel.name}, ${_program.title}'
+        'Now Playing, Channel ${_channel.number}, ${_channel.name}, ${_program.showTitle}, ${_program.title}'
         '${route == 'Player' ? ', current page' : ''}',
       );
       expect(semantics, findsOneWidget);
@@ -95,7 +96,7 @@ void main() {
         isTrue,
       );
       expect(
-        find.descendant(of: action, matching: find.text(_program.title)),
+        find.descendant(of: action, matching: find.text(_program.showTitle!)),
         findsOneWidget,
       );
       final identity = find.descendant(
@@ -109,7 +110,7 @@ void main() {
               .getTopLeft(
                 find.descendant(
                   of: action,
-                  matching: find.text(_program.title),
+                  matching: find.text(_program.showTitle!),
                 ),
               )
               .dy,

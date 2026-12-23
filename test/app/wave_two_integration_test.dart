@@ -91,7 +91,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(fixture.controller.channels, isNotEmpty);
-      expect(find.textContaining('No matching channels'), findsWidgets);
+      expect(find.textContaining('No matching channels'), findsOneWidget);
       expect(search, findsOneWidget);
       expect(find.byKey(const Key('guide-control-content')), findsOneWidget);
       expect(find.byKey(const Key('guide-channel-filter')), findsOneWidget);

@@ -18,6 +18,7 @@ import '../ui/app_ui.dart';
 import '../ui/channel_identity.dart';
 import '../ui/app_theme.dart';
 import '../ui/lineup_canvas.dart';
+import '../ui/program_text.dart';
 import 'channel_setup_view.dart';
 import 'channels_view.dart';
 import 'diagnostics_view.dart';
@@ -143,23 +144,31 @@ class _LineupShellState extends State<LineupShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _restoreRouteFocus());
   }
 
-  Object get _shellPlayerFacts => (
-    _player.hasPlaybackIntent,
-    _player.tuning,
-    _player.authorizationTransitionPending,
-    _player.authorizationStopPending,
-    _player.authorizationTransitionError,
-    _player.error,
-    _player.failureCause,
-    _player.failedChannelId,
-    _player.canRetry,
-    _player.status.state,
-    _player.status.message,
-    _player.currentChannel?.id,
-    _player.currentProgram?.scheduled.item.title,
-    _destination == ShellDestination.diagnostics ? _player.telemetry : null,
-    _destination == ShellDestination.diagnostics ? _player.displayReport : null,
-  );
+  Object get _shellPlayerFacts {
+    final program = _player.currentProgram;
+    return (
+      _player.hasPlaybackIntent,
+      _player.tuning,
+      _player.authorizationTransitionPending,
+      _player.authorizationStopPending,
+      _player.authorizationTransitionError,
+      _player.error,
+      _player.failureCause,
+      _player.failedChannelId,
+      _player.canRetry,
+      _player.status.state,
+      _player.status.message,
+      _player.currentChannel?.id,
+      program?.id,
+      program?.scheduled.item.title,
+      program?.scheduled.item.showTitle,
+      _player.watchingProgram?.id,
+      _destination == ShellDestination.diagnostics ? _player.telemetry : null,
+      _destination == ShellDestination.diagnostics
+          ? _player.displayReport
+          : null,
+    );
+  }
 
   void _playerChanged() {
     final facts = _shellPlayerFacts;
@@ -1176,7 +1185,7 @@ class _LineupShellState extends State<LineupShell> {
   }
 
   Widget _nowPlayingMenuRow(Object menuId, TextStyle? detailStyle) {
-    final program = _player.currentProgram!.scheduled.item.title;
+    final item = _player.currentProgram!.scheduled.item;
     final channel = _player.currentChannel!;
     final tag = ChannelIdentity.libraryTagFor(
       channel,
@@ -1194,7 +1203,7 @@ class _LineupShellState extends State<LineupShell> {
       ),
       child: Semantics(
         label:
-            'Now Playing, ${ChannelIdentity.label(channel, libraryTag: tag)}, $program'
+            'Now Playing, ${ChannelIdentity.label(channel, libraryTag: tag)}, ${programSemanticTitle(item)}'
             '${selected ? ', current page' : ''}',
         excludeSemantics: true,
         child: Column(
@@ -1205,7 +1214,7 @@ class _LineupShellState extends State<LineupShell> {
               libraryTag: tag,
               showSemantics: false,
             ),
-            _menuDetail(program, detailStyle, maxLines: 1),
+            _menuDetail(programTitle(item), detailStyle, maxLines: 1),
           ],
         ),
       ),
@@ -1413,6 +1422,7 @@ class _LineupShellState extends State<LineupShell> {
     final guideView = GuideView(
       controller: _guide,
       watchingChannelId: _player.watchingChannelId,
+      watchingProgram: _player.watchingProgram,
       focusNode: _guideFocus,
       setupFocusNode: _guideSetupFocus,
       onClose: _closeGuide,

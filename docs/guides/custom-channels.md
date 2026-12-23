@@ -12,7 +12,7 @@ Build, preview, and tune your own channel in Channel Studio.
 Open **Manage channels** and select a channel to open it in Studio. Search by name or number, or filter by **Favorites**, source type, or library. If your search finds nothing, choose **Clear search**.
 
 - In **Channel order**, the **Source** column shows the programming type and library. An outlined **Custom** tag marks custom channels. A filled star marks a favorite.
-- In **Grouped by source**, expand or collapse groups to see what's playing and how much time is left. **Custom** starts open. Search and filters work within groups. Lineup remembers the view for this session.
+- In **Grouped by source**, expand or collapse groups to see what's playing and how much time is left. **Custom** starts open. Search and filters work within groups, and a search opens every group with a match. Lineup remembers the view for this session.
 
 Use **Select** to mark channels for **Delete selected**. **Reorder channels** returns you to **Channel order**.
 
@@ -31,7 +31,7 @@ Choose **Duplicate as custom** to start a separate draft from a generated channe
 
 ## Choose programs
 
-Choose **Library** for a channel based on library filters, **Plex playlist** to follow a playlist whose contents you manage in Plex, or **Hand-picked** to put titles in an order you choose. For a library, Studio shows whether the channel includes watched items. Filters apply as you choose them. Choose **Back** to close the picker and keep your selections. You can still use **Save channel** or **Tune in** while the picker is open.
+Choose **Library** for a channel based on library filters, **Plex playlist** to follow a playlist whose contents you manage in Plex, or **Hand-picked** to put titles in an order you choose. For a library, Studio shows whether the channel includes watched items. Filters apply as you choose them. Choose **Back** to close the picker and keep your selections. You can still use **Save channel** or **Tune in** while the picker is open. **Matching programs** lists what the filters find. Its search only looks through that list and doesn't change the channel.
 
 Channels you made earlier from mixed sources keep working, and stay as they are until you change them.
 

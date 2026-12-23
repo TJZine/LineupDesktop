@@ -11,6 +11,7 @@ import '../channels/scheduler.dart'
 import '../plex/plex_models.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
+import '../ui/program_text.dart';
 import 'channel_air_check.dart';
 import 'air_check_verification.dart';
 import 'channel_studio_draft.dart';
@@ -1260,8 +1261,25 @@ String _modeHeaderLabel(ChannelStudioMode mode) => switch (mode) {
   ChannelStudioMode.duplicateCustom => 'Duplicate',
 };
 
-String _compactDuration(Duration value) {
-  final hours = value.inHours;
-  final minutes = value.inMinutes.remainder(60);
-  return [if (hours > 0) '${hours}h', if (minutes > 0) '${minutes}m'].join(' ');
-}
+/// The facts that tell apart programs listed by their own title.
+List<String> _studioProgramFacts({
+  required String? series,
+  required int? season,
+  required int? episode,
+  required Duration duration,
+}) => [
+  if (series?.trim() case final series? when series.isNotEmpty) series,
+  if (season != null || episode != null)
+    [
+      if (season != null) 'S$season',
+      if (episode != null) 'E$episode',
+    ].join(' '),
+  if (duration > Duration.zero) durationLabel(duration),
+];
+
+List<String> _studioMediaFacts(PlexMediaItem item) => _studioProgramFacts(
+  series: item.grandparentTitle,
+  season: item.seasonNumber,
+  episode: item.episodeNumber,
+  duration: item.duration,
+);

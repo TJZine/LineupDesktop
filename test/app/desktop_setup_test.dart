@@ -4137,6 +4137,89 @@ void main() {
     );
   }
 
+  for (final custom in [false, true]) {
+    testWidgets(
+      'short desktop review keeps two channel rows beside consent custom=$custom',
+      (tester) async {
+        await tester.runAsync(loadPinnedTestFonts);
+        final controller = _SetupController(
+          channels: [
+            _generated('retired', 40, builderKey: 'retired'),
+            if (custom)
+              Channel(
+                id: 'custom',
+                number: 90,
+                name: 'Custom channel',
+                source: const ManualSource([]),
+                playbackMode: PlaybackMode.shuffle,
+                anchor: DateTime.utc(2026),
+                shuffleSeed: 90,
+              ),
+          ],
+        );
+        addTearDown(controller.dispose);
+        await _pump(tester, controller);
+        await _advanceToReview(tester);
+        final caption = find.textContaining('Changes in this review');
+        final summary = find.bySemanticsLabel(
+          RegExp(r'1 removed\. \d+ channels after applying\.'),
+        );
+        // An ordinary update keeps the full overview at this height.
+        expect(caption, findsOneWidget);
+
+        await tester.tap(find.text('Replace generated channels').last);
+        await tester.pumpAndSettle();
+        final roster = find.byKey(
+          const ValueKey('channel-setup-review-roster'),
+        );
+        final position = tester
+            .state<ScrollableState>(
+              find
+                  .descendant(of: roster, matching: find.byType(Scrollable))
+                  .first,
+            )
+            .position;
+        expect(position.pixels, 0);
+        expect(
+          find.byKey(const ValueKey('channel-setup-replace-confirmation')),
+          findsOneWidget,
+        );
+        final viewport = tester.getRect(roster);
+        final complete = find
+            .byWidgetPredicate(
+              (widget) => switch (widget.key) {
+                ValueKey<String>(:final value) => value.startsWith(
+                  'review-channel-',
+                ),
+                _ => false,
+              },
+            )
+            .evaluate()
+            .map((row) => tester.getRect(find.byWidget(row.widget)))
+            .where(
+              (row) => row.top >= viewport.top && row.bottom <= viewport.bottom,
+            );
+        expect(complete.length, greaterThanOrEqualTo(2));
+
+        expect(caption, findsNothing);
+        expect(find.text('1 removed'), findsOneWidget);
+        expect(find.textContaining('By source:'), findsOneWidget);
+        expect(
+          find.text('1 custom channels will be kept.'),
+          custom ? findsOneWidget : findsNothing,
+        );
+        expect(summary, findsOneWidget);
+
+        // A tall desktop keeps the change bar beside the same consent.
+        tester.view.physicalSize = const Size(1920, 1080);
+        await tester.pumpAndSettle();
+        expect(caption, findsOneWidget);
+        expect(summary, findsOneWidget);
+      },
+      semanticsEnabled: true,
+    );
+  }
+
   testWidgets('review search reports and clears an empty result', (
     tester,
   ) async {

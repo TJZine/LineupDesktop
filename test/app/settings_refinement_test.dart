@@ -8,6 +8,7 @@ import 'package:lineup_desktop/settings/subtitle_style.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
 
+import '../support/golden_test_support.dart';
 import '../support/ui_fixture.dart';
 
 Future<void> show(
@@ -308,5 +309,59 @@ void main() {
         lessThanOrEqualTo(1040),
       );
     });
+  }
+
+  for (final (:size, :scale, :tv, :swatch) in [
+    (size: const Size(1920, 1080), scale: 1.0, tv: true, swatch: 0),
+    (size: const Size(1920, 1080), scale: 1.3, tv: true, swatch: 0),
+    (size: const Size(1280, 720), scale: 1.3, tv: false, swatch: 0),
+    (size: const Size(1280, 720), scale: 1.5, tv: false, swatch: 2),
+    (size: const Size(960, 720), scale: 1.0, tv: false, swatch: 3),
+  ]) {
+    testWidgets(
+      'Down from swatch $swatch visits every row at $size, text $scale, TV $tv',
+      (tester) async {
+        await tester.runAsync(loadPinnedTestFonts);
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final controller = FixtureController();
+        addTearDown(controller.dispose);
+        await show(tester, controller, size: size, tv: tv);
+        final theme = tester
+            .widget<OutlinedButton>(
+              find.byKey(
+                ValueKey(
+                  'settings-theme-${LineupThemeName.values[swatch].name}',
+                ),
+              ),
+            )
+            .focusNode!;
+        theme.requestFocus();
+        await tester.pumpAndSettle();
+        final rows = [
+          find.byKey(
+            const ValueKey('settings-field-Guide information background'),
+          ),
+          find.byType(Switch),
+          find.byKey(const ValueKey('settings-field-Player overlays')),
+        ];
+        bool focused(Finder control) => tester
+            .getRect(control)
+            .contains(FocusManager.instance.primaryFocus!.rect.center);
+        for (final row in rows) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+          expect(focused(row), isTrue);
+        }
+        for (final row in rows.reversed.skip(1)) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+          await tester.pumpAndSettle();
+          expect(focused(row), isTrue);
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(theme.hasPrimaryFocus, isTrue);
+      },
+    );
   }
 }

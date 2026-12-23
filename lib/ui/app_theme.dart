@@ -736,6 +736,7 @@ abstract final class LineupTheme {
       live: const Color(0xFFFF4444),
       radius: 0,
       scrim: const Color(0xE6000000),
+      focusBorder: const Color(0xFF6EE7B7),
     ),
     LineupThemeName.directv => _roles(
       deep: const Color(0xFF001020),
@@ -763,8 +764,8 @@ abstract final class LineupTheme {
     required Color live,
     required double radius,
     required Color scrim,
+    required Color focusBorder,
     Color? focus,
-    Color? focusBorder,
     Color onFocus = const Color(0xFF0A0D12),
   }) {
     final focusColor = focus ?? primary.withValues(alpha: 0.32);
@@ -789,7 +790,7 @@ abstract final class LineupTheme {
       largeFocusIndicators: false,
       subtleBorder: Colors.white.withValues(alpha: 0.08),
       defaultBorder: Colors.white.withValues(alpha: 0.12),
-      focusBorder: focusBorder ?? const Color(0xFFF0D39A),
+      focusBorder: focusBorder,
       focusBorderWidth: 3,
       progressTrack: Colors.white.withValues(alpha: 0.12),
       progressFill: primary,

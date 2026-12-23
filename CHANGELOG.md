@@ -13,6 +13,9 @@
 - See clearer filter guidance, program counts, and scheduling feedback in Channel Studio.
 - Keep sign-in steps together at larger text sizes and see which libraries are ready to use.
 - Use consistent US spelling and punctuation in menus, prompts, and playback messages.
+- See the show's name, not just the episode's, in the Guide header, **Up next**, channel number entry, the Lineup menu, and **On now**.
+- Read times and lengths in one format, such as "10:56–11:42 PM" and "1h 54m left".
+- Search a channel's matching programs in Channel Studio without mistaking the search for a channel filter.
 
 ### Fixed
 
@@ -20,6 +23,11 @@
 - Count only confirmed usable libraries after a scan finishes.
 - Restore design review captures for current navigation, TV, and scaled displays.
 - Keep focused Settings controls visible, improve TV track selection and Diagnostics labels, and distinguish playback interruptions from startup failures.
+- Keep the Guide header on the program you paused after its scheduled end passes.
+- Show full Guide titles that contain numbers when there's room for them.
+- Show matching channels, not just closed groups, when you search channels grouped by source.
+- See the affected channels when you replace generated channels in a small window, and read full Settings choices at larger text sizes.
+- Use Mint Noir's own focus color on desktop, and make focused Player controls easier to read on TV.
 
 ## 0.1.0 — 2026-11-28
 
