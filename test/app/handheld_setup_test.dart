@@ -107,6 +107,43 @@ void main() {
     }
   }
 
+  _handheldTest('Wide Review identifies removed and retained rows in All', (
+    tester,
+  ) async {
+    _window(tester, const Size(1280, 800), 2);
+    await tester.runAsync(loadPinnedTestFonts);
+    await tester.pumpWidget(_host(1, _ReviewFixture(count: 3)));
+    await tester.pumpAndSettle();
+
+    final header = find.descendant(
+      of: _key('review-roster-header'),
+      matching: find.text('Change'),
+    );
+    final kept = _key('review-channel-channel-2');
+    final removed = _key('review-channel-channel-3');
+    void expectMixedRows() {
+      expect(kept, findsOneWidget);
+      expect(removed, findsOneWidget);
+      expect(
+        find.descendant(of: removed, matching: find.text('Removed')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: kept, matching: find.text('Unchanged')),
+        findsOneWidget,
+      );
+      expect(header, findsOneWidget);
+    }
+
+    expectMixedRows();
+    await _tap(tester, find.widgetWithText(TextButton, 'Removed 1'));
+    expect(removed, findsOneWidget);
+    expect(kept, findsNothing);
+    expect(header, findsNothing);
+    await _tap(tester, _key('review-show-all'));
+    expectMixedRows();
+  });
+
   _handheldTest(
     'Review touch scroll keeps its row and search across B0 flips',
     (tester) async {
@@ -525,17 +562,18 @@ Channel _channel(int number, {bool updated = false}) => Channel(
 );
 
 class _ReviewFixture extends StatelessWidget {
-  const _ReviewFixture({this.search = ''});
+  const _ReviewFixture({this.search = '', this.count = 184});
   final String search;
+  final int count;
 
   @override
   Widget build(BuildContext context) {
-    final base = [for (var i = 1; i <= 184; i++) _channel(i)];
+    final base = [for (var i = 1; i <= count; i++) _channel(i)];
     final review = SetupReview(
       base: base,
       plan: (
-        channels: [_channel(1, updated: true), ...base.sublist(1, 183)],
-        allocatedOriginals: 183,
+        channels: [_channel(1, updated: true), ...base.sublist(1, count - 1)],
+        allocatedOriginals: count - 1,
         excludedOriginals: 0,
         allocatedExtras: 0,
         excludedExtras: 0,

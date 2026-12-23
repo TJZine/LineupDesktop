@@ -1335,6 +1335,10 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
     final entries = _visibleEntries;
     final filtered = _selectedFilter != SetupReviewFilter.all;
     final pinned = DeviceProfile.of(context).isHandheld;
+    // Unlike a single-kind tab, Show all can mix removals with kept rows.
+    final changeWidth = _firstSetup || (!filtered && _tabs.length > 1)
+        ? _reviewChangeWidth()
+        : 0.0;
     final roster = LineupCompactControls(
       child: Focus(
         canRequestFocus: false,
@@ -1421,7 +1425,7 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
                   ),
                 ],
                 const SizedBox(height: 12),
-                _rosterHeader(),
+                _rosterHeader(changeWidth),
               ],
             ),
             if (entries.isEmpty)
@@ -1432,7 +1436,7 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
                 itemCount: entries.length,
                 itemBuilder: (_, index) => KeyedSubtree(
                   key: ValueKey(entries[index].channel.id),
-                  child: _reviewRow(entries[index], index),
+                  child: _reviewRow(entries[index], index, changeWidth),
                 ),
                 findChildIndexCallback: (key) {
                   final index = entries.indexWhere(
@@ -1486,7 +1490,6 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
   }
 
   double _reviewChangeWidth() {
-    if (!_firstSetup) return 0;
     final style = Theme.of(context).textTheme.bodyMedium!
         .copyWith(fontSize: 18, height: 1.4);
     final scaler = MediaQuery.textScalerOf(context);
@@ -1513,11 +1516,10 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
     return width;
   }
 
-  Widget _rosterHeader() {
+  Widget _rosterHeader(double changeWidth) {
     final roles = LineupTheme.of(context);
     final headerStyle = Theme.of(context).textTheme.bodyMedium!
         .copyWith(color: roles.secondaryText, fontSize: 18, height: 1.4);
-    final changeWidth = _reviewChangeWidth();
     return DecoratedBox(
       key: const ValueKey('review-roster-header'),
       decoration: BoxDecoration(color: roles.primarySurface),
@@ -1529,7 +1531,7 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
             Expanded(flex: 60, child: Text('Channel', style: headerStyle)),
             Expanded(flex: 16, child: Text('Source', style: headerStyle)),
             Expanded(flex: 16, child: Text('Playback', style: headerStyle)),
-            if (_firstSetup)
+            if (changeWidth > 0)
               SizedBox(
                 width: changeWidth,
                 child: Text(
@@ -1565,9 +1567,9 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
     ),
   );
 
-  Widget _reviewRow(SetupReviewEntry entry, int index) {
+  Widget _reviewRow(SetupReviewEntry entry, int index, double changeWidth) {
     if (!DeviceProfile.of(context).isTv) {
-      return _reviewRowContent(context, entry);
+      return _reviewRowContent(context, entry, changeWidth);
     }
     return FocusTraversalOrder(
       order: NumericFocusOrder(index + 1),
@@ -1582,14 +1584,19 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
         child: LineupRowSurface(
           selected: false,
           child: Builder(
-            builder: (context) => _reviewRowContent(context, entry),
+            builder: (context) =>
+                _reviewRowContent(context, entry, changeWidth),
           ),
         ),
       ),
     );
   }
 
-  Widget _reviewRowContent(BuildContext context, SetupReviewEntry entry) {
+  Widget _reviewRowContent(
+    BuildContext context,
+    SetupReviewEntry entry,
+    double changeWidth,
+  ) {
     final roles = LineupTheme.of(context);
     final focusedTv =
         DeviceProfile.of(context).isTv &&
@@ -1614,7 +1621,6 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
           focusedTv ? roles.primaryText : Theme.of(context).colorScheme.error,
       },
     );
-    final changeWidth = _reviewChangeWidth();
     final content = LayoutBuilder(
       builder: (context, constraints) => Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1654,7 +1660,7 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
             flex: 16,
             child: Text(_playbackLabel(entry.channel), style: metaStyle),
           ),
-          if (_firstSetup)
+          if (changeWidth > 0)
             SizedBox(
               width: changeWidth,
               child: Text(

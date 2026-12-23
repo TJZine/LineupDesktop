@@ -195,7 +195,7 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
   }
 
   /// Claims one contextual Back press for the active setup owner.
-  bool handleBack() {
+  bool handleBack({bool handheldSystemBack = false}) {
     if (!mounted) return false;
     if (_step == _SetupStep.libraries) {
       if (_committingLibraries || !widget.controller.canSwitchServer) {
@@ -211,6 +211,9 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
         return true;
       }
       if (widget.controller.busy) return true;
+      // Handheld OS Back backgrounds an idle first-run Libraries page.
+      // Only explicit navigation or TV Back may return to profiles or sign-in.
+      if (handheldSystemBack) return false;
       final back = widget.onFirstLibrariesBack;
       if (widget.controller.firstLibrariesOrigin != null && back != null) {
         back();

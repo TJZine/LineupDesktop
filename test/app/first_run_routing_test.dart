@@ -11,6 +11,7 @@ import 'package:lineup_desktop/app/channel_setup_view.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/app/lineup_shell.dart';
 import 'package:lineup_desktop/channels/channel.dart';
+import 'package:lineup_desktop/guide/guide_view.dart';
 import 'package:lineup_desktop/persistence/app_store.dart';
 import 'package:lineup_desktop/plex/plex_client.dart';
 import 'package:lineup_desktop/plex/plex_models.dart';
@@ -427,6 +428,129 @@ void main() {
       expect(store.state.selectedServerByProfile, isEmpty);
       expect(credentials.profileTokens, {'viewer': _profileToken});
     },
+  );
+
+  const handheld = DeviceProfile(
+    host: TargetPlatform.android,
+    formFactor: FormFactor.handheld,
+  );
+  for (final origin in FirstLibrariesOrigin.values) {
+    for (final size in [const Size(412, 915), const Size(1280, 800)]) {
+      testWidgets(
+        'handheld first Libraries OS Back backgrounds after ${origin.name} at $size',
+        (tester) async {
+          tester.view
+            ..devicePixelRatio = 1
+            ..physicalSize = size;
+          addTearDown(tester.view.reset);
+          const platform = MethodChannel('lineup/platform');
+          final messenger = tester.binding.defaultBinaryMessenger;
+          var backgrounded = 0;
+          messenger.setMockMethodCallHandler(platform, (call) async {
+            if (call.method == 'moveTaskToBack') backgrounded++;
+            return true;
+          });
+          addTearDown(() => messenger.setMockMethodCallHandler(platform, null));
+          final fromProfiles = origin == FirstLibrariesOrigin.profiles;
+          final fixture = _RoutingFixture(
+            signedIn: fromProfiles,
+            profiles: fromProfiles ? [_owner, _viewer] : [_owner],
+          );
+          final controller = fixture.controller;
+          if (fromProfiles) {
+            await controller.initialize();
+            expect(
+              await controller.selectProfile(_viewer, pin: '1234'),
+              isTrue,
+            );
+          }
+          await _showProfile(tester, fixture, handheld);
+          if (!fromProfiles) {
+            await tester.ensureVisible(find.text('Sign in to Plex'));
+            await tester.tap(find.text('Sign in to Plex'));
+            await tester.pump();
+            await tester.pump(const Duration(seconds: 1));
+            await tester.pumpAndSettle();
+          }
+          expect(
+            controller.firstLibrariesOrigin,
+            origin,
+            reason: '${controller.stage} ${controller.error}',
+          );
+          expect(controller.channelSetupCanCancel, isFalse);
+          expect(controller.busy, isFalse);
+          expect(fixture.credentials.accountToken, _accountToken);
+          if (fromProfiles) {
+            expect(fixture.credentials.profileTokens, {
+              'viewer': _profileToken,
+            });
+          }
+          final before = fixture.store.state;
+          final profile = controller.profile;
+          final server = controller.server;
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(controller.stage, SetupStage.channelSetup);
+          expect(backgrounded, 1);
+          expect(controller.firstLibrariesOrigin, origin);
+          expect(controller.profile, same(profile));
+          expect(controller.server, same(server));
+          expect(fixture.store.state, same(before));
+          expect(fixture.credentials.accountToken, _accountToken);
+          if (fromProfiles) {
+            expect(fixture.credentials.profileTokens, {
+              'viewer': _profileToken,
+            });
+          }
+        },
+        variant: const TargetPlatformVariant({TargetPlatform.android}),
+      );
+    }
+  }
+
+  testWidgets(
+    'handheld Welcome clears nested Back origins before signing in again',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(1280, 800);
+      addTearDown(tester.view.reset);
+      final fixture = _RoutingFixture();
+      final controller = fixture.controller;
+      await controller.initialize();
+      controller.completeChannelSetup();
+      await _showProfile(tester, fixture, handheld);
+      await openDestination(tester, 'Channels');
+      await openDestination(tester, 'Settings');
+      expect(find.text('‹ Back to Manage channels'), findsOneWidget);
+
+      expect(await controller.logout(), isTrue);
+      await tester.pumpAndSettle();
+      expect(controller.stage, SetupStage.welcome);
+      await tester.tap(find.text('Sign in to Plex'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      if (controller.stage == SetupStage.servers) {
+        await controller.selectServer(controller.servers.single);
+        await tester.pumpAndSettle();
+      }
+      expect(
+        controller.stage,
+        SetupStage.channelSetup,
+        reason: controller.error,
+      );
+      controller.completeChannelSetup();
+      await tester.pumpAndSettle();
+
+      expect(find.text('‹ Back to Manage channels'), findsNothing);
+      expect(find.text('‹ Back to Guide'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('settings-category-rail')), findsNothing);
+      expect(find.byType(GuideView), findsOneWidget);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
   );
 
   for (final tv in [false, true]) {
@@ -899,9 +1023,17 @@ Future<void> _show(
   required bool tv,
   FixturePlayer? player,
 }) async {
+  await _showProfile(tester, fixture, profileFor(tv), player: player);
+}
+
+Future<void> _showProfile(
+  WidgetTester tester,
+  _RoutingFixture fixture,
+  DeviceProfile profile, {
+  FixturePlayer? player,
+}) async {
   final native = player ?? FixturePlayer();
   addTearDown(native.dispose);
-  final profile = tv ? tvProfile : desktopProfile;
   await tester.pumpWidget(
     DeviceProfileScope(
       profile: profile,

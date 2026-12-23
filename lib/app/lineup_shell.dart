@@ -223,7 +223,6 @@ class _LineupShellState extends State<LineupShell> {
         _retireSetup();
       }
       if (stage == SetupStage.welcome) {
-        _handheldOrigins.clear();
         _tvLocation = const _TvHome();
         _destination = ShellDestination.guide;
       }
@@ -238,7 +237,10 @@ class _LineupShellState extends State<LineupShell> {
         _settingsReturnDestination ??= ShellDestination.guide;
       }
     }
-    if (stage == SetupStage.welcome) _onboardingFromAccount = false;
+    if (stage == SetupStage.welcome) {
+      _onboardingFromAccount = false;
+      if (widget.profile.isHandheld) _handheldOrigins.clear();
+    }
     if (_appMenu != null &&
         stage != SetupStage.ready &&
         !_onboardingMenuAvailable) {
@@ -457,7 +459,8 @@ class _LineupShellState extends State<LineupShell> {
     if (controller.stage != SetupStage.ready) {
       if (controller.restoringSavedLineup) return false;
       if (controller.stage == SetupStage.channelSetup) {
-        return _setupKey.currentState?.handleBack() ?? true;
+        return _setupKey.currentState?.handleBack(handheldSystemBack: true) ??
+            true;
       }
       // The leaf distinguishes cancellable steps, idle roots and protected
       // in-flight state commits. Back never implicitly signs out.
