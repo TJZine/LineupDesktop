@@ -11258,6 +11258,136 @@ void main() {
     });
   }
 
+  for (final outcome in [
+    'refresh fails',
+    'replacement fails',
+    'latest target',
+  ]) {
+    test('same-part seek during persistence recovery: $outcome', () async {
+      final store = _GatedSelectionStore(failSave: false)..blockSave = true;
+      final lineup = _TestLineup(
+        store: store,
+        useRealCurrentChannelMutation: true,
+        recoverAuthorization: true,
+        blockAuthorizationRecovery: true,
+      );
+      final player = _BlockingSecondLoadPlayer();
+      final f = _ContinuationFixture(lineupController: lineup, player: player);
+      addTearDown(f.close);
+      final reports = <FlutterErrorDetails>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = reports.add;
+      addTearDown(() => FlutterError.onError = previous);
+      final c = f.coordinator;
+      final notices = <String>[];
+      c.addListener(() {
+        if (c.notice case final message?) notices.add(message);
+      });
+
+      final tune = c.tune('channel-b');
+      await store.persistenceStarted.future;
+      player.emitError(
+        recoverable: true,
+        generation: player.loadGenerations.single,
+        failureCode: 'http_error',
+        httpStatus: 401,
+      );
+      await lineup.recoveryStarted.future;
+      const latest = Duration(seconds: 45);
+      final success = outcome == 'latest target';
+      final failure = StateError('Synthetic recovery failure');
+      final seeks = <Future<void>>[];
+      var completed = 0;
+      Future<void> seek(Duration target) async {
+        await c.seekTo(target);
+        completed++;
+      }
+
+      if (outcome != 'replacement fails') {
+        seeks.add(seek(const Duration(seconds: 20)));
+        await pumpEventQueue();
+        expect(completed, 0);
+      }
+      if (outcome == 'refresh fails') {
+        lineup.finishRecovery.completeError(failure);
+      } else {
+        lineup.finishRecovery.complete();
+        await player.secondLoadStarted.future;
+        seeks.add(seek(latest));
+        await pumpEventQueue();
+        expect(completed, 0);
+        expect(player.seeks, isEmpty);
+        if (success) {
+          player.releaseSecondLoad.complete();
+        } else {
+          player.releaseSecondLoad.completeError(failure);
+        }
+      }
+      await Future.wait(seeks);
+      await pumpEventQueue();
+      store.releasePersistence.complete();
+      expect(await tune, success);
+      expect(lineup.recoveryCalls, 1);
+      expect(player.seeks, [if (success) latest]);
+      expect(player.seekModes, [if (success) SeekMode.exact]);
+      expect(reports, hasLength(success ? 0 : 1));
+      if (!success) {
+        expect(
+          reports.single.context.toString(),
+          'while recovering playback authorization',
+        );
+        expect(c.canRetry, isTrue);
+      }
+      expect(notices, isEmpty);
+    });
+  }
+
+  testWidgets(
+    'same-part seek during persistence recovery: Plex session fallback fails',
+    (tester) async {
+      final f = _SessionFixture(android: false, local: true);
+      await f.setUp();
+      f.store.blockSave = true;
+      final tune = f.coordinator.tune('two');
+      await tester.pump();
+      expect(f.store.persistenceStarted.isCompleted, isTrue);
+      expect(f.player.kinds, [LoadKind.direct]);
+
+      f.expectSession();
+      f.player.beforeLoadResult = () =>
+          throw StateError('Synthetic fallback failure');
+      final reports = <FlutterErrorDetails>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = reports.add;
+      try {
+        f.player.observe(
+          Duration.zero,
+          state: PlayerState.error,
+          failureCode: 'audio_decode_error',
+        );
+        // Join the Direct Play recovery before it opens the session part.
+        final seek = f.coordinator.seekTo(const Duration(seconds: 45));
+        await f.waitForNativeLoads(tester, 2);
+        await seek;
+        f.store.releasePersistence.complete();
+        await tester.pump();
+        expect(await tune, isFalse);
+      } finally {
+        FlutterError.onError = previous;
+      }
+      expect(f.player.kinds, [LoadKind.direct, LoadKind.plexSession]);
+      expect(f.starts.single['offset'], '45');
+      expect(reports, hasLength(1));
+      expect(
+        reports.single.context.toString(),
+        'while completing a playback part load',
+      );
+      expect(f.coordinator.canRetry, isTrue);
+      expect(f.coordinator.notice, isNull);
+      await f.close(tester);
+    },
+  );
+
   for (final elapsed in [0, 2, 3, 119]) {
     test(
       'schedule join mode at $elapsed seconds preserves the two-second skip',
@@ -13322,7 +13452,7 @@ class _FailingPersistenceLineup extends _TestLineup {
 
 /// Gates the actual controller's save, before it publishes a new selection.
 class _GatedSelectionStore extends MemoryAppStore {
-  _GatedSelectionStore({required this.failSave});
+  _GatedSelectionStore({required this.failSave, super.initial});
 
   bool blockSave = false;
   bool failSave;
@@ -14242,6 +14372,13 @@ class _SessionFixture {
   late final LineupController lineup;
   late final PlayerCoordinator coordinator;
   late final GuideController guide;
+  final store = _GatedSelectionStore(
+    failSave: false,
+    initial: const PersistedState(
+      profileId: 'owner',
+      selectedServerByProfile: {'owner': 'server'},
+    ),
+  );
   final player = _SessionNative();
   final anchor = DateTime(2026, 11, 7, 12);
   late DateTime now = anchor.add(const Duration(minutes: 30));
@@ -14260,12 +14397,7 @@ class _SessionFixture {
       );
     }
     lineup = LineupController(
-      store: MemoryAppStore(
-        initial: const PersistedState(
-          profileId: 'owner',
-          selectedServerByProfile: {'owner': 'server'},
-        ),
-      ),
+      store: store,
       credentials: MemoryCredentialStore(accountToken: 'fixture-account'),
       plex: PlexClient(
         clientIdentifier: 'lineup-session-fixture-abcdef',

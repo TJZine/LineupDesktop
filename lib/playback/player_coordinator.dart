@@ -2491,10 +2491,12 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
               ? load.operation
               : _loadRecovery?.result;
           if (operation != null) {
-            final tune = _preparingTuneLoad;
-            final completion =
-                tune != null && tune.generation == load.tuneGeneration
-                ? tune.forSeek(operation)
+            final ownedByTuneOrRecovery =
+                _preparingTuneLoad?.generation == load.tuneGeneration ||
+                load.recovery != null ||
+                identical(_loadRecovery?.replacement, load);
+            final completion = ownedByTuneOrRecovery
+                ? _observeLoadForSeek(operation)
                 : operation;
             if (await completion == null) return;
           }
@@ -3548,6 +3550,12 @@ final class _TrackConfirmation {
         );
 }
 
+// A seek joining a tune or recovery waits for its result, but only the
+// owner reports failure. Null also prevents the seek publishing success.
+Future<LineupPlaybackRequest?> _observeLoadForSeek(
+  Future<LineupPlaybackRequest?> operation,
+) => operation.onError<Object>((_, _) => null);
+
 /// The scheduled tune still owns the program when an explicit cross-part seek
 /// takes over its native load. The old readiness or seek may still be pending.
 class _TuneLoad {
@@ -3563,14 +3571,8 @@ class _TuneLoad {
     replacement = operation;
     _changed.complete();
     _changed = Completer<void>();
-    return forSeek(operation);
+    return _observeLoadForSeek(operation);
   }
-
-  // The tune observes failures on the original operation. A seek waiting on
-  // the same load must not report it again or publish a controls notice.
-  Future<LineupPlaybackRequest?> forSeek(
-    Future<LineupPlaybackRequest?> operation,
-  ) => operation.onError<Object>((_, _) => null);
 
   Future<LineupPlaybackRequest> waitFor(
     Future<LineupPlaybackRequest?> scheduled,
