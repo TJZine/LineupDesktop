@@ -381,6 +381,29 @@ void main() {
       });
     }
 
+    for (final size in const [Size(915, 412), Size(800, 360)]) {
+      handheldTest('landscape OSD opens Sleep on Android at $size', (
+        tester,
+      ) async {
+        final fixture = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+        );
+        addTearDown(fixture.dispose);
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = size;
+        addTearDown(tester.view.reset);
+        fixture.player.showOsd();
+        await _pumpHandheldPlayer(tester, fixture);
+
+        await tester.tap(find.byKey(const Key('player-osd-sleep')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Sleep timer').hitTestable(), findsOneWidget);
+      });
+    }
+
     for (final (size, dpr) in configs) {
       for (final scale in scales) {
         handheldTest(

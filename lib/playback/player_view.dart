@@ -1441,7 +1441,13 @@ class _Osd extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget scrollOnHandheld(Widget panel) =>
         LineupCanvas.compositionOf(context) == LineupComposition.handheld
-        ? SingleChildScrollView(child: panel)
+        ? ScrollConfiguration(
+            // Android's stretch transform reads its size when the picker
+            // resolves the button's position during layout.
+            behavior: ScrollConfiguration.of(context)
+                .copyWith(overscroll: false),
+            child: SingleChildScrollView(child: panel),
+          )
         : panel;
     final displays = trackDisplays.forTracks(controller.tracks);
     final roles = LineupTheme.of(context);
