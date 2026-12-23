@@ -5,7 +5,7 @@
 ### New
 
 - Watch on Android phones and tablets with a touch Guide, channel management and a portrait Player.
-- Play titles your device can't play directly, through Plex transcoding.
+- Ask your Plex server to convert titles your device can't play directly.
 - A documentation site covers installing Lineup, first-run setup, the Guide and Player, channels, settings and troubleshooting.
 
 ### Improved

@@ -37,7 +37,8 @@ reclassify the running composition.
 Dart reads the argument synchronously before `runApp`, with no startup channel
 request or timeout. Only a missing or malformed Android form-factor argument
 reports through `FlutterError.reportError` and retains the TV fallback; reports
-never dump entrypoint arguments. Debug builds log only the resolved form factor.
+never dump entrypoint arguments. For this argument, debug builds log only the
+resolved form factor.
 Other hosts retain their desktop profile without requiring a native argument.
 Android release builds still ignore development `--media` arguments.
 
