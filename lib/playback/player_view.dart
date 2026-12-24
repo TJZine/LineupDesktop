@@ -733,7 +733,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
             return KeyEventResult.handled;
           }
         case PlayerAction.pause || PlayerAction.pauseAndShowOsd:
-          if (action != HandheldPlaybackAction.pause) {
+          if (!controller.canPauseHandheld) {
             return KeyEventResult.handled;
           }
         case PlayerAction.seekForward ||

@@ -508,17 +508,22 @@ void main() {
           expect(f.native.loadCalls, 1);
           f.native.emitState(PlayerState.paused);
           await tester.pumpAndSettle();
+          final beforeDedicated = f.native.pausedValues.length;
+          await tester.sendKeyEvent(LogicalKeyboardKey.mediaPause);
+          await tester.pumpAndSettle();
+          await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlay);
+          await tester.pumpAndSettle();
+          expect(f.native.loadCalls, 1);
+          expect(f.native.pausedValues.skip(beforeDedicated), [true, false]);
+
+          f.native.emitState(PlayerState.paused);
+          await tester.pumpAndSettle();
           await tester.pump(timeout);
           expect(f.native.loadCalls, 1);
           await tester.tap(resume);
           await tester.pumpAndSettle();
           expect(f.native.loadCalls, 2);
-          expect(f.native.pausedValues.skip(beforeHook), [
-            true,
-            false,
-            true,
-            false,
-          ]);
+          expect(f.native.pausedValues.skip(beforeDedicated), [true, false]);
         },
       );
       handheldTest('pause during a tune dispatches once, controls=$dvr', (

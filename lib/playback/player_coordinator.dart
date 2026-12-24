@@ -478,6 +478,13 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     return null;
   }
 
+  // A dedicated Pause can turn an interruption into a viewer pause.
+  bool get canPauseHandheld => switch (handheldPlaybackAction) {
+    HandheldPlaybackAction.pause => true,
+    HandheldPlaybackAction.resume => _outsidePaused,
+    _ => false,
+  };
+
   Future<void> activateHandheldPlayback() async {
     switch (handheldPlaybackAction) {
       case HandheldPlaybackAction.play || HandheldPlaybackAction.retry:
