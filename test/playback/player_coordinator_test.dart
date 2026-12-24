@@ -3929,6 +3929,55 @@ void main() {
     }
   });
 
+  for (final pause in [true, false]) {
+    for (final recover in [true, false]) {
+      test(
+        'readiness rejection belongs to load owner pause=$pause recover=$recover',
+        () async {
+          final player = _BlockingEventPlayer();
+          final lineup = _TestLineup(
+            recoverAuthorization: recover,
+            blockAuthorizationRecovery: true,
+          )..diagnostics.enabled = true;
+          final f = _ContinuationFixture(
+            player: player,
+            lineupController: lineup,
+          );
+          addTearDown(f.close);
+          final c = f.coordinator;
+          final tune = c.tune('channel-0');
+          await player.firstLoadStarted.future;
+          final control = pause ? c.pause() : c.play();
+          await pumpEventQueue();
+          if (recover) {
+            player.emitError(
+              recoverable: true,
+              generation: player.generation,
+              failureCode: 'http_error',
+              httpStatus: 401,
+            );
+            await lineup.recoveryStarted.future;
+          }
+          player.releaseFirstLoad.completeError(
+            const PlayerUnavailable('load rejected'),
+          );
+          await control;
+          if (recover) lineup.finishRecovery.complete();
+          expect(await tune, recover);
+          expect(player.pauseCalls, 0);
+          expect(player.plays, 0);
+          expect(player.loadStartPaused, [false, if (recover) pause]);
+          expect(c.notice, isNull);
+          final failures = lineup.diagnostics.entries.where(
+            (e) => e.message == DiagnosticEvent.playbackRequestFailed.message,
+          );
+          expect(failures, hasLength(recover ? 0 : 1));
+          expect(c.canRetry, !recover);
+        },
+      );
+    }
+  }
+
   group('handheld transient pauses', () {
     for (final outside in [false, true]) {
       testWidgets('internal display pause preserves outside=$outside', (

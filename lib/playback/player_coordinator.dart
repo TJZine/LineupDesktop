@@ -2833,33 +2833,40 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         intentRevision == _playbackIntentRevision &&
         tuneGeneration == _tuneGeneration &&
         identical(load, _activeLoad);
-    try {
-      if (!paused && await _expireSleepIfNeeded()) return;
-      if (!current()) return;
-      if (!paused && _outsidePaused) {
-        _outsidePaused = false;
-        final channelId = _active?.channel?.id;
-        if (channelId != null) {
-          await _tune(channelId);
+    if (!paused && await _expireSleepIfNeeded()) return;
+    if (!current()) return;
+    if (!paused && _outsidePaused) {
+      _outsidePaused = false;
+      final channelId = _active?.channel?.id;
+      if (channelId != null) {
+        await _tune(channelId);
+        return;
+      }
+    }
+    if (!awaitingPart && sessionAlignmentHeld) return;
+    // Until a part is chosen, dispatch and session alignment consume the
+    // latest intent. Waiting here could replay it over a display hold.
+    if (!awaitingTuneLoad && !awaitingPart) {
+      // Load applies its captured pause flag on the native worker. A control
+      // must follow it, and only the latest intent may survive this wait.
+      if (load != null) {
+        try {
+          await load.readiness;
+        } catch (_) {
+          // The tune or recovery owns load failure. No control was sent.
           return;
         }
       }
-      if (!awaitingPart && sessionAlignmentHeld) return;
-      // Until a part is chosen, dispatch and session alignment consume the
-      // latest intent. Waiting here could replay it over a display hold.
-      if (!awaitingTuneLoad && !awaitingPart) {
-        // Load applies its captured pause flag on the native worker. A control
-        // must follow it, and only the latest intent may survive this wait.
-        if (load != null) await load.readiness;
-        if (!current()) return;
+      if (!current()) return;
+      try {
         await (paused ? player.pause() : player.play());
+      } catch (error) {
+        if (current() &&
+            _ownsPlaybackControl(controlGeneration, tuneGeneration)) {
+          _publishControlFailure(paused ? 'pause' : 'play', error);
+        }
+        return;
       }
-    } catch (error) {
-      if (current() &&
-          _ownsPlaybackControl(controlGeneration, tuneGeneration)) {
-        _publishControlFailure(paused ? 'pause' : 'play', error);
-      }
-      return;
     }
     if (current() && _ownsPlaybackControl(controlGeneration, tuneGeneration)) {
       if (_overlay != PlayerOverlay.programInfo) showOsd();
