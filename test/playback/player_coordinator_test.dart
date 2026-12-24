@@ -3930,6 +3930,191 @@ void main() {
   });
 
   group('handheld transient pauses', () {
+    for (final outside in [false, true]) {
+      testWidgets('internal display pause preserves outside=$outside', (
+        tester,
+      ) async {
+        final player = _EventPlayer(sync: true);
+        final f = _ContinuationFixture(
+          player: player,
+          isHandheld: true,
+          parts: _parts(
+            first: const Duration(minutes: 1),
+            second: const Duration(minutes: 1),
+          ),
+        );
+        addTearDown(f.close);
+        final c = f.coordinator;
+        await c.tune('channel-0');
+        player.emitStatus(PlayerState.playing, generation: player.generation);
+        if (outside)
+          player.emitStatus(PlayerState.paused, generation: player.generation);
+        player.emitFullscreen(true);
+        await c.seekTo(const Duration(seconds: 75));
+        expect(c.displayHoldActive, isTrue);
+        player.emitStatus(PlayerState.paused, generation: player.generation);
+        await tester.pump(const Duration(seconds: 7));
+        expect(c.displayHoldActive, isFalse);
+        expect(player.plays, outside ? 0 : 1);
+        if (outside) {
+          player.emitStatus(PlayerState.playing, generation: player.generation);
+          await c.play();
+          expect(player.loads, hasLength(2));
+        }
+      });
+    }
+
+    for (final recovery in [false, true]) {
+      for (final early in [false, true]) {
+        test(
+          'outside pause survives replacement recovery=$recovery early=$early',
+          () async {
+            final player = _BlockingSecondLoadPlayer();
+            final f = _ContinuationFixture(
+              player: player,
+              isHandheld: true,
+              recoverAuthorization: true,
+              parts: _parts(
+                first: const Duration(minutes: 1),
+                second: const Duration(minutes: 1),
+              ),
+            );
+            addTearDown(f.close);
+            final c = f.coordinator;
+            expect(await c.tune('channel-0'), isTrue);
+            final gen = player.loadGenerations.single;
+            player.emitStatus(PlayerState.playing, generation: gen);
+            player.emitStatus(PlayerState.paused, generation: gen);
+            await pumpEventQueue();
+            Future<void>? seek;
+            if (recovery) {
+              player.emitError(
+                generation: gen,
+                recoverable: true,
+                failureCode: 'http_error',
+                httpStatus: 401,
+              );
+            } else {
+              seek = c.seekTo(const Duration(seconds: 75));
+            }
+            await player.secondLoadStarted.future;
+            expect(player.loadStartPaused, [false, true]);
+            expect(c.playbackToggleWillPause, isFalse);
+            if (!early) {
+              player.releaseSecondLoad.complete();
+              await seek;
+              player.emitStatus(
+                PlayerState.paused,
+                generation: player.loadGenerations.last,
+              );
+              await pumpEventQueue();
+            }
+            f.now = f.now.add(const Duration(seconds: 145));
+            final play = c.togglePlayback();
+            if (early) player.releaseSecondLoad.complete();
+            await play;
+            await seek;
+            await pumpEventQueue();
+            expect(player.plays, 0);
+            expect(player.loadStartPaused, [false, true, false]);
+            expect(f.lineup.lastPlaybackItemId, 'short-1');
+            expect(c.error, isNull);
+          },
+        );
+      }
+    }
+
+    for (final early in [false, true]) {
+      testWidgets('outside session pause through alignment early=$early', (
+        tester,
+      ) async {
+        final f = _SessionFixture(android: true);
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        await f.setUp(resumeOnInactive: true);
+        for (var i = 0; i < 3; i++) {
+          f.expectSession();
+        }
+        final c = f.coordinator;
+        final tune = c.tune('one');
+        await f.waitForNativeLoads(tester, 1);
+        const live = Duration(seconds: 1810);
+        f.player.observe(
+          live,
+          state: PlayerState.paused,
+          adjustment: Duration.zero,
+        );
+        await tester.pump();
+        expect(await tune, isTrue);
+        f.player.observe(live);
+        f.player.observe(live, state: PlayerState.paused);
+        final seek = c.seekTo(const Duration(seconds: 45));
+        await tester.pump(const Duration(milliseconds: 400));
+        await f.waitForNativeLoads(tester, 2);
+        expect(c.sessionAlignmentHeld, isTrue);
+        expect(c.playbackToggleWillPause, isFalse);
+        if (!early) {
+          f.player.observe(
+            const Duration(seconds: 55),
+            state: PlayerState.paused,
+            adjustment: Duration.zero,
+          );
+          await tester.pump();
+          await seek;
+          expect(c.sessionAlignmentHeld, isFalse);
+          expect(f.player.plays, 1);
+        }
+        final play = c.play();
+        await f.waitForNativeLoads(tester, 3);
+        expect(f.starts.last['offset'], '1800');
+        f.player.observe(
+          live,
+          state: PlayerState.paused,
+          adjustment: Duration.zero,
+        );
+        await tester.pump();
+        await Future.wait([seek, play]);
+        expect(f.player.plays, 2);
+        expect(f.player.loads, hasLength(3));
+        await f.close(tester);
+      });
+    }
+    testWidgets('alignment pause stays internal during a session replacement', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: true);
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await f.setUp(resumeOnInactive: true);
+      f.expectSession();
+      f.expectSession();
+      final c = f.coordinator;
+      final tune = c.tune('one');
+      await f.waitForNativeLoads(tester, 1);
+      const live = Duration(seconds: 1810);
+      f.player.observe(
+        live,
+        state: PlayerState.paused,
+        adjustment: Duration.zero,
+      );
+      await tester.pump();
+      expect(await tune, isTrue);
+      f.player.observe(live);
+      final seek = c.seekTo(const Duration(seconds: 45));
+      await tester.pump(const Duration(milliseconds: 400));
+      await f.waitForNativeLoads(tester, 2);
+      f.player.observe(
+        const Duration(seconds: 55),
+        state: PlayerState.paused,
+        adjustment: Duration.zero,
+      );
+      await tester.pump();
+      await seek;
+      expect(f.player.plays, 2);
+      await c.play();
+      expect(f.player.plays, 3);
+      expect(f.player.loads, hasLength(2));
+      await f.close(tester);
+    });
+
     for (final dvr in [false, true]) {
       test(
         'transient pause, then explicit Pause, then Play (DVR=$dvr)',

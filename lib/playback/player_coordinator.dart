@@ -96,7 +96,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       player: player,
       clock: _clock,
       changed: notifyListeners,
-      canResume: () => !sessionAlignmentHeld,
+      canResume: () => !sessionAlignmentHeld && !_outsidePaused,
     );
     _displaySubscription = player.displayReports.listen(
       _displayMatching.receive,
@@ -320,6 +320,10 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   // A pause retires pending live-join correction even if Play follows.
   int _pauseIntentRevision = 0;
   bool _userPaused = false;
+  // An outside pause belongs to the tune, including its replacement loads.
+  // Unlike a viewer pause, Play must rejoin the live schedule.
+  bool _outsidePaused = false;
+  bool get _pauseRequested => _userPaused || _outsidePaused;
   int _seekGeneration = 0;
   int? _pendingExplicitSeekGeneration;
   _SessionSeek? _sessionSeek;
@@ -380,8 +384,8 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   /// a ready load uses observed playback even while selection is being saved.
   bool get playbackToggleWillPause =>
       displayHoldActive || _awaitingTuneLoad || _activeLoad?.pending == true
-      ? !_userPaused
-      : _status.state == PlayerState.playing;
+      ? !_pauseRequested
+      : !_outsidePaused && _status.state == PlayerState.playing;
   Duration get position => _position;
   Duration get duration => _duration;
   PlayerTelemetry get telemetry => _telemetry;
@@ -678,7 +682,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         fullGuide: _overlay == PlayerOverlay.fullGuide,
         error: _error != null || _overlay == PlayerOverlay.error,
       ),
-      userPaused: _userPaused,
+      userPaused: _pauseRequested,
     );
   }
 
@@ -766,13 +770,15 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
             httpStatus: event.status.httpStatus,
           )
         : event.status;
-    if (resumeOnInactive && load != null && !holdTransition) {
-      if (event.status.state == PlayerState.paused &&
+    if (resumeOnInactive && load != null && !sessionAlignmentHeld) {
+      if (!holdTransition &&
+          event.status.state == PlayerState.paused &&
           previousState == PlayerState.playing &&
           !_userPaused) {
-        load.transientPause = true;
-      } else if (event.status.state == PlayerState.playing) {
-        load.transientPause = false;
+        _outsidePaused = true;
+      } else if (!displayHoldActive &&
+          event.status.state == PlayerState.playing) {
+        _outsidePaused = false;
       }
     }
     if (load != null &&
@@ -1167,6 +1173,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   int _nextTuneGeneration({bool announceChannel = false}) {
+    _outsidePaused = false;
     _cancelSessionSeek();
     _channelTagTimer?.cancel();
     _channelTagTimer = null;
@@ -1767,7 +1774,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     if (!_ownsLoad(load) || load.policyFailure != null) return;
     _recordSessionAlignment(clock);
     load.alignmentReleased = true;
-    if (!_userPaused && !_displayMatching.takeOverPause()) {
+    if (!_pauseRequested && !_displayMatching.takeOverPause()) {
       if (_status.state == PlayerState.paused) {
         _status = const PlayerStatus(
           state: PlayerState.ready,
@@ -1786,7 +1793,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final startPaused = _displayMatching.beginLoad(
       load.generation,
       load.startTarget,
-      userPaused: _userPaused,
+      userPaused: _pauseRequested,
     );
     if (!_ownsLoad(load)) {
       return Future<void>.error(const _PlaybackSuperseded());
@@ -2821,7 +2828,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final awaitingPart = load != null && load.part == null;
     _userPaused = paused;
     if (paused) {
-      if (load != null && _ownsLoad(load)) load.transientPause = false;
+      _outsidePaused = false;
       ++_pauseIntentRevision;
       _displayMatching.userPause();
     } else {
@@ -2834,15 +2841,16 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         identical(load, _activeLoad);
     try {
       if (!paused && await _expireSleepIfNeeded()) return;
-      if (!current() || (!awaitingPart && sessionAlignmentHeld)) return;
-      if (!paused && load?.transientPause == true) {
-        load!.transientPause = false;
+      if (!current()) return;
+      if (!paused && _outsidePaused) {
+        _outsidePaused = false;
         final channelId = _active?.channel?.id;
         if (channelId != null) {
           await _tune(channelId);
           return;
         }
       }
+      if (!awaitingPart && sessionAlignmentHeld) return;
       // Until a part is chosen, dispatch and session alignment consume the
       // latest intent. Waiting here could replay it over a display hold.
       if (!awaitingTuneLoad && !awaitingPart) {
@@ -3452,6 +3460,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _retirePlaybackIntent() {
+    _outsidePaused = false;
     _activeLoad?.cancellation.cancel();
     _activeLoad = null;
     _displayMatching.cancelLoad();
@@ -3722,7 +3731,6 @@ class _PlaybackLoad {
   // Resume intent until actual telemetry supersedes it; never used as a
   // landing observation. Native restart diagnostics read libmpv directly.
   Duration resumePosition = Duration.zero;
-  bool transientPause = false;
   bool replacing;
   bool pending = true;
   bool liveJoinCorrected = false;
