@@ -71,7 +71,8 @@ remains limited to the native installer and test files, with no volume,
 installation, reboot or startup-disk change. See the
 [port decision](../docs/macos-port-plan.md#3-decisions).
 
-The released playback path is Direct Play. The Plex client and
+The released playback path is Direct Play. Session playback is integrated on
+`pre-release`, with real-Plex and physical acceptance pending. The Plex client and
 [native session protocol](../docs/native-player-protocol.md#plex-session-loads-and-media-capabilities)
 support session preparation and playback mechanisms. The
 [transcoding plan](../docs/plex-transcoding-implementation-plan.md) records
