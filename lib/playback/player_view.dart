@@ -1469,16 +1469,6 @@ class _Osd extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget scrollOnHandheld(Widget panel) =>
-        LineupCanvas.compositionOf(context) == LineupComposition.handheld
-        ? ScrollConfiguration(
-            // Android's stretch transform reads its size when the picker
-            // resolves the button's position during layout.
-            behavior: ScrollConfiguration.of(context)
-                .copyWith(overscroll: false),
-            child: SingleChildScrollView(child: panel),
-          )
-        : panel;
     final displays = trackDisplays.forTracks(controller.tracks);
     final roles = LineupTheme.of(context);
     final size = MediaQuery.sizeOf(context);
@@ -1815,14 +1805,46 @@ class _Osd extends StatelessWidget {
       style: osdSecondaryStyle,
     );
     final timingAnchor = _PickerAnchorHandle();
-    final progress = _PickerAnchor(
+    Widget progress(double height) => _PickerAnchor(
       handle: timingAnchor,
       child: _OsdProgress(
         controller: controller,
         detailsExpanded: detailsExpanded,
         part: _OsdProgressPart.timing,
+        availableHeight: height,
       ),
     );
+
+    Widget panelContent(List<Widget> children) {
+      Column column(List<Widget> items) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: items,
+      );
+      if (LineupCanvas.compositionOf(context) != LineupComposition.handheld) {
+        return column([...children, progress(double.infinity)]);
+      }
+      // Reserve room for the actual wrapped controls before offering Up next.
+      // Use the whole viewport, independent of the current scroll offset.
+      return ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
+        child: CustomScrollView(
+          shrinkWrap: true,
+          slivers: [
+            SliverToBoxAdapter(child: column(children)),
+            SliverLayoutBuilder(
+              builder: (_, constraints) => SliverToBoxAdapter(
+                child: progress(
+                  constraints.viewportMainAxisExtent -
+                      constraints.precedingScrollExtent,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     Widget actionGroup(List<Widget> children) =>
         Row(mainAxisSize: MainAxisSize.min, children: children);
     final availableWidth =
@@ -2026,86 +2048,76 @@ class _Osd extends StatelessWidget {
                     Semantics(
                       container: true,
                       label: 'Playback controls',
-                      child: scrollOnHandheld(
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (detailsExpanded) ...[
-                              Flexible(
-                                fit: FlexFit.loose,
-                                child: _NowPlaying(
-                                  closeFocus: controls[_PlayerControl.close]!,
-                                  moreInfoFocus:
-                                      controls[_PlayerControl.moreInfo]!,
-                                  controller: controller,
-                                  maxHeight: math.max(
-                                    80,
-                                    size.height -
-                                        (wrapActions ? 280 : 190) -
-                                        (dvrControlsEnabled ? 40 : 0) +
-                                        // The additive compact More info action must
-                                        // not crop the shelf's four cast/role pairs.
-                                        (DeviceProfile.of(context).isTv
-                                            ? 52
-                                            : 0),
-                                  ),
-                                ),
+                      child: panelContent([
+                        if (detailsExpanded) ...[
+                          Flexible(
+                            fit: FlexFit.loose,
+                            child: _NowPlaying(
+                              closeFocus: controls[_PlayerControl.close]!,
+                              moreInfoFocus: controls[_PlayerControl.moreInfo]!,
+                              controller: controller,
+                              maxHeight: math.max(
+                                80,
+                                size.height -
+                                    (wrapActions ? 280 : 190) -
+                                    (dvrControlsEnabled ? 40 : 0) +
+                                    // The additive compact More info action must
+                                    // not crop the shelf's four cast/role pairs.
+                                    (DeviceProfile.of(context).isTv ? 52 : 0),
                               ),
-                              const SizedBox(height: 20),
-                              if (horizontal && !wrapActions)
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Expanded(child: playbackStatus),
-                                    const SizedBox(width: 24),
-                                    groupedActions,
-                                  ],
-                                )
-                              else ...[
-                                playbackStatus,
-                                const SizedBox(height: 6),
-                                Align(
-                                  alignment: Alignment.centerRight,
-                                  child: groupedActions,
-                                ),
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          if (horizontal && !wrapActions)
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Expanded(child: playbackStatus),
+                                const SizedBox(width: 24),
+                                groupedActions,
                               ],
-                            ] else if (horizontal && !wrapActions)
-                              Row(
-                                key: const Key('player-osd-horizontal-layout'),
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Expanded(child: identity),
-                                  SizedBox(width: 24),
-                                  groupedActions,
-                                ],
-                              )
-                            else ...[
-                              KeyedSubtree(
-                                key: horizontal
-                                    ? const Key('player-osd-horizontal-layout')
-                                    : null,
-                                child: identity,
-                              ),
-                              SizedBox(height: 6),
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: wrapActions
-                                    ? groupedActions
-                                    : Row(
-                                        key: const Key(
-                                          'player-osd-stacked-controls',
-                                        ),
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [groupedActions],
-                                      ),
-                              ),
-                            ],
-                            SizedBox(height: 10),
-                            progress,
+                            )
+                          else ...[
+                            playbackStatus,
+                            const SizedBox(height: 6),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: groupedActions,
+                            ),
                           ],
-                        ),
-                      ),
+                        ] else if (horizontal && !wrapActions)
+                          Row(
+                            key: const Key('player-osd-horizontal-layout'),
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(child: identity),
+                              SizedBox(width: 24),
+                              groupedActions,
+                            ],
+                          )
+                        else ...[
+                          KeyedSubtree(
+                            key: horizontal
+                                ? const Key('player-osd-horizontal-layout')
+                                : null,
+                            child: identity,
+                          ),
+                          SizedBox(height: 6),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: wrapActions
+                                ? groupedActions
+                                : Row(
+                                    key: const Key(
+                                      'player-osd-stacked-controls',
+                                    ),
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [groupedActions],
+                                  ),
+                          ),
+                        ],
+                        SizedBox(height: 10),
+                      ]),
                     ),
                   ),
                 ),
@@ -2191,7 +2203,9 @@ class _OsdProgress extends StatefulWidget {
     required this.controller,
     required this.detailsExpanded,
     required this.part,
+    this.availableHeight = double.infinity,
   });
+  final double availableHeight;
   final PlayerCoordinator controller;
   final bool detailsExpanded;
   final _OsdProgressPart part;
@@ -2255,55 +2269,96 @@ class _OsdProgressState extends State<_OsdProgress> {
     if (part == _OsdProgressPart.timing) {
       String upNext(GuideProgram next, String name) =>
           'Up next · ${ScheduleWallTime(next.scheduled.start).timeLabel(context)} · $name';
-      return Row(
-        key: const Key('player-osd-progress-block'),
-        children: [
-          Text(
-            '${_duration(displayedPosition)} / ${_duration(timingDuration)}',
-            key: const Key('player-osd-timing'),
-            style: osdSecondaryStyle?.copyWith(
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          const SizedBox(width: 20),
-          Expanded(
-            flex: 3,
-            child: _OsdProgress(
-              controller: controller,
-              detailsExpanded: detailsExpanded,
-              part: _OsdProgressPart.line,
-            ),
-          ),
-          if (remaining != null) ...[
-            const SizedBox(width: 20),
-            Text(
+      final timing = Text(
+        '${_duration(displayedPosition)} / ${_duration(timingDuration)}',
+        key: const Key('player-osd-timing'),
+        style: osdSecondaryStyle?.copyWith(
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
+      final left = remaining == null
+          ? null
+          : Text(
               remaining,
               key: const Key('player-osd-remaining'),
               style: osdSecondaryStyle,
-            ),
-          ],
+            );
+      final lane = _OsdProgress(
+        controller: controller,
+        detailsExpanded: detailsExpanded,
+        part: _OsdProgressPart.line,
+      );
+      Text upcoming(GuideProgram next, TextAlign align) => Text(
+        upNext(next, programTitle(next.scheduled.item)),
+        semanticsLabel: upNext(next, programSemanticTitle(next.scheduled.item)),
+        key: const Key('player-osd-next'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textAlign: align,
+        style: osdSecondaryStyle,
+      );
+      const block = Key('player-osd-progress-block');
+      Widget standard() => Row(
+        key: block,
+        children: [
+          timing,
+          const SizedBox(width: 20),
+          Expanded(flex: 3, child: lane),
+          if (left != null) ...[const SizedBox(width: 20), left],
           if (next != null) ...[
             const SizedBox(width: 24),
             Expanded(
               flex: 2,
               child: Align(
                 alignment: Alignment.centerRight,
-                child: Text(
-                  upNext(next, programTitle(next.scheduled.item)),
-                  semanticsLabel: upNext(
-                    next,
-                    programSemanticTitle(next.scheduled.item),
-                  ),
-                  key: const Key('player-osd-next'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
-                  style: osdSecondaryStyle,
-                ),
+                child: upcoming(next, TextAlign.end),
               ),
             ),
           ],
         ],
+      );
+      if (!DeviceProfile.of(context).isHandheld) return standard();
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final timeSize = _textSize(context, timing.data!, timing.style);
+          final leftSize = left == null
+              ? Size.zero
+              : _textSize(context, left.data!, left.style);
+          final labelWidth = timeSize.width + leftSize.width;
+          final space = width - labelWidth - (left == null ? 20 : 40);
+          final laneWidth = next == null ? space : (space - 24) * 3 / 5;
+          if (laneWidth >= 120) return standard();
+
+          final separate = left != null && labelWidth > width;
+          final labelsHeight = separate
+              ? timeSize.height + leftSize.height
+              : math.max(timeSize.height, leftSize.height);
+          final laneHeight = math.max(
+            48.0,
+            LineupCanvas.minimumTouchExtentOf(context),
+          );
+          return Column(
+            key: block,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              lane,
+              if (left == null || separate) ...[
+                timing,
+                ?left,
+              ] else
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [timing, left],
+                ),
+              if (next != null &&
+                  laneHeight + labelsHeight + timeSize.height <=
+                      widget.availableHeight)
+                upcoming(next, TextAlign.start),
+            ],
+          );
+        },
       );
     }
     final portrait = part == _OsdProgressPart.portrait;

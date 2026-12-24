@@ -1254,11 +1254,6 @@ void main() {
         PlayerState.playing,
         profile: _handheldPlayerProfile,
         dvrControlsEnabled: extras,
-        // The separate time row overflows on narrow 2x portraits with a
-        // known duration. Exercise the action row there before timing arrives.
-        nativeDuration: text == 2 && size.width < 600
-            ? Duration.zero
-            : const Duration(hours: 1),
         tracks: const [
           audio,
           PlayerTrack(
@@ -1350,6 +1345,54 @@ void main() {
               find.byTooltip('Previous channel'),
               extras ? findsOneWidget : findsNothing,
             );
+            final block = find.byKey(const Key('player-osd-progress-block'));
+            final lane = find.byKey(const Key('player-osd-progress-line'));
+            final timing = find.byKey(const Key('player-osd-timing'));
+            final remaining = find.byKey(const Key('player-osd-remaining'));
+            expect(find.textContaining('1:00:00'), findsWidgets);
+            expect(remaining, findsOneWidget);
+            expect(tester.getSize(lane).width, greaterThanOrEqualTo(120));
+            if (size.width <= 412) {
+              expect(tester.getSize(lane).width, tester.getSize(block).width);
+              expect(
+                tester.getBottomLeft(lane).dy,
+                lessThanOrEqualTo(tester.getTopLeft(timing).dy),
+              );
+              final upcoming = find.byKey(const Key('player-osd-next'));
+              expect(
+                tester.getTopLeft(upcoming).dy,
+                greaterThanOrEqualTo(tester.getBottomLeft(remaining).dy),
+              );
+              if (scale == 2 && size.width == 360) {
+                expect(
+                  tester.getTopLeft(remaining).dy,
+                  greaterThanOrEqualTo(tester.getBottomLeft(timing).dy),
+                );
+                expect(
+                  tester.getTopLeft(remaining).dx,
+                  tester.getTopLeft(timing).dx,
+                );
+              } else {
+                expect(
+                  tester.getTopRight(remaining).dy,
+                  tester.getTopLeft(timing).dy,
+                );
+                expect(
+                  tester.getTopRight(remaining).dx,
+                  closeTo(tester.getTopRight(block).dx, .001),
+                );
+              }
+              if (extras) {
+                final slider = find.byType(Slider);
+                expectHandheldTarget(tester, slider, touch: true);
+                final before = f.native.transportCommands;
+                await tester.drag(slider, const Offset(64, 0));
+                await tester.pumpAndSettle();
+                expect(f.native.transportCommands - before, 1);
+              } else {
+                expect(find.byType(Slider), findsNothing);
+              }
+            }
             final row = find.byKey(const Key('player-osd-standard-actions'));
             final labels = find.descendant(
               of: row,
@@ -1393,6 +1436,26 @@ void main() {
         }
       }
     }
+
+    handheldTest('stacked timing drops Up next before it forces scrolling', (
+      tester,
+    ) async {
+      final (_, player) = await mountPlayer(
+        tester,
+        const Size(360, 420),
+        text: 2,
+        extras: true,
+      );
+      await player.toggleFullscreen();
+      player.showOsd();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('player-osd-next')), findsNothing);
+      expect(find.byKey(const Key('player-osd-remaining')), findsOneWidget);
+      expect(find.byKey(const Key('player-osd-timing')), findsOneWidget);
+      await tester.ensureVisible(find.byType(Slider));
+      await tester.pumpAndSettle();
+      expectHandheldTarget(tester, find.byType(Slider), touch: true);
+    });
 
     for (final size in const [Size(915, 412), Size(1280, 800)]) {
       handheldTest('natural landscape offers no full screen action at $size', (
