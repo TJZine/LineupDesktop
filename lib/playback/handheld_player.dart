@@ -20,7 +20,9 @@ class _HandheldPortraitPlayer extends StatelessWidget {
     final roles = LineupTheme.of(context);
     final insets = LineupCanvas.contentInsets(context);
     final channel = controller.currentChannel;
-    final program = controller.currentProgram;
+    final program = controller.watchingProgram ?? controller.currentProgram;
+    final pause = controller.playbackToggleWillPause;
+    final label = pause ? 'Pause' : 'Resume';
     final item = program?.scheduled.item;
     final now = controller.guide.now;
     final channels = controller.lineup.channels;
@@ -52,6 +54,50 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       surface,
+                      if (!stopped) ...[
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          excludeFromSemantics: true,
+                          onTap: controller.overlay == PlayerOverlay.osd
+                              ? controller.closeOverlay
+                              : controller.showOsd,
+                        ),
+                        if (program != null)
+                          Positioned(
+                            bottom: 0,
+                            left: 0,
+                            right: 0,
+                            child: _OsdProgress(
+                              controller: controller,
+                              detailsExpanded: false,
+                              part: _OsdProgressPart.portrait,
+                            ),
+                          ),
+                        if (!pause || controller.overlay == PlayerOverlay.osd)
+                          Center(
+                            child: IconButton.filled(
+                              tooltip: label,
+                              style: IconButton.styleFrom(
+                                minimumSize: Size.square(
+                                  math.max(
+                                    72,
+                                    LineupCanvas.minimumTouchExtentOf(context),
+                                  ),
+                                ),
+                                backgroundColor: roles.primaryText,
+                                foregroundColor: roles.deepBackground,
+                              ),
+                              onPressed: controller.togglePlayback,
+                              iconSize: 40,
+                              icon: Icon(
+                                pause
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                semanticLabel: label,
+                              ),
+                            ),
+                          ),
+                      ],
                       Positioned(
                         top: 4,
                         left: math.max(4, insets.left),
@@ -75,16 +121,6 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                                 : Icons.fullscreen,
                             onPressed: () =>
                                 unawaited(controller.toggleFullscreen()),
-                          ),
-                        ),
-                      if (program != null)
-                        Positioned(
-                          bottom: 0,
-                          left: 0,
-                          right: 0,
-                          child: _HandheldProgramProgress(
-                            program: program,
-                            now: now,
                           ),
                         ),
                     ],
@@ -155,9 +191,9 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                                     ),
                                   const SizedBox(height: 6),
                                   HandheldWordText(
-                                    item?.showTitle ??
-                                        item?.title ??
-                                        'Nothing playing',
+                                    item == null
+                                        ? 'Nothing playing'
+                                        : programTitle(item),
                                     style: LineupTypography.title(
                                       30,
                                       90,
@@ -207,7 +243,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                                         Icons.bedtime_outlined,
                                         switch (controller.sleepRemaining) {
                                           final remaining? =>
-                                            'Sleep · ${(remaining.inSeconds / 60).ceil()}m',
+                                            'Sleep · ${durationLabel(remaining)}',
                                           null => 'Sleep',
                                         },
                                         controller.showSleepTimer,
@@ -328,7 +364,7 @@ class _HandheldPlayerEpisodeFacts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final facts = _osdEpisodeFacts(item);
+    final facts = _osdEpisodeFacts(item, handheld: true);
     if (facts == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 4),
@@ -361,9 +397,13 @@ class _HandheldPlayerTiming extends StatelessWidget {
       padding: const EdgeInsets.only(top: 4),
       child: Text(
         [
-          '${ScheduleWallTime(scheduled.start).timeLabel(context)}–${ScheduleWallTime(scheduled.end).timeLabel(context)}',
-          _scheduledMinutesLeft(program, now),
-          if (next != null) 'Up next ${next.showTitle ?? next.title}',
+          programTimeRange(context, scheduled.start, scheduled.end),
+          remainingLabel(
+            controller.duration > Duration.zero
+                ? controller.duration - controller.position
+                : scheduled.end.difference(now),
+          ),
+          if (next != null) 'Up next ${programTitle(next)}',
         ].join(' · '),
         style: LineupTypography.body.copyWith(
           fontSize: 16,
@@ -372,27 +412,6 @@ class _HandheldPlayerTiming extends StatelessWidget {
       ),
     );
   }
-}
-
-String? _wholeMinutesLeft(Duration position, Duration duration) {
-  if (duration <= Duration.zero) return null;
-  final remaining = duration - position;
-  if (remaining <= Duration.zero) return '0m left';
-  const millisecondsPerMinute =
-      Duration.secondsPerMinute * Duration.millisecondsPerSecond;
-  final minutes =
-      (remaining.inMilliseconds + millisecondsPerMinute - 1) ~/
-      millisecondsPerMinute;
-  return '${minutes}m left';
-}
-
-String _scheduledMinutesLeft(GuideProgram program, DateTime now) {
-  final scheduled = program.scheduled;
-  return _wholeMinutesLeft(
-        now.difference(scheduled.start),
-        scheduled.end.difference(scheduled.start),
-      ) ??
-      '0m left';
 }
 
 class _HandheldPlayerChannelRow extends StatelessWidget {
@@ -456,7 +475,12 @@ class _HandheldPlayerChannelRow extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                item?.showTitle ?? item?.title ?? channel.name,
+                                item == null
+                                    ? channel.name
+                                    : programTitle(item),
+                                semanticsLabel: item == null
+                                    ? null
+                                    : programSemanticTitle(item),
                                 style: LineupTypography.control.copyWith(
                                   fontSize: 17,
                                   color: roles.primaryText,
@@ -477,7 +501,11 @@ class _HandheldPlayerChannelRow extends StatelessWidget {
                                       text: [
                                         channel.name,
                                         if (program case final program?)
-                                          _scheduledMinutesLeft(program, now),
+                                          remainingLabel(
+                                            program.scheduled.end.difference(
+                                              now,
+                                            ),
+                                          ),
                                       ].join(' · '),
                                     ),
                                   ],
@@ -491,11 +519,7 @@ class _HandheldPlayerChannelRow extends StatelessWidget {
                           ),
                         ),
                         if (program case final program?)
-                          _HandheldProgramProgress(
-                            program: program,
-                            now: now,
-                            height: 3,
-                          )
+                          _HandheldProgramProgress(program: program, now: now)
                         else
                           const SizedBox.shrink(),
                       ],
@@ -512,15 +536,10 @@ class _HandheldPlayerChannelRow extends StatelessWidget {
 }
 
 class _HandheldProgramProgress extends StatelessWidget {
-  const _HandheldProgramProgress({
-    required this.program,
-    required this.now,
-    this.height = 4,
-  });
+  const _HandheldProgramProgress({required this.program, required this.now});
 
   final GuideProgram program;
   final DateTime now;
-  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -528,7 +547,7 @@ class _HandheldProgramProgress extends StatelessWidget {
     final duration = scheduled.end.difference(scheduled.start).inMilliseconds;
     final elapsed = now.difference(scheduled.start).inMilliseconds;
     return SizedBox(
-      height: height,
+      height: 3,
       child: FractionallySizedBox(
         alignment: AlignmentDirectional.centerStart,
         widthFactor: duration <= 0 ? 0 : (elapsed / duration).clamp(0, 1),

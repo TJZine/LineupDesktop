@@ -78,7 +78,11 @@ void main() {
           expect(find.text('‹ Back to Guide'), findsNothing);
         }
         await _tap(tester, playback);
-        expect(find.text('Pause and seek controls'), findsOneWidget);
+        expect(find.text('Additional playback controls'), findsOneWidget);
+        expect(
+          find.text('Allow seeking and stopping, including from media keys.'),
+          findsOneWidget,
+        );
         expect(find.text('Match display HDR in fullscreen'), findsNothing);
         if (list) {
           final back = find.byTooltip('Back to Settings');
@@ -344,7 +348,7 @@ void main() {
     await tester.pumpAndSettle();
     await roundTrip();
     expect(find.text('Playback'), findsOneWidget);
-    expect(find.text('Pause and seek controls'), findsNothing);
+    expect(find.text('Additional playback controls'), findsNothing);
 
     await _tap(tester, find.text('Appearance'));
     await roundTrip();
@@ -386,7 +390,7 @@ void main() {
         tester.view.physicalSize = const Size(412, 915);
         await tester.pumpAndSettle();
         if (open) {
-          expect(find.text('Pause and seek controls'), findsOneWidget);
+          expect(find.text('Additional playback controls'), findsOneWidget);
           await tester.binding.handlePopRoute();
           await tester.pumpAndSettle();
         }

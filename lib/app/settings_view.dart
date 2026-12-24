@@ -728,9 +728,15 @@ class _SettingsViewState extends State<SettingsView> {
                 _SettingKey.dvrControlsEnabled,
                 (current, item) => current.copyWith(dvrControlsEnabled: item),
                 (onChanged) => _SettingsSwitchTile(
-                  title: const Text('Pause and seek controls'),
-                  subtitle: const Text(
-                    'Show transport controls in the Player and enable pause, seek, stop, and media-key shortcuts.',
+                  title: Text(
+                    profile.isHandheld
+                        ? 'Additional playback controls'
+                        : 'Pause and seek controls',
+                  ),
+                  subtitle: Text(
+                    profile.isHandheld
+                        ? 'Allow seeking and stopping, including from media keys.'
+                        : 'Show transport controls in the Player and enable pause, seek, stop, and media-key shortcuts.',
                   ),
                   value: value.dvrControlsEnabled,
                   onChanged: onChanged,

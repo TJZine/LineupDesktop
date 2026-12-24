@@ -544,6 +544,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
             LogicalKeyboardKey.goBack,
             overlay: controller.overlay,
             tvRemote: _isTv,
+            handheld: _isHandheld,
             dvr: controller.lineup.settings.dvrControlsEnabled,
             unsupported: controller.status.state == PlayerState.unsupported,
             initialPress: true,
@@ -670,6 +671,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         event.logicalKey,
         overlay: controller.overlay,
         tvRemote: _isTv,
+        handheld: _isHandheld,
         dvr: controller.lineup.settings.dvrControlsEnabled,
         unsupported: controller.status.state == PlayerState.unsupported,
         initialPress: event is KeyDownEvent,
@@ -1501,55 +1503,67 @@ class _Osd extends StatelessWidget {
           )
         : null;
     final actionStyle = _playerActionStyle(context);
+    final handheld = DeviceProfile.of(context).isHandheld;
+    final playbackLabel = controller.playbackToggleWillPause
+        ? 'Pause'
+        : handheld
+        ? 'Resume'
+        : 'Play';
+    final playbackAction = IconButton(
+      focusNode: controls[_PlayerControl.playback],
+      style: handheld
+          ? actionStyle.copyWith(iconSize: const WidgetStatePropertyAll(28))
+          : actionStyle,
+      tooltip: playbackLabel,
+      onPressed: unsupported
+          ? null
+          : () {
+              controller.closeSleepPicker();
+              unawaited(controller.togglePlayback());
+            },
+      padding: null,
+      iconSize: handheld ? 28 : 36,
+      icon: Icon(
+        controller.playbackToggleWillPause ? Icons.pause : Icons.play_arrow,
+        semanticLabel: playbackLabel,
+      ),
+    );
     final transportActions = <Widget>[
-      IconButton(
-        focusNode: controls[_PlayerControl.previous],
-        style: actionStyle,
-        tooltip: 'Previous channel',
-        onPressed: unsupported
-            ? null
-            : () {
-                controller.closeSleepPicker();
-                unawaited(controller.previousChannel());
-              },
-        padding: null,
-        iconSize: 28,
-        icon: const Icon(
-          Icons.skip_previous,
-          semanticLabel: 'Previous channel',
+      if (handheld) playbackAction,
+      if (dvrControlsEnabled) ...[
+        IconButton(
+          focusNode: controls[_PlayerControl.previous],
+          style: actionStyle,
+          tooltip: 'Previous channel',
+          onPressed: unsupported
+              ? null
+              : () {
+                  controller.closeSleepPicker();
+                  unawaited(controller.previousChannel());
+                },
+          padding: null,
+          iconSize: 28,
+          icon: const Icon(
+            Icons.skip_previous,
+            semanticLabel: 'Previous channel',
+          ),
         ),
-      ),
-      IconButton(
-        focusNode: controls[_PlayerControl.playback],
-        style: actionStyle,
-        tooltip: controller.playbackToggleWillPause ? 'Pause' : 'Play',
-        onPressed: unsupported
-            ? null
-            : () {
-                controller.closeSleepPicker();
-                unawaited(controller.togglePlayback());
-              },
-        padding: null,
-        iconSize: 36,
-        icon: Icon(
-          controller.playbackToggleWillPause ? Icons.pause : Icons.play_arrow,
-          semanticLabel: controller.playbackToggleWillPause ? 'Pause' : 'Play',
+        if (!handheld) playbackAction,
+        IconButton(
+          focusNode: controls[_PlayerControl.next],
+          style: actionStyle,
+          tooltip: 'Next channel',
+          onPressed: unsupported
+              ? null
+              : () {
+                  controller.closeSleepPicker();
+                  unawaited(controller.nextChannel());
+                },
+          padding: null,
+          iconSize: 28,
+          icon: const Icon(Icons.skip_next, semanticLabel: 'Next channel'),
         ),
-      ),
-      IconButton(
-        focusNode: controls[_PlayerControl.next],
-        style: actionStyle,
-        tooltip: 'Next channel',
-        onPressed: unsupported
-            ? null
-            : () {
-                controller.closeSleepPicker();
-                unawaited(controller.nextChannel());
-              },
-        padding: null,
-        iconSize: 28,
-        icon: const Icon(Icons.skip_next, semanticLabel: 'Next channel'),
-      ),
+      ],
     ];
     final selectedAudio = controller.tracks
         .where((track) => track.type == PlayerTrackType.audio && track.selected)
@@ -1687,7 +1701,9 @@ class _Osd extends StatelessWidget {
         : _artworkPath(program.scheduled.item, GuideArtworkKind.clearLogo);
     final item = program?.scheduled.item;
     final primaryTitle = item == null ? title : programTitle(item);
-    final episodeFacts = item == null ? null : _osdEpisodeFacts(item);
+    final episodeFacts = item == null
+        ? null
+        : _osdEpisodeFacts(item, handheld: handheld);
     final statusFacts = [
       episodeFacts,
       _statusLabel(controller.presentedState),
@@ -1807,7 +1823,11 @@ class _Osd extends StatelessWidget {
         (openMenu == null ? 0 : labelledActionWidth('More')) +
         (desktop ? iconActionWidth : 0) +
         6 * (optionActions.length + windowActions.length);
-    final transportWidth = dvrControlsEnabled ? 168 : 0;
+    final transportWidth = handheld
+        ? minimumWidth * transportActions.length + 16
+        : dvrControlsEnabled
+        ? 168
+        : 0;
     final baselineControlsWidth = baselineStandardWidth + transportWidth;
     final wrapActions = baselineControlsWidth > availableWidth * .65;
     final standardWidth =
@@ -1832,9 +1852,10 @@ class _Osd extends StatelessWidget {
               spacing: 16,
               runSpacing: 6,
               children: [
-                if (dvrControlsEnabled) actionGroup(transportActions),
+                if (!handheld && transportActions.isNotEmpty)
+                  actionGroup(transportActions),
                 SizedBox(
-                  width: math.min(standardWidth, width),
+                  width: handheld ? width : math.min(standardWidth, width),
                   child: Wrap(
                     key: const Key('player-osd-standard-actions'),
                     spacing: 6,
@@ -1842,6 +1863,7 @@ class _Osd extends StatelessWidget {
                     alignment: WrapAlignment.end,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      if (handheld) ...transportActions,
                       ?guideAction,
                       ...optionActions,
                       ...windowActions,
@@ -2071,9 +2093,9 @@ class _OsdTitle extends StatelessWidget {
   }
 }
 
-enum _OsdProgressPart { timing, line }
+enum _OsdProgressPart { timing, line, portrait }
 
-class _OsdProgress extends StatelessWidget {
+class _OsdProgress extends StatefulWidget {
   const _OsdProgress({
     required this.controller,
     required this.detailsExpanded,
@@ -2082,6 +2104,18 @@ class _OsdProgress extends StatelessWidget {
   final PlayerCoordinator controller;
   final bool detailsExpanded;
   final _OsdProgressPart part;
+
+  @override
+  State<_OsdProgress> createState() => _OsdProgressState();
+}
+
+class _OsdProgressState extends State<_OsdProgress> {
+  PlayerCoordinator get controller => widget.controller;
+  _OsdProgressPart get part => widget.part;
+  bool get detailsExpanded => widget.detailsExpanded;
+
+  // Preview a handheld drag locally and issue one seek on release.
+  double? _dragPosition;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -2113,9 +2147,12 @@ class _OsdProgress extends StatelessWidget {
         ? 0
         : rawPosition;
     final sliderMax = (duration > 0 ? duration : 1).toDouble();
-    final sliderPosition = position.toDouble().clamp(0.0, sliderMax);
+    final sliderPosition = (_dragPosition ?? position.toDouble()).clamp(
+      0.0,
+      sliderMax,
+    );
     final displayedPosition = Duration(milliseconds: position.toInt());
-    final progressValue = duration <= 0 ? 0.0 : position.toDouble() / duration;
+    final progressValue = duration <= 0 ? 0.0 : sliderPosition / duration;
     final remaining = duration <= 0
         ? null
         : _timeLeft(displayedPosition, Duration(milliseconds: duration));
@@ -2178,9 +2215,13 @@ class _OsdProgress extends StatelessWidget {
         ],
       );
     }
+    final portrait = part == _OsdProgressPart.portrait;
+    final handheld = DeviceProfile.of(context).isHandheld;
     final sliderInteractive =
         controller.duration > Duration.zero &&
         controller.status.state != PlayerState.unsupported;
+    void seek(double value) =>
+        unawaited(controller.seekTo(Duration(milliseconds: value.round())));
     // Keep the transparent seek target on the inset visible lane. Its Overlay
     // gives the full semantics/touch target room beyond the four-pixel track.
     final slider = Overlay.wrap(
@@ -2202,16 +2243,25 @@ class _OsdProgress extends StatelessWidget {
               : null,
           value: sliderPosition,
           max: sliderMax,
-          onChanged: sliderInteractive
-              ? (value) =>
-                    controller.seekTo(Duration(milliseconds: value.round()))
+          onChanged: !sliderInteractive
+              ? null
+              : handheld
+              ? (value) => setState(() => _dragPosition = value)
+              : seek,
+          onChangeEnd: handheld && sliderInteractive
+              ? (value) {
+                  setState(() => _dragPosition = null);
+                  seek(value);
+                }
               : null,
         ),
       ),
     );
     return SizedBox(
       key: const Key('player-osd-progress-line'),
-      height: 48,
+      height: portrait && !dvrControlsEnabled
+          ? 4
+          : math.max(48, LineupCanvas.minimumTouchExtentOf(context)),
       child: SizedBox(
         child: Semantics(
           container: true,
@@ -2223,13 +2273,15 @@ class _OsdProgress extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               Align(
-                alignment: Alignment.center,
+                alignment: portrait ? Alignment.bottomCenter : Alignment.center,
                 child: SizedBox(
                   height: 4,
                   child: LinearProgressIndicator(
                     value: progressValue,
                     color: roles.progressFill,
-                    backgroundColor: roles.progressTrack,
+                    backgroundColor: portrait
+                        ? Colors.transparent
+                        : roles.progressTrack,
                   ),
                 ),
               ),
@@ -5894,11 +5946,11 @@ class _MiniGuideSupport extends StatelessWidget {
   }
 }
 
-String? _osdEpisodeFacts(ChannelItem item) {
+String? _osdEpisodeFacts(ChannelItem item, {required bool handheld}) {
   final numbered = [
     if (item.seasonNumber != null) 'S${item.seasonNumber}',
     if (item.episodeNumber != null) 'E${item.episodeNumber}',
-  ].join(' · ');
+  ].join(handheld ? ' ' : ' · ');
   final showTitle = item.showTitle?.trim();
   if (showTitle?.isNotEmpty != true) return numbered.isEmpty ? null : numbered;
 
@@ -5910,6 +5962,8 @@ String? _osdEpisodeFacts(ChannelItem item) {
   }
   return episodeTitle.isEmpty || episodeTitle == showTitle
       ? numbered
+      : handheld
+      ? '$numbered · $episodeTitle'
       : '$numbered — $episodeTitle';
 }
 
@@ -6021,7 +6075,15 @@ ButtonStyle _osdOptionStyle(BuildContext context) {
         borderRadius: BorderRadius.all(Radius.circular(6)),
       ),
     ),
-    padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 20)),
+    padding: WidgetStatePropertyAll(
+      EdgeInsets.symmetric(
+        horizontal:
+            DeviceProfile.of(context).isHandheld &&
+                MediaQuery.sizeOf(context).width < 1200
+            ? 8
+            : 20,
+      ),
+    ),
   );
 }
 

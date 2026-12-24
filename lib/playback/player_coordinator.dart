@@ -3162,6 +3162,11 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   void _scheduleOverlayHide(PlayerOverlay value, {Duration? timeout}) {
     _overlayTimer?.cancel();
     _overlayTimer = null;
+    if (controlsHandheldPresentation &&
+        value == PlayerOverlay.osd &&
+        _status.state == PlayerState.paused) {
+      return;
+    }
     if ((_overlayFocusSuspended || _sleepPickerOpen) && _overlay == value) {
       return;
     }

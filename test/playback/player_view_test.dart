@@ -374,10 +374,177 @@ void main() {
       testWidgets(name, (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         try {
+          await tester.runAsync(loadPinnedTestFonts);
           await callback(tester);
         } finally {
           debugDefaultTargetPlatformOverride = null;
         }
+      });
+    }
+
+    for (final dvr in [false, true]) {
+      handheldTest(
+        'viewer and outside pauses, media keys and drag, controls=$dvr',
+        (tester) async {
+          var now = DateTime(2026, 12, 23, 12);
+          final f = _Fixture(
+            PlayerState.playing,
+            profile: _handheldPlayerProfile,
+            shortPrograms: true,
+            guideClock: () => now,
+            playerClock: () => now,
+            dvrControlsEnabled: dvr,
+          );
+          addTearDown(f.dispose);
+          tester.view
+            ..devicePixelRatio = 1
+            ..physicalSize = const Size(360, 800);
+          addTearDown(tester.view.reset);
+          f.native.emitControlEvents = true;
+          final c = f.player;
+          await _pumpHandheldPlayer(tester, f);
+          expect(await c.tune('channel'), isTrue);
+          f.native.emitState(PlayerState.playing);
+          c.closeOverlay();
+          await tester.pumpAndSettle();
+          final pause = find.byTooltip('Pause');
+          final resume = find.byTooltip('Resume');
+          final video = find.byKey(const Key('handheld-player-video'));
+          Future<void> picture() async {
+            await tester.tapAt(tester.getTopLeft(video) + const Offset(80, 80));
+            await tester.pump();
+          }
+
+          await picture();
+          expect(pause, findsOneWidget);
+          await picture();
+          expect(pause, findsNothing);
+          await picture();
+          final timeout = Duration(
+            seconds: f.lineup.settings.osdAutoHideSeconds,
+          );
+          await tester.pump(timeout);
+          expect(pause, findsNothing);
+          await picture();
+          await tester.tap(pause);
+          await tester.pumpAndSettle();
+          expect(f.native.pausedValues, [true]);
+          final watched = c.watchingProgram!;
+          now = now.add(const Duration(minutes: 31));
+          await tester.pump(const Duration(seconds: 31));
+          expect(c.guide.currentProgram('channel')!.id, isNot(watched.id));
+          expect(c.watchingProgram, same(watched));
+          await tester.pumpAndSettle();
+          expect(find.text('Program'), findsOneWidget);
+          expect(find.text('Replacement Program'), findsOneWidget);
+          expect(resume, findsOneWidget);
+          final beforeDrag = f.native.transportCommands;
+          final progress = find.byType(Slider);
+          expect(progress, dvr ? findsOneWidget : findsNothing);
+          if (dvr) expectHandheldTarget(tester, progress, touch: true);
+          await tester.dragFrom(
+            tester.getBottomLeft(video) + const Offset(35, -10),
+            const Offset(150, 0),
+          );
+          await tester.pumpAndSettle();
+          expect(f.native.transportCommands - beforeDrag, dvr ? 1 : 0);
+          tester.view.physicalSize = const Size(915, 412);
+          await tester.pumpAndSettle();
+          await tester.pump(timeout);
+          await tester.pumpAndSettle();
+          expect(resume, findsOneWidget);
+          expect(f.native.pausedValues, [true]);
+          await tester.tap(resume);
+          await tester.pumpAndSettle();
+          expect(f.native.pausedValues, [true, false]);
+          expect(f.native.loadCalls, 1);
+          for (final key in [
+            LogicalKeyboardKey.space,
+            LogicalKeyboardKey.keyK,
+            LogicalKeyboardKey.mediaPlayPause,
+            LogicalKeyboardKey.mediaPause,
+          ]) {
+            final before = f.native.pausedValues.length;
+            await tester.sendKeyEvent(key);
+            await tester.pumpAndSettle();
+            expect(f.native.pausedValues.skip(before), [
+              true,
+            ], reason: key.keyLabel);
+            await tester.sendKeyEvent(
+              key == LogicalKeyboardKey.mediaPause
+                  ? LogicalKeyboardKey.mediaPlay
+                  : key,
+            );
+            await tester.pumpAndSettle();
+            expect(f.native.pausedValues.skip(before), [true, false]);
+          }
+          const hook = LogicalKeyboardKey.headsetHook;
+          const physical = PhysicalKeyboardKey.mediaPlayPause;
+          final beforeHook = f.native.pausedValues.length;
+          await tester.sendKeyDownEvent(hook, physicalKey: physical);
+          await tester.pumpAndSettle();
+          await tester.sendKeyRepeatEvent(hook, physicalKey: physical);
+          await tester.sendKeyUpEvent(hook, physicalKey: physical);
+          await tester.pumpAndSettle();
+          expect(f.native.pausedValues.skip(beforeHook), [true]);
+          await tester.sendKeyEvent(hook, physicalKey: physical);
+          await tester.pumpAndSettle();
+          expect(f.native.pausedValues.skip(beforeHook), [true, false]);
+          await tester.tap(pause);
+          await tester.pumpAndSettle();
+          expect(f.native.pausedValues.skip(beforeHook), [true, false, true]);
+          tester.view.physicalSize = const Size(360, 800);
+          await tester.pumpAndSettle();
+          await tester.tap(resume);
+          await tester.pumpAndSettle();
+          expect(f.native.pausedValues.skip(beforeHook), [
+            true,
+            false,
+            true,
+            false,
+          ]);
+          expect(f.native.loadCalls, 1);
+          f.native.emitState(PlayerState.paused);
+          await tester.pumpAndSettle();
+          await tester.pump(timeout);
+          expect(f.native.loadCalls, 1);
+          await tester.tap(resume);
+          await tester.pumpAndSettle();
+          expect(f.native.loadCalls, 2);
+          expect(f.native.pausedValues.skip(beforeHook), [
+            true,
+            false,
+            true,
+            false,
+          ]);
+        },
+      );
+      handheldTest('pause during a tune dispatches once, controls=$dvr', (
+        tester,
+      ) async {
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+          blockLoad: true,
+          dvrControlsEnabled: dvr,
+        );
+        addTearDown(f.dispose);
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(412, 915);
+        addTearDown(tester.view.reset);
+        await _pumpHandheldPlayer(tester, f);
+        f.native.emitControlEvents = true;
+        final tune = f.player.tune('channel');
+        await tester.pump();
+        expect(f.native.loadStarted.isCompleted, isTrue);
+        await tester.tap(find.byTooltip('Pause'));
+        await tester.pump();
+        f.native.completeLoad();
+        await tester.pumpAndSettle();
+        expect(await tune, isTrue);
+        expect(f.native.pausedValues, [true]);
+        expect(find.byTooltip('Resume'), findsOneWidget);
       });
     }
 
@@ -449,7 +616,7 @@ void main() {
                 'Minimize to Guide',
               );
               if (size.width == 412 && scale == 1) {
-                expect(find.text('S2 · E6 — Program'), findsOneWidget);
+                expect(find.text('S2 E6 · Program'), findsOneWidget);
               }
               _expectUnbrokenPlayerWords(tester, find.text('CHANNELS'));
               final content = find.byKey(
@@ -942,7 +1109,7 @@ void main() {
         expect(find.text('Program 19').hitTestable(), findsOneWidget);
         expect(
           find.textContaining(
-            RegExp(r'^Channel 19 · [0-9]+m left$'),
+            RegExp(r'^Channel 19 · 23h left$'),
             findRichText: true,
           ),
           findsOneWidget,
@@ -11927,6 +12094,8 @@ class _Fixture {
       guide: guide,
       overlayTimeout: overlayTimeout,
       clock: playerClock,
+      controlsHandheldPresentation: profile.isHandheld,
+      resumeOnInactive: profile.isHandheld,
     );
   }
 

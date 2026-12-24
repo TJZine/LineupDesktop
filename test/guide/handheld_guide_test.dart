@@ -49,6 +49,8 @@ const _programs = [
     id: 'first',
     title: 'First episode',
     showTitle: 'Morning Cinema',
+    seasonNumber: 3,
+    episodeNumber: 3,
     duration: Duration(minutes: 30),
   ),
   ChannelItem(
@@ -94,14 +96,17 @@ void main() {
           final filter = materialTooltip('Channel filter');
           final search = materialTooltip('Search channels');
           final tile = _tile(0);
-          final onNow = _card('Morning Cinema, channel 1.');
+          final onNow = _card('Morning Cinema, First episode, channel 1.');
           final later = _card('Documentary and Discovery, channel 1.');
           final picture = find.byKey(const Key('guide-picture-in-picture'));
           for (final (control, label) in [
             (filter, 'Channel filter'),
             (search, 'Search channels'),
             (tile, 'Channel 1, Documentary Stories. Watch.'),
-            (onNow, 'Morning Cinema, channel 1. On now, 17m left. Watch.'),
+            (
+              onNow,
+              'Morning Cinema, First episode, channel 1. On now, 17m left. Watch.',
+            ),
             (
               later,
               'Documentary and Discovery, channel 1. Starts 9:30 AM. Details.',
@@ -335,6 +340,38 @@ void main() {
     await fixture.unmount(tester);
   });
 
+  _testGuideWidgets('the strip keeps the watched episode after its slot', (
+    tester,
+  ) async {
+    _configure(tester, const Size(412, 915), 2.625, 1);
+    final fixture = _GuideFixture();
+    await fixture.mount(tester, picture: true);
+    double progress() => tester
+        .widget<LinearProgressIndicator>(
+          find.byKey(const Key('guide-program-progress')),
+        )
+        .value!;
+    final initial = progress();
+    fixture.now = fixture.now.add(const Duration(minutes: 1));
+    await tester.pump(const Duration(seconds: 30));
+    expect(progress(), greaterThan(initial));
+    fixture.now = fixture.now.add(const Duration(minutes: 30));
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pumpAndSettle();
+    expect(
+      fixture.guide.currentProgram('ch-0')!.scheduled.item.title,
+      'Documentary and Discovery',
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('handheld-guide-now-strip')),
+        matching: find.text('Morning Cinema'),
+      ),
+      findsOneWidget,
+    );
+    await fixture.unmount(tester);
+  });
+
   _testGuideWidgets('Guide uses measured threshold for pinned thumbnail', (
     tester,
   ) async {
@@ -466,7 +503,7 @@ void main() {
       await fixture.mount(tester);
 
       await tester.tap(_tile(1));
-      await tester.tap(_card('Morning Cinema, channel 1.'));
+      await tester.tap(_card('Morning Cinema, First episode, channel 1.'));
       expect(fixture.tunes, ['ch-1', 'ch-0']);
 
       await tester.tap(_card('Documentary and Discovery, channel 1.'));
@@ -479,10 +516,13 @@ void main() {
       expect(fixture.tunes, ['ch-1', 'ch-0', 'ch-0']);
       expect(fixture.guide.selectedProgram?.scheduled.item.id, 'first');
 
-      await tester.longPress(_card('Morning Cinema, channel 1.'));
+      await tester.longPress(
+        _card('Morning Cinema, First episode, channel 1.'),
+      );
       await tester.pumpAndSettle();
       expect(find.byKey(_sheetKey), findsOneWidget);
       expect(fixture.tunes, hasLength(3));
+      expect(find.text('S3 E3 · First episode'), findsOneWidget);
       // This button was built while the program aired. Simulate rollover before
       // the next widget tick and confirm the press rechecks the schedule.
       fixture.now = _origin.add(const Duration(minutes: 30));
@@ -491,7 +531,7 @@ void main() {
       expect(fixture.tunes, hasLength(3));
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      await tester.tap(_card('Morning Cinema, channel 1.'));
+      await tester.tap(_card('Morning Cinema, First episode, channel 1.'));
       await tester.pumpAndSettle();
       expect(fixture.tunes, hasLength(3));
       expect(find.byKey(_sheetKey), findsOneWidget);
@@ -776,6 +816,7 @@ class _GuideFixture {
     bool picture = false,
     double tabBarHeight = 0,
   }) async {
+    final watching = picture ? await guide.ensureCurrentProgram('ch-0') : null;
     await tester.pumpWidget(
       MaterialApp(
         theme: LineupTheme.forName(LineupThemeName.emberSteel),
@@ -789,6 +830,7 @@ class _GuideFixture {
               child: GuideView(
                 controller: guide,
                 watchingChannelId: picture ? 'ch-0' : null,
+                watchingProgram: watching,
                 pictureInPicture: picture
                     ? const ColoredBox(color: Colors.blue)
                     : null,

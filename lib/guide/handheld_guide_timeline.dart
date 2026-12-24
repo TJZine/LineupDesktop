@@ -550,13 +550,13 @@ class _HandheldGuideCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
     final item = program.scheduled.item;
-    final title = item.showTitle ?? item.title;
+    final title = programTitle(item);
     final current = program.isCurrentAt(now);
     final ended = !program.scheduled.end.isAfter(now);
     final watching = current && tuned;
     final start = ScheduleWallTime(program.scheduled.start).timeLabel(context);
     final time = current
-        ? '${_minutesLeft(program.scheduled.end.difference(now))} left'
+        ? remainingLabel(program.scheduled.end.difference(now))
         : start;
     final subtitle = watching ? '● Watching · $time' : time;
     final state = current
@@ -579,7 +579,8 @@ class _HandheldGuideCard extends StatelessWidget {
             : 0.0;
         final cardWidth = box.maxWidth - leftGap - rightGap;
         return _HandheldGuideAction(
-          label: '$title, channel ${channel.number}. $state',
+          label:
+              '${programSemanticTitle(item)}, channel ${channel.number}. $state',
           onTap: onTap,
           onLongPress: onDetails,
           child: Padding(

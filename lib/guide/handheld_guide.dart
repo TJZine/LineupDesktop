@@ -309,9 +309,7 @@ extension _PortraitGuideLayout on _GuideViewState {
               builder: (context, _, _) => _HandheldNowStrip(
                 controller: controller,
                 channel: watchingChannel,
-                program: watchingChannel == null
-                    ? null
-                    : controller.currentProgram(watchingChannel.id),
+                program: widget.watchingProgram,
                 onOpenPlayer: openPlayer,
               ),
             ),

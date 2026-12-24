@@ -17,6 +17,52 @@ typedef _Case = ({
 });
 
 void main() {
+  test(
+    'handheld pause keys retain overlay and unsupported rules without extras',
+    () {
+      for (final overlay in PlayerOverlay.values) {
+        for (final unsupported in [false, true]) {
+          PlayerCommand resolve(LogicalKeyboardKey key, bool enabled) =>
+              resolvePlayerKey(
+                key,
+                overlay: overlay,
+                handheld: true,
+                tvRemote: false,
+                unsupported: unsupported,
+                initialPress: true,
+                hasProgram: true,
+                dvr: enabled,
+              );
+          for (final key in [
+            LogicalKeyboardKey.space,
+            LogicalKeyboardKey.keyK,
+            LogicalKeyboardKey.mediaPlayPause,
+            LogicalKeyboardKey.mediaPlay,
+            LogicalKeyboardKey.mediaPause,
+          ]) {
+            expect(
+              resolve(key, false),
+              resolve(key, true),
+              reason: '$overlay $key',
+            );
+          }
+          for (final enabled in [false, true]) {
+            expect(
+              resolve(LogicalKeyboardKey.headsetHook, enabled),
+              resolve(LogicalKeyboardKey.mediaPlayPause, true),
+            );
+          }
+          for (final key in [
+            LogicalKeyboardKey.mediaStop,
+            LogicalKeyboardKey.mediaRewind,
+            LogicalKeyboardKey.mediaFastForward,
+          ]) {
+            expect(resolve(key, false), PlayerAction.consumed);
+          }
+        }
+      }
+    },
+  );
   final cases = <_Case>[];
   void row(
     Iterable<LogicalKeyboardKey> keys,

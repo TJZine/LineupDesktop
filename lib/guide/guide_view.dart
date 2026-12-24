@@ -4259,7 +4259,7 @@ class _ProgramCellContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final item = program.scheduled.item;
-    final episodeCode = _episodeCode(item);
+    final episodeCode = _episodeCode(context, item);
     final primaryTitle = programTitle(item);
     final episodeTitle = item.title != primaryTitle ? item.title : null;
     return LayoutBuilder(
@@ -5126,7 +5126,7 @@ class _ProgramDetails extends StatelessWidget {
             !isTv && box.maxHeight < minimumIdentityHeight + actualTimingHeight;
         final adaptEpisode = !isTv && !mergeFacts && !scrollDetails;
         final movie = adaptEpisode && item.mediaKind == ChannelMediaKind.movie;
-        final episodeCode = movie ? null : _episodeCode(item);
+        final episodeCode = movie ? null : _episodeCode(context, item);
         final episodeTitle = movie || item.title.trim() == title.trim()
             ? ''
             : item.title.trim();
@@ -5496,10 +5496,11 @@ class _GuideMediaBadge extends StatelessWidget {
   }
 }
 
-String? _episodeCode(ChannelItem item) {
+String? _episodeCode(BuildContext context, ChannelItem item) {
   final season = item.seasonNumber;
   final episode = item.episodeNumber;
   if (season == null || episode == null) return null;
+  if (DeviceProfile.of(context).isHandheld) return 'S$season E$episode';
   return 'S${season.toString().padLeft(2, '0')}E${episode.toString().padLeft(2, '0')}';
 }
 

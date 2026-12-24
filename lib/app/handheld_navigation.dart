@@ -8,6 +8,7 @@ import '../playback/player_view.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
 import '../ui/lineup_canvas.dart';
+import '../ui/program_text.dart';
 import 'navigation_shortcuts.dart';
 
 /// Portrait-composition navigation. A selection is a destination, never a
@@ -141,8 +142,10 @@ class HandheldMiniPlayer extends StatelessWidget {
             MediaQuery.textScalerOf(context).scale(17) / 17,
           );
           final channel = controller.currentChannel;
-          final title =
-              controller.currentProgram?.scheduled.item.title ?? 'Player';
+          final item = (controller.watchingProgram ?? controller.currentProgram)
+              ?.scheduled
+              .item;
+          final title = item == null ? 'Player' : programTitle(item);
           final channelLabel = channel == null
               ? ''
               : '${channel.number} · ${channel.name}';
@@ -159,7 +162,8 @@ class HandheldMiniPlayer extends StatelessWidget {
                   Expanded(
                     child: Semantics(
                       button: true,
-                      label: 'Open Player, $title, $channelLabel',
+                      label:
+                          'Open Player, ${item == null ? title : programSemanticTitle(item)}, $channelLabel',
                       onTap: onOpenPlayer,
                       excludeSemantics: true,
                       child: InkWell(

@@ -148,7 +148,7 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
         final channelLabel = channel == null
             ? ''
             : '${channel.number} · ${channel.name}';
-        final title = item?.showTitle ?? item?.title ?? 'Nothing playing';
+        final title = item == null ? 'Nothing playing' : programTitle(item);
         final compact = constraints.hasTightHeight;
         final strip = FutureBuilder<Color?>(
           future: _color,
@@ -215,6 +215,9 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
                         const SizedBox(height: 4),
                         HandheldWordText(
                           title,
+                          semanticsLabel: item == null
+                              ? null
+                              : programSemanticTitle(item),
                           style: LineupTypography.title(
                             24,
                             90,
@@ -239,7 +242,8 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
         );
         return compact
             ? _HandheldGuideAction(
-                label: '$channelLabel, $title. Open full player.',
+                label:
+                    '$channelLabel, ${item == null ? title : programSemanticTitle(item)}. Open full player.',
                 onTap: widget.onOpenPlayer,
                 child: strip,
               )
@@ -255,9 +259,6 @@ double _elapsedFraction(GuideProgram program, DateTime now) {
   final duration = scheduled.end.difference(scheduled.start).inMicroseconds;
   return duration <= 0 ? 0 : (elapsed / duration).clamp(0.0, 1.0);
 }
-
-String _minutesLeft(Duration remaining) =>
-    '${math.max(1, _guideMinutes(remaining).ceil())}m';
 
 class _HandheldProgramSheet extends StatelessWidget {
   const _HandheldProgramSheet({
@@ -281,11 +282,14 @@ class _HandheldProgramSheet extends StatelessWidget {
     final roles = LineupTheme.of(context);
     final item = program.scheduled.item;
     final current = program.isCurrentAt(now);
-    final start = ScheduleWallTime(program.scheduled.start).timeLabel(context);
-    final end = ScheduleWallTime(program.scheduled.end).timeLabel(context);
+    final range = programTimeRange(
+      context,
+      program.scheduled.start,
+      program.scheduled.end,
+    );
     final duration = program.scheduled.end.difference(program.scheduled.start);
     final episode = [
-      ?_episodeCode(item),
+      ?_episodeCode(context, item),
       if (item.showTitle != null) item.title,
     ].join(' · ');
     final badges = mediaBadges(item, surface: MediaBadgeSurface.guide);
@@ -364,7 +368,7 @@ class _HandheldProgramSheet extends StatelessWidget {
                             Semantics(
                               header: true,
                               child: HandheldWordText(
-                                item.showTitle ?? item.title,
+                                programTitle(item),
                                 style: LineupTypography.title(
                                   30,
                                   90,
@@ -378,8 +382,8 @@ class _HandheldProgramSheet extends StatelessWidget {
                             const SizedBox(height: 6),
                             Text(
                               current
-                                  ? '$start–$end · ${_minutesLeft(program.scheduled.end.difference(now))} left'
-                                  : '$start–$end · ${duration.inMinutes} min',
+                                  ? '$range · ${remainingLabel(program.scheduled.end.difference(now))}'
+                                  : '$range · ${durationLabel(duration)}',
                               style: secondary,
                             ),
                           ],
@@ -414,7 +418,7 @@ class _HandheldProgramSheet extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
                       child: HandheldWordText(
-                        'Airs at $start. Watching tunes channel ${channel.number} now.',
+                        'Airs at ${ScheduleWallTime(program.scheduled.start).timeLabel(context)}. Watching tunes channel ${channel.number} now.',
                         style: LineupTypography.body.copyWith(
                           fontSize: 15,
                           color: roles.mutedText,
