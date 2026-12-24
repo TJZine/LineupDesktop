@@ -1,10 +1,9 @@
-# Android TV runtime
+# Android runtime
 
-Lineup's Android host targets Android TV / Google TV and Android-based Fire TV
+Lineup's Android host targets phones, tablets, Android TV / Google TV and Android-based Fire TV
 (Fire OS), API 28 or later. Release builds use application ID
 `com.tjzine.lineup` with launcher label **Lineup**. Debug and profile builds use
-`com.tjzine.lineup.dev` with launcher label **Lineup Dev**. Vega OS, phones and
-tablets are outside this beta.
+`com.tjzine.lineup.dev` with launcher label **Lineup Dev**. Vega OS remains outside scope.
 The private sideload APK contains `armeabi-v7a` and `arm64-v8a` only.
 
 Flutter/Dart owns application policy, focus and interaction. `MainActivity` hosts
@@ -22,6 +21,51 @@ notices work offline, and Android native-runtime notices are generated into the
 APK assets (see [Release packaging and runtime notices](#release-packaging-and-runtime-notices)). Android hides the Windows HDR-matching toggle and
 exposes Settings during onboarding and the Licenses row under Support.
 
+## Form factor
+
+Before Dart starts, `MainActivity.getDartEntrypointArgs` appends exactly one
+authoritative `--form-factor=tv|handheld` argument. It preserves other
+entrypoint arguments (including debug `--media`) and removes caller-supplied
+form-factor flags. Kotlin `DeviceForm.detect` is the single detection authority:
+television UI mode, the leanback system feature, or `amazon.hardware.fire_tv`
+means TV; all other cases mean handheld.
+
+The activity shares one immutable result with the entrypoint and native player.
+Docking or uiMode changes handled by the existing `configChanges` do not
+reclassify the running composition.
+
+Dart reads the argument synchronously before `runApp`, with no startup channel
+request or timeout. Only a missing or malformed Android form-factor argument
+reports through `FlutterError.reportError` and retains the TV fallback; reports
+never dump entrypoint arguments. For this argument, debug builds log only the
+resolved form factor.
+Other hosts retain their desktop profile without requiring a native argument.
+Android release builds still ignore development `--media` arguments.
+
+This contract requires the activity-created engine used by the current plain
+`FlutterActivity`. The pinned Flutter engine passes entrypoint arguments when
+starting that engine; cached or already-running engines skip that execution.
+Any future cached/prewarmed engine path must revise this contract first.
+
+Dart sets handheld orientation by destination and display class. Android
+reports whether the activity is in multi-window mode, where Dart leaves
+orientation unrestricted. TV hardware retains its landscape orientation.
+Physical Fire TV and Android 9 TV detection remain acceptance checklist items.
+
+### Handheld system bars
+
+Dart requests immersive bars in the Player while the OSD is hidden or the
+window is in landscape, and requests visible bars on Player exit. The phone
+fullscreen action requests landscape orientation independently of the observed
+bar state. Kotlin uses the window insets controller on API 30+ and
+immersive-sticky decor flags on API 28–29. Explicit show clears the legacy
+hide flags while retaining edge-to-edge layout. TV keeps its fixed capability.
+
+The handheld fullscreen event reports public application visibility. Android
+can draw transient bars over the Player during a swipe while the application
+still observes hidden bars. The overlay dismisses itself, and a swipe that
+does change the application visibility produces an event.
+
 ## Playback adapter
 
 `MainActivity` composes native default-z-order video, a Media3 SubtitleView and
@@ -31,6 +75,12 @@ validation, bounded queues, correlation and lifecycle fencing. A fresh
 `Media3Engine` belongs to each load. See the [Android protocol details](native-player-protocol.md#android-backend)
 for failure mapping, telemetry, bounded initial joins (up to 5 seconds early,
 otherwise exact) and display limitations.
+
+Media3 handles audio becoming noisy on handheld, so disconnecting headphones
+pauses through the existing observed pause path. Dart retains the live-schedule
+resume policy. The activity stops playback when Android stops it in the
+background, including when a Recents transition backgrounds the task before
+split entry.
 
 Every load has its own HTTP dispatcher and live-call tracker. Retirement fences
 new calls and cancels queued requests and delivered response bodies on the
@@ -409,11 +459,17 @@ AFTKRT), Fire OS 8 / API 30, with a 32-bit userland. An arm64 emulator does not
 exercise its `armeabi-v7a` runtime. Record actual device/build identities with
 results; installation support is not media or performance acceptance.
 
-Direct Play is the beta media scope. Display-mode/HDR matching is unavailable;
+The 0.1.0 release uses Direct Play. The integrated Android host also supports
+Plex sessions at Original quality, pending live Plex and physical acceptance.
+Display-mode/HDR matching is unavailable and
 unsupported audio cannot use an FFmpeg extension. Built-in ASS styling is
 limited. The Studio manual editor and air check remain reachable but are not
 TV-accepted. Physical playback, HDR/DV, passthrough, remote feel and viewing-
 distance readability require their own device/human acceptance.
+
+The mobile startup's pending TV36 rendering classification and physical Fire OS
+detection are tracked in the [final acceptance obligations](open-obligations.md#android-mobile-startup-final-acceptance-october-30-2026).
+They have not passed final acceptance.
 
 ## Subtitle presentation and device captions
 

@@ -10,6 +10,7 @@ import '../plex/plex_models.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
 import '../ui/text_measure.dart';
+import '../ui/lineup_canvas.dart';
 import 'lineup_controller.dart';
 import 'navigation_shortcuts.dart';
 import 'plex_link_launcher.dart';
@@ -430,6 +431,8 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
 
   @override
   Widget build(BuildContext context) {
+    final handheldPin =
+        _pinUser != null && DeviceProfile.of(context).isHandheld;
     _scheduleServerEntryFocus();
     final stage = widget.controller.stage;
     final contentMaxWidth = switch (stage) {
@@ -494,8 +497,8 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                     Expanded(
                       child: Center(
                         child: SingleChildScrollView(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 48,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: handheldPin ? 18 : 48,
                             vertical: 24,
                           ),
                           child: ConstrainedBox(
@@ -656,6 +659,49 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     final time =
         '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
     final roles = LineupTheme.of(context);
+    const expiredMessage = 'Get a new code to continue signing in.';
+    final message = expired ? expiredMessage : controller.error;
+    final action = usable
+        ? Semantics(
+            label: isTv
+                ? 'Open plex.tv/link in a browser on this TV, if available.'
+                : null,
+            button: true,
+            child: FilledButton.icon(
+              focusNode: isTv ? _linkActionFocus : null,
+              onPressed: _openingBrowser ? null : _openBrowser,
+              icon: const Icon(Icons.open_in_browser),
+              label: Text(
+                isTv ? 'Open on this TV' : 'Open browser',
+                style: LineupTypography.tvLabelStyle(context),
+              ),
+            ),
+          )
+        : FilledButton(
+            focusNode: _linkActionFocus,
+            autofocus: !controller.busy && controller.canRenewPin,
+            onPressed: controller.busy || !controller.canRenewPin
+                ? null
+                : controller.secureCancellationRequired
+                ? controller.cancelLinking
+                : controller.startLinking,
+            child: Text(
+              controller.secureCancellationRequired
+                  ? 'Retry secure cancellation'
+                  : 'Get a new code',
+            ),
+          );
+    if (LineupCanvas.compositionOf(context) == LineupComposition.handheld) {
+      return _handheldLinking(
+        context,
+        contentWidth,
+        action: action,
+        usable: usable,
+        expired: expired,
+        message: message,
+        time: time,
+      );
+    }
     final scaler = MediaQuery.textScalerOf(context);
     final stacked = contentWidth / scaler.scale(1) < 840;
     final panelWidth = stacked ? contentWidth : (contentWidth - 24) / 2;
@@ -690,7 +736,6 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                 innerWidth
         ? buttonHeight * 2 + 8
         : buttonHeight;
-    const expiredMessage = 'Get a new code to continue signing in.';
     const freshCodePrompt = 'Request a fresh code to finish signing in.';
     final instructionHeight = textHeight(freshCodePrompt, bodyStyle);
     final codeHeight = math.max(
@@ -709,37 +754,6 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
           actionHeight,
     );
     final qrSize = math.min(232.0, innerWidth);
-    final message = expired ? expiredMessage : controller.error;
-    final action = usable
-        ? Semantics(
-            label: isTv
-                ? 'Open plex.tv/link in a browser on this TV, if available.'
-                : null,
-            button: true,
-            child: FilledButton.icon(
-              focusNode: isTv ? _linkActionFocus : null,
-              onPressed: _openingBrowser ? null : _openBrowser,
-              icon: const Icon(Icons.open_in_browser),
-              label: Text(
-                isTv ? 'Open on this TV' : 'Open browser',
-                style: LineupTypography.tvLabelStyle(context),
-              ),
-            ),
-          )
-        : FilledButton(
-            focusNode: _linkActionFocus,
-            autofocus: !controller.busy && controller.canRenewPin,
-            onPressed: controller.busy || !controller.canRenewPin
-                ? null
-                : controller.secureCancellationRequired
-                ? controller.cancelLinking
-                : controller.startLinking,
-            child: Text(
-              controller.secureCancellationRequired
-                  ? 'Retry secure cancellation'
-                  : 'Get a new code',
-            ),
-          );
     Widget panel({
       required String label,
       required Widget child,
@@ -961,6 +975,310 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     );
   }
 
+  Widget _handheldLinking(
+    BuildContext context,
+    double contentWidth, {
+    required Widget action,
+    required bool usable,
+    required bool expired,
+    required String? message,
+    required String time,
+  }) {
+    final controller = widget.controller;
+    final pin = controller.activePin;
+    final roles = LineupTheme.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final display = View.of(context).display;
+    final hideQr = (display.size / display.devicePixelRatio).shortestSide < 600;
+    final narrow = contentWidth <= 720 || textScaler.scale(1) >= 1.6;
+    final theme = Theme.of(context);
+    final bodyStyle = theme.textTheme.bodyMedium?.copyWith(
+      fontSize: 18,
+      height: 1.45,
+    );
+    double textHeight(String text, TextStyle? style, double width) {
+      return TextMeasure.size(
+        text: text,
+        style: style ?? DefaultTextStyle.of(context).style,
+        textDirection: Directionality.of(context),
+        textScaler: textScaler,
+        maxWidth: math.max(1, width),
+      ).height;
+    }
+
+    const qrColumnWidth = 232.0;
+    final deviceWidth = narrow || hideQr
+        ? contentWidth
+        : contentWidth - qrColumnWidth - 40;
+    final instructionsHeight = math.max(
+      textHeight(
+        'Open plex.tv/link and enter this code.',
+        bodyStyle,
+        deviceWidth,
+      ),
+      textHeight(
+        'Request a fresh code to finish signing in.',
+        bodyStyle,
+        deviceWidth,
+      ),
+    );
+    final bodyLineHeight = textScaler.scale(18) * 1.45;
+    final codeHeight = math.max(
+      58.0,
+      math.max(
+        textScaler.scale(narrow ? 32 : 40) * 1.4,
+        bodyLineHeight *
+            (narrow
+                ? 4
+                : textScaler.scale(1) > 1
+                ? 3
+                : 2),
+      ),
+    );
+    final captionHeight = math.max(
+      28.0,
+      math.max(
+        textHeight(
+          'Scan with your camera',
+          theme.textTheme.bodyMedium,
+          qrColumnWidth,
+        ),
+        textHeight(
+          'Request a new code',
+          theme.textTheme.bodyMedium,
+          qrColumnWidth,
+        ),
+      ),
+    );
+    final cancelWidth = textScaler.scale(18) * 4 + 56;
+    final footerHeight = math.max(
+      56.0,
+      textHeight(
+        'Waiting for sign-in · the code expires in 3:59',
+        bodyStyle,
+        contentWidth - cancelWidth - 18,
+      ),
+    );
+    final codeRow = message == null && pin != null
+        ? Wrap(
+            spacing: 16,
+            runSpacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Semantics(
+                label: 'Plex link code ${pin.code.split('').join(' ')}',
+                excludeSemantics: true,
+                child: SelectableText(
+                  pin.code,
+                  style: LineupTypography.time.copyWith(
+                    fontSize: narrow ? 32 : 40,
+                    letterSpacing: 6,
+                    fontWeight: FontWeight.w500,
+                    color: roles.primaryText,
+                  ),
+                ),
+              ),
+              LineupCompactControls(
+                child: OutlinedButton(
+                  onPressed: usable ? _copyCode : null,
+                  child: const Text('Copy code'),
+                ),
+              ),
+            ],
+          )
+        : message == null
+        ? const SizedBox.shrink()
+        : Semantics(
+            key: const ValueKey('linking-message-slot'),
+            liveRegion: true,
+            child: Text(
+              message,
+              style: bodyStyle?.copyWith(color: roles.secondaryText),
+            ),
+          );
+    final qrSize = narrow ? 172.0 : 200.0;
+    final qr = SizedBox(
+      width: qrColumnWidth,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Visibility(
+            visible: usable,
+            maintainState: true,
+            maintainAnimation: true,
+            maintainSize: true,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(width: 64, child: Divider(color: roles.subtleBorder)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Text('or', style: TextStyle(color: roles.mutedText)),
+                ),
+                SizedBox(width: 64, child: Divider(color: roles.subtleBorder)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Semantics(
+            key: const ValueKey('linking-qr-slot'),
+            label: usable ? 'QR code for plex.tv/link' : 'QR code unavailable',
+            image: true,
+            excludeSemantics: true,
+            child: Container(
+              width: qrSize,
+              height: qrSize,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF3E8D2),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: roles.subtleBorder),
+              ),
+              alignment: Alignment.center,
+              child: usable
+                  ? QrImageView(
+                      data: 'https://plex.tv/link',
+                      size: qrSize - 24,
+                      padding: EdgeInsets.zero,
+                      semanticsLabel: 'QR code for plex.tv/link',
+                    )
+                  : Text(
+                      expired ? 'Code expired' : 'Unavailable',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Color(0xFF2D241C)),
+                    ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: captionHeight,
+            child: Center(
+              child: Text(
+                usable ? 'Scan with your camera' : 'Request a new code',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: roles.secondaryText),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    final deviceColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'Sign in to Plex',
+          style: theme.textTheme.headlineMedium?.copyWith(
+            fontSize: 44,
+            height: 1.2,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: instructionsHeight,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: RichText(
+              textScaler: textScaler,
+              text: TextSpan(
+                style: bodyStyle,
+                children: [
+                  TextSpan(
+                    text: usable
+                        ? 'Open '
+                        : 'Request a fresh code to finish signing in. ',
+                  ),
+                  if (usable)
+                    TextSpan(
+                      text: 'plex.tv/link',
+                      style: bodyStyle?.copyWith(
+                        color: roles.progressFill,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  if (usable) const TextSpan(text: ' and enter this code.'),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+        SizedBox(
+          key: const ValueKey('linking-code-slot'),
+          height: codeHeight,
+          child: Align(alignment: Alignment.centerLeft, child: codeRow),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          key: const ValueKey('linking-action-slot'),
+          height: 56,
+          child: Align(alignment: Alignment.centerLeft, child: action),
+        ),
+      ],
+    );
+    return SizedBox(
+      width: double.infinity,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          hideQr
+              ? deviceColumn
+              : narrow
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [deviceColumn, const SizedBox(height: 24), qr],
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: deviceColumn),
+                    const SizedBox(width: 40),
+                    qr,
+                  ],
+                ),
+          const SizedBox(height: 20),
+          const Divider(),
+          const SizedBox(height: 12),
+          SizedBox(
+            key: const ValueKey('linking-footer'),
+            height: footerHeight,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                _LinkStatusDot(
+                  animated: usable && !controller.settings.reduceMotion,
+                  phase: _pulse,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    usable
+                        ? 'Waiting for sign-in · the code expires in $time'
+                        : expired && controller.canRenewPin
+                        ? 'Waiting for a new code'
+                        : 'Sign-in unavailable',
+                    style: bodyStyle?.copyWith(color: roles.secondaryText),
+                  ),
+                ),
+                if (!controller.secureCancellationRequired)
+                  TextButton(
+                    onPressed: controller.busy
+                        ? null
+                        : controller.cancelLinking,
+                    child: const Text('Cancel'),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   bool _profileReturnTarget(int index) =>
       DeviceProfile.of(context).isTv &&
           widget.controller.profiles.any((p) => p.id == _invokedProfileId)
@@ -982,7 +1300,16 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                 ? constraints.maxWidth
                 : 1080.0;
             final double gap = 16;
-            final itemWidth = 200 * textScale;
+            final compact = DeviceProfile.of(context).isHandheld;
+            final compactColumns =
+                LineupCanvas.windowSizeOf(context).width < 600 ? 2 : 3;
+            final itemWidth = compact
+                ? math.min(
+                    220.0,
+                    (availableWidth - (compactColumns - 1) * gap) /
+                        compactColumns,
+                  )
+                : 200 * textScale;
             final count = widget.controller.profiles.length;
             final targetColumns = count <= 3
                 ? count.clamp(1, 3)
@@ -990,7 +1317,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
             final fittingColumns = ((availableWidth + gap) / (itemWidth + gap))
                 .floor()
                 .clamp(1, targetColumns);
-            final columns = fittingColumns.toInt();
+            final columns = compact ? compactColumns : fittingColumns.toInt();
             final rows = <Widget>[];
             for (var start = 0; start < count; start += columns) {
               final rowCount = (count - start).clamp(0, columns).toInt();
@@ -1020,6 +1347,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                                   key: ValueKey(
                                     'profile-card-${widget.controller.profiles[start + column].id}',
                                   ),
+                                  compactWidth: compact ? itemWidth : null,
                                   user: widget
                                       .controller
                                       .profiles[start + column],
@@ -1442,11 +1770,17 @@ class _HeroContent extends StatelessWidget {
         if (leading != null) ...[leading!, SizedBox(height: compact ? 20 : 28)],
         Semantics(
           header: true,
-          child: Text(
-            title,
-            textAlign: centered ? TextAlign.center : TextAlign.left,
-            style: LineupTypography.pageTitle,
-          ),
+          child: centered && DeviceProfile.of(context).isHandheld
+              ? HandheldWordText(
+                  title,
+                  style: LineupTypography.pageTitle,
+                  textAlign: TextAlign.center,
+                )
+              : Text(
+                  title,
+                  textAlign: centered ? TextAlign.center : TextAlign.left,
+                  style: LineupTypography.pageTitle,
+                ),
         ),
         SizedBox(height: 10),
         Text(
@@ -1478,11 +1812,14 @@ class _ProfileCard extends StatefulWidget {
     required this.autofocus,
     required this.onPressed,
     this.focusNode,
+    this.compactWidth,
     super.key,
   });
   final PlexHomeUser user;
   final bool gridHasFocus;
   final bool active;
+  final double? compactWidth;
+  bool get compact => compactWidth != null;
   final bool autofocus;
   final VoidCallback? onPressed;
   final FocusNode? focusNode;
@@ -1525,7 +1862,7 @@ class _ProfileCardState extends State<_ProfileCard> {
 
   void _focusChanged() {
     final next = _focusNode.hasFocus;
-    if (next == _focused || !mounted) return;
+    if (widget.compact || next == _focused || !mounted) return;
     setState(() => _focused = next);
     if (DeviceProfile.of(context).isTv) {
       _nameOverlay.hide();
@@ -1554,6 +1891,17 @@ class _ProfileCardState extends State<_ProfileCard> {
     super.dispose();
   }
 
+  Widget _badges() => Wrap(
+    alignment: WrapAlignment.center,
+    spacing: 4,
+    runSpacing: 4,
+    children: [
+      if (widget.user.admin) const _ProfileBadge('Admin'),
+      if (widget.user.restricted == true) const _ProfileBadge('Restricted'),
+      if (widget.active) const _ProfileBadge('Current'),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final user = widget.user;
@@ -1565,7 +1913,9 @@ class _ProfileCardState extends State<_ProfileCard> {
     final avatar = LineupProfileAvatar(
       name: user.name,
       identity: user.id,
-      size: _TvProfileAvatar.size,
+      size: widget.compact
+          ? 88 / LineupCanvas.scaleOf(context)
+          : _TvProfileAvatar.size,
       locked: user.protected,
       photo: user.thumb?.isAbsolute == true
           ? NetworkImage(user.thumb.toString())
@@ -1592,9 +1942,14 @@ class _ProfileCardState extends State<_ProfileCard> {
                     : Colors.transparent,
               ),
             )
-          : TextButton.styleFrom(alignment: Alignment.topCenter),
+          : TextButton.styleFrom(
+              alignment: Alignment.topCenter,
+              padding: widget.compact ? EdgeInsets.zero : null,
+            ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 16, 12, 16),
+        padding: widget.compact
+            ? const EdgeInsets.fromLTRB(6, 14, 6, 12)
+            : const EdgeInsets.fromLTRB(12, 16, 12, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1614,6 +1969,14 @@ class _ProfileCardState extends State<_ProfileCard> {
                         : roles.primaryText,
                     fontWeight: FontWeight.w600,
                   );
+                  if (widget.compact) {
+                    return HandheldWordText(
+                      user.name,
+                      style: nameStyle,
+                      maxWidth: widget.compactWidth! - 18,
+                      textAlign: TextAlign.center,
+                    );
+                  }
                   return OverlayPortal(
                     controller: _nameOverlay,
                     overlayChildBuilder: (_) => DeviceProfile.of(context).isTv
@@ -1681,17 +2044,12 @@ class _ProfileCardState extends State<_ProfileCard> {
                 widget.active)
               Padding(
                 padding: EdgeInsets.only(top: 4),
-                child: Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 4,
-                  runSpacing: 4,
-                  children: [
-                    if (user.admin) const _ProfileBadge('Admin'),
-                    if (user.restricted == true)
-                      const _ProfileBadge('Restricted'),
-                    if (widget.active) const _ProfileBadge('Current'),
-                  ],
-                ),
+                child: widget.compact
+                    ? MediaQuery.withClampedTextScaling(
+                        maxScaleFactor: 1.3,
+                        child: _badges(),
+                      )
+                    : _badges(),
               ),
           ],
         ),
@@ -2154,10 +2512,10 @@ class _ProfilePinStepState extends State<_ProfilePinStep> {
       return KeyEventResult.handled;
     }
     if (event.logicalKey == LogicalKeyboardKey.backspace) {
-      if (!_submitting) {
+      if (!_submitting && _pin.isNotEmpty) {
         setState(() {
           _error = null;
-          if (_pin.isNotEmpty) _pin = _pin.substring(0, _pin.length - 1);
+          _pin = _pin.substring(0, _pin.length - 1);
         });
       }
       return KeyEventResult.handled;
@@ -2223,13 +2581,20 @@ class _ProfilePinStepState extends State<_ProfilePinStep> {
                         : null,
                   ),
                   SizedBox(height: gap),
-                  Text(
-                    widget.user.name,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: LineupTypography.pageTitle,
-                  ),
+                  DeviceProfile.of(context).isHandheld
+                      ? HandheldWordText(
+                          widget.user.name,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          style: LineupTypography.pageTitle,
+                        )
+                      : Text(
+                          widget.user.name,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: LineupTypography.pageTitle,
+                        ),
                   SizedBox(height: 28),
                   Semantics(
                     key: const Key('profile-pin-progress'),

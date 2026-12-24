@@ -6,6 +6,7 @@ import '../channels/channel.dart';
 import '../channels/channel_builder.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
+import '../ui/handheld_management.dart';
 import 'channel_setup_projection.dart';
 import 'channel_setup/review_step.dart';
 import 'channel_setup/result_step.dart';
@@ -80,6 +81,8 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
   bool _libraryEntryWasEnabled = false;
 
   SetupReview? get _review => _phase?.review;
+
+  final _stageKey = GlobalKey();
 
   bool get _firstSetup => _review?.base.isEmpty ?? true;
 
@@ -316,6 +319,7 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
     List<Channel> existing, {
     required ChannelBuildMode mode,
     required DateTime anchor,
+    Set<String> previousRemovals = const {},
   }) {
     final proposals = _buildProposals();
     final inventory = widget.controller.playableInventory;
@@ -347,9 +351,17 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
       reviewedChannels: reviewed,
     );
 
+    final plan = planFactory(mode, anchor, existing, const []);
     return SetupReview(
       base: existing,
-      plan: planFactory(mode, anchor, existing, const []),
+      plan: plan,
+      removeSourceIds: {
+        if (mode == ChannelBuildMode.merge && previousRemovals.isNotEmpty)
+          for (final channel in plan.unmatchedGenerated)
+            if (previousRemovals.contains(channel.id) &&
+                widget.controller.isGeneratedSourceConfirmedGone(channel))
+              channel.id,
+      },
       mode: mode,
       strategyBySource: strategyBySource,
       ordering: _reviewOrdering(existing),
@@ -384,75 +396,73 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
     _clearLibraryEntryFocusIfUnavailable();
     final resultState = _step == _SetupStep.result;
     final phase = _phase;
-    final page = SafeArea(
-      child: IconTheme.merge(
-        data: const IconThemeData(size: 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            LineupTopBar(
-              divider: phase is! Completed && phase is! Applying,
-              trailing: Align(
-                alignment: Alignment.centerRight,
-                child: SingleChildScrollView(child: _setupSteps()),
-              ),
-            ),
-            Expanded(
-              child: LineupContentWidth(
-                key: const ValueKey('channel-setup-content'),
-                maxWidth: _step == _SetupStep.libraries ? 1040 : 1824,
-                vertical: 24,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (!_isTv &&
-                        _step == _SetupStep.libraries &&
-                        widget.onFirstLibrariesBack != null &&
-                        firstLibrariesOrigin != null)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          onPressed: _librariesBusy ? null : handleBack,
-                          icon: const Icon(Icons.chevron_left),
-                          label: Text(switch (firstLibrariesOrigin) {
-                            FirstLibrariesOrigin.profiles => 'Back to profiles',
-                            FirstLibrariesOrigin.signIn => 'Back to sign-in',
-                          }),
-                        ),
-                      ),
-                    if (_step == _SetupStep.libraries && backError != null) ...[
-                      LineupNotice(message: backError),
-                      const SizedBox(height: 12),
-                    ],
-                    if (_step != _SetupStep.libraries && !resultState) ...[
-                      _header(),
-                      const SizedBox(height: 32),
-                    ],
-                    if (_error != null &&
-                        phase is! Failed &&
-                        _step != _SetupStep.libraries) ...[
-                      LineupNotice(message: _error!),
-                      const SizedBox(height: 12),
-                    ],
-                    Expanded(
-                      child: KeyedSubtree(
-                        key: const ValueKey('channel-setup-stage'),
-                        child: switch (_step) {
-                          _SetupStep.libraries => _libraryStep(),
-                          _SetupStep.configure => _configureStep(),
-                          _SetupStep.review => _reviewStep(),
-                          _SetupStep.result => _resultStep(),
-                        },
+    final stacked = handheldStacked(context);
+    final page = stacked && !resultState
+        ? _stackedPage()
+        : SafeArea(
+            child: IconTheme.merge(
+              data: const IconThemeData(size: 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  LineupTopBar(
+                    divider: phase is! Completed && phase is! Applying,
+                    trailing: Align(
+                      alignment: Alignment.centerRight,
+                      child: SingleChildScrollView(child: _setupSteps()),
+                    ),
+                  ),
+                  Expanded(
+                    child: LineupContentWidth(
+                      key: const ValueKey('channel-setup-content'),
+                      maxWidth: _step == _SetupStep.libraries ? 1040 : 1824,
+                      vertical: 24,
+                      handheldContent: stacked,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (!_isTv &&
+                              _step == _SetupStep.libraries &&
+                              widget.onFirstLibrariesBack != null &&
+                              firstLibrariesOrigin != null)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: _librariesBusy ? null : handleBack,
+                                icon: const Icon(Icons.chevron_left),
+                                label: Text(switch (firstLibrariesOrigin) {
+                                  FirstLibrariesOrigin.profiles =>
+                                    'Back to profiles',
+                                  FirstLibrariesOrigin.signIn =>
+                                    'Back to sign-in',
+                                }),
+                              ),
+                            ),
+                          if (_step == _SetupStep.libraries &&
+                              backError != null) ...[
+                            LineupNotice(message: backError),
+                            const SizedBox(height: 12),
+                          ],
+                          if (_step != _SetupStep.libraries &&
+                              !resultState) ...[
+                            _header(),
+                            const SizedBox(height: 32),
+                          ],
+                          if (_error != null &&
+                              phase is! Failed &&
+                              _step != _SetupStep.libraries) ...[
+                            LineupNotice(message: _error!),
+                            const SizedBox(height: 12),
+                          ],
+                          Expanded(child: _stage()),
+                        ],
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
-      ),
-    );
+          );
     return Focus(
       // Route descendant Back keys without becoming a directional focus target.
       canRequestFocus: false,
@@ -467,6 +477,76 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
                   child: page,
                 )
               : page,
+        ),
+      ),
+    );
+  }
+
+  // Keep the active step mounted when the handheld composition changes.
+  Widget _stage() => KeyedSubtree(
+    key: _stageKey,
+    child: KeyedSubtree(
+      key: const ValueKey('channel-setup-stage'),
+      child: switch (_step) {
+        _SetupStep.libraries => _libraryStep(),
+        _SetupStep.configure => _configureStep(),
+        _SetupStep.review => _reviewStep(),
+        _SetupStep.result => _resultStep(),
+      },
+    ),
+  );
+
+  Widget _stackedPage() {
+    final (title, backLabel) = switch (_step) {
+      _SetupStep.libraries => ('Choose libraries', 'Cancel setup'),
+      _SetupStep.configure => ('Shape your lineup', 'Back to libraries'),
+      _SetupStep.review => (
+        _firstSetup ? 'Review your first lineup' : 'Review your lineup',
+        'Back to configure',
+      ),
+      _SetupStep.result => throw StateError('Results use the existing page'),
+    };
+    final libraries = _step == _SetupStep.libraries;
+    final controller = widget.controller;
+    final canCancel =
+        controller.channelSetupCanCancel &&
+        controller.canSwitchServer &&
+        !_committingLibraries &&
+        controller.libraryScanStatus != LibraryScanStatus.scanning;
+    return SafeArea(
+      bottom: false,
+      child: Center(
+        child: ConstrainedBox(
+          // The shared bars apply their own gutter.
+          constraints: const BoxConstraints(
+            maxWidth: handheldMaxContent + 2 * handheldGutter,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              HandheldPageBar(
+                title: title,
+                onBack: !libraries || canCancel ? handleBack : null,
+                backTooltip: backLabel,
+                backIcon: libraries ? Icons.close : Icons.arrow_back,
+              ),
+              HandheldStepProgress(
+                step: _step.index + 1,
+                label: const ['Libraries', 'Configure', 'Review'][_step.index],
+              ),
+              if (_error != null && !libraries)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    handheldGutter,
+                    0,
+                    handheldGutter,
+                    12,
+                  ),
+                  child: LineupNotice(message: _error!),
+                ),
+              Expanded(child: _stage()),
+            ],
+          ),
         ),
       ),
     );
@@ -565,6 +645,8 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
       canSwitchServer:
           widget.controller.canSwitchServer && !_setupActionsBlocked,
       channelSetupCanCancel: widget.controller.channelSetupCanCancel,
+      canCancelSetup:
+          widget.controller.canSwitchServer && !_committingLibraries,
       error: widget.controller.error,
       profileCredentialRecoveryNotice:
           widget.controller.profileCredentialRecoveryNotice,
@@ -616,6 +698,7 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
     bool advanceWhenReady = true,
   }) async {
     if (_setupActionsBlocked) return;
+    final startingStep = _step;
     setState(() {
       _error = null;
       _notice = null;
@@ -641,6 +724,8 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
         _selectedLibraries,
       );
       if (advanceWhenReady &&
+          _step == startingStep &&
+          ready.isNotEmpty &&
           ready.length == _selectedLibraries.length &&
           widget.controller.libraryScanStatus == LibraryScanStatus.complete &&
           widget.controller.error == null) {
@@ -659,8 +744,9 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
 
   Future<void> _commitLibraries(Set<String> ready) async {
     if (_committingLibraries || _setupContinuationBlocked) return;
+    final startingStep = _step;
     final revision = ++_libraryCommitRevision;
-    _committingLibraries = true;
+    setState(() => _committingLibraries = true);
     try {
       final saved = await widget.controller.commitLibraryScan(ready);
       if (_setupContinuationBlocked) return;
@@ -672,7 +758,7 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
         _selectedLibraries
           ..clear()
           ..addAll(ready);
-        _step = _SetupStep.configure;
+        if (_step == startingStep) _step = _SetupStep.configure;
         _error = null;
       });
     } catch (error) {
@@ -894,6 +980,9 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
   }
 
   void _prepareReview() {
+    if (_discoveryRetry || _committingLibraries || widget.controller.busy) {
+      return;
+    }
     final base = widget.controller.channels;
     final review = _allocateReview(
       base,
@@ -979,10 +1068,11 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
   };
 
   Future<void> _applyReview() async {
-    final review = _review;
-    if (review == null) return;
     final phase = _phase;
-    final confirmed = phase is Reviewing && phase.confirmed;
+    if (_step != _SetupStep.review || phase is! Reviewing) return;
+    final review = phase.review;
+    final confirmed = phase.confirmed;
+    if (review.counts.removed > 0 && !confirmed) return;
     setState(() {
       _phase = Applying(review);
       _error = null;
@@ -1007,6 +1097,7 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
               base,
               mode: review.mode,
               anchor: DateTime.now().toUtc(),
+              previousRemovals: review.removeSourceIds,
             ),
             confirmed: false,
           );

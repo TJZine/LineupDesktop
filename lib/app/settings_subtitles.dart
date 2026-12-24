@@ -7,7 +7,7 @@ extension _SubtitleSettingsPage on _SettingsViewState {
   FocusNode _subtitleNode(_SettingKey key) =>
       _subtitleFocus.putIfAbsent(key, () => FocusNode(debugLabel: key.name));
 
-  Widget _subtitleDetail(BuildContext context) {
+  Widget _subtitleDetail(BuildContext context, {required bool handheldPage}) {
     final style = _displaySettings.subtitleStyle;
     final android = defaultTargetPlatform == TargetPlatform.android;
     final device = android && style.useDeviceStyle;
@@ -113,6 +113,31 @@ extension _SubtitleSettingsPage on _SettingsViewState {
       helper: helper,
       toggle: true,
     );
+    _SubtitleRowReveal customizeButton() {
+      final tv = DeviceProfile.of(context).isTv;
+      final inset = tv ? _SettingsViewState._rowInset : 0.0;
+      final focus = _subtitleNode(_SettingKey.subtitleCustomise);
+      return _SubtitleRowReveal(
+        focusNode: focus,
+        child: TextButton(
+          key: const ValueKey('subtitle-field-subtitleCustomise'),
+          focusNode: focus,
+          onPressed: _openSubtitleCustomise,
+          style: TextButton.styleFrom(
+            minimumSize: const Size(0, 72),
+            padding: EdgeInsets.fromLTRB(tv ? inset : 8, 12, inset, 12),
+          ),
+          child: const Row(
+            children: [
+              Expanded(child: _SubtitleCustomiseLabel()),
+              SizedBox(width: 24),
+              Icon(Icons.chevron_right),
+            ],
+          ),
+        ),
+      );
+    }
+
     final children = <Widget>[
       if (!_subtitleCustomising) ...[
         if (android)
@@ -159,33 +184,7 @@ extension _SubtitleSettingsPage on _SettingsViewState {
           (s, v) => s.copyWith(position: v),
         ),
       ],
-      if (!_subtitleCustomising)
-        Builder(
-          builder: (context) {
-            final tv = DeviceProfile.of(context).isTv;
-            final inset = tv ? _SettingsViewState._rowInset : 0.0;
-            final focus = _subtitleNode(_SettingKey.subtitleCustomise);
-            return _SubtitleRowReveal(
-              focusNode: focus,
-              child: TextButton(
-                key: const ValueKey('subtitle-field-subtitleCustomise'),
-                focusNode: focus,
-                onPressed: _openSubtitleCustomise,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 72),
-                  padding: EdgeInsets.fromLTRB(tv ? inset : 8, 12, inset, 12),
-                ),
-                child: const Row(
-                  children: [
-                    Expanded(child: _SubtitleCustomiseLabel()),
-                    SizedBox(width: 24),
-                    Icon(Icons.chevron_right),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
+      if (!_subtitleCustomising) customizeButton(),
       if (_subtitleCustomising) ...[
         const _SubtitleGroup('TEXT'),
         dropdown(
@@ -322,7 +321,7 @@ extension _SubtitleSettingsPage on _SettingsViewState {
       ],
     ];
     final heading = _SettingsSection(
-      title: 'Subtitles',
+      title: handheldPage ? null : 'Subtitles',
       trailingGap: 16,
       description: 'How subtitles look over the picture.',
       children: [
@@ -359,20 +358,22 @@ extension _SubtitleSettingsPage on _SettingsViewState {
     final frame = LineupTheme.of(context).largeFocusIndicators
         ? LineupFocusFrame.contentClearance
         : 0.0;
-    Widget rows({Widget? before}) => LineupScrollEdgeFade.mask(
-      height: _fadeHeight,
-      child: SingleChildScrollView(
-        key: const ValueKey('subtitle-rows'),
-        padding: EdgeInsets.only(top: frame, bottom: frame + _fadeHeight),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (before != null) ...[before, const SizedBox(height: 24)],
-            ...children,
-          ],
-        ),
-      ),
-    );
+    Widget rows({Widget? before, required bool scrollHeading}) =>
+        LineupScrollEdgeFade.mask(
+          height: _fadeHeight,
+          child: SingleChildScrollView(
+            key: const ValueKey('subtitle-rows'),
+            padding: EdgeInsets.only(top: frame, bottom: frame + _fadeHeight),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (scrollHeading) heading,
+                if (before != null) ...[before, const SizedBox(height: 24)],
+                ...children,
+              ],
+            ),
+          ),
+        );
     return Focus(
       canRequestFocus: false,
       onKeyEvent: (_, event) {
@@ -385,51 +386,83 @@ extension _SubtitleSettingsPage on _SettingsViewState {
           if (event is KeyDownEvent) _closeSubtitleCustomise();
           return KeyEventResult.handled;
         }
-        return KeyEventResult.ignored;
+        if (!DeviceProfile.of(context).isTv ||
+            (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
+          return KeyEventResult.ignored;
+        }
+        final direction = switch (event.logicalKey) {
+          LogicalKeyboardKey.arrowUp => -1,
+          LogicalKeyboardKey.arrowDown => 1,
+          _ => null,
+        };
+        if (direction == null) return KeyEventResult.ignored;
+        // Directional traversal can leave the column for a nearby rail row.
+        // Consume repeats at both ends, including on the Customize subpage.
+        final order = [
+          for (final child in children)
+            if (child is _SubtitleSettingRow && child.enabled)
+              child.focusNode
+            else if (child is _SubtitleRowReveal)
+              child.focusNode,
+        ];
+        final current = order.indexWhere((node) => node.hasPrimaryFocus);
+        if (current < 0) return KeyEventResult.ignored;
+        final next = current + direction;
+        if (next >= 0 && next < order.length) order[next].requestFocus();
+        return KeyEventResult.handled;
       },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          heading,
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                if (_subtitleUsesColumns(context, constraints.maxWidth)) {
-                  final previewWidth = math.min(
-                    800.0,
-                    constraints.maxWidth - 620 - 32,
-                  );
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 620,
-                        height: constraints.maxHeight,
-                        child: rows(),
-                      ),
-                      const SizedBox(width: 32),
-                      SizedBox(
-                        width: previewWidth,
-                        child: SingleChildScrollView(
-                          child: preview(previewWidth),
+      child: LayoutBuilder(
+        builder: (context, page) {
+          final scrollHeading =
+              DeviceProfile.of(context).isHandheld &&
+              heading.naturalHeadingHeight(context, page.maxWidth) >=
+                  page.maxHeight;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!scrollHeading) heading,
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (_subtitleUsesColumns(context, constraints.maxWidth)) {
+                      final previewWidth = math.min(
+                        800.0,
+                        constraints.maxWidth - 620 - 32,
+                      );
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            width: 620,
+                            height: constraints.maxHeight,
+                            child: rows(scrollHeading: scrollHeading),
+                          ),
+                          const SizedBox(width: 32),
+                          SizedBox(
+                            width: previewWidth,
+                            child: SingleChildScrollView(
+                              child: preview(previewWidth),
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+                    return rows(
+                      scrollHeading: scrollHeading,
+                      before: Align(
+                        alignment: Alignment.centerLeft,
+                        child: SizedBox(
+                          width: math.min(800.0, constraints.maxWidth),
+                          child: preview(math.min(800.0, constraints.maxWidth)),
                         ),
                       ),
-                    ],
-                  );
-                }
-                return rows(
-                  before: Align(
-                    alignment: Alignment.centerLeft,
-                    child: SizedBox(
-                      width: math.min(800.0, constraints.maxWidth),
-                      child: preview(math.min(800.0, constraints.maxWidth)),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
+                    );
+                  },
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

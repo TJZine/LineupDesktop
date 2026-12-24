@@ -4,24 +4,35 @@
 // ignore_for_file: close_sinks
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleState;
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/channels/channel.dart';
 import 'package:lineup_desktop/channels/scheduler.dart';
+import 'package:lineup_desktop/diagnostics/diagnostics.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/playback/native_player.dart';
+import 'package:lineup_desktop/playback/native_video_surface.dart';
+import 'package:lineup_desktop/playback/player_view.dart';
+import 'package:lineup_desktop/playback/plex_session_clock.dart';
+import 'package:lineup_desktop/playback/subtitle_layer.dart';
 import 'package:lineup_desktop/persistence/app_store.dart';
 import 'package:lineup_desktop/playback/player_coordinator.dart';
 import 'package:lineup_desktop/playback/method_channel_native_player.dart';
 import 'package:lineup_desktop/plex/plex_client.dart';
 import 'package:lineup_desktop/plex/plex_models.dart';
+import 'package:lineup_desktop/plex/plex_transcode.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/settings/subtitle_style.dart';
+import 'package:lineup_desktop/ui/app_theme.dart';
 
 import '../support/test_doubles.dart';
 
@@ -96,7 +107,9 @@ void main() {
           expect(coordinator.canRetry, isTrue);
           expect(
             _supportReport(lineup, coordinator),
-            contains('(operation=authorization_stop, code=player_unavailable)'),
+            contains(
+              '(operation=authorization_stop, code=${failure == 'timeout' ? 'stop_timeout' : 'player_unavailable'})',
+            ),
           );
           expect(await coordinator.tune('channel-0'), isFalse);
           final background = coordinator.setApplicationForeground(false);
@@ -333,6 +346,1976 @@ void main() {
     expect(coordinator.status.state, PlayerState.stopped);
   });
 
+  group('Plex session playback', () {
+    const live = Duration(minutes: 30);
+    const adjustment = Duration(seconds: -2);
+
+    test('superseded alignment has no landing outcome', () async {
+      final player = _SessionNative();
+      addTearDown(player.dispose);
+      final clock = PlexSessionClock(
+        desktop: false,
+        requested: live,
+        offset: live,
+      );
+      clock.observe(
+        const PlayerEvent(
+          status: PlayerStatus(state: PlayerState.paused, message: 'Paused'),
+          position: live,
+          duration: Duration(hours: 1),
+          telemetry: PlayerTelemetry(),
+          tracks: [],
+          positionUpdated: true,
+          sessionAdjustment: adjustment,
+        ),
+        active: true,
+      );
+      final retired = Completer<void>();
+      final aligning = clock.align(player, retired.future);
+      await pumpEventQueue(times: 2);
+      expect(player.alignments, [live + const Duration(seconds: 8)]);
+      retired.complete();
+      await aligning;
+      player.landing!.complete();
+      expect(clock.outcome, isNull);
+      expect(clock.landingMs, isNull);
+    });
+
+    for (final desktop in [false, true]) {
+      test(
+        'transport accepts only the matching alignment result (desktop=$desktop)',
+        () async {
+          const channel = MethodChannel('lineup/native_player');
+          final messenger =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          final calls = <MethodCall>[];
+          messenger.setMockMethodCallHandler(channel, (call) async {
+            calls.add(call);
+            return null;
+          });
+          addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+          final player = MethodChannelNativePlayer();
+          addTearDown(player.dispose);
+          await player.initialize();
+          final ready = player.load(
+            Uri.parse('https://fixture.invalid/variant.m3u8'),
+            kind: LoadKind.plexSession,
+            startPaused: true,
+            sessionPlaylist: desktop
+                ? const NativeSessionPlaylist(
+                    text: '#EXTM3U',
+                    offsetMicroseconds: 0,
+                  )
+                : null,
+          );
+          await pumpEventQueue(times: 3);
+          final loadId =
+              calls.lastWhere((c) => c.method == 'load').arguments['loadId']
+                  as int;
+          await _nativeEvent({
+            'type': 'state',
+            'state': 'playing',
+            'paused': true,
+            'loadId': loadId,
+          });
+          await ready;
+          final snapshots = <PlayerEvent>[];
+          final subscription = player.events.listen(snapshots.add);
+          addTearDown(subscription.cancel);
+          await _nativeEvent({
+            'type': 'property',
+            'name': 'session-clock',
+            'value': {'state': 'ready', 'adjustmentUs': -2000000},
+            'loadId': loadId,
+          });
+          expect(snapshots.last.sessionAdjustment, adjustment);
+          var landed = false;
+          SessionSeekLanding? landedClock;
+          final alignment = player
+              .alignSession(const Duration(milliseconds: 8011))
+              .then((clock) {
+                landedClock = clock;
+                landed = true;
+              });
+          await pumpEventQueue(times: 3);
+          final arguments = calls
+              .lastWhere((c) => c.method == 'alignSession')
+              .arguments;
+          expect(arguments['positionMs'], 8011);
+          final seekId = arguments['seekId'] as int;
+          Future<void> result(
+            int load,
+            num seek, {
+            double position = 8.011,
+            num start = 12.5,
+          }) => _nativeEvent({
+            'type': 'sessionSeekResult',
+            'loadId': load,
+            'seekId': seek,
+            'outcome': 'landed',
+            if (desktop) ...{
+              'positionSeconds': position,
+              'demuxerStartSeconds': start,
+            },
+          });
+          await result(loadId + 1, seekId);
+          await result(loadId, seekId + 1);
+          if (desktop) {
+            await result(loadId, seekId, position: double.nan);
+            await result(loadId, seekId, start: -0x8000000000000000);
+            expect(landed, isFalse, reason: 'the signed clock must be bounded');
+          }
+          await result(loadId, seekId.toDouble());
+          expect(landed, isFalse, reason: 'seek identity must be an integer');
+          await _nativeEvent({
+            'type': 'property',
+            'name': 'time-pos',
+            'value': 8.011,
+            'loadId': loadId,
+          });
+          expect(landed, isFalse);
+          await result(loadId, seekId);
+          await alignment;
+          expect(landed, isTrue);
+          expect(
+            landedClock,
+            desktop
+                ? (
+                    position: const Duration(milliseconds: 8011),
+                    demuxerStart: const Duration(milliseconds: 12500),
+                  )
+                : null,
+          );
+        },
+      );
+    }
+
+    for (final cell in [
+      (local: true, eligible: true, decide: false),
+      (local: true, eligible: false, decide: true),
+      (local: false, eligible: true, decide: true),
+    ]) {
+      testWidgets('Original policy $cell preserves the Direct Play load', (
+        tester,
+      ) async {
+        final f = _SessionFixture(
+          android: true,
+          local: cell.local,
+          eligible: cell.eligible,
+        );
+        await f.setUp();
+        f.decisionCode = 1000;
+        if (cell.decide) f.expected.add('decision');
+        expect(await f.tune(tester), isTrue);
+        expect(f.player.kinds, [LoadKind.direct]);
+        expect(f.player.loadPlexTokens, ['fixture-pms']);
+        expect(f.player.loadStartPositions, [live]);
+        expect(f.player.loads.single.path, '/library/parts/one/0.mp4');
+        expect(f.decisions, hasLength(cell.decide ? 1 : 0));
+        if (cell.decide) {
+          expect(f.decisions.single['location'], cell.local ? 'lan' : 'wan');
+          expect(f.decisions.single['directPlay'], '1');
+        }
+        await f.close(tester);
+      });
+    }
+
+    testWidgets(
+      'desktop admits a token-free variant and uses the per-load clock',
+      (tester) async {
+        final f = _SessionFixture(android: false);
+        await f.setUp();
+        f.expectSession();
+        f.player.autoDesktopClock = false;
+        final tune = f.coordinator.tune('one');
+        await f.waitForNativeLoads(tester, 1);
+        await tester.pump(const Duration(seconds: 2));
+        expect(await tune, isTrue);
+        expect(f.starts.single['offset'], '1800');
+        expect(f.player.kinds, [LoadKind.plexSession]);
+        expect(f.player.loadPlexTokens, [null]);
+        expect(f.player.loadStartPositions, [null]);
+        final payload = f.player.playlists.single!;
+        expect(payload.text, _SessionFixture.playlist);
+        expect(payload.offsetMicroseconds, live.inMicroseconds);
+
+        f.player.observe(const Duration(seconds: 1));
+        expect(f.coordinator.position, const Duration(minutes: 30, seconds: 1));
+        f.player.observe(const Duration(seconds: 5), demuxerStartTime: 0);
+        expect(f.coordinator.position, Duration.zero);
+        f.player.observe(const Duration(seconds: 12), demuxerStartTime: -1);
+        expect(f.coordinator.position, const Duration(seconds: 1));
+        f.player.observe(const Duration(seconds: 13));
+        expect(f.coordinator.position, const Duration(seconds: 2));
+        expect(f.player.seeks, isEmpty);
+        expect(f.player.alignments, isEmpty);
+        expect(
+          f.lineup.diagnostics.entries.map(
+            (entry) => entry.context['positionBasis'],
+          ),
+          containsAll(['estimated', 'mapped']),
+        );
+        await f.close(tester);
+      },
+    );
+
+    for (final oversized in [false, true]) {
+      testWidgets(
+        'desktop variant failure cleans the issued session (oversized=$oversized)',
+        (tester) async {
+          final f = _SessionFixture(android: false);
+          await f.setUp();
+          f.expectSession();
+          if (oversized) {
+            f.playlistText = 'x' * (maximumPlexVariantBytes + 1);
+          } else {
+            f.variantStatus = 503;
+          }
+          expect(await f.tune(tester), isFalse);
+          expect(f.coordinator.canRetry, isTrue);
+          expect(f.player.loads, isEmpty);
+          expect(f.stops, f.startIds);
+          await f.close(tester);
+        },
+      );
+    }
+
+    for (final android in [true, false]) {
+      testWidgets('alignment cover and user pause (Android=$android)', (
+        tester,
+      ) async {
+        final f = _SessionFixture(android: android, local: android);
+        await f.setUp();
+        f.expectSession();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ListenableBuilder(
+              listenable: f.coordinator,
+              builder: (context, child) =>
+                  PlayerSurface(controller: f.coordinator),
+            ),
+          ),
+        );
+        final nativeFinder = find.byType(NativeVideoSurface);
+        final nativeElement = tester.element(nativeFinder);
+        f.player.beforeLoadResult = () {
+          expectSync(
+            find.bySemanticsLabel('Preparing playback'),
+            findsOneWidget,
+          );
+          expectSync(find.byType(SubtitleLayer), findsNothing);
+        };
+        final tune = f.coordinator.tune('one');
+        await tester.pump();
+        expect(tester.element(nativeFinder), same(nativeElement));
+        final stack = tester.widget<Stack>(
+          find
+              .descendant(
+                of: find.byType(PlayerSurface),
+                matching: find.byType(Stack),
+              )
+              .first,
+        );
+        expect(stack.children.first, isA<NativeVideoSurface>());
+        expect(
+          stack.children[1],
+          isA<ColoredBox>().having(
+            (box) => box.color,
+            'opaque alignment cover',
+            LineupTheme.of(nativeElement).deepBackground,
+          ),
+        );
+        expect(find.byType(SubtitleLayer), findsNothing);
+        expect(find.bySemanticsLabel('Preparing playback'), findsOneWidget);
+        expect(f.player.loadStartPaused, [true]);
+        expect(f.coordinator.sessionAlignmentHeld, isTrue);
+        expect(f.coordinator.status.state, PlayerState.loading);
+        expect(f.coordinator.playbackToggleWillPause, isTrue);
+
+        final target = android
+            ? live + const Duration(seconds: 8)
+            : const Duration(seconds: 21);
+        f.player.observe(
+          android ? live : Duration.zero,
+          state: PlayerState.paused,
+          adjustment: android ? adjustment : null,
+          demuxerStartTime: android ? null : 1789,
+        );
+        await tester.pump();
+        expect(f.player.alignments, [target]);
+        await f.coordinator.pause();
+        expect(f.coordinator.playbackToggleWillPause, isFalse);
+        f.player.observe(
+          target,
+          state: PlayerState.paused,
+          adjustment: android ? adjustment : null,
+          demuxerStartTime: android ? null : 1789,
+        );
+        await tester.pump();
+        expect(f.coordinator.sessionAlignmentHeld, isTrue);
+        expect(f.player.plays, 0);
+        f.player.observe(target, state: PlayerState.paused);
+        expect(f.coordinator.position, live);
+        f.player.landing!.complete(
+          android
+              ? null
+              : (position: target, demuxerStart: const Duration(seconds: 1789)),
+        );
+        await tester.pump();
+        expect(await tune, isTrue);
+        expect(f.coordinator.sessionAlignmentHeld, isFalse);
+        expect(tester.element(nativeFinder), same(nativeElement));
+        expect(find.byType(SubtitleLayer), findsOneWidget);
+        expect(f.player.plays, 0);
+        expect(f.player.pauseCalls, 0);
+        expect(f.coordinator.position, live);
+
+        f.player.observe(
+          android
+              ? live + const Duration(seconds: 9)
+              : target + const Duration(seconds: 1),
+          adjustment: android ? const Duration(seconds: -1) : null,
+          demuxerStartTime: android ? null : 1788,
+        );
+        expect(f.coordinator.position, live);
+        expect(f.player.alignments, hasLength(1));
+        expect(f.player.seeks, isEmpty);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await f.close(tester);
+      });
+    }
+
+    for (final release in [
+      'near',
+      'clockTimeout',
+      'landingTimeout',
+      'seekFailed',
+    ]) {
+      testWidgets('alignment releases without error on $release', (
+        tester,
+      ) async {
+        final f = _SessionFixture(android: true);
+        await f.setUp();
+        f.expectSession();
+        final tune = f.coordinator.tune('one');
+        await f.waitForNativeLoads(tester, 1);
+        if (release == 'clockTimeout') {
+          f.player.observe(live);
+          await tester.pump(const Duration(seconds: 2));
+        } else if (release == 'near') {
+          f.player.observe(
+            live + const Duration(milliseconds: 7500),
+            adjustment: adjustment,
+          );
+        } else {
+          f.player.observe(live, adjustment: adjustment);
+          await tester.pump();
+          if (release == 'seekFailed') {
+            f.player.landing!.completeError(const PlayerUnavailable('fixture'));
+          } else {
+            await tester.pump(const Duration(seconds: 5));
+          }
+        }
+        await tester.pump();
+        expect(await tune, isTrue);
+        expect(f.coordinator.sessionAlignmentHeld, isFalse);
+        expect(f.coordinator.error, isNull);
+        expect(f.player.plays, 1);
+        expect(
+          f.player.alignments,
+          hasLength(release == 'near' || release == 'clockTimeout' ? 0 : 1),
+        );
+        expect(f.player.seeks, isEmpty);
+        final outcomes = f.lineup.diagnostics.entries.map(
+          (entry) => entry.context['alignmentOutcome'],
+        );
+        expect(
+          outcomes,
+          contains(switch (release) {
+            'near' => 'noneNeeded',
+            'seekFailed' => 'failed',
+            _ => 'timedOut',
+          }),
+        );
+        await f.close(tester);
+      });
+    }
+
+    testWidgets('hidden desktop session loads and releases without a frame', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false);
+      await f.setUp();
+      f.expectSession();
+      final binding = tester.binding;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      addTearDown(() {
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      });
+      expect(SchedulerBinding.instance.framesEnabled, isFalse);
+      final tune = f.coordinator.tune('one');
+      // Drain async work without delivering a frame or advancing the clock.
+      await tester.idle();
+      expect(f.player.kinds, [LoadKind.plexSession]);
+      expect(f.player.loadStartPaused, [true]);
+      expect(await tune, isTrue);
+      expect(f.coordinator.sessionAlignmentHeld, isFalse);
+      expect(f.player.plays, 1);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await f.close(tester);
+    });
+
+    testWidgets('desktop cover wait is bounded with frames enabled', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false);
+      await f.setUp();
+      f.expectSession();
+      expect(SchedulerBinding.instance.framesEnabled, isTrue);
+      final tune = f.coordinator.tune('one');
+      await tester.idle();
+      expect(f.coordinator.sessionAlignmentHeld, isTrue);
+      expect(f.player.loads, isEmpty);
+      await tester.binding.delayed(const Duration(milliseconds: 249));
+      expect(f.player.loads, isEmpty);
+      await tester.binding.delayed(const Duration(milliseconds: 1));
+      expect(f.player.kinds, [LoadKind.plexSession]);
+      expect(await tune, isTrue);
+      await f.close(tester);
+    });
+
+    for (final cell in [
+      (initialErrorMs: 600, landingErrorMs: -125, outcome: 'landed'),
+      (initialErrorMs: -600, landingErrorMs: -600, outcome: 'imprecise'),
+      (initialErrorMs: -600, landingErrorMs: 600, outcome: 'imprecise'),
+    ]) {
+      testWidgets(
+        'desktop alignment from ${cell.initialErrorMs} ms to ${cell.landingErrorMs} ms',
+        (tester) async {
+          final f = _SessionFixture(android: false);
+          await f.setUp();
+          f.expectSession();
+          f.player.autoDesktopClock = false;
+          final tune = f.coordinator.tune('one');
+          await f.waitForNativeLoads(tester, 1);
+          const target = Duration(seconds: 21);
+          f.player.observe(
+            target + Duration(milliseconds: cell.initialErrorMs),
+            state: PlayerState.paused,
+            demuxerStartTime: 1789,
+          );
+          await tester.pump();
+          expect(f.player.alignments, [target]);
+          expect(f.player.plays, 0);
+
+          final position = target + Duration(milliseconds: cell.landingErrorMs);
+          f.player.observe(position, state: PlayerState.paused);
+          f.player.landing!.complete((
+            position: position,
+            demuxerStart: const Duration(seconds: 1789),
+          ));
+          await tester.pump();
+          expect(await tune, isTrue);
+          expect(f.coordinator.sessionAlignmentHeld, isFalse);
+          expect(
+            f.coordinator.position,
+            live + Duration(milliseconds: cell.landingErrorMs),
+          );
+          expect(f.player.plays, 1);
+          expect(f.player.loads, hasLength(1));
+          expect(f.player.alignments, [target]);
+          final alignment = f.lineup.diagnostics.entries
+              .singleWhere(
+                (entry) => entry.context.containsKey('alignmentOutcome'),
+              )
+              .context;
+          expect(alignment['alignmentOutcome'], cell.outcome);
+          expect(alignment['landingErrorMs'], cell.landingErrorMs);
+          await f.close(tester);
+        },
+      );
+    }
+
+    for (final session in [false, true]) {
+      for (final endPaused in [false, true]) {
+        testWidgets(
+          'pending decision records ${endPaused ? 'Play then Pause' : 'Pause then Play'} (session=$session)',
+          (tester) async {
+            final f = _SessionFixture(android: false);
+            await f.setUp();
+            if (session) {
+              f.expectSession();
+            } else {
+              f.decisionCode = 1000;
+              f.expected.add('decision');
+            }
+            final gate = f.holdDecision = Completer<void>();
+            final tune = f.coordinator.tune('one');
+            await tester.pump();
+            expect(f.decisions, hasLength(1));
+
+            final c = f.coordinator;
+            var completed = 0;
+            for (final paused in [!endPaused, endPaused]) {
+              c.closeOverlay();
+              unawaited(
+                (paused ? c.pause() : c.play()).then((_) {
+                  completed++;
+                }),
+              );
+              await tester.pump();
+              expect(c.playbackToggleWillPause, !paused);
+            }
+            final earlyCompletions = completed;
+            final feedback = c.overlay;
+            expect(f.player.loads, isEmpty);
+            gate.complete();
+            await f.waitForNativeLoads(tester, 1);
+            expect(await tune, isTrue);
+            expect(earlyCompletions, 2);
+            expect(feedback, PlayerOverlay.osd);
+            expect(f.player.loadStartPaused, [session || endPaused]);
+            expect(f.player.pauseCalls, 0);
+            expect(f.player.plays, session && !endPaused ? 1 : 0);
+            await f.close(tester);
+          },
+        );
+      }
+    }
+
+    testWidgets('pending decision Play respects a Direct Play display hold', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false);
+      await f.setUp(desktopPlatform: TargetPlatform.windows);
+      f.player.emitFullscreen(true);
+      f.decisionCode = 1000;
+      f.expected.add('decision');
+      final gate = f.holdDecision = Completer<void>();
+      final tune = f.coordinator.tune('one');
+      await tester.pump();
+      expect(f.decisions, hasLength(1));
+      final play = f.coordinator.play();
+      await tester.pump();
+      gate.complete();
+      await tester.pump();
+      await play;
+      expect(await tune, isTrue);
+      expect(f.player.kinds, [LoadKind.direct]);
+      expect(f.player.loadStartPaused, [true]);
+      expect(f.coordinator.displayHoldActive, isTrue);
+      expect(f.player.plays, 0);
+      f.player.emitFullscreen(false);
+      await tester.pump();
+      expect(f.player.plays, 1);
+      await f.close(tester);
+    });
+
+    testWidgets(
+      'pending decision rejection after Play has no controls notice',
+      (tester) async {
+        final f = _SessionFixture(android: false);
+        await f.setUp();
+        f.decisionCode = 2002;
+        f.expected.add('decision');
+        final gate = f.holdDecision = Completer<void>();
+        final tune = f.coordinator.tune('one');
+        await tester.pump();
+        expect(f.decisions, hasLength(1));
+        final notices = <String>[];
+        f.coordinator.addListener(() {
+          if (f.coordinator.notice case final message?) notices.add(message);
+        });
+        var completed = false;
+        final play = f.coordinator.play().then((_) {
+          completed = true;
+        });
+        await tester.pump();
+        final completedBeforeRejection = completed;
+        gate.complete();
+        await tester.pump();
+        await play;
+        expect(await tune, isFalse);
+        expect(
+          f.coordinator.failureCause,
+          PlaybackFailureCause.sessionCapacity,
+        );
+        expect(f.player.loads, isEmpty);
+        expect(notices, isEmpty);
+        expect(completedBeforeRejection, isTrue);
+        expect(f.coordinator.notice, isNull);
+        await f.close(tester);
+      },
+    );
+
+    for (final timeout in [false, true]) {
+      testWidgets(
+        'retiring display hold cannot resume on ${timeout ? 'timeout' : 'fullscreen exit'} during session replacement',
+        (tester) async {
+          final f = _SessionFixture(android: false);
+          await f.setUp(desktopPlatform: TargetPlatform.windows);
+          f.player.emitFullscreen(true);
+          f.expectSession();
+          expect(await f.tune(tester), isTrue);
+          expect(f.coordinator.displayHoldActive, isTrue);
+          expect(f.player.plays, 0);
+          final stop = f.player.holdStop = Completer<void>();
+          f.expectSession();
+          final seek = f.coordinator.seekTo(const Duration(minutes: 5));
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(f.player.stops, 1);
+          if (timeout) {
+            const delay = Duration(seconds: 6);
+            f.now = f.now.add(delay);
+            await tester.pump(delay);
+          } else {
+            f.player.emitFullscreen(false);
+            await tester.pump();
+          }
+          expect(f.player.loads, hasLength(1));
+          expect(f.player.plays, 0);
+          expect(f.coordinator.displayHoldActive, isFalse);
+          stop.complete();
+          await f.waitForNativeLoads(tester, 2);
+          await seek;
+          expect(f.player.plays, timeout ? 0 : 1);
+          if (timeout) {
+            expect(f.coordinator.displayHoldActive, isTrue);
+            f.player.emitFullscreen(false);
+            await tester.pump();
+            expect(f.player.plays, 1);
+          }
+          await f.close(tester);
+        },
+      );
+    }
+
+    for (final matching in [false, true]) {
+      testWidgets(
+        'Play before session clock respects alignment and display hold (matching=$matching)',
+        (tester) async {
+          final f = _SessionFixture(android: false);
+          await f.setUp(
+            desktopPlatform: matching
+                ? TargetPlatform.windows
+                : TargetPlatform.macOS,
+          );
+          f.expectSession();
+          if (matching) f.player.emitFullscreen(true);
+          f.holdStart = Completer<void>();
+          final tune = f.coordinator.tune('one');
+          await tester.pump();
+          expect(f.startIds, hasLength(1));
+          expect(f.player.loads, isEmpty);
+          final pause = f.coordinator.pause();
+          await tester.pump();
+          final play = f.coordinator.play();
+          await tester.pump();
+          expect(f.player.plays, 0);
+          f.holdStart!.complete();
+          await f.waitForNativeLoads(tester, 1);
+          await tester.pump();
+          await Future.wait([pause, play]);
+          expect(await tune, isTrue);
+          expect(f.coordinator.sessionAlignmentHeld, isFalse);
+          expect(f.coordinator.displayHoldActive, matching);
+          if (matching) {
+            expect(f.player.plays, 0);
+            f.player.emitFullscreen(false);
+            await tester.pump();
+            expect(f.coordinator.displayHoldActive, isFalse);
+          }
+          expect(f.player.plays, 1);
+          await f.close(tester);
+        },
+      );
+    }
+
+    for (final displayFirst in [true, false]) {
+      testWidgets(
+        'Windows HDR and session alignment holds (displayFirst=$displayFirst)',
+        (tester) async {
+          final f = _SessionFixture(android: false);
+          await f.setUp(desktopPlatform: TargetPlatform.windows);
+          f.expectSession();
+          f.player.autoDesktopClock = false;
+          f.player.emitFullscreen(true);
+          final tune = f.coordinator.tune('one');
+          await f.waitForNativeLoads(tester, 1);
+          expect(f.coordinator.displayHoldActive, isTrue);
+          expect(f.coordinator.sessionAlignmentHeld, isTrue);
+          f.player.observe(
+            const Duration(seconds: 20),
+            state: PlayerState.paused,
+            demuxerStartTime: 1789,
+            gamma: 'pq',
+          );
+          await tester.pump();
+          const target = Duration(seconds: 21);
+          expect(f.player.alignments, [target]);
+          final hdr = f.player.displayMatchingRequests.last;
+          expect(hdr.session, isTrue);
+          expect(hdr.desired, DisplayMatchingState.hdr);
+
+          void matchDisplay() => f.player.emitDisplayReport(
+            DisplayMatchingReport(
+              revision: hdr.revision,
+              session: DisplayMatchingSessionState.active,
+              observed: DisplayMatchingState.hdr,
+              outcome: DisplayMatchingOutcome.matched,
+              wrote: false,
+              owned: false,
+              reason: null,
+              route: DisplayMatchingRoute.advancedColor,
+              activeColorMode: null,
+            ),
+          );
+          void land() => f.player.landing!.complete((
+            position: target,
+            demuxerStart: const Duration(seconds: 1789),
+          ));
+
+          if (displayFirst) {
+            matchDisplay();
+          } else {
+            land();
+          }
+          await tester.pump();
+          expect(f.coordinator.displayHoldActive, !displayFirst);
+          expect(f.coordinator.sessionAlignmentHeld, displayFirst);
+          expect(f.player.plays, 0);
+          if (displayFirst) {
+            land();
+          } else {
+            matchDisplay();
+          }
+          await tester.pump();
+          expect(await tune, isTrue);
+          expect(f.coordinator.displayHoldActive, isFalse);
+          expect(f.coordinator.sessionAlignmentHeld, isFalse);
+          expect(f.player.plays, 1);
+          expect(f.player.loadStartPaused, [true]);
+          await f.close(tester);
+        },
+      );
+    }
+
+    for (final release in [
+      'near',
+      'clock timeout',
+      'landing timeout',
+      'failed',
+      'imprecise',
+    ]) {
+      testWidgets('desktop alignment releases on $release', (tester) async {
+        final f = _SessionFixture(android: false);
+        await f.setUp();
+        f.expectSession();
+        f.player.autoDesktopClock = false;
+        final tune = f.coordinator.tune('one');
+        await f.waitForNativeLoads(tester, 1);
+        final generation = f.player.generation;
+        // Old-load and invalid clocks must not settle the hold.
+        f.player.observe(
+          Duration.zero,
+          demuxerStartTime: 1789,
+          fromGeneration: generation - 1,
+        );
+        f.player.observe(Duration.zero, demuxerStartTime: double.nan);
+        await tester.pump();
+        expect(f.player.alignments, isEmpty);
+        expect(f.coordinator.sessionAlignmentHeld, isTrue);
+        if (release == 'clock timeout') {
+          await tester.pump(const Duration(milliseconds: 1999));
+          expect(f.coordinator.sessionAlignmentHeld, isTrue);
+          expect(f.player.plays, 0);
+          await tester.pump(const Duration(milliseconds: 1));
+          expect(f.coordinator.position, live);
+        } else if (release == 'near') {
+          f.player.observe(
+            const Duration(milliseconds: 20500),
+            demuxerStartTime: 1789,
+          );
+        } else {
+          f.player.observe(Duration.zero, demuxerStartTime: 1789);
+          await tester.pump();
+          expect(f.player.alignments, [const Duration(seconds: 21)]);
+          // Another valid clock can rebase mapping, but never the seek target.
+          f.player.observe(const Duration(seconds: 25), demuxerStartTime: 1786);
+          await tester.pump();
+          expect(f.coordinator.sessionAlignmentHeld, isTrue);
+          expect(f.player.plays, 0);
+          if (release == 'failed') {
+            f.player.landing!.completeError(const PlayerUnavailable('fixture'));
+          } else if (release == 'imprecise') {
+            f.player.landing!.complete((
+              position: const Duration(seconds: 25),
+              demuxerStart: const Duration(seconds: 1786),
+            ));
+          } else {
+            await tester.pump(const Duration(milliseconds: 4999));
+            expect(f.coordinator.sessionAlignmentHeld, isTrue);
+            await tester.pump(const Duration(milliseconds: 1));
+          }
+        }
+        await tester.pump();
+        expect(f.coordinator.sessionAlignmentHeld, isFalse);
+        expect(await tune, isTrue);
+        if (release == 'landing timeout') {
+          f.player.landing!.complete((
+            position: const Duration(seconds: 21),
+            demuxerStart: const Duration(seconds: 1789),
+          ));
+          await tester.pump();
+        }
+        expect(f.coordinator.error, isNull);
+        expect(f.player.plays, 1);
+        expect(f.player.loads, hasLength(1));
+        expect(f.player.seeks, isEmpty);
+        expect(
+          f.player.alignments,
+          hasLength(release == 'near' || release == 'clock timeout' ? 0 : 1),
+        );
+        final alignment = f.lineup.diagnostics.entries
+            .singleWhere(
+              (entry) => entry.context.containsKey('alignmentOutcome'),
+            )
+            .context;
+        expect(alignment['alignmentOutcome'], switch (release) {
+          'near' => 'noneNeeded',
+          'failed' || 'imprecise' => release,
+          _ => 'timedOut',
+        });
+        if (release == 'imprecise') {
+          expect(alignment['landingErrorMs'], 1000);
+          expect(f.coordinator.position, live + const Duration(seconds: 1));
+        }
+        await f.close(tester);
+      });
+    }
+
+    testWidgets(
+      'session heartbeat stays live while paused and stops on background',
+      (tester) async {
+        final f = _SessionFixture(android: false, suspendInBackground: true);
+        await f.setUp();
+        f.expectSession(stop: false);
+        f.expected.addAll(['ping', 'ping', 'stop']);
+        expect(await f.tune(tester), isTrue);
+        await f.coordinator.pause();
+        await tester.pump(const Duration(seconds: 30));
+        await tester.pump(const Duration(seconds: 30));
+        expect(f.pings, [f.startIds.single, f.startIds.single]);
+        final background = f.coordinator.setApplicationForeground(false);
+        await tester.pump();
+        await background;
+        await tester.pump(const Duration(seconds: 31));
+        expect(f.stops, f.startIds);
+        expect(f.pings, hasLength(2));
+        await f.close(tester);
+      },
+    );
+
+    for (final replacing in [false, true]) {
+      for (final action in [
+        'Stop',
+        'sleep',
+        'background',
+        'outside pause',
+        'retune',
+      ]) {
+        testWidgets(
+          'early Play then $action during ${replacing ? 'replacement' : 'preparation'}',
+          (tester) async {
+            final f = _SessionFixture(
+              android: false,
+              suspendInBackground: true,
+            );
+            final outsidePause = action == 'outside pause';
+            await f.setUp(resumeOnInactive: outsidePause);
+            final c = f.coordinator;
+            final gate = Completer<void>();
+            final resume = action == 'background';
+            final retune = action == 'retune';
+            Future<bool>? initial;
+            Future<void>? seek;
+            if (replacing || outsidePause) {
+              f.expectSession();
+              expect(await f.tune(tester, replacing ? 'one' : 'two'), isTrue);
+              f.player.observe(
+                const Duration(seconds: 10),
+                demuxerStartTime: 1800,
+              );
+            }
+            if (replacing) {
+              f.player.holdStop = gate;
+              seek = c.seekTo(const Duration(minutes: 5));
+              await tester.pump(const Duration(milliseconds: 400));
+              expect(f.player.stops, 1);
+            } else {
+              f.holdDecision = gate;
+              if (outsidePause) {
+                f.expectSession();
+              } else {
+                f.expected.add('decision');
+              }
+              final previousDecisions = f.decisions.length;
+              initial = c.tune('one');
+              await tester.pump();
+              expect(f.decisions, hasLength(previousDecisions + 1));
+            }
+            final plays = f.player.plays;
+            final loads = f.player.loads.length;
+            final play = c.play();
+            await tester.pump();
+            Future<void>? retire;
+            Future<bool>? next;
+            switch (action) {
+              case 'Stop':
+                retire = c.stop();
+              case 'sleep':
+                c.setSleepTimer(const Duration(seconds: 1));
+                f.now = f.now.add(const Duration(seconds: 1));
+                retire = c.checkSleepDeadline();
+              case 'background':
+                retire = c.setApplicationForeground(false);
+              case 'outside pause':
+                // A late observation from an older native generation cannot
+                // change the intent of the load that has yet to be dispatched.
+                f.player.observe(
+                  Duration.zero,
+                  state: PlayerState.paused,
+                  fromGeneration: f.player.loadGenerations.last,
+                );
+              case 'retune':
+                next = c.tune('two');
+            }
+            if ((replacing && outsidePause) || resume || retune) {
+              f.expectSession();
+            }
+            await tester.pump();
+            expect(f.player.plays, plays);
+            expect(f.player.loads, hasLength(loads));
+            gate.complete();
+            await tester.pump();
+            if (resume) {
+              await retire;
+              expect(c.hasPlaybackIntent, isFalse);
+              retire = c.setApplicationForeground(true);
+            }
+            await tester.pump();
+            await tester.pump();
+            await play;
+            await retire;
+            await seek;
+            if (initial != null) expect(await initial, outsidePause);
+            if (next != null) expect(await next, isTrue);
+            final active = resume || retune || outsidePause;
+            expect(f.player.loads, hasLength(loads + (active ? 1 : 0)));
+            expect(f.player.plays, plays + (active ? 1 : 0));
+            expect(c.hasPlaybackIntent, active);
+            if (active) {
+              expect(f.lineup.currentChannelId, retune ? 'two' : 'one');
+            }
+            if (replacing) {
+              expect(f.player.stops, 1);
+              expect(f.stops, [f.startIds.first]);
+            }
+            expect(c.notice, isNull);
+            expect(c.error, isNull);
+            await f.close(tester);
+          },
+        );
+      }
+    }
+
+    for (final sleep in [false, true]) {
+      testWidgets(
+        '${sleep ? 'sleep expiry' : 'viewer Stop'} retires a session replacement during native stop',
+        (tester) async {
+          final f = _SessionFixture(android: false);
+          await f.setUp();
+          f.expectSession();
+          expect(await f.tune(tester), isTrue);
+          f.player.holdStop = Completer<void>();
+          final seek = f.coordinator.seekTo(const Duration(minutes: 5));
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(f.player.stops, 1);
+          expect(f.stops, isEmpty);
+          if (sleep) {
+            f.coordinator.setSleepTimer(const Duration(seconds: 1));
+            f.now = f.now.add(const Duration(seconds: 1));
+          }
+          final stop = sleep
+              ? f.coordinator.checkSleepDeadline()
+              : f.coordinator.stop();
+          f.player.holdStop!.complete();
+          await tester.pump();
+          await Future.wait([seek, stop]);
+          expect(f.player.stops, 1);
+          expect(f.stops, f.startIds);
+          expect(f.startIds, hasLength(1));
+          expect(f.player.loads, hasLength(1));
+          expect(f.coordinator.status.state, PlayerState.stopped);
+          expect(f.coordinator.hasPlaybackIntent, isFalse);
+          await f.close(tester);
+        },
+      );
+    }
+
+    for (final nativeOutcome in ['result', 'failure', 'timeout']) {
+      testWidgets(
+        'PMS stop waits for native $nativeOutcome and always dispatches',
+        (tester) async {
+          final f = _SessionFixture(android: false);
+          await f.setUp();
+          f.expectSession();
+          expect(await f.tune(tester), isTrue);
+          f.player.holdStop = Completer<void>();
+          f.player.failStop = nativeOutcome == 'failure';
+          final stopped = f.coordinator.stop().then<Object?>(
+            (_) => null,
+            onError: (Object error) => error,
+          );
+          await tester.pump();
+          expect(f.stops, isEmpty);
+          if (nativeOutcome == 'timeout') {
+            await tester.pump(const Duration(milliseconds: 9999));
+            expect(f.stops, isEmpty);
+            await tester.pump(const Duration(milliseconds: 1));
+          } else {
+            f.player.holdStop!.complete();
+            await tester.pump();
+          }
+          expect(f.stops, f.startIds);
+          expect(
+            await stopped,
+            nativeOutcome == 'result' ? isNull : isA<PlayerUnavailable>(),
+          );
+          if (nativeOutcome == 'timeout') f.player.holdStop!.complete();
+          f.player.failStop = false;
+          await f.close(tester);
+        },
+      );
+    }
+
+    testWidgets('session tune shares the admission budget with slow cleanup', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false);
+      await f.setUp();
+      f.expectSession();
+      f.expectSession();
+      expect(await f.tune(tester), isTrue);
+      f.player.holdStop = Completer<void>();
+      f.holdPmsStop = Completer<void>();
+      final next = f.coordinator.tune('two');
+      await tester.pump(const Duration(milliseconds: 1500));
+      expect(f.stops, isEmpty);
+      f.player.holdStop!.complete();
+      await tester.pump();
+      expect(f.stops, [f.startIds.first]);
+      await tester.pump(const Duration(milliseconds: 499));
+      expect(f.startIds, hasLength(1));
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(await next, isTrue);
+      expect(f.startIds, hasLength(2));
+      await tester.pump(const Duration(seconds: 2));
+      expect(
+        f.lineup.diagnostics.entries.where(
+          (entry) => entry.context['operation'] == 'session_stop',
+        ),
+        isEmpty,
+      );
+      f.holdPmsStop!.complete();
+      await tester.pump();
+      await f.close(tester);
+    });
+
+    testWidgets(
+      'abandoned start bounds admission and cleans up when it returns',
+      (tester) async {
+        final f = _SessionFixture(android: false)
+          ..allowPendingStartOverlap = true;
+        await f.setUp();
+        f.expected.addAll(['decision', 'start.m3u8']);
+        final held = f.holdStart = Completer<void>();
+        final first = f.coordinator.tune('one');
+        await tester.pump();
+        expect(f.startIds, hasLength(1));
+        f.holdStart = null;
+        f.expected.addAll([
+          'decision',
+          'start.m3u8',
+          'variant',
+          'stop',
+          'stop',
+        ]);
+        final next = f.coordinator.tune('two');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 1999));
+        expect(f.startIds, hasLength(1));
+        await tester.pump(const Duration(milliseconds: 1));
+        final startedOnTime = f.startIds.length == 2;
+        held.complete();
+        await tester.pump();
+        expect(startedOnTime, isTrue);
+        expect(await first, isFalse);
+        expect(await next, isTrue);
+        expect(f.stops, [f.startIds.first]);
+        expect(f.player.loads, hasLength(1));
+        await f.close(tester);
+      },
+    );
+
+    for (final transition in ['logout', 'server switch', 'profile switch']) {
+      testWidgets('session stops on $transition', (tester) async {
+        final f = _SessionFixture(
+          android: false,
+          secondServer: transition == 'server switch',
+          secondProfile: transition == 'profile switch',
+        );
+        await f.setUp();
+        f.expectSession();
+        expect(await f.tune(tester), isTrue);
+        if (transition == 'logout') {
+          final operation = f.coordinator.logout();
+          await tester.pump();
+          expect(await operation, isTrue);
+        } else if (transition == 'profile switch') {
+          final operation = f.lineup.selectProfile(f.lineup.profiles.last);
+          await tester.pump();
+          expect(await operation, isTrue);
+          expect(f.lineup.profile?.id, 'other-profile');
+          await tester.pump();
+        } else {
+          final operation = f.lineup.selectServer(f.lineup.servers.last);
+          await tester.pump();
+          await operation;
+          expect(f.lineup.server?.id, 'other-server');
+          await tester.pump();
+        }
+        expect(f.stops, f.startIds);
+        expect(f.player.stops, 1);
+        await f.close(tester);
+      });
+    }
+
+    testWidgets(
+      'a pending fullscreen exit cannot suppress a later session scope stop',
+      (tester) async {
+        final f = _SessionFixture(android: false);
+        await f.setUp(desktopPlatform: TargetPlatform.windows);
+        f.expectSession();
+        expect(await f.tune(tester), isTrue);
+        await f.coordinator.toggleFullscreen();
+        f.player.holdExit = Completer<void>();
+        f.lineup.fixtureActor.publishInventory();
+        await tester.pump();
+        expect(f.player.fullscreenValues.last, isFalse);
+        expect(f.player.stops, 1);
+        expect(f.stops, f.startIds);
+        f.expectSession();
+        expect(await f.tune(tester), isTrue);
+        f.lineup.fixtureActor.publishInventory();
+        await tester.pump();
+        expect(f.player.stops, 2);
+        expect(f.stops, f.startIds);
+        f.player.holdExit!.complete();
+        await f.close(tester);
+      },
+    );
+
+    for (final action in ['logout', 'profile', 'server']) {
+      testWidgets('coordinator retires a playing session before $action', (
+        tester,
+      ) async {
+        final f = _SessionFixture(
+          android: false,
+          secondServer: action == 'server',
+          secondProfile: action == 'profile',
+        );
+        await f.setUp();
+        f.expectSession(stop: false);
+        expect(await f.tune(tester), isTrue);
+        f.expected.addAll(['ping', 'stop']);
+        await tester.pump(const Duration(seconds: 30));
+        expect(f.pings, f.startIds);
+        f.player.holdStop = Completer<void>();
+        f.holdPmsStop = Completer<void>();
+        final change = switch (action) {
+          'profile' => f.coordinator.selectProfile(f.lineup.profiles.last),
+          'server' => f.coordinator.selectServer(f.lineup.servers.last),
+          _ => f.coordinator.logout(),
+        };
+        await tester.pump();
+        expect(f.lineup.profile?.id, 'owner');
+        expect(f.lineup.server?.id, 'server');
+        expect(f.stops, isEmpty);
+        f.player.holdStop!.complete();
+        await tester.pump();
+        expect(await change, isTrue);
+        switch (action) {
+          case 'profile':
+            expect(f.lineup.profile?.id, 'other-profile');
+          case 'server':
+            expect(f.lineup.server?.id, 'other-server');
+          default:
+            expect(f.lineup.account, isNull);
+        }
+        expect(f.player.stops, 1);
+        expect(f.stops, f.startIds);
+        f.holdPmsStop!.complete();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 60));
+        expect(f.pings, f.startIds);
+        await f.close(tester);
+      });
+    }
+
+    testWidgets(
+      'logout retires a pending session start without dispatching media',
+      (tester) async {
+        final f = _SessionFixture(android: false);
+        await f.setUp();
+        f.expected.addAll(['decision', 'start.m3u8', 'stop']);
+        f.holdStart = Completer<void>();
+        final tune = f.coordinator.tune('one');
+        await tester.pump();
+        expect(f.startIds, hasLength(1));
+        final logout = f.coordinator.logout();
+        await tester.pump();
+        expect(await logout, isTrue);
+        f.holdStart!.complete();
+        await tester.pump();
+        expect(await tune, isFalse);
+        expect(f.player.loads, isEmpty);
+        expect(f.player.stops, 1);
+        expect(f.stops, f.startIds);
+        await f.close(tester);
+      },
+    );
+
+    testWidgets('a failed session stop blocks authorization and new playback', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false);
+      await f.setUp();
+      f.expectSession();
+      expect(await f.tune(tester), isTrue);
+      f.player.failStop = true;
+      final change = f.coordinator.logout();
+      await tester.pump();
+      expect(await change, isFalse);
+      expect(f.coordinator.authorizationTransitionError, isNotNull);
+      expect(f.lineup.profile?.id, 'owner');
+      expect(f.lineup.server?.id, 'server');
+      expect(await f.tune(tester, 'two'), isFalse);
+      expect(f.player.loads, hasLength(1));
+      expect(f.stops, f.startIds);
+      f.player.failStop = false;
+      await f.close(tester);
+    });
+
+    testWidgets('the tune alone reports an adopted session seek failure', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false);
+      await f.setUp();
+      f.expectSession();
+      f.expectSession();
+      f.player.autoDesktopClock = false;
+      final tune = f.coordinator.tune('one');
+      await f.waitForNativeLoads(tester, 1);
+      f.player.beforeLoadResult = () => throw StateError('replacement failed');
+      final reports = <FlutterErrorDetails>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = reports.add;
+      try {
+        final seek = f.coordinator.seekTo(const Duration(seconds: 15));
+        await tester.pump(const Duration(milliseconds: 400));
+        await f.waitForNativeLoads(tester, 2);
+        await tester.pump();
+        await seek;
+        expect(await tune, isFalse);
+      } finally {
+        FlutterError.onError = previous;
+      }
+      expect(
+        reports.single.context.toString(),
+        contains('while tuning a channel'),
+      );
+      expect(f.coordinator.notice, isNull);
+      expect(f.coordinator.canRetry, isTrue);
+      await f.close(tester);
+    });
+
+    testWidgets('automatic session restart keeps preparing surface mounted', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false);
+      await f.setUp();
+      f.expectSession();
+      f.expectSession();
+      Widget surface() => MaterialApp(
+        home: PlayerSurface(
+          controller: f.coordinator,
+          fullPlayer: true,
+          showErrors: true,
+        ),
+      );
+      expect(await f.tune(tester), isTrue);
+      f.player.observe(const Duration(seconds: 10), demuxerStartTime: 1800);
+      await tester.pumpWidget(surface());
+      final finder = find.byType(NativeVideoSurface);
+      final element = tester.element(finder);
+      f.holdStart = Completer<void>();
+      f.player.observe(
+        Duration.zero,
+        state: PlayerState.error,
+        failureCode: 'source_open_error',
+      );
+      await tester.pumpWidget(surface());
+      final preparing = find
+          .bySemanticsLabel('Preparing playback')
+          .evaluate()
+          .isNotEmpty;
+      final preserved = finder.evaluate().singleOrNull == element;
+      f.holdStart!.complete();
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await f.close(tester);
+      expect(preparing, isTrue);
+      expect(preserved, isTrue);
+    });
+
+    testWidgets('Direct Play continues while PMS stop is pending', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false);
+      await f.setUp();
+      f.expectSession();
+      expect(await f.tune(tester), isTrue);
+      f.holdPmsStop = Completer<void>();
+      f.decisionCode = 1000;
+      f.expected.add('decision');
+      expect(await f.tune(tester, 'two'), isTrue);
+      expect(f.player.kinds, [LoadKind.plexSession, LoadKind.direct]);
+      expect(f.holdPmsStop!.isCompleted, isFalse);
+      f.holdPmsStop!.complete();
+      await tester.pump();
+      await f.close(tester);
+    });
+
+    testWidgets(
+      'a mapped pre-ready desktop sample cannot trigger Direct Play correction',
+      (tester) async {
+        final f = _SessionFixture(android: false);
+        await f.setUp();
+        f.expectSession();
+        f.player.beforeLoadResult = () {
+          f.player.observe(
+            const Duration(seconds: 10),
+            demuxerStartTime: 1788,
+            state: PlayerState.loading,
+          );
+        };
+        final tune = f.coordinator.tune('one');
+        await f.waitForNativeLoads(tester, 1);
+        await tester.pump(const Duration(seconds: 2));
+        expect(await tune, isTrue);
+        expect(
+          f.coordinator.position,
+          const Duration(minutes: 29, seconds: 48),
+        );
+        expect(f.player.seeks, isEmpty);
+        await f.close(tester);
+      },
+    );
+
+    for (final trigger in ['forward', 'backward', 'recovery', 'held']) {
+      testWidgets('session seek base uses current clock ($trigger)', (
+        tester,
+      ) async {
+        final f = _SessionFixture(android: true);
+        await f.setUp();
+        f.expectSession();
+        f.expectSession();
+        final tune = f.coordinator.tune('one');
+        await f.waitForNativeLoads(tester, 1);
+        Future<void>? seek;
+        if (trigger == 'held') {
+          f.player.observe(live, adjustment: adjustment);
+          await tester.pump();
+          final oldLanding = f.player.landing!;
+          seek = f.coordinator.seekBy(const Duration(seconds: 30));
+          await tester.pump(const Duration(milliseconds: 400));
+          await f.waitForNativeLoads(tester, 2);
+          oldLanding.complete();
+        } else {
+          await tester.pump(const Duration(seconds: 2));
+          expect(await tune, isTrue);
+          f.player.observe(const Duration(minutes: 50));
+          if (trigger == 'recovery') {
+            f.player.observe(
+              Duration.zero,
+              state: PlayerState.error,
+              failureCode: 'source_open_error',
+            );
+            await tester.pump();
+          } else {
+            seek = f.coordinator.seekBy(
+              Duration(seconds: trigger == 'forward' ? 30 : -30),
+            );
+            await tester.pump(const Duration(milliseconds: 400));
+          }
+          await f.waitForNativeLoads(tester, 2);
+        }
+        final issued = f.starts.last['offset']!;
+        f.player.observe(
+          Duration(seconds: int.parse(issued) + 8),
+          adjustment: adjustment,
+        );
+        await tester.pump();
+        expect(await tune, isTrue);
+        await seek;
+        await f.close(tester);
+        expect(issued, switch (trigger) {
+          'forward' => '3030',
+          'backward' => '2970',
+          'recovery' => '3000',
+          _ => '1830',
+        });
+      });
+    }
+
+    testWidgets('Android fills listing stream facts once for a Home tune', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: true, local: true, listingShape: true);
+      await f.setUp();
+      expect(await f.tune(tester), isTrue);
+      await f.coordinator.stop();
+      expect(await f.tune(tester), isTrue);
+      await f.close(tester);
+      expect(f.metadata, ['one']);
+      expect(f.decisions, isEmpty);
+      expect(f.player.kinds, [LoadKind.direct, LoadKind.direct]);
+    });
+
+    for (final local in [false, true]) {
+      testWidgets(
+        'desktop reads listing stream facts only for a session ($local)',
+        (tester) async {
+          final f = _SessionFixture(
+            android: false,
+            local: local,
+            listingShape: true,
+          );
+          await f.setUp();
+          if (!local) {
+            f.decisionCode = 1000;
+            f.expected.add('decision');
+          }
+          expect(await f.tune(tester), isTrue);
+          expect(f.metadata, isEmpty);
+          f.decisionCode = 1001;
+          f.expected.addAll(['decision', 'start.m3u8', 'variant', 'stop']);
+          if (local) {
+            f.player.observe(
+              live,
+              state: PlayerState.error,
+              failureCode: 'audio_decode_error',
+            );
+            await tester.pump();
+          } else {
+            expect(await f.tune(tester, 'two'), isTrue);
+          }
+          await f.close(tester);
+          expect(f.metadata, [local ? 'one' : 'two']);
+          expect(f.decisions.last['subtitles'], local ? 'burn' : 'none');
+          expect(f.starts.single['subtitles'], 'burn');
+        },
+      );
+    }
+
+    testWidgets('subtitles burn only on forced decisions and session starts', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false, selectedSubtitle: true);
+      await f.setUp();
+      f.expectSession();
+      f.expectSession();
+      expect(await f.tune(tester), isTrue);
+      final seek = f.coordinator.seekTo(const Duration(seconds: 80));
+      await tester.pump(const Duration(milliseconds: 400));
+      await seek;
+      await f.close(tester);
+      expect(f.decisions.map((query) => query['subtitles']), ['none', 'burn']);
+      expect(f.starts.map((query) => query['subtitles']), ['burn', 'burn']);
+    });
+
+    for (final unknown in [false, true]) {
+      testWidgets(
+        'Original uses Direct Play when ${unknown ? 'capabilities are unknown' : 'decision fails'}',
+        (tester) async {
+          final f = _SessionFixture(android: true, local: true);
+          await f.setUp();
+          f.player.unknownCapabilities = unknown;
+          if (!unknown) {
+            f.decisionStatus = 503;
+            f.expected.add('decision');
+          }
+          final tuned = await f.tune(tester);
+          final kinds = List.of(f.player.kinds);
+          final reasons = f.lineup.diagnostics.entries
+              .map((entry) => entry.context['reason'])
+              .toList();
+          await f.close(tester);
+          expect(tuned, isTrue);
+          expect(kinds, [LoadKind.direct]);
+          expect(
+            reasons,
+            contains(unknown ? 'capabilitiesUnknown' : 'decisionUnavailable'),
+          );
+        },
+      );
+    }
+
+    for (final (code, cause) in [
+      (2000, PlaybackFailureCause.sessionUnsupported),
+      (2003, PlaybackFailureCause.sessionUnsupported),
+      (2001, PlaybackFailureCause.sessionBandwidth),
+      (2999, PlaybackFailureCause.sessionUnavailable),
+    ]) {
+      testWidgets(
+        'session decision $code retains the failed program and Retry',
+        (tester) async {
+          final f = _SessionFixture(android: false);
+          await f.setUp();
+          f.expected.add('decision');
+          f.decisionCode = code;
+          expect(await f.tune(tester), isFalse);
+          f.expectFailure(cause);
+          expect(f.startIds, isEmpty);
+          await f.close(tester);
+        },
+      );
+    }
+
+    testWidgets('capacity decision surfaces Retry without issuing a session', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false);
+      await f.setUp();
+      f.expected.add('decision');
+      f.decisionCode = 2002;
+      expect(await f.tune(tester), isFalse);
+      f.expectFailure(PlaybackFailureCause.sessionCapacity);
+      expect(f.coordinator.canRetry, isTrue);
+      expect(
+        f.coordinator.error,
+        "The Plex server’s stream limit has been reached.",
+      );
+      expect(f.startIds, isEmpty);
+      await f.close(tester);
+    });
+
+    testWidgets('failed master start is cleaned and leaves Retry', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false);
+      await f.setUp();
+      f.startStatus = 503;
+      f.expected.addAll(['decision', 'start.m3u8', 'stop']);
+      expect(await f.tune(tester), isFalse);
+      expect(f.coordinator.canRetry, isTrue);
+      expect(
+        f.coordinator.error,
+        "The Plex server can’t convert this program right now.",
+      );
+      expect(f.player.loads, isEmpty);
+      expect(f.stops, f.startIds);
+      await f.close(tester);
+    });
+
+    testWidgets(
+      'five rapid tunes discard a late start and load only the winner',
+      (tester) async {
+        final f = _SessionFixture(android: false);
+        await f.setUp();
+        f.expected.addAll(['decision', 'start.m3u8']);
+        f.holdStart = Completer<void>();
+        final first = f.coordinator.tune('one');
+        await tester.pump();
+        expect(f.startIds, hasLength(1));
+        f.expected.addAll([
+          'stop',
+          'decision',
+          'start.m3u8',
+          'variant',
+          'stop',
+        ]);
+        final later = [
+          for (final channel in ['two', 'three', 'four', 'five'])
+            f.coordinator.tune(channel),
+        ];
+        f.holdStart!.complete();
+        await f.waitForNativeLoads(tester, 1);
+        expect(await first, isFalse);
+        expect(await Future.wait(later), [false, false, false, true]);
+        expect(f.startIds, hasLength(2));
+        expect(f.stops, [f.startIds.first]);
+        expect(f.player.loads, hasLength(1));
+        expect(f.starts.last['path'], '/library/metadata/five');
+        await f.close(tester);
+      },
+    );
+
+    for (final unauthorized in [false, true]) {
+      testWidgets(
+        'native session failure restarts once (unauthorized=$unauthorized)',
+        (tester) async {
+          final f = _SessionFixture(android: false);
+          await f.setUp();
+          f.expectSession();
+          f.expectSession();
+          expect(await f.tune(tester), isTrue);
+          f.player.observe(const Duration(seconds: 22), demuxerStartTime: 1800);
+          void failLoad() {
+            f.player.observe(
+              Duration.zero,
+              state: PlayerState.error,
+              failureCode: unauthorized ? 'http_error' : 'source_open_error',
+              httpStatus: unauthorized ? 401 : null,
+            );
+          }
+
+          failLoad();
+          await f.waitForNativeLoads(tester, 2);
+          expect(f.startIds, hasLength(2));
+          expect(f.starts.last['offset'], '1812');
+          expect(f.player.loadPlexTokens, [null, null]);
+          failLoad();
+          await tester.pump();
+          expect(f.startIds, hasLength(2));
+          expect(f.coordinator.error, isNotNull);
+          if (unauthorized) {
+            f.expectFailure(PlaybackFailureCause.sessionChildUnauthorized);
+            expect(
+              f.coordinator.status.failureCode,
+              'session-child-unauthorized',
+            );
+          }
+          await f.close(tester);
+        },
+      );
+    }
+
+    testWidgets('audio decode fallback is forced once per occurrence', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false, local: true);
+      await f.setUp();
+      f.expectSession();
+      expect(await f.tune(tester), isTrue);
+      void decodeFailure() => f.player.observe(
+        live,
+        state: PlayerState.error,
+        failureCode: 'audio_decode_error',
+      );
+      decodeFailure();
+      await f.waitForNativeLoads(tester, 2);
+      expect(f.decisions.single['directPlay'], '0');
+      expect(f.starts.single['offset'], '1800');
+      expect(f.player.kinds, [LoadKind.direct, LoadKind.plexSession]);
+
+      // Explicitly retuning the same occurrence goes through policy again.
+      expect(await f.tune(tester), isTrue);
+      decodeFailure();
+      await tester.pump();
+      expect(f.startIds, hasLength(1));
+      expect(f.coordinator.error, isNotNull);
+      await f.close(tester);
+    });
+
+    testWidgets(
+      'session part advance stops first and starts the next part at zero',
+      (tester) async {
+        final f = _SessionFixture(android: false, multipart: true);
+        await f.setUp();
+        f.expectSession();
+        f.expectSession();
+        expect(await f.tune(tester), isTrue);
+        f.player.observe(
+          const Duration(minutes: 30, seconds: 10),
+          state: PlayerState.ended,
+          demuxerStartTime: 1800,
+        );
+        await tester.pump();
+        expect(f.starts.map((entry) => entry['partIndex']), ['0', '1']);
+        expect(f.starts.map((entry) => entry['offset']), ['1800', '0']);
+        expect(f.coordinator.error, isNull);
+        expect(f.player.seeks, isEmpty);
+        await f.close(tester);
+      },
+    );
+
+    for (final late in [30, 31]) {
+      testWidgets('EOF rollover at $late seconds preserves media until end', (
+        tester,
+      ) async {
+        final f = _SessionFixture(android: false);
+        await f.setUp();
+        f.expectSession();
+        f.expectSession();
+        expect(await f.tune(tester), isTrue);
+        f.player.observe(const Duration(seconds: 10), demuxerStartTime: 1792);
+        expect(
+          f.coordinator.position,
+          const Duration(minutes: 29, seconds: 52),
+        );
+        f.now = f.anchor.add(
+          _SessionFixture.mediaEnd + Duration(seconds: late),
+        );
+        expect(f.coordinator.currentProgram?.scheduled.item.id, 'one');
+        expect(f.coordinator.nextProgram?.scheduled.item.id, 'two');
+        expect(f.startIds, hasLength(1));
+        f.player.observe(
+          const Duration(minutes: 30, seconds: 18),
+          state: PlayerState.ended,
+          demuxerStartTime: 1792,
+        );
+        await tester.pump();
+        expect(f.coordinator.currentProgram?.scheduled.item.id, 'two');
+        expect(f.starts.last['offset'], late == 30 ? '0' : '31');
+        expect(f.coordinator.error, isNull);
+        expect(f.player.seeks, isEmpty);
+        await f.close(tester);
+      });
+    }
+
+    testWidgets('admitted session keeps its media across a slow Guide join', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false);
+      await f.setUp();
+      f.now = f.anchor.add(const Duration(minutes: 59, seconds: 59));
+      f.expectSession();
+      f.player.beforeLoadResult = () {
+        f.now = f.anchor.add(const Duration(minutes: 60, seconds: 1));
+        f.player.observe(const Duration(seconds: 10), demuxerStartTime: 3599);
+      };
+      expect(await f.tune(tester), isTrue);
+      expect(f.coordinator.currentProgram?.scheduled.item.id, 'one');
+      expect(f.coordinator.nextProgram?.scheduled.item.id, 'two');
+      expect(f.starts.single['offset'], '3599');
+      expect(f.player.seeks, isEmpty);
+      await f.close(tester);
+    });
+
+    testWidgets('early EOF on a mapped session reports premature end', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false);
+      await f.setUp();
+      f.expectSession();
+      expect(await f.tune(tester), isTrue);
+      f.player.observe(
+        const Duration(seconds: 35),
+        state: PlayerState.ended,
+        demuxerStartTime: 1800,
+      );
+      await tester.pump();
+      expect(f.coordinator.status.failureCode, 'premature_end');
+      expect(f.coordinator.canRetry, isTrue);
+      expect(f.startIds, hasLength(1));
+      await f.close(tester);
+    });
+
+    for (final scenario in [
+      (
+        label: 'uses playback progress',
+        observed: 120,
+        step: -10,
+        target: '110',
+      ),
+      (label: 'uses the mapped lead', observed: 45, step: 10, target: '55'),
+      (
+        label: 'uses the unsampled join',
+        observed: null,
+        step: 10,
+        target: '70',
+      ),
+    ]) {
+      testWidgets('separated relative session seek ${scenario.label}', (
+        tester,
+      ) async {
+        final f = _SessionFixture(android: false);
+        await f.setUp();
+        f.expectSession();
+        f.expectSession();
+        f.expectSession();
+        expect(await f.tune(tester), isTrue);
+
+        final firstSeek = f.coordinator.seekTo(const Duration(seconds: 60));
+        await tester.pump(const Duration(milliseconds: 400));
+        await f.waitForNativeLoads(tester, 2);
+        await firstSeek;
+        expect(f.starts.last['offset'], '60');
+
+        if (scenario.observed case final seconds?) {
+          f.player.observe(
+            Duration(seconds: 10),
+            demuxerStartTime: seconds.toDouble(),
+          );
+          await tester.pump();
+          expect(f.coordinator.position, Duration(seconds: seconds));
+        }
+
+        final relative = f.coordinator.seekBy(Duration(seconds: scenario.step));
+        await tester.pump(const Duration(milliseconds: 400));
+        await f.waitForNativeLoads(tester, 3);
+        await relative;
+        expect(f.starts.last['offset'], scenario.target);
+        await f.close(tester);
+      });
+    }
+
+    for (final newerQueued in [false, true]) {
+      testWidgets(
+        newerQueued
+            ? 'newer queued session seek survives recovery of the previous load'
+            : 'pending session seek keeps its intended target through recovery',
+        (tester) async {
+          final f = _SessionFixture(android: true);
+          await f.setUp();
+          for (var i = 0; i < 4; i++) {
+            f.expectSession();
+          }
+          final tune = f.coordinator.tune('one');
+          await f.waitForNativeLoads(tester, 1);
+          f.player.observe(
+            live + const Duration(seconds: 8),
+            adjustment: adjustment,
+          );
+          await tester.pump();
+          expect(await tune, isTrue);
+
+          final first = f.coordinator.seekTo(const Duration(seconds: 60));
+          await tester.pump(const Duration(milliseconds: 400));
+          await f.waitForNativeLoads(tester, 2);
+          f.player.observe(const Duration(seconds: 53), adjustment: adjustment);
+          await tester.pump();
+          final firstLanding = f.player.landing!;
+          final queued = newerQueued
+              ? f.coordinator.seekBy(const Duration(seconds: 10))
+              : null;
+          f.player.observe(
+            const Duration(seconds: 53),
+            state: PlayerState.error,
+            failureCode: 'source_open_error',
+          );
+          firstLanding.complete();
+          await f.waitForNativeLoads(tester, 3);
+          expect(f.starts.last['offset'], '60');
+
+          f.player.observe(const Duration(seconds: 53), adjustment: adjustment);
+          await tester.pump();
+          expect(f.coordinator.position, const Duration(seconds: 45));
+          expect(f.coordinator.sessionAlignmentHeld, isTrue);
+          final recoveryLanding = f.player.landing!;
+          final relative = f.coordinator.seekBy(const Duration(seconds: 10));
+          await tester.pump(const Duration(milliseconds: 400));
+          await f.waitForNativeLoads(tester, 4);
+          recoveryLanding.complete();
+          final issued = f.starts.last['offset']!;
+          f.player.observe(
+            Duration(seconds: int.parse(issued) + 8),
+            adjustment: adjustment,
+          );
+          await tester.pump();
+          await Future.wait([first, ?queued, relative]);
+          await f.close(tester);
+          expect(issued, newerQueued ? '80' : '70');
+        },
+      );
+    }
+
+    testWidgets('session seek burst survives an older replacement settling', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false);
+      await f.setUp();
+      f.expectSession();
+      f.expectSession();
+      f.expectSession();
+      expect(await f.tune(tester), isTrue);
+
+      final hold = f.holdStart = Completer<void>();
+      final first = f.coordinator.seekTo(const Duration(seconds: 60));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(f.starts.last['offset'], '60');
+
+      final second = f.coordinator.seekBy(const Duration(seconds: 10));
+      hold.complete();
+      await f.waitForNativeLoads(tester, 2);
+      await first;
+      await tester.pump(const Duration(milliseconds: 200));
+      final third = f.coordinator.seekBy(const Duration(seconds: 10));
+      await tester.pump(const Duration(milliseconds: 400));
+      await f.waitForNativeLoads(tester, 3);
+      await Future.wait([second, third]);
+      expect(f.starts.map((start) => start['offset']), ['1800', '60', '80']);
+      await f.close(tester);
+    });
+
+    testWidgets(
+      'session seek burst uses intended target and aligns only the latest restart',
+      (tester) async {
+        final f = _SessionFixture(android: true);
+        await f.setUp();
+        f.expectSession();
+        f.expectSession();
+        final tune = f.coordinator.tune('one');
+        await f.waitForNativeLoads(tester, 1);
+        f.player.observe(
+          live + const Duration(seconds: 8),
+          adjustment: adjustment,
+        );
+        await tester.pump();
+        expect(await tune, isTrue);
+
+        final a = f.coordinator.seekBy(const Duration(seconds: 30));
+        await tester.pump(const Duration(milliseconds: 200));
+        final b = f.coordinator.seekBy(const Duration(seconds: -10));
+        await tester.pump(const Duration(milliseconds: 399));
+        expect(f.startIds, hasLength(1));
+        await tester.pump(const Duration(milliseconds: 1));
+        await f.waitForNativeLoads(tester, 2);
+        expect(f.starts.last['offset'], '1820');
+        expect(f.player.loadStartPaused, [true, true]);
+        final restart = live + const Duration(seconds: 20);
+        f.player.observe(
+          restart,
+          adjustment: adjustment,
+          fromGeneration: f.player.loadGenerations.first,
+        );
+        await tester.pump();
+        expect(f.player.alignments, isEmpty);
+        f.player.observe(restart, adjustment: adjustment);
+        await tester.pump();
+        expect(f.player.alignments, [restart + const Duration(seconds: 8)]);
+        f.player.landing!.complete();
+        await tester.pump();
+        await Future.wait([a, b]);
+        expect(f.player.seeks, isEmpty);
+        expect(f.startIds, hasLength(2));
+        await f.close(tester);
+      },
+    );
+  });
+
   group('subtitle selection reconciliation through the real transport', () {
     const channel = MethodChannel('lineup/native_player');
     final messenger =
@@ -531,7 +2514,7 @@ void main() {
         );
       }
     }
-    for (final invalidation in ['empty', 'off', 'different-track', 'stale']) {
+    for (final invalidation in ['empty', 'off', 'different-track']) {
       test(
         'rejection cannot roll back native $invalidation observation',
         () async {
@@ -550,8 +2533,6 @@ void main() {
               await tracks(false);
             case 'different-track':
               await tracks(true, id: 2);
-            case 'stale':
-              await cues('fixture stale', loadId: -1);
           }
           await result(request, false);
           await selection;
@@ -632,8 +2613,8 @@ void main() {
       expect(current(coordinator.subtitleCues), 'fixture next cue');
       expect(notifications, 0);
     });
-    test('empty, Off and stale-load events invalidate pending cues before selected observation', () async {
-      for (final invalidation in ['empty', 'off', 'stale']) {
+    test('empty and Off events invalidate pending cues before selected observation', () async {
+      for (final invalidation in ['empty', 'off']) {
         await tracks(false);
         await cues('fixture must not return');
         switch (invalidation) {
@@ -641,8 +2622,6 @@ void main() {
             await cues(null);
           case 'off':
             await tracks(false);
-          case 'stale':
-            await cues('fixture stale', loadId: -1);
         }
         await tracks(true);
         expect(player.subtitleCues.value.isEmpty, isTrue, reason: invalidation);
@@ -653,6 +2632,29 @@ void main() {
         );
       }
     });
+    test('stale cue leaves a pending current cue intact', () async {
+      await tracks(false);
+      await cues('fixture must return');
+      await cues('fixture stale', loadId: -1);
+      await tracks(true);
+      expect(current(player.subtitleCues), 'fixture must return');
+      expect(current(coordinator.subtitleCues), 'fixture must return');
+    });
+    test(
+      'stale cue during a pending request does not cancel rejection rollback',
+      () async {
+        await tracks(true);
+        await cues('fixture before request');
+        final selection = coordinator.selectTrack(PlayerTrackType.subtitle, 2);
+        await pumpEventQueue(times: 2);
+        final request = calls.lastWhere((c) => c.method == 'selectTrack');
+        await cues('fixture stale', loadId: -1);
+        await result(request, false);
+        await selection;
+        expect(current(player.subtitleCues), 'fixture before request');
+        expect(current(coordinator.subtitleCues), 'fixture before request');
+      },
+    );
     for (final terminal in ['ended', 'error']) {
       test('pending cue cannot replay after $terminal', () async {
         await tracks(false);
@@ -1504,6 +3506,706 @@ void main() {
     });
   });
 
+  group('scheduled live join freshness', () {
+    for (final positionBeforeReady in [false, true]) {
+      test(
+        'production READY ${positionBeforeReady ? 'after' : 'before'} position observation',
+        () async {
+          const channel = MethodChannel('lineup/native_player');
+          final messenger =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          final calls = <MethodCall>[];
+          int? id;
+          messenger.setMockMethodCallHandler(channel, (call) async {
+            calls.add(call);
+            if (call.method == 'load') id = call.arguments['loadId'] as int;
+            return null;
+          });
+          addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+          final lineup = _TestLineup();
+          var now = lineup.channels.last.anchor.add(
+            const Duration(seconds: 10),
+          );
+          final guide = GuideController(
+            lineup: lineup,
+            clock: () => now,
+            loadSchedule: (channel) async => _schedule(channel),
+          );
+          final player = MethodChannelNativePlayer();
+          await player.initialize();
+          final c = PlayerCoordinator(
+            player: player,
+            lineup: lineup,
+            guide: guide,
+            clock: () => now,
+          );
+          addTearDown(lineup.dispose);
+          addTearDown(guide.dispose);
+          addTearDown(player.dispose);
+          addTearDown(c.dispose);
+          final tune = c.tune('channel-b');
+          await pumpEventQueue();
+          now = now.add(const Duration(seconds: 13));
+          Future<void> position() => _nativeEvent({
+            'type': 'property',
+            'loadId': id,
+            'name': 'time-pos',
+            'value': 0,
+          });
+          if (positionBeforeReady) await position();
+          await _nativeEvent({
+            'type': 'state',
+            'loadId': id,
+            'state': 'playing',
+          });
+          expect(await tune, isTrue);
+          final seeks = calls.where((call) => call.method == 'seek').toList();
+          expect(seeks, hasLength(positionBeforeReady ? 1 : 0));
+          if (positionBeforeReady) {
+            expect(seeks.single.arguments['seconds'], 23.0);
+            expect(seeks.single.arguments['mode'], 'keyframes');
+          } else {
+            // No native position was available at the readiness decision. It is
+            // unproven, not zero lag; no deferred timer or post-commit chase.
+            await position();
+            expect(calls.where((call) => call.method == 'seek'), isEmpty);
+          }
+          expect(player.position, Duration.zero);
+        },
+      );
+    }
+
+    for (final sample in [
+      (delay: 4999, observed: 30000, seek: false),
+      (delay: 5000, observed: 30000, seek: true),
+      (delay: 13000, observed: 43000, seek: false),
+      (delay: 13000, observed: 50000, seek: false),
+    ]) {
+      test('forward observed lag ${sample.delay}/${sample.observed}', () async {
+        final p = _BlockingEventPlayer();
+        final f = _ContinuationFixture(player: p);
+        addTearDown(f.close);
+        f.now = f.now.add(const Duration(seconds: 30));
+        final tune = f.coordinator.tune('channel-b');
+        await p.firstLoadStarted.future;
+        f.now = f.now.add(Duration(milliseconds: sample.delay));
+        p.position = Duration(milliseconds: sample.observed);
+        p.emitStatus(
+          PlayerState.playing,
+          generation: p.loadGenerations.last,
+          positionUpdated: true,
+        );
+        await pumpEventQueue();
+        p.releaseFirstLoad.complete();
+        expect(await tune, isTrue);
+        expect(
+          p.seeks,
+          sample.seek
+              ? [Duration(milliseconds: 30000 + sample.delay)]
+              : isEmpty,
+        );
+        expect(p.seekModes, sample.seek ? [SeekMode.keyframes] : isEmpty);
+        // The fake accepts a seek without reporting a landing. Policy must not
+        // fabricate an observed position or chase that unchanged observation.
+        expect(f.coordinator.position, Duration(milliseconds: sample.observed));
+      });
+    }
+
+    for (final intent in ['none', 'pause']) {
+      test(
+        '$intent while corrective seek is pending cannot repeat catchup',
+        () async {
+          final p = _BlockingLiveJoinSeekPlayer();
+          final f = _ContinuationFixture(player: p);
+          addTearDown(f.close);
+          f.now = f.now.add(const Duration(seconds: 30));
+          final tune = f.coordinator.tune('channel-b');
+          await p.firstLoadStarted.future;
+          f.now = f.now.add(const Duration(seconds: 13));
+          p.position = const Duration(seconds: 30);
+          p.emitStatus(
+            PlayerState.playing,
+            generation: p.loadGenerations.last,
+            positionUpdated: true,
+          );
+          await pumpEventQueue();
+          p.releaseFirstLoad.complete();
+          await p.firstSeekStarted.future;
+          expect(p.seeks, [const Duration(seconds: 43)]);
+          f.now = f.now.add(const Duration(seconds: 10));
+          final control = intent == 'pause' ? f.coordinator.pause() : null;
+          p.releaseFirstSeek.complete();
+          expect(await tune, isTrue);
+          if (control != null) await control;
+          expect(p.seeks, [const Duration(seconds: 43)]);
+          expect(p.seekModes, [SeekMode.keyframes]);
+          expect(p.plays, 0);
+          expect(f.coordinator.position, const Duration(seconds: 30));
+        },
+      );
+    }
+
+    for (final duringCorrection in [false, true]) {
+      test(
+        'explicit cross-part seek wins during ${duringCorrection ? 'corrective seek' : 'initial readiness'}',
+        () async {
+          final p = _BlockingLiveJoinSeekPlayer();
+          final f = _ContinuationFixture(
+            player: p,
+            parts: _parts(
+              first: const Duration(seconds: 60),
+              second: const Duration(seconds: 60),
+            ),
+          );
+          addTearDown(f.close);
+          f.now = f.now.add(const Duration(seconds: 30));
+          bool? settled;
+          final tune = f.coordinator.tune('channel-b').then((result) {
+            settled = result;
+            return result;
+          });
+          await p.firstLoadStarted.future;
+          f.now = f.now.add(const Duration(seconds: 13));
+          p.position = const Duration(seconds: 30);
+          p.emitStatus(
+            PlayerState.playing,
+            generation: p.loadGenerations.last,
+            positionUpdated: true,
+          );
+          await pumpEventQueue();
+          if (duringCorrection) {
+            p.releaseFirstLoad.complete();
+            await p.firstSeekStarted.future;
+          }
+          final seek = f.coordinator.seekTo(const Duration(seconds: 90));
+          if (!duringCorrection) {
+            await p.firstSeekStarted.future;
+            p.releaseFirstSeek.complete();
+          }
+          await seek;
+          await pumpEventQueue();
+          final resultBeforeObsoleteWorkReturns = settled;
+          if (duringCorrection) {
+            p.releaseFirstSeek.complete();
+          } else {
+            p.releaseFirstLoad.complete();
+          }
+          expect(await tune, isTrue);
+          expect(resultBeforeObsoleteWorkReturns, isTrue);
+          await pumpEventQueue();
+          expect(p.loads.last.path, '/part-2.mkv');
+          expect(p.seeks, [
+            if (duringCorrection) const Duration(seconds: 43),
+            const Duration(seconds: 30),
+          ]);
+          expect(p.seekModes.last, SeekMode.exact);
+          expect(p.stops, 0);
+          expect(f.coordinator.error, isNull);
+          expect(f.coordinator.currentProgram!.scheduled.item.id, 'short-0');
+        },
+      );
+    }
+
+    for (final programBoundary in [false, true]) {
+      test('reloads current ${programBoundary ? 'program' : 'part'}', () async {
+        final p = _BlockingEventPlayer();
+        final f = _ContinuationFixture(
+          player: p,
+          parts: _parts(
+            first: const Duration(seconds: 60),
+            second: const Duration(seconds: 60),
+          ),
+        );
+        addTearDown(f.close);
+        f.now = f.now.add(Duration(seconds: programBoundary ? 115 : 50));
+        final tune = f.coordinator.tune('channel-b');
+        await p.firstLoadStarted.future;
+        p.position = Duration(seconds: programBoundary ? 55 : 50);
+        p.emitStatus(
+          PlayerState.playing,
+          generation: p.loadGenerations.last,
+          positionUpdated: true,
+        );
+        await pumpEventQueue();
+        f.now = f.now.add(Duration(seconds: programBoundary ? 10 : 20));
+        p.releaseFirstLoad.complete();
+        expect(await tune, isTrue);
+        expect(p.loads, hasLength(2));
+        expect(
+          p.loads.last.path,
+          programBoundary ? '/part-1.mkv' : '/part-2.mkv',
+        );
+        expect(
+          p.loadStartPositions.last,
+          Duration(seconds: programBoundary ? 5 : 10),
+        );
+        expect(
+          f.coordinator.currentProgram!.scheduled.item.id,
+          programBoundary ? 'short-1' : 'short-0',
+        );
+        expect(p.seeks, isEmpty);
+      });
+    }
+
+    test(
+      'another preparation boundary fails instead of reloading forever',
+      () async {
+        final p = _BlockingJoinBoundaryPlayer();
+        final f = _ContinuationFixture(player: p);
+        addTearDown(f.close);
+        f.now = f.now.add(const Duration(seconds: 115));
+        final tune = f.coordinator.tune('channel-b');
+        await p.firstLoadStarted.future;
+        f.now = f.now.add(const Duration(seconds: 10));
+        p.releaseFirstLoad.complete();
+        await p.secondLoadStarted.future;
+        f.now = f.now.add(const Duration(seconds: 120));
+        p.releaseSecondLoad.complete();
+        expect(await tune, isFalse);
+        expect(p.loads, hasLength(2));
+        expect(p.seeks, isEmpty);
+        expect(
+          f.coordinator.currentProgram?.scheduled.item.id,
+          isNot('short-1'),
+        );
+      },
+    );
+
+    for (final intent in [
+      'pause',
+      'pause then resume',
+      'play',
+      'explicit seek',
+    ]) {
+      test('$intent during preparation preserves its join intent', () async {
+        final p = _BlockingEventPlayer();
+        final f = _ContinuationFixture(player: p);
+        addTearDown(f.close);
+        f.now = f.now.add(const Duration(seconds: 30));
+        final tune = f.coordinator.tune('channel-b');
+        await p.firstLoadStarted.future;
+        f.now = f.now.add(const Duration(seconds: 13));
+        p.position = const Duration(seconds: 30);
+        p.emitStatus(
+          PlayerState.playing,
+          generation: p.loadGenerations.last,
+          positionUpdated: true,
+        );
+        await pumpEventQueue();
+        final control = intent == 'explicit seek'
+            ? f.coordinator.seekTo(const Duration(seconds: 90))
+            : intent == 'play'
+            ? f.coordinator.play()
+            : f.coordinator.pause();
+        await pumpEventQueue();
+        Future<void>? resume;
+        if (intent == 'pause then resume') resume = f.coordinator.play();
+        // Native may publish playing while the user's pause is still pending.
+        p.emitStatus(
+          PlayerState.playing,
+          generation: p.loadGenerations.last,
+          positionUpdated: true,
+        );
+        p.releaseFirstLoad.complete();
+        expect(await tune, isTrue);
+        await control;
+        if (resume != null) await resume;
+        expect(
+          p.seeks,
+          intent == 'explicit seek'
+              ? [const Duration(seconds: 90)]
+              : intent == 'play'
+              ? [const Duration(seconds: 43)]
+              : isEmpty,
+        );
+        expect(p.plays, ['pause then resume', 'play'].contains(intent) ? 1 : 0);
+        if (intent == 'pause') {
+          await f.coordinator.play();
+          expect(p.seeks, isEmpty);
+          expect(p.plays, 1);
+        }
+      });
+    }
+
+    for (final retire in ['tune', 'stop', 'sleep', 'dispose', 'scope']) {
+      final sleep = retire == 'sleep';
+      test(
+        sleep
+            ? 'sleep retires delayed join ownership'
+            : '$retire while corrective seek is pending retires join ownership',
+        () async {
+          final p = _BlockingLiveJoinSeekPlayer();
+          final f = _ContinuationFixture(player: p);
+          addTearDown(f.close);
+          f.now = f.now.add(const Duration(seconds: 30));
+          final tune = f.coordinator.tune('channel-b');
+          await p.firstLoadStarted.future;
+          p.position = const Duration(seconds: 30);
+          p.emitStatus(
+            PlayerState.playing,
+            generation: p.loadGenerations.last,
+            positionUpdated: true,
+          );
+          await pumpEventQueue();
+          if (!sleep) {
+            f.now = f.now.add(const Duration(seconds: 13));
+            p.releaseFirstLoad.complete();
+            await p.firstSeekStarted.future;
+          }
+          Future<bool>? nextTune;
+          Future<void>? stopping;
+          switch (retire) {
+            case 'tune':
+              nextTune = f.coordinator.tune('channel-0');
+            case 'stop':
+              stopping = f.coordinator.stop();
+            case 'sleep':
+              f.coordinator.setSleepTimer(const Duration(seconds: 5));
+            case 'dispose':
+              f.coordinator.dispose();
+              f.disposed = true;
+            case 'scope':
+              f.lineup.changeContentScope();
+          }
+          if (sleep) {
+            f.now = f.now.add(const Duration(seconds: 13));
+            p.releaseFirstLoad.complete();
+          } else {
+            p.releaseFirstSeek.complete();
+          }
+          expect(await tune, isFalse);
+          if (stopping != null) await stopping;
+          if (nextTune != null) expect(await nextTune, isTrue);
+          expect(p.seeks, [if (!sleep) const Duration(seconds: 43)]);
+          expect(p.plays, 0);
+        },
+      );
+    }
+
+    for (final explicit in [false, true]) {
+      test(
+        'authorization replacement retains ${explicit ? 'explicit' : 'live'} intent',
+        () async {
+          final p = _BlockingJoinBoundaryPlayer();
+          final lineup = _TestLineup(
+            recoverAuthorization: true,
+            blockAuthorizationRecovery: true,
+          );
+          final f = _ContinuationFixture(player: p, lineupController: lineup);
+          addTearDown(f.close);
+          f.now = f.now.add(const Duration(seconds: 30));
+          final tune = f.coordinator.tune('channel-b');
+          await p.firstLoadStarted.future;
+          p.emitError(
+            generation: p.loadGenerations.last,
+            failureCode: 'http_error',
+            httpStatus: 401,
+            recoverable: true,
+          );
+          await lineup.recoveryStarted.future;
+          p.releaseFirstLoad.complete();
+          lineup.finishRecovery.complete();
+          await p.secondLoadStarted.future;
+          f.now = f.now.add(const Duration(seconds: 13));
+          p.position = const Duration(seconds: 30);
+          p.emitStatus(
+            PlayerState.playing,
+            generation: p.loadGenerations.last,
+            positionUpdated: true,
+          );
+          await pumpEventQueue();
+          final seek = explicit
+              ? f.coordinator.seekTo(const Duration(seconds: 90))
+              : null;
+          p.releaseSecondLoad.complete();
+          expect(await tune, isTrue);
+          if (seek != null) await seek;
+          expect(p.loads, hasLength(2));
+          expect(lineup.recoveryCalls, 1);
+          expect(p.seeks, [Duration(seconds: explicit ? 90 : 43)]);
+          expect(p.seekModes, [explicit ? SeekMode.exact : SeekMode.keyframes]);
+        },
+      );
+    }
+  });
+
+  group('handheld transient pauses', () {
+    for (final dvr in [false, true]) {
+      test(
+        'transient pause, then explicit Pause, then Play (DVR=$dvr)',
+        () async {
+          final player = _EventPlayer(sync: true);
+          final fixture = _ContinuationFixture(
+            player: player,
+            isHandheld: true,
+            lineupController: _TestLineup(
+              scenario: LineupScenario(
+                settings: LineupSettings(dvrControlsEnabled: dvr),
+              ),
+            ),
+          );
+          addTearDown(fixture.close);
+          final coordinator = fixture.coordinator;
+          expect(await coordinator.tune('channel-0'), isTrue);
+          final generation = player.loadGenerations.single;
+          player.emitStatus(PlayerState.playing, generation: generation);
+          player.emitStatus(PlayerState.paused, generation: generation);
+          await coordinator.pause();
+          await coordinator.play();
+          expect(player.loads, hasLength(1));
+          expect(player.plays, 1);
+        },
+      );
+
+      for (final userPause in [false, true]) {
+        test('resume with DVR $dvr and user pause $userPause', () async {
+          final player = _EventPlayer(sync: true);
+          final fixture = _ContinuationFixture(
+            player: player,
+            isHandheld: true,
+            lineupController: _TestLineup(
+              scenario: LineupScenario(
+                settings: LineupSettings(dvrControlsEnabled: dvr),
+              ),
+            ),
+          );
+          addTearDown(fixture.close);
+          final coordinator = fixture.coordinator;
+          expect(fixture.lineup.settings.dvrControlsEnabled, dvr);
+          expect(await coordinator.tune('channel-0'), isTrue);
+          final generation = player.loadGenerations.last;
+          player.emitStatus(PlayerState.playing, generation: generation);
+          if (userPause) await coordinator.pause();
+          player.emitStatus(PlayerState.paused, generation: generation);
+          fixture.now = fixture.now.add(const Duration(seconds: 145));
+          await coordinator.togglePlayback();
+          if (userPause) {
+            expect(player.loads, hasLength(1));
+            expect(player.plays, 1);
+          } else {
+            expect(player.loads, hasLength(2));
+            expect(player.plays, 0);
+            expect(fixture.lineup.lastPlaybackItemId, 'short-1');
+            expect(player.loadStartPositions.last, const Duration(seconds: 25));
+          }
+        });
+      }
+    }
+
+    test(
+      'system bars only change fullscreen state on native observation',
+      () async {
+        final player = _PendingFullscreenPlayer()
+          ..capabilities = const PlayerCapabilities(
+            displayMatching: false,
+            fullscreen: PlayerFullscreenMode.systemBars,
+          );
+        final lineup = _TestLineup();
+        final guide = _ContinuationGuide(lineup: lineup, clock: DateTime.now);
+        final coordinator = PlayerCoordinator(
+          player: player,
+          lineup: lineup,
+          guide: guide,
+        );
+        addTearDown(() async {
+          coordinator.dispose();
+          guide.dispose();
+          lineup.dispose();
+          await player.dispose();
+        });
+        final enter = coordinator.toggleFullscreen();
+        await player.started.future;
+        player.reply.complete();
+        await enter;
+        expect(coordinator.fullscreen, isFalse);
+        player.emitFullscreen(true);
+        expect(coordinator.fullscreen, isTrue);
+        expect(player.fullscreenValues, [true]);
+      },
+    );
+
+    test('repeated fullscreen exit stays exited after observation', () async {
+      final player = _PendingFullscreenPlayer()
+        ..fullscreen = true
+        ..capabilities = const PlayerCapabilities(
+          displayMatching: false,
+          fullscreen: PlayerFullscreenMode.systemBars,
+        );
+      final lineup = _TestLineup();
+      final guide = _ContinuationGuide(lineup: lineup, clock: DateTime.now);
+      final coordinator = PlayerCoordinator(
+        player: player,
+        lineup: lineup,
+        guide: guide,
+      );
+      addTearDown(() async {
+        coordinator.dispose();
+        guide.dispose();
+        lineup.dispose();
+        await player.dispose();
+      });
+      final first = coordinator.exitFullscreen();
+      await player.started.future;
+      final second = coordinator.exitFullscreen();
+      player.emitFullscreen(false);
+      player.reply.complete();
+      await Future.wait([first, second]);
+      expect(player.fullscreenValues, isNotEmpty);
+      expect(player.fullscreenValues, everyElement(isFalse));
+      expect(coordinator.fullscreen, isFalse);
+    });
+
+    test('fixed fullscreen capability suppresses a command', () async {
+      final player = _EventPlayer()
+        ..capabilities = const PlayerCapabilities.unavailable();
+      final fixture = _ContinuationFixture(player: player);
+      addTearDown(fixture.close);
+      await fixture.coordinator.toggleFullscreen();
+      await fixture.coordinator.exitFullscreen();
+      expect(player.fullscreenValues, isEmpty);
+    });
+  });
+
+  group('handheld visible without focus lifecycle', () {
+    test('inactive playing is inert; paused to inactive retunes the current schedule once', () async {
+      final f = _ContinuationFixture(isHandheld: true);
+      addTearDown(f.close);
+      await f.coordinator.tune('channel-0');
+      f.coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      await pumpEventQueue();
+      expect(f.player.stops, 0);
+      expect(f.player.loads, hasLength(1));
+      f.coordinator.didChangeAppLifecycleState(AppLifecycleState.hidden);
+      f.coordinator.didChangeAppLifecycleState(AppLifecycleState.paused);
+      await pumpEventQueue();
+      expect(f.player.stops, 1);
+      expect(f.player.loads, hasLength(1));
+      expect(await f.coordinator.tune('channel-b'), isFalse);
+      await f.lineup.setCurrentChannel('channel-b');
+      f.now = f.now.add(const Duration(seconds: 310));
+      // Framework synthesizes hidden on the way from paused to inactive.
+      f.coordinator.didChangeAppLifecycleState(AppLifecycleState.hidden);
+      await pumpEventQueue();
+      expect(f.player.loads, hasLength(1));
+      f.coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      await pumpEventQueue();
+      expect(f.player.loads, hasLength(2));
+      expect(f.coordinator.currentChannel?.id, 'channel-b');
+      expect(f.lineup.lastPlaybackItemId, 'short-2');
+      expect(f.player.loadStartPositions.last, const Duration(seconds: 70));
+      f.coordinator.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await pumpEventQueue();
+      expect(f.player.loads, hasLength(2));
+    });
+
+    for (final reason in ['idle', 'stop', 'sleep', 'scope', 'disposed']) {
+      test('$reason cannot be revived by visible/inactive recovery', () async {
+        final player = _EventPlayer()
+          ..status = const PlayerStatus(
+            state: PlayerState.idle,
+            message: 'Idle',
+          );
+        final f = _ContinuationFixture(player: player, isHandheld: true);
+        addTearDown(f.close);
+        if (reason != 'idle') await f.coordinator.tune('channel-0');
+        if (reason == 'sleep') {
+          f.coordinator.setSleepTimer(const Duration(minutes: 1));
+        }
+        f.coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+        await f.coordinator.setApplicationForeground(false);
+        if (reason == 'stop') await f.coordinator.stop();
+        if (reason == 'sleep') f.now = f.now.add(const Duration(minutes: 2));
+        if (reason == 'scope') f.lineup.changeContentScope();
+        if (reason == 'disposed') {
+          f.coordinator.dispose();
+          f.disposed = true;
+        }
+        final loads = f.player.loads.length;
+        f.coordinator.didChangeAppLifecycleState(AppLifecycleState.hidden);
+        f.coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+        await pumpEventQueue();
+        expect(f.player.loads, hasLength(loads));
+        if (reason != 'disposed') {
+          expect(f.coordinator.hasPlaybackIntent, isFalse);
+        }
+      });
+    }
+
+    test('visible recovery waits for cleanup and a later hidden transition supersedes it', () async {
+      final p = _PreemptibleLoadPlayer(blockStop: true);
+      final f = _ContinuationFixture(player: p, isHandheld: true);
+      addTearDown(f.close);
+      addTearDown(() {
+        if (!p.releaseStop.isCompleted) p.releaseStop.complete();
+      });
+      final initial = f.coordinator.tune('channel-0');
+      await p.loadStarted.future;
+      f.coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      f.coordinator.didChangeAppLifecycleState(AppLifecycleState.hidden);
+      await p.stopStarted.future;
+      f.coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      await pumpEventQueue();
+      expect(p.loads, hasLength(1));
+      f.coordinator.didChangeAppLifecycleState(AppLifecycleState.hidden);
+      p.releaseStop.complete();
+      await pumpEventQueue();
+      expect(await initial, isFalse);
+      expect(p.loads, hasLength(1));
+      f.now = f.now.add(const Duration(seconds: 40));
+      f.coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      await pumpEventQueue();
+      expect(p.loads, hasLength(2));
+      expect(p.loadStartPositions.last, const Duration(seconds: 40));
+    });
+
+    test(
+      'pending user stop cannot be recaptured during inactive recovery',
+      () async {
+        final p = _PreemptibleLoadPlayer(blockStop: true);
+        final f = _ContinuationFixture(player: p, isHandheld: true);
+        addTearDown(f.close);
+        addTearDown(() {
+          if (!p.releaseStop.isCompleted) p.releaseStop.complete();
+        });
+        final initial = f.coordinator.tune('channel-0');
+        await p.loadStarted.future;
+        final stopping = f.coordinator.stop();
+        await p.stopStarted.future;
+        f.coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+        f.coordinator.didChangeAppLifecycleState(AppLifecycleState.hidden);
+        f.coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+        p.releaseStop.complete();
+        await stopping;
+        await pumpEventQueue();
+        expect(await initial, isFalse);
+        expect(p.loads, hasLength(1));
+      },
+    );
+
+    test('TV remains suspended at inactive until resumed; desktop ignores lifecycle', () async {
+      for (final tv in [true, false]) {
+        final f = _ContinuationFixture(isTv: tv);
+        addTearDown(f.close);
+        await f.coordinator.tune('channel-0');
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+        ]) {
+          f.coordinator.didChangeAppLifecycleState(state);
+        }
+        await pumpEventQueue();
+        expect(f.player.loads, hasLength(1));
+        expect(f.player.stops, tv ? 1 : 0);
+        f.coordinator.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await pumpEventQueue();
+        expect(f.player.loads, hasLength(tv ? 2 : 1));
+      }
+    });
+  });
+
   group('Android background lifecycle', () {
     test(
       'inactive is inert; background stops once and resumes current schedule',
@@ -1650,6 +4352,83 @@ void main() {
         await f.coordinator.setApplicationForeground(true);
         expect(f.player.loads, hasLength(2));
         expect(f.player.loadStartPositions.last, const Duration(seconds: 30));
+      },
+    );
+
+    test(
+      'non-recovering native error is terminal on TV lifecycle return',
+      () async {
+        final f = _ContinuationFixture(isTv: true);
+        addTearDown(f.close);
+        await f.coordinator.tune('channel-0');
+        final loads = f.player.loads.length;
+        f.coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+        f.player.emitError(
+          generation: f.player.loadGenerations.last,
+          recoverable: false,
+        );
+        await pumpEventQueue(times: 4);
+        expect(f.coordinator.overlay, PlayerOverlay.error);
+        f.coordinator.didChangeAppLifecycleState(AppLifecycleState.hidden);
+        await pumpEventQueue(times: 2);
+        f.coordinator.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await pumpEventQueue(times: 4);
+        expect(f.player.loads, hasLength(loads));
+        expect(f.coordinator.overlay, PlayerOverlay.error);
+      },
+    );
+
+    test(
+      'non-recovering native error is terminal on handheld lifecycle return',
+      () async {
+        final f = _ContinuationFixture(isHandheld: true);
+        addTearDown(f.close);
+        await f.coordinator.tune('channel-0');
+        final loads = f.player.loads.length;
+        f.coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+        f.player.emitError(
+          generation: f.player.loadGenerations.last,
+          recoverable: false,
+        );
+        await pumpEventQueue(times: 4);
+        expect(f.coordinator.overlay, PlayerOverlay.error);
+        f.coordinator.didChangeAppLifecycleState(AppLifecycleState.hidden);
+        await pumpEventQueue(times: 2);
+        f.coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+        await pumpEventQueue(times: 2);
+        f.coordinator.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await pumpEventQueue(times: 4);
+        expect(f.player.loads, hasLength(loads));
+        expect(f.coordinator.overlay, PlayerOverlay.error);
+      },
+    );
+
+    test(
+      'failed authorization recovery is terminal on TV lifecycle return',
+      () async {
+        final lineup = _TestLineup(
+          recoverAuthorization: true,
+          failAuthorizationRecovery: true,
+        );
+        final f = _ContinuationFixture(lineupController: lineup, isTv: true);
+        addTearDown(f.close);
+        await f.coordinator.tune('channel-0');
+        final loads = f.player.loads.length;
+        f.coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+        f.player.emitError(
+          generation: f.player.loadGenerations.last,
+          recoverable: true,
+          failureCode: 'http_error',
+          httpStatus: 401,
+        );
+        await pumpEventQueue(times: 6);
+        expect(f.coordinator.overlay, PlayerOverlay.error);
+        f.coordinator.didChangeAppLifecycleState(AppLifecycleState.hidden);
+        await pumpEventQueue(times: 2);
+        f.coordinator.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await pumpEventQueue(times: 4);
+        expect(f.player.loads, hasLength(loads));
+        expect(f.coordinator.overlay, PlayerOverlay.error);
       },
     );
 
@@ -7591,6 +10370,47 @@ void main() {
     expect(player.stops, 2);
   });
 
+  testWidgets('obsolete stop failure cannot replace the sleep stop result', (
+    tester,
+  ) async {
+    final lineup = _TestLineup();
+    final guideRelease = Completer<void>();
+    final guide = _BlockingEnsureGuide(lineup: lineup, release: guideRelease);
+    final player = _EventPlayer()..failStop = true;
+    final coordinator = PlayerCoordinator(
+      player: player,
+      lineup: lineup,
+      guide: guide,
+    );
+    addTearDown(player.close);
+    addTearDown(lineup.dispose);
+    addTearDown(guide.dispose);
+    addTearDown(coordinator.dispose);
+
+    final tune = coordinator.tune('channel-0');
+    await tester.pump();
+    final stopping = coordinator.requestStop();
+    await tester.pump();
+    expect(player.stops, 1);
+
+    player.failStop = false;
+    coordinator.setSleepTimer(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(player.stops, 2);
+
+    guideRelease.complete();
+    await tester.pump();
+    await Future.wait([tune, stopping]);
+
+    expect(coordinator.error, isNull);
+    expect(coordinator.overlay, isNot(PlayerOverlay.error));
+    expect(coordinator.canRetry, isFalse);
+    expect(coordinator.status.message, 'Playback stopped by timer');
+
+    await tester.pump(const Duration(seconds: 4));
+  });
+
   test('recoverable player errors retain the retry action', () async {
     final lineup = _TestLineup();
     lineup.diagnostics.enabled = true;
@@ -7772,6 +10592,8 @@ void main() {
           player: player,
           lineup: lineup,
           guide: guide,
+          suspendInBackground: category != null,
+          resumeOnInactive: category != null,
         );
         addTearDown(player.close);
         addTearDown(lineup.dispose);
@@ -7779,6 +10601,9 @@ void main() {
         addTearDown(coordinator.dispose);
 
         await coordinator.tune('channel-b');
+        if (category != null) {
+          coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+        }
         player.emitError(
           recoverable: true,
           generation: player.loadGenerations.single,
@@ -7798,6 +10623,13 @@ void main() {
             _supportReport(lineup, coordinator),
             contains('code=$category'),
           );
+          final requests = lineup.playbackRequests;
+          coordinator.didChangeAppLifecycleState(AppLifecycleState.hidden);
+          await pumpEventQueue();
+          coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+          await pumpEventQueue();
+          expect(lineup.playbackRequests, requests);
+          expect(player.loads, hasLength(1));
         }
       },
     );
@@ -8427,6 +11259,380 @@ void main() {
     });
   }
 
+  for (final outcome in [
+    'refresh fails',
+    'replacement fails',
+    'latest target',
+  ]) {
+    test('same-part seek during persistence recovery: $outcome', () async {
+      final store = _GatedSelectionStore(failSave: false)..blockSave = true;
+      final lineup = _TestLineup(
+        store: store,
+        useRealCurrentChannelMutation: true,
+        recoverAuthorization: true,
+        blockAuthorizationRecovery: true,
+      );
+      final player = _BlockingSecondLoadPlayer();
+      final f = _ContinuationFixture(lineupController: lineup, player: player);
+      addTearDown(f.close);
+      final reports = <FlutterErrorDetails>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = reports.add;
+      addTearDown(() => FlutterError.onError = previous);
+      final c = f.coordinator;
+      final notices = <String>[];
+      c.addListener(() {
+        if (c.notice case final message?) notices.add(message);
+      });
+
+      final tune = c.tune('channel-b');
+      await store.persistenceStarted.future;
+      player.emitError(
+        recoverable: true,
+        generation: player.loadGenerations.single,
+        failureCode: 'http_error',
+        httpStatus: 401,
+      );
+      await lineup.recoveryStarted.future;
+      const latest = Duration(seconds: 45);
+      final success = outcome == 'latest target';
+      final failure = StateError('Synthetic recovery failure');
+      final seeks = <Future<void>>[];
+      var completed = 0;
+      Future<void> seek(Duration target) async {
+        await c.seekTo(target);
+        completed++;
+      }
+
+      if (outcome != 'replacement fails') {
+        seeks.add(seek(const Duration(seconds: 20)));
+        await pumpEventQueue();
+        expect(completed, 0);
+      }
+      if (outcome == 'refresh fails') {
+        lineup.finishRecovery.completeError(failure);
+      } else {
+        lineup.finishRecovery.complete();
+        await player.secondLoadStarted.future;
+        seeks.add(seek(latest));
+        await pumpEventQueue();
+        expect(completed, 0);
+        expect(player.seeks, isEmpty);
+        if (success) {
+          player.releaseSecondLoad.complete();
+        } else {
+          player.releaseSecondLoad.completeError(failure);
+        }
+      }
+      await Future.wait(seeks);
+      await pumpEventQueue();
+      store.releasePersistence.complete();
+      expect(await tune, success);
+      expect(lineup.recoveryCalls, 1);
+      expect(player.seeks, [if (success) latest]);
+      expect(player.seekModes, [if (success) SeekMode.exact]);
+      expect(reports, hasLength(success ? 0 : 1));
+      if (!success) {
+        expect(
+          reports.single.context.toString(),
+          'while recovering playback authorization',
+        );
+        expect(c.canRetry, isTrue);
+      }
+      expect(notices, isEmpty);
+    });
+  }
+
+  testWidgets(
+    'same-part seek during persistence recovery: Plex session fallback fails',
+    (tester) async {
+      final f = _SessionFixture(android: false, local: true);
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await f.setUp();
+      f.store.blockSave = true;
+      final tune = f.coordinator.tune('two');
+      await tester.pump();
+      expect(f.store.persistenceStarted.isCompleted, isTrue);
+      expect(f.player.kinds, [LoadKind.direct]);
+
+      f.expectSession();
+      f.player.beforeLoadResult = () =>
+          throw StateError('Synthetic fallback failure');
+      final reports = <FlutterErrorDetails>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = reports.add;
+      try {
+        f.player.observe(
+          Duration.zero,
+          state: PlayerState.error,
+          failureCode: 'audio_decode_error',
+        );
+        // Join the Direct Play recovery before it opens the session part.
+        final seek = f.coordinator.seekTo(const Duration(seconds: 45));
+        await f.waitForNativeLoads(tester, 2);
+        await seek;
+        f.store.releasePersistence.complete();
+        await tester.pump();
+        expect(await tune, isFalse);
+      } finally {
+        FlutterError.onError = previous;
+      }
+      expect(f.player.kinds, [LoadKind.direct, LoadKind.plexSession]);
+      expect(f.starts.single['offset'], '45');
+      expect(reports, hasLength(1));
+      expect(
+        reports.single.context.toString(),
+        'while recovering a Plex session',
+      );
+      expect(f.coordinator.canRetry, isTrue);
+      expect(f.coordinator.notice, isNull);
+      await f.close(tester);
+    },
+  );
+
+  group('chained active recovery', () {
+    Future<_SessionFixture> start(WidgetTester tester) async {
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final f = _SessionFixture(
+        android: false,
+        local: true,
+        suspendInBackground: true,
+      );
+      await f.setUp();
+      expect(await f.tune(tester), isTrue);
+      expect(f.player.kinds, [LoadKind.direct]);
+      return f;
+    }
+
+    // Reject the refreshed Direct Play load before its readiness settles.
+    void triggerFallback(_SessionFixture f, {VoidCallback? onDecodeError}) {
+      f.player.beforeLoadResult = () {
+        f.player.beforeLoadResult = null;
+        f.player.observe(
+          Duration.zero,
+          state: PlayerState.error,
+          failureCode: 'audio_decode_error',
+        );
+        onDecodeError?.call();
+      };
+      f.player.observe(
+        Duration.zero,
+        state: PlayerState.error,
+        failureCode: 'http_error',
+        httpStatus: 401,
+      );
+    }
+
+    Iterable<Object?> failures(_SessionFixture f) => f
+        .lineup
+        .diagnostics
+        .entries
+        .where(
+          (entry) =>
+              entry.message == DiagnosticEvent.playbackRequestFailed.message,
+        )
+        .map((entry) => entry.context['code']);
+
+    for (final withSeek in [false, true]) {
+      testWidgets('fallback rejection (waiting seek=$withSeek)', (
+        tester,
+      ) async {
+        final f = await start(tester);
+        f.expected.add('decision');
+        f.decisionCode = 2002;
+        final gate = f.holdDecision = Completer<void>();
+        var seekCompleted = false;
+        Future<void>? seek;
+        triggerFallback(
+          f,
+          onDecodeError: () {
+            if (withSeek) {
+              seek = f.coordinator
+                  .seekTo(const Duration(seconds: 45))
+                  .whenComplete(() {
+                    seekCompleted = true;
+                  });
+            }
+          },
+        );
+        await tester.pump();
+        expect(f.player.kinds, [LoadKind.direct, LoadKind.direct]);
+        expect(f.decisions.single['directPlay'], '0');
+        expect(seek != null, withSeek);
+        expect(seekCompleted, isFalse);
+        gate.complete();
+        await tester.pump();
+        await seek;
+        expect(seekCompleted, withSeek);
+        expect(failures(f), ['session-capacity']);
+        expect(f.coordinator.notice, isNull);
+        expect(f.coordinator.overlay, PlayerOverlay.error);
+        f.expectFailure(PlaybackFailureCause.sessionCapacity);
+        await f.close(tester);
+      });
+    }
+
+    testWidgets(
+      'unexpected fallback failure reports once through the outer recovery',
+      (tester) async {
+        final f = await start(tester);
+        f.expectSession();
+        final reports = <FlutterErrorDetails>[];
+        final previous = FlutterError.onError;
+        FlutterError.onError = reports.add;
+        try {
+          triggerFallback(
+            f,
+            onDecodeError: () {
+              f.player.beforeLoadResult = () =>
+                  throw StateError('Synthetic session failure');
+            },
+          );
+          await f.waitForNativeLoads(tester, 3);
+          await tester.pump();
+        } finally {
+          FlutterError.onError = previous;
+        }
+        expect(reports, hasLength(1));
+        expect(
+          reports.single.context.toString(),
+          'while recovering playback authorization',
+        );
+        expect(failures(f), ['unexpected']);
+        expect(f.coordinator.notice, isNull);
+        expect(f.coordinator.canRetry, isTrue);
+        await f.close(tester);
+      },
+    );
+
+    testWidgets('successful fallback updates the active request', (
+      tester,
+    ) async {
+      final f = await start(tester);
+      f.expectSession();
+      triggerFallback(f);
+      await f.waitForNativeLoads(tester, 3);
+      await tester.pump();
+      expect(f.player.kinds.last, LoadKind.plexSession);
+      expect(f.player.plays, 1);
+      expect(f.coordinator.notice, isNull);
+      f.player.observe(const Duration(seconds: 10), demuxerStartTime: 0);
+      expect(f.coordinator.watchingChannelId, 'one');
+      expect(f.coordinator.error, isNull);
+      expect(failures(f), isEmpty);
+      // Guide reuse requires a settled recovery and matching active request.
+      final activation = f.coordinator.activateFromGuide('one');
+      await tester.pump();
+      expect(await activation, isTrue);
+      expect(f.player.loads, hasLength(3));
+      await f.close(tester);
+    });
+
+    testWidgets('a pending fallback session can itself need a restart', (
+      tester,
+    ) async {
+      final f = await start(tester);
+      f.expectSession();
+      f.expected.add('decision');
+      triggerFallback(
+        f,
+        onDecodeError: () {
+          f.player.beforeLoadResult = () {
+            f.player.beforeLoadResult = null;
+            f.decisionCode = 2001;
+            f.player.observe(
+              Duration.zero,
+              state: PlayerState.error,
+              failureCode: 'source_open_error',
+            );
+          };
+        },
+      );
+      await f.waitForNativeLoads(tester, 3);
+      await tester.pump();
+      expect(f.player.kinds.last, LoadKind.plexSession);
+      expect(f.stops, f.startIds);
+      expect(f.decisions, hasLength(2));
+      expect(failures(f), ['session-bandwidth']);
+      expect(f.coordinator.notice, isNull);
+      f.expectFailure(PlaybackFailureCause.sessionBandwidth);
+      await f.close(tester);
+    });
+
+    testWidgets(
+      'an unrelated recovery in the same tune supersedes a pending fallback',
+      (tester) async {
+        final f = await start(tester);
+        f.expected.add('decision');
+        final gate = f.holdDecision = Completer<void>();
+        f.decisionCode = 2002;
+        f.player.observe(
+          Duration.zero,
+          state: PlayerState.error,
+          failureCode: 'audio_decode_error',
+        );
+        await tester.pump();
+        expect(f.decisions, hasLength(1));
+
+        // The viewer opens a new direct load, then that load needs its own refresh.
+        final seek = f.coordinator.seekTo(const Duration(seconds: 45));
+        await tester.pump(const Duration(milliseconds: 400));
+        await seek;
+        expect(f.player.kinds, [LoadKind.direct, LoadKind.direct]);
+        f.player.observe(
+          Duration.zero,
+          state: PlayerState.error,
+          failureCode: 'http_error',
+          httpStatus: 401,
+        );
+        await f.waitForNativeLoads(tester, 3);
+        gate.complete();
+        await tester.pump();
+        f.player.observe(const Duration(seconds: 45));
+        expect(f.coordinator.watchingChannelId, 'one');
+        expect(failures(f), isEmpty);
+        expect(f.coordinator.error, isNull);
+        expect(f.coordinator.notice, isNull);
+        await f.close(tester);
+      },
+    );
+
+    for (final action in ['tune', 'Stop', 'logout', 'background']) {
+      testWidgets('late fallback rejection after $action is silent', (
+        tester,
+      ) async {
+        final f = await start(tester);
+        f.expected.add('decision');
+        final gate = f.holdDecision = Completer<void>();
+        f.decisionCode = 2002;
+        triggerFallback(f);
+        await tester.pump();
+        expect(f.decisions, hasLength(1));
+        final c = f.coordinator;
+        final retire = switch (action) {
+          'tune' => c.tune('two'),
+          'Stop' => c.stop(),
+          'logout' => c.logout(),
+          _ => c.setApplicationForeground(false),
+        };
+        await tester.pump();
+        gate.complete();
+        await tester.pump();
+        await retire;
+        expect(failures(f), isEmpty);
+        expect(c.notice, isNull);
+        expect(c.failureCause, isNull);
+        expect(c.canRetry, isFalse);
+        if (action == 'tune') {
+          expect(f.lineup.currentChannelId, 'two');
+        } else {
+          expect(c.hasPlaybackIntent, isFalse);
+        }
+        await f.close(tester);
+      });
+    }
+  });
+
   for (final elapsed in [0, 2, 3, 119]) {
     test(
       'schedule join mode at $elapsed seconds preserves the two-second skip',
@@ -8717,7 +11923,79 @@ void main() {
     },
   );
 
-  test('explicit cross-part seek wins during initial readiness', () async {
+  test(
+    'the tune alone reports an initial failure with a pending same-part seek',
+    () async {
+      final player = _BlockingEventPlayer();
+      final f = _ContinuationFixture(
+        player: player,
+        parts: _parts(
+          first: const Duration(seconds: 60),
+          second: const Duration(seconds: 60),
+        ),
+      );
+      addTearDown(f.close);
+      final reports = <FlutterErrorDetails>[];
+      final previous = FlutterError.onError;
+      FlutterError.onError = reports.add;
+      addTearDown(() => FlutterError.onError = previous);
+      final tune = f.coordinator.tune('channel-b');
+      await player.firstLoadStarted.future;
+      final seek = f.coordinator.seekTo(const Duration(seconds: 20));
+      player.releaseFirstLoad.completeError(StateError('initial load failed'));
+      await seek;
+      expect(await tune, isFalse);
+      expect(player.loads, hasLength(1));
+      expect(reports, hasLength(1));
+      expect(
+        reports.single.context.toString(),
+        contains('while tuning a channel'),
+      );
+      expect(f.coordinator.notice, isNull);
+      expect(f.coordinator.canRetry, isTrue);
+    },
+  );
+
+  for (final secondSeek in [false, true]) {
+    test(
+      'the tune alone reports an adopted direct seek failure (secondSeek=$secondSeek)',
+      () async {
+        final player = _FailedAdoptedSeekPlayer();
+        final f = _ContinuationFixture(
+          player: player,
+          parts: _parts(
+            first: const Duration(seconds: 60),
+            second: const Duration(seconds: 60),
+          ),
+        );
+        addTearDown(f.close);
+        final reports = <FlutterErrorDetails>[];
+        final previous = FlutterError.onError;
+        FlutterError.onError = reports.add;
+        addTearDown(() => FlutterError.onError = previous);
+        final tune = f.coordinator.tune('channel-b');
+        await player.firstLoadStarted.future;
+        final first = f.coordinator.seekTo(const Duration(seconds: 90));
+        if (secondSeek) {
+          await f.coordinator.seekTo(const Duration(seconds: 100));
+        }
+        await first;
+        expect(await tune, isFalse);
+        player.releaseFirstLoad.complete();
+        await pumpEventQueue();
+        expect(player.loads.last.path, '/part-2.mkv');
+        expect(reports, hasLength(1));
+        expect(
+          reports.single.context.toString(),
+          contains('while tuning a channel'),
+        );
+        expect(f.coordinator.notice, isNull);
+        expect(f.coordinator.canRetry, isTrue);
+      },
+    );
+  }
+
+  test('explicit cross-part seek wins before any initial status', () async {
     final player = _BlockingEventPlayer();
     final f = _ContinuationFixture(
       player: player,
@@ -10106,6 +13384,7 @@ class _ContinuationFixture {
     _EventPlayer? player,
     bool recoverAuthorization = false,
     bool isTv = false,
+    bool isHandheld = false,
     _TestLineup? lineupController,
   }) : lineup =
            lineupController ??
@@ -10139,7 +13418,8 @@ class _ContinuationFixture {
       lineup: lineup,
       guide: guide,
       clock: () => now,
-      suspendInBackground: isTv,
+      suspendInBackground: isTv || isHandheld,
+      resumeOnInactive: isHandheld,
     );
   }
   DateTime now = DateTime(2026, 10, 10, 12);
@@ -10198,6 +13478,19 @@ class _ContinuationGuide extends GuideController {
         loop: scheduled.loop,
       ),
     );
+  }
+}
+
+class _BlockingEnsureGuide extends GuideController {
+  _BlockingEnsureGuide({required super.lineup, required this.release})
+    : super(loadSchedule: (channel) async => _schedule(channel));
+
+  final Completer<void> release;
+
+  @override
+  Future<GuideProgram?> ensureCurrentProgram(String channelId) async {
+    await release.future;
+    return super.ensureCurrentProgram(channelId);
   }
 }
 
@@ -10404,7 +13697,7 @@ class _FailingPersistenceLineup extends _TestLineup {
 
 /// Gates the actual controller's save, before it publishes a new selection.
 class _GatedSelectionStore extends MemoryAppStore {
-  _GatedSelectionStore({required this.failSave});
+  _GatedSelectionStore({required this.failSave, super.initial});
 
   bool blockSave = false;
   bool failSave;
@@ -10452,6 +13745,7 @@ class _BlockingLineup extends _TestLineup {
 class _Player extends FakeNativePlayer {
   _Player()
     : super(
+        capabilities: PlayerCapabilities.forHost(TargetPlatform.windows),
         initialStatus: const PlayerStatus(
           state: PlayerState.playing,
           message: 'Playing',
@@ -10522,6 +13816,8 @@ mixin _BlocksFirstLoad on _Player {
     if (loads.length == 1) {
       firstLoadStarted.complete();
       await releaseFirstLoad.future;
+    } else {
+      await super.afterLoad(generation);
     }
   }
 }
@@ -10693,6 +13989,7 @@ class _EventPlayer extends _Player {
     PlayerState state, {
     int? generation,
     bool tracksUpdated = false,
+    bool positionUpdated = false,
   }) {
     _events.add(
       PlayerEvent(
@@ -10703,6 +14000,7 @@ class _EventPlayer extends _Player {
         tracks: tracks,
         generation: generation,
         tracksUpdated: tracksUpdated,
+        positionUpdated: positionUpdated,
       ),
     );
   }
@@ -10899,6 +14197,14 @@ class _QueuedStopSecondLoadFailurePlayer extends _SecondLoadFailurePlayer {
     scheduleMicrotask(
       () => emitStatus(PlayerState.stopped, generation: loadGenerations.last),
     );
+  }
+}
+
+class _FailedAdoptedSeekPlayer extends _BlockingEventPlayer {
+  @override
+  Future<void> afterLoad(int? generation) async {
+    if (loads.length == 2) throw StateError('replacement failed');
+    await super.afterLoad(generation);
   }
 }
 
@@ -11164,6 +14470,12 @@ class _BlockingDisplayPlayer extends _DisplayPlayer {
   }
 }
 
+class _BlockingJoinBoundaryPlayer extends _BlockingSecondLoadPlayer
+    with _BlocksFirstLoad {}
+
+class _BlockingLiveJoinSeekPlayer extends _BlockingFirstSeekPlayer
+    with _BlocksFirstLoad {}
+
 class _SubtitlePlayer extends _EventPlayer {
   Completer<void>? pending;
   Object? rejection;
@@ -11255,5 +14567,536 @@ class _AuthorizationDuringPresentationPlayer extends _Player {
       imageRaise: imageRaise,
       lineupDrawsStyled: lineupDrawsStyled,
     );
+  }
+}
+
+class _SessionFixture {
+  _SessionFixture({
+    required this.android,
+    this.local = false,
+    this.eligible = false,
+    this.multipart = false,
+    this.suspendInBackground = false,
+    this.selectedSubtitle = false,
+    this.secondServer = false,
+    this.secondProfile = false,
+    this.listingShape = false,
+  });
+
+  static const _base = '/video/:/transcode/universal';
+  static const variant = '$_base/session/fixture/base/index.m3u8';
+  static const playlist = '#EXTM3U\n#EXT-X-ENDLIST\n';
+  static const partDuration = Duration(minutes: 60);
+  static const mediaEnd = Duration(minutes: 60);
+  final bool android;
+  final bool local;
+  final bool eligible;
+  final bool multipart;
+  final bool suspendInBackground;
+  final startIds = <String>[];
+  final stops = <String>[];
+  final starts = <Map<String, String>>[];
+  final decisions = <Map<String, String>>[];
+  final pings = <String>[];
+  final expected = <String>[];
+  final active = <String>{};
+  final bool selectedSubtitle;
+  final bool secondServer;
+  final bool secondProfile;
+  final bool listingShape;
+  final metadata = <String>[];
+  bool allowPendingStartOverlap = false;
+  int decisionCode = 1001;
+  int decisionStatus = 200;
+  int startStatus = 200;
+  int variantStatus = 200;
+  String playlistText = playlist;
+  Completer<void>? holdDecision;
+  Completer<void>? holdStart;
+  Completer<void>? holdPmsStop;
+  late final LineupController lineup;
+  late final PlayerCoordinator coordinator;
+  late final GuideController guide;
+  final store = _GatedSelectionStore(
+    failSave: false,
+    initial: const PersistedState(
+      profileId: 'owner',
+      selectedServerByProfile: {'owner': 'server'},
+    ),
+  );
+  final player = _SessionNative();
+  final anchor = DateTime(2026, 11, 7, 12);
+  late DateTime now = anchor.add(const Duration(minutes: 30));
+
+  Future<void> setUp({
+    TargetPlatform desktopPlatform = TargetPlatform.macOS,
+    bool resumeOnInactive = false,
+  }) async {
+    debugDefaultTargetPlatformOverride = android
+        ? TargetPlatform.android
+        : desktopPlatform;
+    if (desktopPlatform == TargetPlatform.windows) {
+      player.capabilities = const PlayerCapabilities(
+        displayMatching: true,
+        fullscreen: PlayerFullscreenMode.window,
+      );
+    }
+    lineup = LineupController(
+      store: store,
+      credentials: MemoryCredentialStore(accountToken: 'fixture-account'),
+      plex: PlexClient(
+        clientIdentifier: 'lineup-session-fixture-abcdef',
+        httpClient: MockClient(_respond),
+      ),
+    );
+    await lineup.initialize();
+    expect(lineup.server?.id, 'server');
+    lineup.diagnostics.enabled = true;
+    final inventory = [
+      for (final id in ['one', 'two', 'three', 'four', 'five'])
+        if (listingShape)
+          parseMediaItem(_listingRow(id))
+        else
+          PlexMediaItem(
+            id: id,
+            title: id,
+            type: 'movie',
+            duration: multipart && id == 'one'
+                ? partDuration * 2
+                : partDuration,
+            container: 'mp4',
+            parts: [
+              for (
+                var part = 0;
+                part < (multipart && id == 'one' ? 2 : 1);
+                part++
+              )
+                PlexMediaPart(
+                  path: '/library/parts/$id/$part.mp4',
+                  duration: partDuration,
+                  streams: [
+                    const PlexMediaStream(
+                      streamType: 1,
+                      codec: 'h264',
+                      profile: 'high',
+                      bitDepth: 8,
+                      level: 40,
+                      width: 1920,
+                      height: 1080,
+                    ),
+                    PlexMediaStream(
+                      streamType: 2,
+                      codec: eligible ? 'aac' : 'truehd',
+                      selected: true,
+                    ),
+                    if (selectedSubtitle)
+                      const PlexMediaStream(
+                        streamType: 3,
+                        codec: 'pgs',
+                        selected: true,
+                      ),
+                  ],
+                ),
+            ],
+          ),
+    ];
+    lineup.fixtureActor.publishInventory(media: inventory);
+    lineup.fixtureActor.replaceChannels([
+      for (var i = 0; i < inventory.length; i++)
+        Channel(
+          id: inventory[i].id,
+          number: i + 1,
+          name: 'Fixture ${i + 1}',
+          source: ManualSource([
+            for (final item in i == 0 ? inventory.take(2) : [inventory[i]])
+              ChannelItem(
+                id: item.id,
+                title: item.title,
+                duration: item.duration,
+              ),
+          ]),
+          playbackMode: PlaybackMode.sequential,
+          anchor: anchor,
+          shuffleSeed: 1,
+        ),
+    ]);
+    guide = GuideController(
+      lineup: lineup,
+      clock: () => now,
+      loadSchedule: (channel) async => _schedule(channel),
+    );
+    coordinator = PlayerCoordinator(
+      player: player,
+      lineup: lineup,
+      guide: guide,
+      clock: () => now,
+      suspendInBackground: suspendInBackground,
+      resumeOnInactive: resumeOnInactive,
+    );
+  }
+
+  void expectFailure(PlaybackFailureCause cause) {
+    expect(coordinator.failureCause, cause);
+    expect(coordinator.error, cause.message);
+    expect(coordinator.canRetry, isTrue);
+    expect(coordinator.failedChannelId, 'one');
+    // Only the attached failed program is repaired on returning to the Guide.
+    final failed = guide.currentProgram('one')!;
+    guide.focusProgram(failed);
+    now = failed.scheduled.end;
+    expect(guide.isInspecting(failed), isTrue);
+    coordinator.showFullGuide();
+    expect(guide.isInspecting(guide.currentProgram('one')!), isTrue);
+  }
+
+  void expectSession({bool stop = true}) {
+    expected.addAll([
+      'decision',
+      'start.m3u8',
+      if (!android) 'variant',
+      if (stop) 'stop',
+    ]);
+  }
+
+  Future<bool> tune(WidgetTester tester, [String channel = 'one']) async {
+    final result = coordinator.tune(channel);
+    await tester.pump();
+    await tester.pump();
+    return result;
+  }
+
+  Future<void> waitForNativeLoads(WidgetTester tester, int count) async {
+    for (var frame = 0; frame < 4 && player.loads.length < count; frame++) {
+      await tester.pump();
+    }
+    expect(player.loads, hasLength(count));
+  }
+
+  Future<void> close(WidgetTester tester) async {
+    final stopped = coordinator.stop();
+    await tester.pump();
+    await stopped;
+    expect(expected, isEmpty);
+    expect(active, isEmpty);
+    coordinator.dispose();
+    guide.dispose();
+    lineup.dispose();
+    await player.dispose();
+    debugDefaultTargetPlatformOverride = null;
+  }
+
+  Map<String, Object?> _listingRow(String id, {bool includeStreams = false}) =>
+      {
+        'ratingKey': id,
+        'title': id,
+        'type': 'movie',
+        'duration': partDuration.inMilliseconds,
+        'Media': [
+          {
+            'container': 'mp4',
+            'videoCodec': 'h264',
+            'audioCodec': 'aac',
+            'Part': [
+              {
+                'id': 'part-$id',
+                'key': '/library/parts/$id/0.mp4',
+                'duration': partDuration.inMilliseconds,
+                if (includeStreams)
+                  'Stream': [
+                    {
+                      'streamType': 1,
+                      'codec': 'h264',
+                      'profile': 'high',
+                      'bitDepth': 8,
+                      'level': 40,
+                      'width': 1920,
+                      'height': 1080,
+                    },
+                    {'streamType': 2, 'codec': 'truehd', 'default': true},
+                    {'streamType': 2, 'codec': 'aac', 'selected': true},
+                    {'streamType': 3, 'codec': 'pgs', 'selected': true},
+                  ],
+              },
+            ],
+          },
+        ],
+      };
+
+  Future<http.Response> _respond(http.Request request) async {
+    final path = request.url.path;
+    if (secondProfile && path == '/api/v2/home/users/other-profile/switch') {
+      expectSync(request.method, 'POST');
+      expectSync(request.headers['x-plex-token'], 'fixture-account');
+      return _response({'authToken': 'fixture-other-profile'});
+    }
+    expectSync(request.method, 'GET');
+    if (listingShape && path.startsWith('/library/metadata/')) {
+      final id = request.url.pathSegments.last;
+      expectSync(request.followRedirects, isFalse);
+      expectSync(request.headers['x-plex-token'], 'fixture-pms');
+      expectSync(request.url.hasQuery, isFalse);
+      metadata.add(id);
+      return _response({
+        'MediaContainer': {
+          'Metadata': [_listingRow(id, includeStreams: true)],
+        },
+      });
+    }
+    if (path.startsWith('$_base/')) {
+      final step = path == variant ? 'variant' : request.url.pathSegments.last;
+      if (listingShape && android && step == 'decision') {
+        decisions.add(request.url.queryParameters);
+        return _response({
+          'MediaContainer': {
+            'generalDecisionCode': 1000,
+            'directPlayDecisionCode': 1000,
+          },
+        });
+      }
+      expectSync(
+        expected,
+        isNotEmpty,
+        reason: 'Unexpected session request $step',
+      );
+      expectSync(expected.removeAt(0), step);
+      expectSync(request.followRedirects, isFalse);
+      expectSync(request.headers['x-plex-token'], 'fixture-pms');
+      expectSync(
+        request.url.queryParametersAll.keys.map((key) => key.toLowerCase()),
+        isNot(contains('x-plex-token')),
+      );
+      final query = request.url.queryParameters;
+      final session = query['session'];
+      switch (step) {
+        case 'decision':
+          decisions.add(query);
+          if (holdDecision case final gate?) await gate.future;
+          if (decisionStatus != 200) return http.Response('', decisionStatus);
+          expectSync(isPlexSessionId(session!), isTrue);
+          expectSync(request.headers['x-plex-session-identifier'], session);
+          return _response({
+            'MediaContainer': {
+              'generalDecisionCode': decisionCode,
+              'directPlayDecisionCode': decisionCode == 1000 ? 1000 : 3000,
+            },
+          });
+        case 'start.m3u8':
+          starts.add(query);
+          expectSync(query['directPlay'], '0');
+          expectSync(isPlexSessionId(session!), isTrue);
+          expectSync(request.headers['x-plex-session-identifier'], session);
+          if (!allowPendingStartOverlap) expectSync(active, isEmpty);
+          expectSync(startIds, isNot(contains(session)));
+          startIds.add(session);
+          active.add(session);
+          await holdStart?.future;
+          return http.Response(
+            '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=4000000\n$variant\n',
+            startStatus,
+          );
+        case 'variant':
+          return http.Response(playlistText, variantStatus);
+        case 'stop':
+          stops.add(session!);
+          expectSync(active.remove(session), isTrue);
+          await holdPmsStop?.future;
+          return http.Response('', 200);
+        case 'ping':
+          expectSync(active, contains(session));
+          pings.add(session!);
+          return http.Response('', 200);
+        default:
+          fail('Unexpected fixture session route');
+      }
+    }
+    return _response(switch (path) {
+      '/users/account.json' => {
+        'user': {'id': 'owner', 'username': 'Owner'},
+      },
+      '/api/v2/home/users' => {
+        'User': [
+          {'id': 'owner', 'title': 'Owner', 'protected': false},
+          if (secondProfile)
+            {
+              'id': 'other-profile',
+              'title': 'Other profile',
+              'protected': false,
+            },
+        ],
+      },
+      '/api/v2/resources' => [
+        {
+          'name': 'Server',
+          'clientIdentifier': 'server',
+          'provides': 'server',
+          'accessToken': 'fixture-pms',
+          'connections': [
+            {'uri': 'https://fixture.invalid:32400', 'local': local},
+          ],
+        },
+        if (secondServer)
+          {
+            'name': 'Other server',
+            'clientIdentifier': 'other-server',
+            'provides': 'server',
+            'accessToken': 'fixture-other',
+            'connections': [
+              {'uri': 'https://other.invalid:32400', 'local': true},
+            ],
+          },
+      ],
+      '/identity' => {
+        'MediaContainer': {
+          'machineIdentifier': request.url.host == 'other.invalid'
+              ? 'other-server'
+              : 'server',
+        },
+      },
+      '/library/sections' => {
+        'MediaContainer': {
+          'Directory': [
+            {'key': 'movies', 'title': 'Movies', 'type': 'movie'},
+          ],
+        },
+      },
+      _ => fail('Unexpected fixture bootstrap request $path'),
+    });
+  }
+
+  static http.Response _response(Object body) => http.Response(
+    jsonEncode(body),
+    200,
+    headers: {'content-type': 'application/json'},
+  );
+}
+
+class _SessionNative extends FakeNativePlayer
+    implements SessionAlignmentPlayer {
+  final _sessionEvents = StreamController<PlayerEvent>.broadcast(sync: true);
+  final kinds = <LoadKind>[];
+  final playlists = <NativeSessionPlaylist?>[];
+  final alignments = <Duration>[];
+  Completer<SessionSeekLanding?>? landing;
+  Completer<void>? holdExit;
+
+  @override
+  Future<void> setFullscreen(bool fullscreen) async {
+    await super.setFullscreen(fullscreen);
+    if (!fullscreen) await holdExit?.future;
+  }
+
+  bool autoDesktopClock = true;
+  Completer<void>? holdStop;
+  bool failStop = false;
+  void Function()? beforeLoadResult;
+
+  @override
+  Stream<PlayerEvent> get events => _sessionEvents.stream;
+
+  bool unknownCapabilities = false;
+
+  @override
+  Future<MediaCapabilities> mediaCapabilities() async => unknownCapabilities
+      ? MediaCapabilities.unknown
+      : MediaCapabilities.fromWire({
+          'videoDecoders': [
+            {
+              'codec': 'h264',
+              'profiles': ['baseline', 'main', 'high', 'high 4:2:2'],
+              'maxLevel': '5.1',
+              'maxWidth': 1920,
+              'maxHeight': 1080,
+              'hdr': <String>[],
+              'dolbyVisionProfiles': <int>[],
+            },
+          ],
+          'audioDecoders': ['aac'],
+          'audioPassthrough': <String>[],
+          'containers': ['mp4', 'mkv'],
+        });
+
+  @override
+  Future<void> load(
+    Uri media, {
+    String? plexToken,
+    int? generation,
+    bool startPaused = false,
+    Duration? startPosition,
+    LoadKind kind = LoadKind.direct,
+    NativeSessionPlaylist? sessionPlaylist,
+  }) async {
+    kinds.add(kind);
+    playlists.add(sessionPlaylist);
+    await super.load(
+      media,
+      plexToken: plexToken,
+      generation: generation,
+      startPaused: startPaused,
+      startPosition: startPosition,
+      kind: kind,
+      sessionPlaylist: sessionPlaylist,
+    );
+    beforeLoadResult?.call();
+    if (autoDesktopClock &&
+        sessionPlaylist != null &&
+        beforeLoadResult == null) {
+      observe(
+        const Duration(seconds: 10),
+        state: PlayerState.paused,
+        demuxerStartTime: sessionPlaylist.offsetMicroseconds / 1000000,
+      );
+    }
+  }
+
+  void observe(
+    Duration position, {
+    PlayerState state = PlayerState.playing,
+    double? demuxerStartTime,
+    String? gamma,
+    Duration? adjustment,
+    String? failureCode,
+    int? httpStatus,
+    int? fromGeneration,
+  }) {
+    _sessionEvents.add(
+      PlayerEvent(
+        status: PlayerStatus(
+          state: state,
+          message: state.name,
+          recoverable: state == PlayerState.error,
+          failureCode: failureCode ?? 'native_error',
+          httpStatus: httpStatus,
+        ),
+        position: position,
+        duration: _SessionFixture.partDuration,
+        telemetry: PlayerTelemetry(
+          demuxerStartTime: demuxerStartTime,
+          gamma: gamma,
+        ),
+        tracks: const [],
+        positionUpdated: true,
+        sessionAdjustment: adjustment,
+        generation: fromGeneration ?? generation,
+      ),
+    );
+  }
+
+  @override
+  Future<SessionSeekLanding?> alignSession(Duration position) {
+    alignments.add(position);
+    return (landing = Completer<SessionSeekLanding?>()).future;
+  }
+
+  @override
+  Future<void> stop() async {
+    await super.stop();
+    await holdStop?.future;
+    if (failStop) throw const PlayerUnavailable('Fixture stop failed.');
+  }
+
+  @override
+  Future<void> dispose() async {
+    await _sessionEvents.close();
+    await super.dispose();
   }
 }

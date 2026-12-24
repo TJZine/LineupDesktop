@@ -436,6 +436,15 @@ class PlayerStatus {
   final int? httpStatus;
 }
 
+/// The desktop clock sampled at the correlated playback restart.
+typedef SessionSeekLanding = ({Duration position, Duration demuxerStart});
+
+/// Completes after the current load's exact alignment seek lands. Android
+/// confirms a rendered frame without a separate clock snapshot.
+abstract interface class SessionAlignmentPlayer {
+  Future<SessionSeekLanding?> alignSession(Duration position);
+}
+
 class PlayerEvent {
   const PlayerEvent({
     required this.status,
@@ -444,6 +453,8 @@ class PlayerEvent {
     required this.telemetry,
     required this.tracks,
     this.tracksUpdated = false,
+    this.positionUpdated = false,
+    this.sessionAdjustment,
     this.generation,
   });
 
@@ -456,6 +467,12 @@ class PlayerEvent {
   /// A track-list property update arrived for this load, including an empty list.
   /// Other events may carry the reset snapshot without establishing no video.
   final bool tracksUpdated;
+
+  /// This event carries a valid current-load native time-pos observation,
+  /// including zero. Reset/status snapshots do not establish a landing.
+  final bool positionUpdated;
+
+  final Duration? sessionAdjustment;
 
   /// Identifies the media load associated with this event.
   ///
@@ -471,6 +488,7 @@ class PlayerVideoRect {
     required this.width,
     required this.height,
     required this.scale,
+    this.showSubtitles = true,
   });
 
   final double left;
@@ -479,6 +497,10 @@ class PlayerVideoRect {
   final double height;
   final double scale;
 
+  /// Native subtitle presentation on Android; does not change track selection.
+  /// Desktop adapters currently ignore this field.
+  final bool showSubtitles;
+
   @override
   bool operator ==(Object other) =>
       other is PlayerVideoRect &&
@@ -486,10 +508,12 @@ class PlayerVideoRect {
       top == other.top &&
       width == other.width &&
       height == other.height &&
-      scale == other.scale;
+      scale == other.scale &&
+      showSubtitles == other.showSubtitles;
 
   @override
-  int get hashCode => Object.hash(left, top, width, height, scale);
+  int get hashCode =>
+      Object.hash(left, top, width, height, scale, showSubtitles);
 }
 
 enum PlayerTrackType { video, audio, subtitle }

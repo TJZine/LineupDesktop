@@ -248,6 +248,11 @@ void main() {
             Theme.of(tester.element(body)).textTheme.bodyMedium?.color,
             Theme.of(tester.element(technical)).textTheme.bodyMedium?.color,
           );
+          expect(find.text('HDR output'), findsNothing);
+          expect(find.text('Renderer output'), findsNothing);
+          expect(find.text('Windows display'), findsNothing);
+          expect(find.text('HDR matching'), findsNothing);
+          expect(find.textContaining('reported by Windows'), findsNothing);
           await key(LogicalKeyboardKey.arrowUp);
           expect(
             tester.widget<ExpansionTile>(technical).controller!.isExpanded,

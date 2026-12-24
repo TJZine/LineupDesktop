@@ -6,10 +6,13 @@ import 'package:lineup_desktop/platform/device_profile.dart';
 
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
+import '../ui/handheld_management.dart';
+import '../ui/handheld_text.dart';
 import 'licenses_repository.dart';
 
 const _copySucceeded = 'Document copied';
 const _copyFailed = 'Could not copy the document. Try again.';
+final _licenseNameBreakAfter = RegExp(r'[.:\-_/]');
 
 class LicensesView extends StatefulWidget {
   const LicensesView({
@@ -138,6 +141,7 @@ class LicensesViewState extends State<LicensesView> {
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
+    final stacked = handheldStacked(context);
     final page = _page;
     final item = page.item;
     page.selection.skipTraversal = DeviceProfile.of(context).isTv;
@@ -148,17 +152,33 @@ class LicensesViewState extends State<LicensesView> {
       color: roles.deepBackground,
       child: Column(
         children: [
-          LineupTopBar(
-            onOpenMenu: widget.onOpenMenu,
-            menuFocusNode: widget.menuFocusNode,
-          ),
+          if (stacked)
+            HandheldColumnWidth(
+              child: HandheldPageBar(
+                title: item?.title ?? 'Licenses',
+                titleBreakAfter: _licenseNameBreakAfter,
+                onBack: back,
+                backTooltip: 'Back to $parent',
+                backFocusNode: page.back,
+              ),
+            )
+          else
+            LineupTopBar(
+              onOpenMenu: widget.onOpenMenu,
+              menuFocusNode: widget.menuFocusNode,
+            ),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 24),
+              padding: EdgeInsets.symmetric(
+                horizontal: stacked ? handheldGutter : 48,
+                vertical: 24,
+              ),
               child: Align(
                 alignment: Alignment.topCenter,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 960),
+                  constraints: BoxConstraints(
+                    maxWidth: stacked ? handheldMaxContent : 960,
+                  ),
                   child: FocusTraversalGroup(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -191,25 +211,28 @@ class LicensesViewState extends State<LicensesView> {
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            LineupInlineLink(
-                                              focusNode: page.back,
-                                              onPressed: back,
-                                              child: _readingActionLabel(
-                                                '‹ Back to $parent',
+                                            if (!stacked) ...[
+                                              LineupInlineLink(
+                                                focusNode: page.back,
+                                                onPressed: back,
+                                                child: _readingActionLabel(
+                                                  '‹ Back to $parent',
+                                                ),
                                               ),
-                                            ),
-                                            Semantics(
-                                              header: true,
-                                              child: Text(
-                                                item?.title ?? 'Licenses',
-                                                style: LineupTypography
-                                                    .pageTitle
-                                                    .copyWith(
-                                                      color: roles.primaryText,
-                                                    ),
+                                              Semantics(
+                                                header: true,
+                                                child: Text(
+                                                  item?.title ?? 'Licenses',
+                                                  style: LineupTypography
+                                                      .pageTitle
+                                                      .copyWith(
+                                                        color:
+                                                            roles.primaryText,
+                                                      ),
+                                                ),
                                               ),
-                                            ),
-                                            const SizedBox(height: 6),
+                                              const SizedBox(height: 6),
+                                            ],
                                             Text(
                                               item == null
                                                   ? 'Third-party software used by this build.'
@@ -439,10 +462,17 @@ class LicensesViewState extends State<LicensesView> {
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  item.title,
-                  style: LineupTypography.tvLabelStyle(context),
-                ),
+                child: DeviceProfile.of(context).isHandheld
+                    ? HandheldWordText(
+                        item.title,
+                        breakAfter: _licenseNameBreakAfter,
+                        unfitWord: HandheldUnfitWord.lastResortBreak,
+                        semanticsLabel: item.title,
+                      )
+                    : Text(
+                        item.title,
+                        style: LineupTypography.tvLabelStyle(context),
+                      ),
               ),
               const Icon(Icons.chevron_right),
             ],

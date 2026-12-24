@@ -1,5 +1,6 @@
 package com.tjzine.lineup
 
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
@@ -12,6 +13,9 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    // This activity creates its engine. Entrypoint arguments and diagnostics
+    // share one fact even if uiMode changes while the activity remains alive.
+    private val deviceForm by lazy { DeviceForm.detect(this) }
     private var nativePlayer: NativePlayerAdapter? = null
     private var platformChannel: MethodChannel? = null
     private var platformDispatcher: PlatformChannel? = null
@@ -23,6 +27,13 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun getDartEntrypointArgs(): List<String> {
+        val otherArguments = super.getDartEntrypointArgs().orEmpty().filterNot {
+            it == "--form-factor" || it.startsWith("--form-factor=")
+        }
+        return otherArguments + "--form-factor=${deviceForm.wireValue}"
+    }
+
     override fun getBackgroundMode() = BackgroundMode.transparent
 
     override fun getRenderMode() = RenderMode.surface
@@ -31,7 +42,10 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         // Video keeps default SurfaceView z-order; subtitles are window content,
         // and Flutter's transparent SurfaceView is on top of both.
-        nativePlayer?.let { findViewById<FrameLayout>(android.R.id.content).addView(it.view, 0) }
+        nativePlayer?.let {
+            findViewById<FrameLayout>(android.R.id.content).addView(it.view, 0)
+            it.observeSystemBars()
+        }
     }
 
     override fun onStop() {
@@ -44,6 +58,16 @@ class MainActivity : FlutterActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        platformDispatcher?.publishWindowFacts()
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        platformDispatcher?.publishWindowFacts()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus) backInput.cancelPendingPress()
@@ -51,14 +75,17 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        nativePlayer = NativePlayerAdapter(this, flutterEngine.dartExecutor.binaryMessenger)
+        nativePlayer = NativePlayerAdapter(this, flutterEngine.dartExecutor.binaryMessenger, deviceForm)
         deviceCaptions = DeviceCaptions(this, flutterEngine.dartExecutor.binaryMessenger)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lineup/platform")
         val visibility = KeyboardVisibilityObserver(this) { visible ->
             channel.invokeMethod("keyboardVisibilityChanged", visible)
         }
         keyboardVisibility = visibility
-        val dispatcher = PlatformChannel(this, visibility)
+        val dispatcher = PlatformChannel(
+            this, visibility,
+            publish = { method, value -> channel.invokeMethod(method, value) },
+        )
         platformDispatcher = dispatcher
         platformChannel = channel.also {
             it.setMethodCallHandler(dispatcher)

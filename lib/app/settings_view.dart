@@ -16,6 +16,7 @@ import '../settings/lineup_settings.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
 import '../ui/lineup_scroll_edge_fade.dart';
+import '../ui/handheld_management.dart';
 import 'lineup_controller.dart';
 
 part 'settings_subtitles.dart';
@@ -37,6 +38,8 @@ class SettingsView extends StatefulWidget {
     this.category = SettingsCategory.appearance,
     this.onCategoryChanged,
     this.authorizationTransitionPending = false,
+    this.categoryPageOpen = false,
+    this.onCloseCategoryPage,
     this.onSwitchProfile,
     this.onSwitchServer,
     this.onSignOut,
@@ -44,6 +47,7 @@ class SettingsView extends StatefulWidget {
     this.onOpenLicenses,
     this.openLicensesFocus,
     this.supportOnly = false,
+    this.displayMatching = false,
     this.focusNode,
     this.menuFocusNode,
     this.onOpenMenu,
@@ -56,6 +60,8 @@ class SettingsView extends StatefulWidget {
   final SettingsCategory category;
   final ValueChanged<SettingsCategory>? onCategoryChanged;
   final bool authorizationTransitionPending;
+  final bool categoryPageOpen;
+  final VoidCallback? onCloseCategoryPage;
   final VoidCallback? onSwitchProfile;
   final VoidCallback? onSwitchServer;
   final Future<void> Function()? onSignOut;
@@ -63,11 +69,15 @@ class SettingsView extends StatefulWidget {
   final VoidCallback? onOpenLicenses;
   final FocusNode? openLicensesFocus;
   final bool supportOnly;
+  final bool displayMatching;
   final FocusNode? focusNode;
   final FocusNode? menuFocusNode;
   final LineupMenuCallback? onOpenMenu;
   final VoidCallback? onBack;
   final String backLabel;
+
+  static bool usesCategoryPages(BuildContext context, DeviceProfile profile) =>
+      profile.isHandheld && MediaQuery.sizeOf(context).width < 900;
 
   @override
   State<SettingsView> createState() => _SettingsViewState();
@@ -186,6 +196,82 @@ class _SettingsViewState extends State<SettingsView> {
     super.dispose();
   }
 
+  Widget _handheldSettings() {
+    final showCategory = widget.categoryPageOpen || widget.supportOnly;
+    final onBack = showCategory && !widget.supportOnly
+        ? widget.onCloseCategoryPage
+        : widget.onBack;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HandheldColumnWidth(
+          child: HandheldPageBar(
+            title: showCategory ? _categoryLabel(_category) : 'Settings',
+            tabRoot: !showCategory && onBack == null,
+            onBack: onBack,
+            backTooltip: showCategory && !widget.supportOnly
+                ? 'Back to Settings'
+                : widget.backLabel.replaceFirst('‹ ', ''),
+          ),
+        ),
+        Expanded(
+          child: LineupContentWidth(
+            handheldContent: true,
+            child: showCategory
+                ? _categoryDetail(context, handheldPage: true)
+                : SingleChildScrollView(
+                    key: const PageStorageKey('handheld-settings-categories'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final category in SettingsCategory.values)
+                          _handheldCategoryRow(category),
+                      ],
+                    ),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _handheldCategoryRow(SettingsCategory category) {
+    void open() => _selectCategory(category, openPage: true);
+    final roles = LineupTheme.of(context);
+    return LineupTouchTarget(
+      onPressed: open,
+      child: TextButton(
+        onPressed: open,
+        style: TextButton.styleFrom(
+          minimumSize: const Size(0, 84),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _categoryLabel(category),
+                    style: LineupTypography.control,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _categoryDescription(category),
+                    style: TextStyle(fontSize: 15, color: roles.secondaryText),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Icon(Icons.chevron_right),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final settingsTheme = LineupTheme.forName(
@@ -209,6 +295,12 @@ class _SettingsViewState extends State<SettingsView> {
               bottom: DeviceProfile.of(context).isTv,
               child: LayoutBuilder(
                 builder: (context, constraints) {
+                  if (SettingsView.usesCategoryPages(
+                    context,
+                    DeviceProfile.of(context),
+                  )) {
+                    return _handheldSettings();
+                  }
                   final compact =
                       LineupLayout.isCompactWidth(constraints.maxWidth) ||
                       MediaQuery.textScalerOf(context).scale(1) >= 2;
@@ -383,9 +475,9 @@ class _SettingsViewState extends State<SettingsView> {
     ),
   );
 
-  void _selectCategory(SettingsCategory category) {
+  void _selectCategory(SettingsCategory category, {bool openPage = false}) {
     _railDwell?.cancel();
-    if (_category == category) return;
+    if (_category == category && !openPage) return;
     setState(() {
       _localCategory = category;
       if (category != SettingsCategory.subtitles) {
@@ -495,19 +587,20 @@ class _SettingsViewState extends State<SettingsView> {
         : ListView(children: controls);
   }
 
-  Widget _categoryDetail(BuildContext context) {
+  Widget _categoryDetail(BuildContext context, {bool handheldPage = false}) {
     if (_category == SettingsCategory.subtitles) {
-      return _subtitleDetail(context);
+      return _subtitleDetail(context, handheldPage: handheldPage);
     }
     final value = _displaySettings;
-    final isTv = DeviceProfile.of(context).isTv;
+    final profile = DeviceProfile.of(context);
+    final isTv = profile.isTv;
 
     final list = ListView(
       key: ValueKey(_category),
       padding: EdgeInsets.only(bottom: _fadeHeight),
       children: [
         _SettingsSection(
-          title: _categoryLabel(_category),
+          title: handheldPage ? null : _categoryLabel(_category),
           description: _categoryDescription(_category),
           children: switch (_category) {
             SettingsCategory.appearance => [
@@ -643,7 +736,7 @@ class _SettingsViewState extends State<SettingsView> {
                   onChanged: onChanged,
                 ),
               ),
-              if (defaultTargetPlatform != TargetPlatform.macOS && !isTv)
+              if (widget.displayMatching)
                 ..._settingControl<bool>(
                   _SettingKey.matchDisplayHdr,
                   (current, item) => current.copyWith(matchDisplayHdr: item),
@@ -827,7 +920,9 @@ class _SettingsViewState extends State<SettingsView> {
                   ),
                 ),
               ),
-              if (defaultTargetPlatform == TargetPlatform.macOS || isTv)
+              if (defaultTargetPlatform == TargetPlatform.macOS ||
+                  isTv ||
+                  profile.isHandheld)
                 _SettingsRow(
                   label: const Text('Licenses'),
                   helper: const Text(
@@ -983,14 +1078,48 @@ class _SettingsSection extends StatelessWidget {
   });
 
   final double trailingGap;
-  final String title;
+  final String? title;
   final String description;
   final List<Widget> children;
 
+  TextStyle? _titleStyle(BuildContext context) =>
+      Theme.of(context).textTheme.headlineMedium?.copyWith(
+        color: LineupTheme.of(context).primaryText,
+        fontSize: 44,
+        fontWeight: FontWeight.w600,
+        height: 1.08,
+      );
+
+  TextStyle? _descriptionStyle(BuildContext context) => Theme.of(context)
+      .textTheme
+      .bodyLarge
+      ?.copyWith(
+        color: LineupTheme.of(context).secondaryText,
+        fontSize: 18,
+        height: 1.5,
+      );
+
+  double naturalHeadingHeight(BuildContext context, double width) {
+    final defaultStyle = DefaultTextStyle.of(context).style;
+    double textHeight(String value, TextStyle? style) {
+      final painter = TextPainter(
+        text: TextSpan(text: value, style: defaultStyle.merge(style)),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout(maxWidth: width);
+      final height = painter.height;
+      painter.dispose();
+      return height;
+    }
+
+    return (title == null ? 0 : textHeight(title!, _titleStyle(context))) +
+        6 +
+        textHeight(description, _descriptionStyle(context)) +
+        trailingGap;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final roles = LineupTheme.of(context);
-    final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1003,27 +1132,13 @@ class _SettingsSection extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  title,
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    color: roles.primaryText,
-                    fontSize: 44,
-                    fontWeight: FontWeight.w600,
-                    height: 1.08,
-                  ),
+              if (title case final title?)
+                Semantics(
+                  header: true,
+                  child: Text(title, style: _titleStyle(context)),
                 ),
-              ),
               SizedBox(height: 6),
-              Text(
-                description,
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  color: roles.secondaryText,
-                  fontSize: 18,
-                  height: 1.5,
-                ),
-              ),
+              Text(description, style: _descriptionStyle(context)),
             ],
           ),
         ),

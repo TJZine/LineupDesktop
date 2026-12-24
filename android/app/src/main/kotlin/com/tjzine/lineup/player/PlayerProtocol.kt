@@ -30,6 +30,7 @@ internal data class VideoRect(
     val width: Double,
     val height: Double,
     val scale: Double,
+    val showSubtitles: Boolean = true,
 )
 
 internal sealed interface PlayerCommand {
@@ -40,6 +41,8 @@ internal sealed interface PlayerCommand {
     data object Pause : PlayerCommand
 
     data class Seek(val seconds: Double, val exact: Boolean) : PlayerCommand
+
+    data class Align(val positionMs: Long, val loadId: Long, val seekId: Long) : PlayerCommand
 
     data class Stop(val id: Long) : PlayerCommand
 
@@ -126,6 +129,16 @@ internal object PlayerProtocol {
                 if (mode !in listOf("exact", "keyframes")) invalid()
                 PlayerCommand.Seek(number(a["seconds"]), mode == "exact")
             }
+            "alignSession" -> {
+                val a = map(value)
+                val positionMs = integer(a["positionMs"], 0)
+                if (positionMs > Long.MAX_VALUE / 1000) invalid()
+                PlayerCommand.Align(
+                    positionMs,
+                    integer(a["loadId"], 1),
+                    integer(a["seekId"], 1),
+                )
+            }
             "stop" -> PlayerCommand.Stop(integer(map(value)["stopId"], 1))
             "selectTrack" -> {
                 val a = map(value)
@@ -167,6 +180,7 @@ internal object PlayerProtocol {
                 number(a["width"]),
                 number(a["height"]),
                 number(a["scale"]),
+                if (a.containsKey("showSubtitles")) boolean(a["showSubtitles"]) else true,
             )
         if (r.scale <= 0) invalid()
         return r
@@ -186,6 +200,8 @@ internal interface PlayerEngine {
 
         fun sessionClock(state: SessionHlsClock.State) {}
 
+        fun sessionSeekLanded(seekId: Long) {}
+
         fun ready(paused: Boolean)
 
         fun ended()
@@ -203,6 +219,8 @@ internal interface PlayerEngine {
 
     fun seek(seconds: Double, exact: Boolean)
 
+    fun alignSession(positionMs: Long, seekId: Long) {}
+
     fun select(type: String, id: Long?): Boolean
 
     fun volume(value: Double)
@@ -211,6 +229,10 @@ internal interface PlayerEngine {
 }
 
 internal interface PlayerHost {
+    fun observedFullscreen(): Boolean? = null
+
+    fun setFullscreen(fullscreen: Boolean) {}
+
     fun firstFrame(generation: Long, loadId: Long, positionMs: Long) {}
 
     fun frameTimestamp(generation: Long, loadId: Long, presentationTimeUs: Long) {}
@@ -228,6 +250,8 @@ internal interface PlayerHost {
     fun subtitlePresentation(value: SubtitlePresentation?) {}
 
     fun createEngine(): PlayerEngine
+
+    fun createSessionEngine(): PlayerEngine = createEngine()
 
     fun event(value: Map<String, Any?>)
 }

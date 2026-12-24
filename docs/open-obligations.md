@@ -120,7 +120,7 @@ Choose a release scope explicitly rather than calling every idea core-blocking.
 
 | ID | Capability | Current state / decision needed | Detailed owner |
 | --- | --- | --- | --- |
-| F-01 | Plex transcoding / Direct Stream and Home/Remote quality | 0.1.0 uses Direct Play. Session requests and the native session protocol exist. End-to-end playback and product settings require separate integration and acceptance. | [Transcoding plan](plex-transcoding-implementation-plan.md), [project profile](../.agents/project.md#current-planning-and-verification-status) |
+| F-01 | Plex transcoding / Direct Stream and Home/Remote quality | 0.1.0 plays Direct Play only. T4 on `pre-release` integrates Plex session playback at Original, including eligibility, recovery, EOF rollover, and Media3 alignment. Desktop alignment is implemented for macOS and Windows and awaits physical verification. Desktop copy-mode sessions can start up to about one segment early, and seeks in those sessions land imprecisely. Integrated live Plex playback and rollover, physical playback and HDR, remote and relay behavior, server-side track selection, and Home/Remote quality settings remain open. | [Transcoding plan](plex-transcoding-implementation-plan.md), [project profile](../.agents/project.md#current-planning-and-verification-status) |
 | F-02 | Versioned lineup backup, snapshots and reviewed restore | No user-facing workflow; strict current state format/quarantine is not backup/restore. Decide same-server scope, replace/merge, settings inclusion, retention and approved UI; preserve secrets and schedule identity. | [Validated F1](feature-validation-findings.md#f1-lineup-backupexport-and-reviewed-restore--proceed-refined) |
 | F-03 | Dynamic whole-show sources and mixed-source Studio authoring | Source types remain Library/Playlist/Manual/Mixed; per-item series metadata is not a dynamic series source. Mixed resolution exists, editable mixed authoring does not. Decide whole-show/subset/overlap and rhythm/order semantics together. | [Validated F2](feature-validation-findings.md), [UX finding3](ux-functionality-audit.md#finding-3-a-whole-show-is-a-source-not-a-bulk-episode-selection) |
 | F-04 | Preferred audio/subtitle/accessibility tracks | Current per-load selection exists; persistent policy not implemented. Resolve Plex versus local preference authority and transcoding's persistent server-write conflict before UI/implementation. | [Validated F4](feature-validation-findings.md#f4-preferred-language-and-accessibility-tracks--investigate-first) |
@@ -1276,3 +1276,24 @@ unverified here. V-06 remains open, live Cancel/Retry pending, V-07 unverified,
 VM graphics work stopped and the beta unaccepted. Before any later disk change,
 establish the backup/destination and review the installer assessment qualification;
 do not bypass signing/security checks or erase an HDD as an automatic workaround.
+
+
+## Android mobile startup final acceptance (October 30, 2026)
+
+The M3 startup integration retains two verification gaps for the final mobile
+acceptance pass. Integration approval does not mark either item passed.
+
+- **TV36 rendering-error classification and final layout:** the M3 emulator
+  probe recorded four generic rendering-library FlutterError reports during
+  initial Guide and Guide return. Its payload omits exception text and stacks.
+  Visible overflow in synthetic two-minute Guide cells is consistent with the
+  held fixture issue, but another rendering error cannot be excluded. The
+  final emulator pass must retain full rendering diagnostics, classify the
+  reports and verify final Guide/Player behavior. Startup, moving-media and
+  inset observations do not establish zero-error or full TV-layout acceptance.
+- **Physical Fire OS form-factor detection:** Robolectric feature stubs and
+  Android TV emulators do not establish detection on Fire OS hardware. In the
+  maintainer's separately authorized batched physical pass, verify the final
+  signed candidate resolves as TV through its native entrypoint argument,
+  without a missing/malformed-argument fallback. Physical-device operations,
+  including use of the Fire TV stick, remain outside this implementation run.
