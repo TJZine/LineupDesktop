@@ -11390,6 +11390,41 @@ void main() {
     },
   );
 
+  test('cross-part seek takes over a pending authorization refresh', () async {
+    final player = _BlockingSecondLoadPlayer();
+    final f = _ContinuationFixture(
+      player: player,
+      recoverAuthorization: true,
+      parts: _parts(
+        first: const Duration(minutes: 1),
+        second: const Duration(minutes: 1),
+      ),
+    );
+    addTearDown(f.close);
+    final c = f.coordinator;
+    expect(await c.tune('channel-0'), isTrue);
+    player.emitError(
+      recoverable: true,
+      generation: player.loadGenerations.single,
+      failureCode: 'http_error',
+      httpStatus: 401,
+    );
+    await player.secondLoadStarted.future;
+    final seek = c.seekTo(const Duration(seconds: 75));
+    player.releaseSecondLoad.complete();
+    await seek;
+    player.emitStatus(
+      PlayerState.playing,
+      generation: player.loadGenerations.last,
+    );
+    await pumpEventQueue();
+    expect(player.seeks.last, const Duration(seconds: 15));
+    expect(player.loadPlexTokens.last, 'test-token-2');
+    expect(c.error, isNull);
+    expect(await c.activateFromGuide('channel-0'), isTrue);
+    expect(player.loads, hasLength(3));
+  });
+
   group('chained active recovery', () {
     Future<_SessionFixture> start(WidgetTester tester) async {
       addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -11501,6 +11536,34 @@ void main() {
         expect(failures(f), ['unexpected']);
         expect(f.coordinator.notice, isNull);
         expect(f.coordinator.canRetry, isTrue);
+        await f.close(tester);
+      },
+    );
+
+    testWidgets(
+      'debounced session seek takes over a pending authorization refresh',
+      (tester) async {
+        final f = await start(tester);
+        f.expectSession();
+        f.expectSession();
+        f.player.autoDesktopClock = false;
+        triggerFallback(f);
+        await f.waitForNativeLoads(tester, 3);
+        expect(f.player.kinds.last, LoadKind.plexSession);
+        final seek = f.coordinator.seekTo(const Duration(seconds: 45));
+        f.player.autoDesktopClock = true;
+        await tester.pump(const Duration(milliseconds: 399));
+        expect(f.player.loads, hasLength(3));
+        await tester.pump(const Duration(milliseconds: 1));
+        await f.waitForNativeLoads(tester, 4);
+        await seek;
+        expect(f.starts.last['offset'], '45');
+        f.player.observe(const Duration(seconds: 10), demuxerStartTime: 0);
+        expect(f.coordinator.error, isNull);
+        final activation = f.coordinator.activateFromGuide('one');
+        await tester.pump();
+        expect(await activation, isTrue);
+        expect(f.player.loads, hasLength(4));
         await f.close(tester);
       },
     );

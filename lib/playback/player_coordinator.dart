@@ -2468,6 +2468,34 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     return seekTo(target);
   }
 
+  // Both kinds of replacement seek can take over a refreshed request before
+  // recovery publishes it. Commit the successful load to the same program only.
+  Future<LineupPlaybackRequest?> _loadSeekTarget(
+    LineupPlaybackRequest request,
+    (int, Duration) target, {
+    _SessionSeek? sessionSeek,
+    PlexPartMode mode = PlexPartMode.automatic,
+  }) async {
+    final active = _active;
+    final loaded = await _loadPartAtPosition(
+      request,
+      target.$1,
+      target.$2,
+      sessionSeek: sessionSeek,
+      mode: mode,
+    );
+    final load = _activeLoad;
+    if (loaded != null &&
+        active != null &&
+        identical(active, _active) &&
+        load != null &&
+        _ownsLoad(load) &&
+        identical(load.request, loaded)) {
+      _replaceActiveRequest(loaded);
+    }
+    return loaded;
+  }
+
   Future<void> seekTo(Duration position) async {
     if (_authorizationPlaybackBlocked) return;
     final seekGeneration = ++_seekGeneration;
@@ -2497,7 +2525,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         }
         load.seekMode = SeekMode.exact;
         if (target.$1 != load.partIndex) {
-          var operation = _loadPartAtPosition(playback, target.$1, target.$2);
+          var operation = _loadSeekTarget(playback, target);
           final tuneLoad = _preparingTuneLoad;
           if (tuneLoad != null &&
               tuneLoad.generation == tuneGeneration &&
@@ -2568,10 +2596,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       try {
         final current = seek.load;
         if (!_ownsLoad(current)) return;
-        var operation = _loadPartAtPosition(
+        var operation = _loadSeekTarget(
           current.request ?? request,
-          target.$1,
-          target.$2,
+          target,
           sessionSeek: seek,
           mode: current.session == null
               ? PlexPartMode.automatic
