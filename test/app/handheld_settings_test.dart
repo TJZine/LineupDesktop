@@ -35,6 +35,43 @@ const _protectedOverwideProfileName =
 
 void main() {
   setUpAll(loadPinnedTestFonts);
+  for (final display in const [Size(412, 915), Size(800, 1280)]) {
+    _h4Test('browser failure follows QR visibility on $display', (
+      tester,
+    ) async {
+      _window(tester, const Size(412, 915), 1, 1);
+      tester.view.display.size = display;
+      const channel = MethodChannel('lineup/platform');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => false);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await _pump(
+        tester,
+        UiFixture(
+          profile: _handheld,
+          scenario: LineupScenario(
+            stage: SetupStage.linking,
+            activePin: PlexPin(
+              id: 7,
+              code: 'ABCD',
+              expiresAt: DateTime.now().add(const Duration(minutes: 4)),
+            ),
+          ),
+        ),
+      );
+      final phone = display.shortestSide < 600;
+      expect(find.byType(QrImageView), phone ? findsNothing : findsOneWidget);
+      await _tap(tester, find.text('Open browser'));
+      expect(
+        find.text(
+          phone
+              ? "Couldn't open your browser. Copy the code, then visit plex.tv/link on any device."
+              : 'Couldn’t open your browser. Scan the QR code or visit plex.tv/link and enter the code.',
+        ),
+        findsOneWidget,
+      );
+    });
+  }
   for (final (size, dpr) in const [
     (Size(412, 915), 2.625),
     (Size(360, 800), 3.0),
