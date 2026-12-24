@@ -1629,7 +1629,7 @@ class _Osd extends StatelessWidget {
     final sleepLabel = remainingMinutes == null
         ? 'Sleep'
         : 'Sleep ${remainingMinutes}m';
-    final optionActions = <Widget>[
+    List<Widget> options({required bool showValues}) => [
       _PickerAnchor(
         handle: pickerAnchors[_PlayerControl.subtitles]!,
         child: _osdAction(
@@ -1637,7 +1637,7 @@ class _Osd extends StatelessWidget {
           key: const Key('player-osd-subtitles'),
           focusNode: controls[_PlayerControl.subtitles],
           label: 'Subtitles',
-          value: subtitlesValue,
+          value: showValues ? subtitlesValue : null,
           tooltip: subtitlesDescription,
           semanticLabel: subtitlesDescription,
           icon: Icons.subtitles_outlined,
@@ -1656,7 +1656,7 @@ class _Osd extends StatelessWidget {
           key: const Key('player-osd-audio'),
           focusNode: controls[_PlayerControl.audio],
           label: 'Audio',
-          value: audioDisplay?.compactText,
+          value: showValues ? audioDisplay?.compactText : null,
           tooltip: audioDescription,
           semanticLabel: audioDescription,
           icon: Icons.audiotrack,
@@ -1682,6 +1682,7 @@ class _Osd extends StatelessWidget {
         ),
       ),
     ];
+    final fullscreenAction = _canToggleFullscreen(context, controller);
     final windowActions = <Widget>[
       if (openMenu != null)
         Builder(
@@ -1699,7 +1700,7 @@ class _Osd extends StatelessWidget {
             },
           ),
         ),
-      if (_canToggleFullscreen(context, controller))
+      if (fullscreenAction)
         IconButton(
           style: actionStyle,
           tooltip: controller.fullscreenControlActive
@@ -1824,8 +1825,14 @@ class _Osd extends StatelessWidget {
     );
     Widget actionGroup(List<Widget> children) =>
         Row(mainAxisSize: MainAxisSize.min, children: children);
-    final availableWidth = size.width - leftInset - rightInset;
-    final labelStyle = _osdOptionStyle(context).textStyle?.resolve({});
+    final availableWidth =
+        size.width -
+        leftInset -
+        rightInset -
+        (handheld ? LineupCanvas.fullSafeInsetsOf(context).horizontal : 0);
+    const spacing = 6.0;
+    final optionStyle = _osdOptionStyle(context);
+    final labelStyle = optionStyle.textStyle?.resolve({});
     final minimumSize =
         actionStyle.minimumSize?.resolve({}) ?? const Size(44, 44);
     final padding = (actionStyle.padding?.resolve({}) ?? EdgeInsets.zero)
@@ -1839,33 +1846,89 @@ class _Osd extends StatelessWidget {
     final iconActionWidth = math
         .max(minimumWidth, 20 + padding.horizontal)
         .ceilToDouble();
-    double labelledActionWidth(String label) => math
-        .max(minimumWidth, _textWidth(context, label, labelStyle) + 26 + 8 + 40)
-        .ceilToDouble();
-    final baselineStandardWidth =
-        [
-          subtitlesLabel,
-          audioLabel,
-          sleepLabel,
-        ].map(labelledActionWidth).fold(0.0, (total, width) => total + width) +
-        (openMenu == null ? 0 : labelledActionWidth('More')) +
-        (desktop ? iconActionWidth : 0) +
-        6 * (optionActions.length + windowActions.length);
-    final transportWidth = handheld
-        ? minimumWidth * transportActions.length + 16
-        : dvrControlsEnabled
-        ? 168
-        : 0;
-    final baselineControlsWidth = baselineStandardWidth + transportWidth;
-    final wrapActions = baselineControlsWidth > availableWidth * .65;
-    final standardWidth =
-        baselineStandardWidth + (desktop ? labelledActionWidth('Guide') : 0);
-    // The Guide action can wrap within its row. Keep the baseline choice
-    // between beside-title and below-title controls.
-    final controlsWidth = math.min(
-      standardWidth + transportWidth,
-      wrapActions ? availableWidth : availableWidth * .65,
-    );
+    final bool wrapActions;
+    final double controlsWidth;
+    final double standardWidth;
+    var optionActions = options(showValues: true);
+    if (handheld) {
+      final optionPadding = optionStyle.padding!
+          .resolve({})!
+          .resolve(Directionality.of(context));
+      final optionMinimum = optionStyle.minimumSize!.resolve({})!.width;
+      double labelled(String label, [String? value]) {
+        final text = TextPainter.computeWidth(
+          text: TextSpan(
+            style: labelStyle,
+            children: _osdActionText(label, value),
+          ),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          locale: Localizations.maybeLocaleOf(context),
+          maxLines: 1,
+        );
+        return math.max(
+          optionMinimum,
+          text + 26 + 8 + optionPadding.horizontal,
+        );
+      }
+
+      final transport =
+          math.max(minimumWidth, 28 + padding.horizontal) *
+          transportActions.length;
+      final gaps =
+          transportActions.length +
+          (guideAction == null ? 0 : 1) +
+          optionActions.length +
+          windowActions.length -
+          1;
+      final fixed =
+          transport +
+          spacing * gaps +
+          (guideAction == null ? 0 : labelled('Guide')) +
+          labelled(
+            'Sleep',
+            remainingMinutes == null ? null : '${remainingMinutes}m',
+          ) +
+          (openMenu == null ? 0 : labelled('More')) +
+          (fullscreenAction ? iconActionWidth : 0);
+      final full =
+          fixed +
+          labelled('Subtitles', subtitlesValue) +
+          labelled('Audio', audioDisplay?.compactText);
+      final showValues = full <= availableWidth;
+      if (!showValues) optionActions = options(showValues: false);
+      standardWidth = showValues
+          ? full
+          : fixed + labelled('Subtitles') + labelled('Audio');
+      wrapActions = standardWidth > availableWidth * .65;
+      controlsWidth = wrapActions
+          ? availableWidth
+          : standardWidth.ceilToDouble();
+    } else {
+      double labelledActionWidth(String label) => math
+          .max(
+            minimumWidth,
+            _textWidth(context, label, labelStyle) + 26 + 8 + 40,
+          )
+          .ceilToDouble();
+      final baselineStandardWidth =
+          [subtitlesLabel, audioLabel, sleepLabel]
+              .map(labelledActionWidth)
+              .fold(0.0, (total, width) => total + width) +
+          (openMenu == null ? 0 : labelledActionWidth('More')) +
+          (desktop ? iconActionWidth : 0) +
+          spacing * (optionActions.length + windowActions.length);
+      final transportWidth = dvrControlsEnabled ? 168 : 0;
+      wrapActions =
+          baselineStandardWidth + transportWidth > availableWidth * .65;
+      // Preserve the desktop beside-title threshold without the Guide action.
+      standardWidth =
+          baselineStandardWidth + (desktop ? labelledActionWidth('Guide') : 0);
+      controlsWidth = math.min(
+        standardWidth + transportWidth,
+        wrapActions ? availableWidth : availableWidth * .65,
+      );
+    }
     final groupedActions = SizedBox(
       width: math.min(controlsWidth, availableWidth),
       child: LayoutBuilder(
@@ -1886,7 +1949,7 @@ class _Osd extends StatelessWidget {
                   width: handheld ? width : math.min(standardWidth, width),
                   child: Wrap(
                     key: const Key('player-osd-standard-actions'),
-                    spacing: 6,
+                    spacing: spacing,
                     runSpacing: 6,
                     alignment: WrapAlignment.end,
                     crossAxisAlignment: WrapCrossAlignment.center,
@@ -5840,6 +5903,22 @@ String _duration(Duration value) {
 String? _timeLeft(Duration position, Duration duration) =>
     duration <= Duration.zero ? null : remainingLabel(duration - position);
 
+List<TextSpan> _osdActionText(
+  String label,
+  String? value, [
+  Color? valueColor,
+]) => [
+  TextSpan(
+    text: label,
+    style: const TextStyle(fontWeight: FontWeight.w600),
+  ),
+  if (value != null)
+    TextSpan(
+      text: ' $value',
+      style: TextStyle(fontWeight: FontWeight.w400, color: valueColor),
+    ),
+];
+
 Widget _osdAction(
   BuildContext context, {
   required Key key,
@@ -5874,22 +5953,13 @@ Widget _osdAction(
                 final style = DefaultTextStyle.of(context).style;
                 return Text.rich(
                   TextSpan(
-                    children: [
-                      TextSpan(
-                        text: label,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      if (value != null)
-                        TextSpan(
-                          text: ' $value',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w400,
-                            color: style.color == roles.onFocus
-                                ? roles.onFocus
-                                : roles.secondaryText,
-                          ),
-                        ),
-                    ],
+                    children: _osdActionText(
+                      label,
+                      value,
+                      style.color == roles.onFocus
+                          ? roles.onFocus
+                          : roles.secondaryText,
+                    ),
                   ),
                 );
               },

@@ -575,8 +575,9 @@ void main() {
         expect(await c.tune('channel'), isTrue);
         f.native.emitState(PlayerState.playing);
         await tester.pump();
-        if (state == PlayerState.ended)
+        if (state == PlayerState.ended) {
           now = now.add(const Duration(minutes: 30));
+        }
         f.native.emitState(
           state,
           at: state == PlayerState.ended ? const Duration(hours: 1) : null,
@@ -1245,9 +1246,29 @@ void main() {
 
     Future<(_Fixture, PlayerCoordinator)> mountPlayer(
       WidgetTester tester,
-      Size size,
-    ) async {
-      final f = _Fixture(PlayerState.playing, profile: _handheldPlayerProfile);
+      Size size, {
+      bool extras = false,
+      double? text,
+    }) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        dvrControlsEnabled: extras,
+        // The separate time row overflows on narrow 2x portraits with a
+        // known duration. Exercise the action row there before timing arrives.
+        nativeDuration: text == 2 && size.width < 600
+            ? Duration.zero
+            : const Duration(hours: 1),
+        tracks: const [
+          audio,
+          PlayerTrack(
+            id: 5,
+            type: PlayerTrackType.subtitle,
+            selected: true,
+            title: 'English SDH',
+          ),
+        ],
+      );
       addTearDown(f.dispose);
       f.native.capabilities = const PlayerCapabilities(
         displayMatching: false,
@@ -1269,13 +1290,108 @@ void main() {
         ..size = size;
       addTearDown(tester.view.reset);
       addTearDown(tester.view.display.reset);
-      await _pumpHandheldPlayer(tester, f, shell: true);
+      if (text != null) {
+        tester.view.padding = switch (size.width) {
+          800 when size.height < 500 => const FakeViewPadding(
+            left: 28,
+            right: 28,
+          ),
+          915 => const FakeViewPadding(left: 36, right: 36),
+          360 => const FakeViewPadding(top: 28, bottom: 24),
+          412 || 690 => const FakeViewPadding(top: 36, bottom: 24),
+          _ => const FakeViewPadding(top: 24, bottom: 24),
+        };
+      }
+      await _pumpHandheldPlayer(
+        tester,
+        f,
+        shell: true,
+        scaler: text == null ? null : AndroidFontScale(text),
+      );
       final player = tester
           .widget<PlayerView>(find.byType(PlayerView))
           .controller;
       player.showOsd();
       await tester.pumpAndSettle();
       return (f, player);
+    }
+
+    for (final size in const [
+      Size(360, 800),
+      Size(412, 915),
+      Size(915, 412),
+      Size(800, 360),
+      Size(690, 840),
+      Size(800, 1280),
+      Size(960, 600),
+      Size(1280, 800),
+    ]) {
+      for (final scale in scales) {
+        for (final extras in [false, true]) {
+          handheldTest('handheld action row $size text=$scale extras=$extras', (
+            tester,
+          ) async {
+            final (f, player) = await mountPlayer(
+              tester,
+              size,
+              extras: extras,
+              text: scale,
+            );
+            f.native.emitTracks(f.native.tracks);
+            final portrait = size.height > size.width;
+            if (portrait) await player.toggleFullscreen();
+            player.showOsd();
+            await tester.pumpAndSettle();
+            expect(
+              find.byTooltip('Exit full screen'),
+              portrait ? findsOneWidget : findsNothing,
+            );
+            expect(
+              find.byTooltip('Previous channel'),
+              extras ? findsOneWidget : findsNothing,
+            );
+            final row = find.byKey(const Key('player-osd-standard-actions'));
+            final labels = find.descendant(
+              of: row,
+              matching: find.byType(Text),
+            );
+            final strings = tester
+                .widgetList<Text>(labels)
+                .map((t) => t.data ?? t.textSpan!.toPlainText())
+                .toList();
+            final values = strings.contains('Audio English');
+            expect(
+              strings.contains('Subtitles English SDH'),
+              values,
+              reason: strings.toString(),
+            );
+            final wrap = tester.widget<Wrap>(row);
+            final centers = wrap.children
+                .map((child) => tester.getCenter(find.byWidget(child)).dy)
+                .toList();
+            final wrapped = centers.any((y) => (centers.first - y).abs() > 1);
+            if (wrapped) {
+              expect(values, isFalse, reason: strings.toString());
+            }
+            if (scale == 1 && size.width >= 800) {
+              expect(wrapped, isFalse, reason: strings.toString());
+            }
+            if (scale == 1 && !extras && size.width == 915) {
+              expect(values, isTrue, reason: strings.toString());
+            }
+            if (scale == 2 && size.width <= 915) expect(values, isFalse);
+            for (final value in ['English SDH', 'Audio track: English']) {
+              final tips = tester
+                  .widgetList<Tooltip>(
+                    find.descendant(of: row, matching: find.byType(Tooltip)),
+                  )
+                  .map((tip) => tip.message);
+              expect(tips, contains(contains(value)));
+              expect(find.bySemanticsLabel(RegExp('.*$value.*')), findsWidgets);
+            }
+          });
+        }
+      }
     }
 
     for (final size in const [Size(915, 412), Size(1280, 800)]) {
