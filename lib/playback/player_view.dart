@@ -85,6 +85,7 @@ enum _PlayerControl {
   audio,
   sleep,
   slateSleep,
+  slateMenu,
   menu,
   close,
   moreInfo,
@@ -132,7 +133,8 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   };
   FocusNode get _menuFocus => _controls[_PlayerControl.menu]!;
   FocusNode get _sleepFocus => _controls[_PlayerControl.sleep]!;
-  // The outgoing OSD can still own its Sleep node during a slate transition.
+  // The outgoing OSD still owns its nodes while the slate appears.
+  FocusNode get _slateMenuFocus => _controls[_PlayerControl.slateMenu]!;
   FocusNode get _slateSleepFocus => _controls[_PlayerControl.slateSleep]!;
   _PlayerControl _lastAction = _PlayerControl.subtitles;
   PlayerOverlay? _trackOrigin;
@@ -1007,7 +1009,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                 context,
                 controller,
                 widget.openMenu,
-                _menuFocus,
+                _slateMenuFocus,
                 _canToggleFullscreen(context, controller),
                 slate: true,
               ),

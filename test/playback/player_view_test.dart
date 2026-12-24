@@ -2210,6 +2210,38 @@ void main() {
     );
 
     for (final failed in [false, true]) {
+      handheldTest('slate More traversal after OSD retirement failed=$failed', (
+        tester,
+      ) async {
+        final (f, c) = await mountPlayer(tester, const Size(915, 412));
+        expect(await c.tune('channel'), isTrue);
+        f.native.emitState(PlayerState.playing);
+        c.showOsd();
+        await tester.pumpAndSettle();
+        final more = find.byKey(const Key('player-app-menu'));
+        expect(more, findsOneWidget);
+        if (failed) {
+          f.native.emitState(PlayerState.error, failureCode: 'network_error');
+        } else {
+          await c.requestStop();
+        }
+        await tester.pumpAndSettle();
+        final sleep = Focus.of(tester.element(find.text('Sleep')));
+        sleep.requestFocus();
+        await tester.pump();
+        expect(sleep.hasPrimaryFocus, isTrue);
+        await sendPlayerKey(tester, LogicalKeyboardKey.tab);
+        final button = Focus.of(tester.element(find.text('More')));
+        expect(button.hasPrimaryFocus, isTrue);
+        await sendPlayerKey(tester, LogicalKeyboardKey.enter);
+        final menu = find.byKey(const Key('immersive-app-menu'));
+        expect(menu, findsOneWidget);
+        await sendPlayerKey(tester, LogicalKeyboardKey.escape);
+        expect(menu, findsNothing);
+        expect(button.hasPrimaryFocus, isTrue);
+        expect(c.showStoppedVideo, isTrue);
+      });
+
       handheldTest('slate window actions match Sleep failed=$failed', (
         tester,
       ) async {
