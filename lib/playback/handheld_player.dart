@@ -542,13 +542,19 @@ class _HandheldProgramProgress extends StatelessWidget {
 }
 
 class _HandheldRecoveryButton extends StatelessWidget {
-  const _HandheldRecoveryButton({required this.controller});
+  const _HandheldRecoveryButton({
+    required this.controller,
+    this.compact = false,
+  });
+  final bool compact;
   final PlayerCoordinator controller;
 
   @override
   Widget build(BuildContext context) => FilledButton(
     style: FilledButton.styleFrom(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: compact
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
+          : null,
       minimumSize: Size.square(
         math.max(56, LineupCanvas.minimumTouchExtentOf(context)),
       ),
@@ -601,7 +607,7 @@ class HandheldGuideFailureStrip extends StatelessWidget {
             ),
             if (controller.handheldRecoveryChannel != null) ...[
               const SizedBox(width: 12),
-              _HandheldRecoveryButton(controller: controller),
+              _HandheldRecoveryButton(controller: controller, compact: true),
             ],
           ],
         ),

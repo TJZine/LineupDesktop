@@ -2358,6 +2358,15 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> pause() => _setPlaybackPaused(true);
 
+  // Only a confirmed viewer or timer stop replaces the failure slate.
+  // Background cleanup and authorization fences retain their own outcomes.
+  void _clearStoppedFailure() {
+    if (!controlsHandheldPresentation || _authorizationPlaybackBlocked) return;
+    _error = null;
+    _retryChannelId = null;
+    if (_overlay == PlayerOverlay.error) _presentOverlay(PlayerOverlay.none);
+  }
+
   Future<void> stop() => _stop();
 
   Future<void> _stop({bool forBackground = false}) async {
@@ -2401,6 +2410,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
       if (_disposed || generation != _tuneGeneration) return;
+      if (!forBackground) _clearStoppedFailure();
       if (!keepIdle) {
         _status = const PlayerStatus(
           state: PlayerState.stopped,
@@ -3164,6 +3174,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     _releaseActive();
     _telemetry = const PlayerTelemetry();
     _tracks = const [];
+    _clearStoppedFailure();
     _status = const PlayerStatus(
       state: PlayerState.stopped,
       message: 'Playback stopped by timer',

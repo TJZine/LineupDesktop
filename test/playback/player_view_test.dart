@@ -969,6 +969,60 @@ void main() {
       },
     );
 
+    for (final source in ['failed tune', 'failed stop', 'authorization']) {
+      for (final timer in [false, true]) {
+        handheldTest('later confirmed stop after $source timer=$timer', (
+          tester,
+        ) async {
+          final f = _Fixture(
+            PlayerState.playing,
+            profile: _handheldPlayerProfile,
+            failLoad: source == 'failed tune',
+          );
+          addTearDown(f.dispose);
+          tester.view
+            ..devicePixelRatio = 1
+            ..physicalSize = const Size(412, 915);
+          addTearDown(tester.view.reset);
+          await _pumpHandheldPlayer(tester, f);
+          final c = f.player;
+          expect(await c.tune('channel'), source != 'failed tune');
+          if (source != 'failed tune') {
+            f.native.failStop = true;
+            if (source == 'authorization') {
+              expect(await c.logout(), isFalse);
+            } else {
+              await c.requestStop();
+            }
+            f.native.failStop = false;
+          }
+          final failure = c.error!;
+          expect(c.canRetry, isTrue);
+          if (timer) {
+            c.setSleepTimer(const Duration(minutes: 15));
+            await tester.pump(const Duration(minutes: 15));
+          } else {
+            await c.requestStop();
+          }
+          await tester.pumpAndSettle();
+          if (source == 'authorization') {
+            expect(c.error, failure);
+            expect(c.handheldRecoveryChannel, isNull);
+            expect(await c.tune('channel'), isFalse);
+          } else {
+            expect(c.error, isNull);
+            expect(c.failureCause, isNull);
+            expect(c.failedChannelId, isNull);
+            expect(c.canRetry, isFalse);
+            expect(find.text(failure), findsNothing);
+            expect(find.text('Playback stopped'), findsOneWidget);
+            expect(find.textContaining('Retry'), findsNothing);
+            expect(find.widgetWithText(FilledButton, 'Play'), findsOneWidget);
+          }
+        });
+      }
+    }
+
     for (final state in [
       'stop',
       'timer',
@@ -1046,6 +1100,7 @@ void main() {
           final button = find.widgetWithText(FilledButton, label);
           expect(button, label == action ? findsOneWidget : findsNothing);
           if (label == action) {
+            expect(tester.widget<FilledButton>(button).style?.padding, isNull);
             await tester.ensureVisible(button);
             await tester.tap(button);
             await tester.pumpAndSettle();
@@ -12892,7 +12947,7 @@ class _Native implements NativePlayer {
   }
 
   bool failLoad;
-  final bool failStop;
+  bool failStop;
   final bool failControls;
   final bool failTrackSelect;
   final bool blockLoad;
