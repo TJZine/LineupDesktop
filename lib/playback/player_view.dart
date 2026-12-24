@@ -2453,7 +2453,7 @@ class _OsdProgress extends StatelessWidget {
         final laneWidth = next == null ? space : (space - 24) * 3 / 5;
         if (laneWidth >= 120) return standard();
 
-        final separate = left != null && labelWidth > width;
+        final separate = left != null && labelWidth + 24 > width;
         final labelsHeight = separate
             ? timeSize.height + leftSize.height
             : math.max(timeSize.height, leftSize.height);

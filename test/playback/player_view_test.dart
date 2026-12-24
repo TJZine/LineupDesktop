@@ -1881,7 +1881,7 @@ void main() {
                 tester.getTopLeft(upcoming).dy,
                 greaterThanOrEqualTo(tester.getBottomLeft(remaining).dy),
               );
-              if (scale == 2 && size.width == 360) {
+              if (scale == 2) {
                 expect(
                   tester.getTopLeft(remaining).dy,
                   greaterThanOrEqualTo(tester.getBottomLeft(timing).dy),
@@ -1891,6 +1891,11 @@ void main() {
                   tester.getTopLeft(timing).dx,
                 );
               } else {
+                expect(
+                  tester.getTopLeft(remaining).dx -
+                      tester.getTopRight(timing).dx,
+                  greaterThanOrEqualTo(24 * .9),
+                );
                 expect(
                   tester.getTopRight(remaining).dy,
                   tester.getTopLeft(timing).dy,
