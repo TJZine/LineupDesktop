@@ -84,6 +84,7 @@ enum _PlayerControl {
   subtitles,
   audio,
   sleep,
+  slateSleep,
   menu,
   close,
   moreInfo,
@@ -131,6 +132,8 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   };
   FocusNode get _menuFocus => _controls[_PlayerControl.menu]!;
   FocusNode get _sleepFocus => _controls[_PlayerControl.sleep]!;
+  // The outgoing OSD can still own its Sleep node during a slate transition.
+  FocusNode get _slateSleepFocus => _controls[_PlayerControl.slateSleep]!;
   _PlayerControl _lastAction = _PlayerControl.subtitles;
   PlayerOverlay? _trackOrigin;
   bool _trackPopoverOpen = false;
@@ -904,7 +907,11 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   void _restoreSleepFocus() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        (_keyboardInput ? _sleepFocus : _rootFocus).requestFocus();
+        if (_isHandheld && _isLiveControl(_slateSleepFocus)) {
+          _slateSleepFocus.requestFocus();
+        } else {
+          (_keyboardInput ? _sleepFocus : _rootFocus).requestFocus();
+        }
       }
     });
   }
@@ -991,6 +998,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       stoppedActions: stopped && !portrait
           ? [
               TextButton.icon(
+                focusNode: _slateSleepFocus,
                 onPressed: controller.showSleepTimer,
                 icon: const Icon(Icons.bedtime_outlined),
                 label: const Text('Sleep'),
@@ -1200,6 +1208,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                             child: switch (overlay) {
                               _ when stopped && controller.sleepPickerOpen =>
                                 _HandheldPlayerPicker(
+                                  restoreSleepFocus: _restoreSleepFocus,
                                   controller: controller,
                                   trackDisplays: _trackDisplays,
                                 ),
@@ -6055,6 +6064,13 @@ class _StoppedSlate extends StatelessWidget {
         ),
       ),
     );
+    if (handheld) {
+      final covered = controller.sleepPickerOpen;
+      return ExcludeFocus(
+        excluding: covered,
+        child: ExcludeSemantics(excluding: covered, child: slate),
+      );
+    }
     if (!DeviceProfile.of(context).isTv) return slate;
     final active =
         controller.overlay == PlayerOverlay.none ||

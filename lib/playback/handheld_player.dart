@@ -667,17 +667,24 @@ class _HandheldStoppedVideo extends StatelessWidget {
 
 class _HandheldPlayerPicker extends StatelessWidget {
   const _HandheldPlayerPicker({
+    this.restoreSleepFocus,
     required this.controller,
     required this.trackDisplays,
   });
 
   final PlayerCoordinator controller;
   final PlayerTrackDisplayCache trackDisplays;
+  final VoidCallback? restoreSleepFocus;
 
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
     final sleep = controller.sleepPickerOpen;
+    void dismiss() {
+      controller.closeOverlay();
+      restoreSleepFocus?.call();
+    }
+
     final subtitles = controller.overlay == PlayerOverlay.subtitleTracks;
     final type = subtitles ? PlayerTrackType.subtitle : PlayerTrackType.audio;
     final displays = trackDisplays.forTracks(controller.tracks);
@@ -694,7 +701,7 @@ class _HandheldPlayerPicker extends StatelessWidget {
         ModalBarrier(
           color: roles.scrim.withValues(alpha: .55),
           dismissible: true,
-          onDismiss: controller.closeOverlay,
+          onDismiss: dismiss,
           semanticsLabel: 'Close $title',
         ),
         Align(
@@ -735,7 +742,8 @@ class _HandheldPlayerPicker extends StatelessWidget {
                             style: TextButton.styleFrom(
                               minimumSize: const Size(54, 54),
                             ),
-                            onPressed: controller.closeOverlay,
+                            autofocus: restoreSleepFocus != null,
+                            onPressed: dismiss,
                             child: const Text('Done'),
                           ),
                         ],
@@ -771,8 +779,10 @@ class _HandheldPlayerPicker extends StatelessWidget {
                                     title: label,
                                     selected:
                                         duration == controller.sleepDuration,
-                                    onTap: () =>
-                                        controller.setSleepTimer(duration),
+                                    onTap: () {
+                                      controller.setSleepTimer(duration);
+                                      restoreSleepFocus?.call();
+                                    },
                                   ),
                               ]
                             : [

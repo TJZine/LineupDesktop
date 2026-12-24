@@ -803,6 +803,46 @@ void main() {
       }
     }
 
+    for (final failed in [false, true]) {
+      handheldTest('slate Sleep focus stays in the sheet failed=$failed', (
+        tester,
+      ) async {
+        final f = await immersive(tester);
+        final c = f.player;
+        await c.tune('channel');
+        f.native.emitState(PlayerState.playing);
+        await tester.pumpAndSettle();
+        if (failed) {
+          f.native.emitState(PlayerState.error, failureCode: 'network_error');
+        } else {
+          await c.requestStop();
+        }
+        await tester.pumpAndSettle();
+        FocusNode button(String text) =>
+            Focus.of(tester.element(find.text(text)));
+        for (final close in ['Done', '30 minutes', 'Back']) {
+          button('Sleep').requestFocus();
+          await tester.pump();
+          expect(button('Sleep').hasPrimaryFocus, isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(c.sleepPickerOpen, isTrue);
+          expect(button(failed ? 'Retry' : 'Play').canRequestFocus, isFalse);
+          expect(button('Sleep').canRequestFocus, isFalse);
+          expect(button('Done').hasPrimaryFocus, isTrue);
+          if (close == 'Back') {
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          } else {
+            await tester.tap(find.text(close));
+          }
+          await tester.pumpAndSettle();
+          expect(c.sleepPickerOpen, isFalse);
+          expect(button('Sleep').hasPrimaryFocus, isTrue, reason: close);
+          expect(f.native.loadCalls, 1);
+        }
+      });
+    }
+
     handheldTest('retiring playback rejects seeks and still offers Sleep', (
       tester,
     ) async {
