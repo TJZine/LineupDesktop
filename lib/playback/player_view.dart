@@ -2497,6 +2497,12 @@ class _ProgressLaneState extends State<_ProgressLane> {
   double? _dragPosition;
   VoidCallback? _releaseOsd;
 
+  void _endDrag() {
+    _releaseOsd?.call();
+    _releaseOsd = null;
+    if (mounted) setState(() => _dragPosition = null);
+  }
+
   @override
   void dispose() {
     _releaseOsd?.call();
@@ -2551,9 +2557,11 @@ class _ProgressLaneState extends State<_ProgressLane> {
               : null,
           value: sliderPosition,
           max: sliderMax,
-          onChangeStart: handheld && sliderInteractive && !portrait
-              ? (_) {
-                  if (ownsGesture()) _releaseOsd = controller.holdOsdForSeek();
+          onChangeStart: handheld && sliderInteractive
+              ? (value) {
+                  if (!ownsGesture()) return;
+                  _dragPosition = value;
+                  if (!portrait) _releaseOsd = controller.holdOsdForSeek();
                 }
               : null,
           onChanged: !sliderInteractive
@@ -2565,10 +2573,9 @@ class _ProgressLaneState extends State<_ProgressLane> {
               : seek,
           onChangeEnd: handheld && sliderInteractive
               ? (value) {
-                  _releaseOsd?.call();
-                  _releaseOsd = null;
-                  if (!ownsGesture()) return;
-                  setState(() => _dragPosition = null);
+                  // Slider also ends the gesture after a pointer cancel.
+                  if (!ownsGesture() || _dragPosition == null) return;
+                  _endDrag();
                   seek(value);
                 }
               : null,
@@ -2608,7 +2615,12 @@ class _ProgressLaneState extends State<_ProgressLane> {
                   key: DeviceProfile.of(context).isTv
                       ? const Key('player-safe-dvr-target')
                       : null,
-                  child: slider,
+                  child: handheld
+                      ? Listener(
+                          onPointerCancel: (_) => _endDrag(),
+                          child: slider,
+                        )
+                      : slider,
                 ),
             ],
           ),

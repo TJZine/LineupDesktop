@@ -863,12 +863,59 @@ void main() {
       expect(f.native.loadCalls, 2);
     });
 
+    for (final portrait in [false, true]) {
+      handheldTest('slider cancellation and release portrait=$portrait', (
+        tester,
+      ) async {
+        final f = await immersive(tester);
+        final c = f.player;
+        if (portrait) tester.view.physicalSize = const Size(412, 915);
+        await c.tune('channel');
+        f.native.emitState(PlayerState.playing);
+        await tester.pumpAndSettle();
+        final slider = find.byType(Slider);
+        final timeout = Duration(
+          seconds: f.lineup.settings.osdAutoHideSeconds + 1,
+        );
+        for (final cancel in [true, false]) {
+          c.showOsd();
+          await tester.pumpAndSettle();
+          final before = f.native.transportCommands;
+          final gesture = await tester.startGesture(
+            tester.getTopLeft(slider) + const Offset(5, 20),
+          );
+          await gesture.moveBy(const Offset(95, 0));
+          await tester.pump(timeout);
+          if (!portrait) expect(c.overlay, PlayerOverlay.osd);
+          expect(
+            tester.widget<Slider>(slider).value,
+            isNot(c.position.inMilliseconds),
+          );
+          if (cancel) {
+            await gesture.cancel();
+          } else {
+            await gesture.up();
+          }
+          await tester.pump();
+          expect(f.native.transportCommands - before, cancel ? 0 : 1);
+          if (cancel)
+            expect(
+              tester.widget<Slider>(slider).value,
+              c.position.inMilliseconds,
+            );
+          await tester.pump(timeout);
+          expect(c.overlay, PlayerOverlay.none);
+        }
+      });
+    }
+
     for (final change in [
       'rollover',
       'channel',
       'disable',
       'part',
       'recovery',
+      'reflow',
     ]) {
       handheldTest('handheld drag ownership through $change', (tester) async {
         var now = DateTime(2026, 12, 24, 12);
@@ -882,8 +929,14 @@ void main() {
           playerClock: () => now,
         );
         addTearDown(f.dispose);
-        final replacing = change == 'part';
         f.lineup.multipart = change == 'part';
+        if (change == 'reflow') {
+          f.native.capabilities = const PlayerCapabilities(
+            displayMatching: false,
+            fullscreen: PlayerFullscreenMode.systemBars,
+          );
+          await f.player.toggleFullscreen();
+        }
         final refreshed = Completer<LineupPlaybackRequest>();
         if (change == 'recovery') f.lineup.recover = () => refreshed.future;
         tester.view
@@ -911,7 +964,6 @@ void main() {
         await tester.pump();
         final preview = painted();
         expect(preview, greaterThan(.5));
-        final initial = f.native.transportCommands;
         switch (change) {
           case 'rollover':
             now = now.add(const Duration(minutes: 30));
@@ -936,6 +988,8 @@ void main() {
             refreshed.complete(f.lineup.playbackFor('program'));
             await tester.pump();
             expect(f.native.loadCalls, 2);
+          case 'reflow':
+            tester.view.physicalSize = const Size(690, 840);
           case 'part':
             await c.seekTo(const Duration(minutes: 2));
             expect(f.native.loadCalls, 2);
@@ -951,12 +1005,8 @@ void main() {
           expect(c.watchingProgram!.scheduled.item.id, 'program-next');
         }
         final before = f.native.transportCommands;
-        final successorProgress = painted();
-        if (replacing) {
-          expect(painted(), preview);
-        } else {
-          if (change != 'recovery') expect(before, initial);
-        }
+        final progress = c.position.inMilliseconds / c.duration.inMilliseconds;
+        expect(painted(), closeTo(progress, .001));
         if (change == 'disable') {
           expect(slider, findsNothing);
           await f.lineup.updateSettings(
@@ -967,11 +1017,8 @@ void main() {
         await gesture.moveBy(const Offset(-20, 0));
         await gesture.up();
         await tester.pumpAndSettle();
-        expect(f.native.transportCommands - before, replacing ? 1 : 0);
-        if (!replacing) {
-          expect(successorProgress, closeTo(1 / 60, .001));
-          expect(painted(), closeTo(1 / 60, .001));
-        }
+        expect(f.native.transportCommands - before, 0);
+        expect(painted(), closeTo(progress, .001));
         if (change == 'recovery') {
           await tester.pump(
             Duration(seconds: f.lineup.settings.osdAutoHideSeconds + 1),

@@ -451,13 +451,11 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       !showStoppedVideo &&
       hasPlaybackIntent;
 
-  // Part changes and recovery replace the load inside the same program.
-  // A new tune or live-join correction must retire the old slider gesture.
   Object? get handheldSeekIdentity =>
       canSeekHandheld &&
           lineup.settings.dvrControlsEnabled &&
           _duration > Duration.zero
-      ? (this, _tuneGeneration, _representedProgram?.id)
+      ? (this, _activeLoadGeneration)
       : null;
 
   HandheldPlaybackAction? get handheldPlaybackAction {
