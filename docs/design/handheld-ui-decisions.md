@@ -1078,3 +1078,29 @@ finding was checked in renders or the harness before it was acted on.
 **Limits:** widget captures, not devices; linear text scale; the
 search-in-scroll defect's cause is unknown and needs the V1 emulator check; no
 new web research of comparable apps in this pass.
+
+## December 23, 2026 audit (approved by the maintainer, December 23, 2026)
+
+Evidence and images: the December 23 mobile audit. These amend the items named and win
+where they differ.
+
+- **Item 1a / MD-4:** on handheld, one tap on an on-now program tunes in every composition.
+  Later programs are inspected.
+- **Item 3, Guide:** elapsed time folds into a fixed On now column. The schedule scrolls
+  24 hours ahead with momentum. The now line never crosses text. The watching row says
+  "● 34m left" where "Watching" doesn't fit. The program sheet lists the next five
+  programs. The picture can be shrunk to the strip by hand. The foldable uses the
+  thumbnail strip.
+- **Item 4, portrait Player:** picture and the Guide's strip are pinned, with channel down,
+  up and last channel. Synopsis, four tiles, Next and channels with posters scroll below.
+  The list starts at the channel the viewer entered on.
+- **Item 4, landscape:** a right-hand Channels panel replaces the Mini Guide on handheld.
+  Pause, Channels and channel down/up join the controls. Scrims, title and progress are
+  unchanged. The November 4 Lineup menu entry for the Mini Guide is withdrawn.
+- **Pause:** pause and resume are always available on handheld. The setting there is
+  "Additional playback controls" and covers seek and stop. When it is on, the portrait
+  progress line can be dragged.
+- **Favorites:** the Channels row menu has Watch, then Favorite or Remove from favorites. A
+  Favorites chip appears when there is at least one, and favorite rows carry the marker.
+- **Item 6 and B3-B5:** switches sit beside their labels, choices use sheets, and channel
+  facts fit one line.
