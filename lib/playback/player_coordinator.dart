@@ -386,6 +386,21 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       displayHoldActive || _awaitingTuneLoad || _activeLoad?.pending == true
       ? !_pauseRequested
       : !_outsidePaused && _status.state == PlayerState.playing;
+
+  /// During preparation, native pause can be an internal hold. Show only
+  /// user intent then, and an observed pause once playback has settled.
+  bool get handheldPaused {
+    if (_outsidePaused) return true;
+    if (_awaitingTuneLoad ||
+        _activeLoad?.pending == true ||
+        _displayMatching.suppressingPlaybackTransition) {
+      return _userPaused;
+    }
+    return _status.state == PlayerState.paused;
+  }
+
+  bool get _keepPausedOsd => controlsHandheldPresentation && handheldPaused;
+
   Duration get position => _position;
   Duration get duration => _duration;
   PlayerTelemetry get telemetry => _telemetry;
@@ -2833,6 +2848,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         intentRevision == _playbackIntentRevision &&
         tuneGeneration == _tuneGeneration &&
         identical(load, _activeLoad);
+    if (resumeOnInactive && (awaitingTuneLoad || load?.pending == true)) {
+      notifyListeners();
+    }
     if (!paused && await _expireSleepIfNeeded()) return;
     if (!current()) return;
     if (!paused && _outsidePaused) {
@@ -2863,6 +2881,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       } catch (error) {
         if (current() &&
             _ownsPlaybackControl(controlGeneration, tuneGeneration)) {
+          if (resumeOnInactive && paused) _userPaused = false;
           _publishControlFailure(paused ? 'pause' : 'play', error);
         }
         return;
@@ -3204,9 +3223,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   void _scheduleOverlayHide(PlayerOverlay value, {Duration? timeout}) {
     _overlayTimer?.cancel();
     _overlayTimer = null;
-    if (controlsHandheldPresentation &&
-        value == PlayerOverlay.osd &&
-        _status.state == PlayerState.paused) {
+    if (value == PlayerOverlay.osd && _keepPausedOsd) {
       return;
     }
     if ((_overlayFocusSuspended || _sleepPickerOpen) && _overlay == value) {
@@ -3220,6 +3237,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       () {
         if (_disposed || epoch != _overlayEpoch || _overlay != value) return;
         _overlayTimer = null;
+        if (value == PlayerOverlay.osd && _keepPausedOsd) return;
         _presentOverlay(PlayerOverlay.none);
         if (_status.state == PlayerState.playing && _cursorIdle) {
           _cursorVisible = false;

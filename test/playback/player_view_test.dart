@@ -540,11 +540,63 @@ void main() {
         expect(f.native.loadStarted.isCompleted, isTrue);
         await tester.tap(find.byTooltip('Pause'));
         await tester.pump();
+        expect(find.byTooltip('Resume'), findsOneWidget);
         f.native.completeLoad();
         await tester.pumpAndSettle();
         expect(await tune, isTrue);
         expect(f.native.pausedValues, [true]);
         expect(find.byTooltip('Resume'), findsOneWidget);
+      });
+    }
+
+    for (final state in [
+      PlayerState.loading,
+      PlayerState.ready,
+      PlayerState.ended,
+      PlayerState.playing,
+    ]) {
+      handheldTest('portrait pause presentation after $state', (tester) async {
+        var now = DateTime(2026, 12, 24, 12);
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+          guideClock: () => now,
+          playerClock: () => now,
+          shortPrograms: true,
+          failControls: state == PlayerState.playing,
+        );
+        addTearDown(f.dispose);
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(412, 915);
+        addTearDown(tester.view.reset);
+        await _pumpHandheldPlayer(tester, f);
+        final c = f.player;
+        expect(await c.tune('channel'), isTrue);
+        f.native.emitState(PlayerState.playing);
+        await tester.pump();
+        if (state == PlayerState.ended)
+          now = now.add(const Duration(minutes: 30));
+        f.native.emitState(
+          state,
+          at: state == PlayerState.ended ? const Duration(hours: 1) : null,
+        );
+        await tester.pump();
+        await tester.pump();
+        if (state == PlayerState.ended) expect(f.native.loadCalls, 2);
+        c.showOsd();
+        await tester.pump();
+        if (state == PlayerState.playing) {
+          await tester.tap(find.byTooltip('Pause'));
+          await tester.pump();
+          expect(c.notice, isNotNull);
+          expect(find.byTooltip('Pause'), findsOneWidget);
+        }
+        expect(find.byTooltip('Resume'), findsNothing);
+        c.closeOverlay();
+        await tester.pump();
+        expect(find.byTooltip('Resume'), findsNothing);
+        expect(find.byTooltip('Pause'), findsNothing);
       });
     }
 

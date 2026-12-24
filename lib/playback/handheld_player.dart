@@ -21,8 +21,8 @@ class _HandheldPortraitPlayer extends StatelessWidget {
     final insets = LineupCanvas.contentInsets(context);
     final channel = controller.currentChannel;
     final program = controller.watchingProgram ?? controller.currentProgram;
-    final pause = controller.playbackToggleWillPause;
-    final label = pause ? 'Pause' : 'Resume';
+    final paused = controller.handheldPaused;
+    final label = paused ? 'Resume' : 'Pause';
     final item = program?.scheduled.item;
     final now = controller.guide.now;
     final channels = controller.lineup.channels;
@@ -73,7 +73,9 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                               part: _OsdProgressPart.portrait,
                             ),
                           ),
-                        if (!pause || controller.overlay == PlayerOverlay.osd)
+                        if (paused ||
+                            (controller.playbackToggleWillPause &&
+                                controller.overlay == PlayerOverlay.osd))
                           Center(
                             child: IconButton.filled(
                               tooltip: label,
@@ -87,12 +89,14 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                                 backgroundColor: roles.primaryText,
                                 foregroundColor: roles.deepBackground,
                               ),
-                              onPressed: controller.togglePlayback,
+                              onPressed: paused
+                                  ? controller.play
+                                  : controller.pause,
                               iconSize: 40,
                               icon: Icon(
-                                pause
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
+                                paused
+                                    ? Icons.play_arrow_rounded
+                                    : Icons.pause_rounded,
                                 semanticLabel: label,
                               ),
                             ),

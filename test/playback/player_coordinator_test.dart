@@ -3996,14 +3996,16 @@ void main() {
         final c = f.coordinator;
         await c.tune('channel-0');
         player.emitStatus(PlayerState.playing, generation: player.generation);
-        if (outside)
+        if (outside) {
           player.emitStatus(PlayerState.paused, generation: player.generation);
+        }
         player.emitFullscreen(true);
         await c.seekTo(const Duration(seconds: 75));
         expect(c.displayHoldActive, isTrue);
         player.emitStatus(PlayerState.paused, generation: player.generation);
         await tester.pump(const Duration(seconds: 7));
         expect(c.displayHoldActive, isFalse);
+        expect(c.handheldPaused, outside);
         expect(player.plays, outside ? 0 : 1);
         if (outside) {
           player.emitStatus(PlayerState.playing, generation: player.generation);
@@ -4101,6 +4103,7 @@ void main() {
         await f.waitForNativeLoads(tester, 2);
         expect(c.sessionAlignmentHeld, isTrue);
         expect(c.playbackToggleWillPause, isFalse);
+        expect(c.handheldPaused, isTrue);
         if (!early) {
           f.player.observe(
             const Duration(seconds: 55),
@@ -4110,6 +4113,7 @@ void main() {
           await tester.pump();
           await seek;
           expect(c.sessionAlignmentHeld, isFalse);
+          expect(c.handheldPaused, isTrue);
           expect(f.player.plays, 1);
         }
         final play = c.play();
@@ -4155,8 +4159,11 @@ void main() {
         state: PlayerState.paused,
         adjustment: Duration.zero,
       );
+      expect(c.sessionAlignmentHeld, isTrue);
+      expect(c.handheldPaused, isFalse);
       await tester.pump();
       await seek;
+      expect(c.handheldPaused, isFalse);
       expect(f.player.plays, 2);
       await c.play();
       expect(f.player.plays, 3);

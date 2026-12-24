@@ -232,8 +232,10 @@ class DisplayMatching {
     _schedule();
   }
 
+  bool get suppressingPlaybackTransition => _suppressTransition || holdActive;
+
   bool suppressTransition(PlayerState state) {
-    final suppress = _suppressTransition || holdActive;
+    final suppress = suppressingPlaybackTransition;
     if (state == PlayerState.playing && !holdActive) {
       _suppressTransition = false;
     }
