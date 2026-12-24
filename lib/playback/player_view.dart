@@ -3921,6 +3921,14 @@ class _MiniGuideRow extends StatelessWidget {
                   _miniGuideSupportText(nextSupport!),
                 if (tuned) 'Now watching',
               ].join('. ');
+              final handheld = DeviceProfile.of(context).isHandheld;
+              void focus() => controller.focusMiniGuideChannel(channel.id);
+              void activate() {
+                focus();
+                unawaited(controller.tuneMiniGuideSelection());
+              }
+
+              final canTune = !unsupported && !unavailable;
               return Semantics(
                 key: Key('mini-guide-row-${channel.id}'),
                 selected: focused,
@@ -3939,13 +3947,9 @@ class _MiniGuideRow extends StatelessWidget {
                   child: Material(
                     color: Colors.transparent,
                     child: InkWell(
-                      onTap: () => controller.focusMiniGuideChannel(channel.id),
-                      onDoubleTap: unsupported || unavailable
-                          ? null
-                          : () {
-                              controller.focusMiniGuideChannel(channel.id);
-                              unawaited(controller.tuneMiniGuideSelection());
-                            },
+                      onTap: handheld && canTune ? activate : focus,
+                      onLongPress: handheld ? focus : null,
+                      onDoubleTap: !handheld && canTune ? activate : null,
                       child: rowHeight == null
                           ? Padding(
                               padding: EdgeInsets.symmetric(

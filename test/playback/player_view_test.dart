@@ -548,6 +548,29 @@ void main() {
       });
     }
 
+    handheldTest('one tap tunes a landscape Mini Guide row', (tester) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        channelCount: 3,
+      );
+      addTearDown(f.dispose);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(915, 412);
+      addTearDown(tester.view.reset);
+      await _pumpHandheldPlayer(tester, f);
+      f.player.showMiniGuide();
+      await tester.pumpAndSettle();
+      final row = find.byKey(const Key('mini-guide-row-channel-1'));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pump();
+      expect(f.native.loadCalls, 1);
+      expect(f.player.currentChannel?.id, 'channel-1');
+    });
+
     for (final size in const [Size(915, 412), Size(800, 360)]) {
       handheldTest('landscape OSD opens Sleep on Android at $size', (
         tester,

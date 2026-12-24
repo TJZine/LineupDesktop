@@ -69,6 +69,46 @@ const _programs = [
 void main() {
   setUpAll(loadPinnedTestFonts);
 
+  for (final size in [
+    const Size(960, 600),
+    const Size(1280, 800),
+    const Size(915, 412),
+  ]) {
+    _testGuideWidgets('one tap tunes only on-now programs at $size', (
+      tester,
+    ) async {
+      _configure(tester, size, 2, 1);
+      final f = _GuideFixture();
+      await f.mount(tester);
+      Finder cell(String title) => find
+          .byWidgetPredicate(
+            (w) =>
+                w is Semantics &&
+                (w.properties.label?.startsWith(title) ?? false) &&
+                w.properties.button == true,
+          )
+          .hitTestable()
+          .first;
+      final now = cell('Morning Cinema, First episode,');
+      final later = cell('Documentary and Discovery,');
+      final current = f.guide.currentProgram('ch-0')!;
+      final next = f.guide.nextProgram('ch-0')!;
+      await tester.tap(later);
+      await tester.pump();
+      expect(f.guide.focusedProgramId, next.id);
+      await tester.longPress(now);
+      await tester.pump();
+      expect(f.guide.focusedProgramId, current.id);
+      await tester.longPress(later);
+      await tester.pump();
+      expect(f.guide.focusedProgramId, next.id);
+      expect(f.tunes, isEmpty);
+      await tester.tap(now);
+      expect(f.tunes, ['ch-0']);
+      await f.unmount(tester);
+    });
+  }
+
   for (final (size, dpr) in _configs) {
     for (final text in [1.0, 1.3, 2.0]) {
       _testGuideWidgets(

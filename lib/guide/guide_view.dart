@@ -3990,8 +3990,8 @@ class _Programs extends StatelessWidget {
           past: !program.scheduled.end.isAfter(now),
           left: rect.left,
           width: rect.width,
-          onTap: () => controller.focusProgram(program),
-          onDoubleTap: () {
+          onFocus: () => controller.focusProgram(program),
+          onActivate: () {
             if (!program.isCurrentAt(controller.now)) {
               controller.focusProgram(program);
               return;
@@ -4112,9 +4112,9 @@ class _ProgramCell extends StatefulWidget {
     required this.past,
     required this.left,
     required this.width,
-    required this.onTap,
+    required this.onFocus,
     required this.reduceMotion,
-    this.onDoubleTap,
+    required this.onActivate,
     required this.nowLine,
   });
   final GuideProgram program;
@@ -4124,9 +4124,9 @@ class _ProgramCell extends StatefulWidget {
   final bool past;
   final double left;
   final double width;
-  final VoidCallback onTap;
+  final VoidCallback onFocus;
   final bool reduceMotion;
-  final VoidCallback? onDoubleTap;
+  final VoidCallback onActivate;
   final Widget nowLine;
 
   @override
@@ -4155,6 +4155,7 @@ class _ProgramCellState extends State<_ProgramCell> {
         : roles.primarySurface.withValues(alpha: 0.55);
     final border = Border.all(color: Colors.transparent, width: 1);
 
+    final handheld = DeviceProfile.of(context).isHandheld;
     final program = widget.program.scheduled;
     final startLabel = ScheduleWallTime(program.start).timeLabel(context);
     final endLabel = ScheduleWallTime(program.end).timeLabel(context);
@@ -4170,7 +4171,8 @@ class _ProgramCellState extends State<_ProgramCell> {
           button: true,
           selected: widget.selected,
           focused: widget.focused,
-          onTap: widget.onDoubleTap ?? widget.onTap,
+          onTap: widget.onActivate,
+          onLongPress: handheld ? widget.onFocus : null,
           label:
               '${programSemanticTitle(program.item)}, $startLabel to $endLabel${widget.current
                   ? ', currently airing'
@@ -4182,11 +4184,12 @@ class _ProgramCellState extends State<_ProgramCell> {
             onExit: (_) => setState(() => _hovered = false),
             child: InkWell(
               excludeFromSemantics: true,
-              onTap: widget.onTap,
+              onTap: handheld ? widget.onActivate : widget.onFocus,
               onFocusChange: (focused) {
-                if (focused) widget.onTap();
+                if (focused) widget.onFocus();
               },
-              onDoubleTap: widget.onDoubleTap,
+              onLongPress: handheld ? widget.onFocus : null,
+              onDoubleTap: handheld ? null : widget.onActivate,
               child: AnimatedContainer(
                 duration: widget.reduceMotion
                     ? Duration.zero
