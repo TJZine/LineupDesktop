@@ -2984,6 +2984,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final awaitingDispatch = _awaitingDispatch;
     final awaitingPart = load != null && load.part == null;
     final wasUserPaused = _userPaused;
+    final wasOutsidePaused = _outsidePaused;
     _userPaused = paused;
     if (paused) {
       _outsidePaused = false;
@@ -3030,7 +3031,10 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       } catch (error) {
         if (current() &&
             _ownsPlaybackControl(controlGeneration, tuneGeneration)) {
-          if (resumeOnInactive) _userPaused = wasUserPaused;
+          if (resumeOnInactive) {
+            _userPaused = wasUserPaused;
+            _outsidePaused = wasOutsidePaused;
+          }
           _publishControlFailure(paused ? 'pause' : 'play', error);
         }
         return;

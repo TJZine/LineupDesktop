@@ -826,6 +826,36 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    handheldTest('rejected media Pause preserves the outside pause for Play', (
+      tester,
+    ) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        failControls: true,
+      );
+      addTearDown(f.dispose);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(412, 915);
+      addTearDown(tester.view.reset);
+      await _pumpHandheldPlayer(tester, f);
+      final c = f.player;
+      expect(await c.tune('channel'), isTrue);
+      f.native.emitState(PlayerState.playing);
+      f.native.emitState(PlayerState.paused);
+      await tester.pumpAndSettle();
+      expect(c.canPauseHandheld, isTrue);
+      await sendPlayerKey(tester, LogicalKeyboardKey.mediaPause);
+      expect(c.notice, isNotNull);
+      expect(f.native.pausedValues, [true]);
+      expect(c.handheldPaused, isTrue);
+      await sendPlayerKey(tester, LogicalKeyboardKey.mediaPlay);
+      expect(f.native.loadCalls, 2);
+      expect(f.native.pausedValues, [true]);
+      expect(f.native.startPausedValues, [false, false]);
+    });
+
     for (final failed in [false, true]) {
       for (final key in [LogicalKeyboardKey.space, LogicalKeyboardKey.enter]) {
         handheldTest('Sleep sheet activation ${key.debugName} failed=$failed', (
