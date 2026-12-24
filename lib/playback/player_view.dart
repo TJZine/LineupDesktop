@@ -1009,6 +1009,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                 widget.openMenu,
                 _menuFocus,
                 _canToggleFullscreen(context, controller),
+                slate: true,
               ),
             ]
           : const [],
@@ -1547,50 +1548,76 @@ List<Widget> _windowActions(
   PlayerCoordinator controller,
   LineupMenuCallback? openMenu,
   FocusNode menuFocus,
-  bool fullscreenAction,
-) {
-  return <Widget>[
+  bool fullscreenAction, {
+  bool slate = false,
+}) {
+  final label = controller.fullscreenControlActive
+      ? 'Exit full screen'
+      : 'Full screen';
+  final icon = controller.fullscreenControlActive
+      ? Icons.fullscreen_exit
+      : Icons.fullscreen;
+  final disabled =
+      controller.status.state == PlayerState.unsupported &&
+      !controller.handheldFullscreenRequested;
+  void toggle() {
+    controller.closeSleepPicker();
+    unawaited(controller.toggleFullscreen());
+  }
+
+  return [
     if (openMenu != null)
       Builder(
-        builder: (invokerContext) => _osdAction(
-          context,
-          key: const Key('player-app-menu'),
-          focusNode: menuFocus,
-          label: 'More',
-          tooltip: 'Lineup menu',
-          semanticLabel: 'Lineup menu',
-          icon: Icons.menu,
-          onPressed: () {
+        builder: (invokerContext) {
+          void open() {
             controller.closeSleepPicker();
             openMenu(invokerContext, menuFocus);
-          },
-        ),
+          }
+
+          const key = Key('player-app-menu');
+          if (slate) {
+            return Tooltip(
+              message: 'Lineup menu',
+              child: TextButton.icon(
+                key: key,
+                focusNode: menuFocus,
+                onPressed: open,
+                icon: const Icon(Icons.menu),
+                label: const Text('More'),
+              ),
+            );
+          }
+          return _osdAction(
+            context,
+            key: key,
+            focusNode: menuFocus,
+            label: 'More',
+            tooltip: 'Lineup menu',
+            semanticLabel: 'Lineup menu',
+            icon: Icons.menu,
+            onPressed: open,
+          );
+        },
       ),
     if (fullscreenAction)
-      IconButton(
-        style: _playerActionStyle(context),
-        tooltip: controller.fullscreenControlActive
-            ? 'Exit full screen'
-            : 'Full screen',
-        onPressed:
-            controller.status.state == PlayerState.unsupported &&
-                !controller.handheldFullscreenRequested
-            ? null
-            : () {
-                controller.closeSleepPicker();
-                unawaited(controller.toggleFullscreen());
-              },
-        padding: null,
-        iconSize: 20,
-        icon: Icon(
-          controller.fullscreenControlActive
-              ? Icons.fullscreen_exit
-              : Icons.fullscreen,
-          semanticLabel: controller.fullscreenControlActive
-              ? 'Exit full screen'
-              : 'Full screen',
+      if (slate)
+        Tooltip(
+          message: label,
+          child: TextButton.icon(
+            onPressed: disabled ? null : toggle,
+            icon: Icon(icon),
+            label: Text(label),
+          ),
+        )
+      else
+        IconButton(
+          style: _playerActionStyle(context),
+          tooltip: label,
+          onPressed: disabled ? null : toggle,
+          padding: null,
+          iconSize: 20,
+          icon: Icon(icon, semanticLabel: label),
         ),
-      ),
   ];
 }
 

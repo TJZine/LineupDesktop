@@ -938,11 +938,12 @@ void main() {
           }
           await tester.pump();
           expect(f.native.transportCommands - before, cancel ? 0 : 1);
-          if (cancel)
+          if (cancel) {
             expect(
               tester.widget<Slider>(slider).value,
               c.position.inMilliseconds,
             );
+          }
           await tester.pump(timeout);
           expect(c.overlay, PlayerOverlay.none);
         }
@@ -2097,6 +2098,33 @@ void main() {
         expect(c.overlay, PlayerOverlay.osd);
       },
     );
+
+    for (final failed in [false, true]) {
+      handheldTest('slate window actions match Sleep failed=$failed', (
+        tester,
+      ) async {
+        final (f, c) = await mountPlayer(tester, const Size(800, 1280));
+        await c.toggleFullscreen();
+        await tester.pumpAndSettle();
+        f.native.failLoad = failed;
+        expect(await c.tune('channel'), !failed);
+        if (!failed) await c.requestStop();
+        await tester.pumpAndSettle();
+        final sleep = find.text('Sleep');
+        for (final label in ['More', 'Exit full screen']) {
+          final text = find.text(label);
+          expect(text, findsOneWidget);
+          expect(
+            DefaultTextStyle.of(tester.element(text)).style,
+            DefaultTextStyle.of(tester.element(sleep)).style,
+          );
+          expect(text.hitTestable(), findsOneWidget);
+        }
+        await tester.tap(find.text('More'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('immersive-app-menu')), findsOneWidget);
+      });
+    }
 
     handheldTest('immersive menu offers Mini Guide in portrait full screen', (
       tester,

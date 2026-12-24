@@ -4014,8 +4014,9 @@ void main() {
               });
             } else if (call.method == 'play') {
               plays++;
-              if (reject && plays == 1)
+              if (reject && plays == 1) {
                 throw PlatformException(code: 'command_error');
+              }
             }
             return null;
           });
