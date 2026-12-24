@@ -1345,6 +1345,57 @@ void main() {
       },
     );
 
+    for (final source in ['playing', 'paused', 'recovering', 'authorization']) {
+      handheldTest('failed sleep stop retires $source controls', (
+        tester,
+      ) async {
+        final f = await immersive(tester);
+        final c = f.player;
+        Completer<LineupPlaybackRequest>? pending;
+        if (source == 'recovering') {
+          pending = await rejectPlayingLoad(tester, f);
+        } else {
+          await c.tune('channel');
+          f.native.emitState(PlayerState.playing);
+          await tester.pumpAndSettle();
+          if (source == 'paused') {
+            await c.pause();
+            await tester.pumpAndSettle();
+          }
+        }
+        f.native.failStop = true;
+        if (source == 'authorization') expect(await c.logout(), isFalse);
+        final prior = c.error;
+        final stops = f.native.stopCalls;
+        c.setSleepTimer(const Duration(minutes: 15));
+        await tester.pump(const Duration(minutes: 15));
+        pending?.complete(f.lineup.playbackFor('program'));
+        await tester.pump();
+        expect(f.native.stopCalls, stops + 1);
+        expect(
+          c.error,
+          source == 'authorization' ? prior : 'Playback could not be stopped. Retry or choose another channel.',
+        );
+        expect(c.canSeekHandheld, isFalse);
+        expect(c.watchingProgram, isNull);
+        expect(c.notice, isNull);
+        await tester.pumpAndSettle();
+        expect(find.byType(Slider), findsNothing);
+        expect(find.byTooltip('Pause'), findsNothing);
+        expect(find.byTooltip('Resume'), findsNothing);
+        if (source == 'authorization') {
+          expect(c.handheldPlaybackAction, isNull);
+          expect(await c.tune('channel'), isFalse);
+        } else {
+          f.native.failStop = false;
+          await tester.tap(find.widgetWithText(FilledButton, 'Retry'));
+          await tester.pumpAndSettle();
+          expect(f.native.stopCalls, stops + 2);
+          expect(f.native.loadCalls, 2);
+        }
+      });
+    }
+
     for (final source in ['failed tune', 'failed stop', 'authorization']) {
       for (final timer in [false, true]) {
         handheldTest('later confirmed stop after $source timer=$timer', (
@@ -13808,9 +13859,11 @@ class _Native implements NativePlayer {
 
   @override
   Future<void> setVolume(double volume) async {}
+  int stopCalls = 0;
   Completer<void>? stopGate;
   @override
   Future<void> stop() async {
+    stopCalls++;
     if (stopGate != null) await stopGate!.future;
     if (failStop) throw const PlayerUnavailable('Synthetic stop failure.');
   }

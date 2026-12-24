@@ -2564,13 +2564,22 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       }
     } catch (error) {
       if (_disposed) return;
-      _recordPlaybackFailure(error);
-      _error = controlsHandheldPresentation && _retryChannelId == null
-          ? 'Playback could not be stopped.'
-          : 'Playback could not be stopped. Retry or choose another channel.';
-      _canRetry = _retryChannelId != null;
-      _setOverlay(PlayerOverlay.error, timed: false);
+      _reportStopFailure(error);
     }
+  }
+
+  void _reportStopFailure(Object error) {
+    _recordPlaybackFailure(error);
+    if (controlsHandheldPresentation && _authorizationPlaybackBlocked) {
+      _restoreAuthorizationStopError();
+      notifyListeners();
+      return;
+    }
+    _error = controlsHandheldPresentation && _retryChannelId == null
+        ? 'Playback could not be stopped.'
+        : 'Playback could not be stopped. Retry or choose another channel.';
+    _canRetry = _retryChannelId != null;
+    _setOverlay(PlayerOverlay.error, timed: false);
   }
 
   Future<bool> logout() => _transitionAuthorization(lineup.logout);
@@ -3297,6 +3306,10 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       if (_disposed ||
           epoch != _sleepEpoch ||
           tuneGeneration != _tuneGeneration) {
+        return;
+      }
+      if (controlsHandheldPresentation) {
+        _reportStopFailure(error);
         return;
       }
       _recordPlaybackFailure(error);
