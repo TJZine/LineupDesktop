@@ -1512,7 +1512,7 @@ class _LineupShellState extends State<LineupShell> {
                         LineupCanvas.usesPortraitCompositionOf(context)) ||
                     _player.overlay != PlayerOverlay.none ||
                     _appMenu != null,
-                fullscreen: _player.fullscreenOrientationRequested,
+                fullscreen: _player.handheldFullscreenRequested,
                 player: widget.player,
                 child: child!,
               );

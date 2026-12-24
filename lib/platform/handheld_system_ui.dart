@@ -42,7 +42,8 @@ class HandheldSystemUiPolicy {
   }
 
   bool get hideBars =>
-      playerVisible && (!osdVisible || windowSize.width > windowSize.height);
+      playerVisible &&
+      (fullscreen || !osdVisible || windowSize.width > windowSize.height);
 }
 
 /// Hosted only on Android handheld. It owns and retires one observation and

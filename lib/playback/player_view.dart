@@ -116,7 +116,8 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
 
   bool get _portrait {
     final window = LineupCanvas.windowSizeOf(context);
-    return window.height > window.width &&
+    return !widget.controller.handheldFullscreenRequested &&
+        window.height > window.width &&
         LineupCanvas.usesPortraitCompositionOf(context);
   }
 
@@ -281,6 +282,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     return (
       controller.overlay,
       controller.overlayPresentationGeneration,
+      controller.handheldFullscreenRequested,
       controller.currentChannel,
       controller.status.state,
       controller.status.message,

@@ -1095,6 +1095,83 @@ void main() {
       },
     );
 
+    for (final size in const [
+      Size(800, 1280),
+      Size(412, 915),
+      Size(690, 840),
+    ]) {
+      handheldTest('requested full screen overrides $size through rotation', (
+        tester,
+      ) async {
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+        );
+        addTearDown(f.dispose);
+        f.native.capabilities = const PlayerCapabilities(
+          displayMatching: false,
+          fullscreen: PlayerFullscreenMode.systemBars,
+        );
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (_) async => null,
+        );
+        addTearDown(
+          () =>
+              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = size;
+        addTearDown(tester.view.reset);
+        await _pumpHandheldPlayer(tester, f, shell: true);
+        final c = tester.widget<PlayerView>(find.byType(PlayerView)).controller;
+        expect(await c.tune('channel'), isTrue);
+        f.native.emitState(PlayerState.playing);
+        await tester.pumpAndSettle();
+        final portrait = find.byKey(const Key('handheld-player-video'));
+        expect(portrait, findsOneWidget);
+        final loads = f.native.loadCalls;
+        await tester.tap(find.byTooltip('Full screen'));
+        f.native.emitFullscreen(true);
+        expect(c.presentedState, PlayerState.playing);
+        await tester.pumpAndSettle();
+        expect(portrait, findsNothing);
+        expect(f.native.pausedValues, isEmpty);
+        expect(
+          tester
+              .widget<HandheldSystemUi>(find.byType(HandheldSystemUi))
+              .fullscreen,
+          isTrue,
+        );
+        c.showOsd();
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Exit full screen'), findsOneWidget);
+        tester.view.physicalSize = size.flipped;
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Exit full screen'), findsOneWidget);
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(portrait, findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(portrait, findsOneWidget);
+        expect(
+          tester
+              .widget<HandheldSystemUi>(find.byType(HandheldSystemUi))
+              .fullscreen,
+          isFalse,
+        );
+        expect(f.native.loadCalls, loads);
+        await tester.tap(find.byTooltip('Full screen'));
+        await tester.pumpAndSettle();
+        tester.widget<PlayerView>(find.byType(PlayerView)).openGuide();
+        await tester.pumpAndSettle();
+        expect(c.fullscreenControlActive, isFalse);
+      });
+    }
+
     for (final mode in [
       PlayerFullscreenMode.systemBars,
       PlayerFullscreenMode.fixed,
@@ -1352,7 +1429,10 @@ void main() {
     handheldTest(
       'system-bars capability enables the portrait fullscreen action',
       (tester) async {
-        final f = _Fixture(PlayerState.playing);
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+        );
 
         tester.view
           ..devicePixelRatio = 1
@@ -1369,7 +1449,9 @@ void main() {
         await _handheldPlayerTarget(tester, fullscreen, 'Full screen');
         await tester.tap(fullscreen);
         await tester.pumpAndSettle();
-        expect(f.native.fullscreenValues, [true]);
+        expect(f.player.handheldFullscreenRequested, isTrue);
+        f.player.showOsd();
+        await tester.pumpAndSettle();
         expect(find.byTooltip('Exit full screen'), findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());
         semantics.dispose();

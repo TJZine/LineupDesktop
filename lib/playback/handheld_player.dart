@@ -113,12 +113,8 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                           right: math.max(4, insets.right),
                           bottom: 6,
                           child: _PortraitVideoAction(
-                            label: controller.fullscreenControlActive
-                                ? 'Exit full screen'
-                                : 'Full screen',
-                            icon: controller.fullscreenControlActive
-                                ? Icons.fullscreen_exit
-                                : Icons.fullscreen,
+                            label: 'Full screen',
+                            icon: Icons.fullscreen,
                             onPressed: () =>
                                 unawaited(controller.toggleFullscreen()),
                           ),

@@ -231,7 +231,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   void setPlayerDestinationVisible(bool value) {
     if (_playerDestinationVisible == value) return;
     _playerDestinationVisible = value;
-    if (!value) _fullscreenOrientationRequested = false;
+    if (!value) _handheldFullscreenRequested = false;
     notifyListeners();
   }
 
@@ -302,7 +302,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   bool _fullscreen = false;
-  bool _fullscreenOrientationRequested = false;
+  bool _handheldFullscreenRequested = false;
   bool _cursorVisible = true;
   bool _cursorIdle = false;
   bool _tuning = false;
@@ -451,9 +451,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   bool get hasStartedPlayback => _hasStartedPlayback;
   String? get error => _error;
   bool get fullscreen => _fullscreen;
-  bool get fullscreenOrientationRequested => _fullscreenOrientationRequested;
+  bool get handheldFullscreenRequested => _handheldFullscreenRequested;
   bool get fullscreenControlActive =>
-      _usesHandheldPresentation ? fullscreenOrientationRequested : fullscreen;
+      _usesHandheldPresentation ? handheldFullscreenRequested : fullscreen;
   bool get _usesHandheldPresentation =>
       controlsHandheldPresentation &&
       player.capabilities.fullscreen == PlayerFullscreenMode.systemBars;
@@ -668,7 +668,8 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       displayMatchingSession(
         active: _displayMatching.session,
         enabled: lineup.settings.matchDisplayHdr,
-        fullscreen: _fullscreen,
+        // Hiding Android system bars is not a display mode transition.
+        fullscreen: _fullscreen && !_usesHandheldPresentation,
         intent:
             hasPlaybackIntent &&
             !_scopeStopPending &&
@@ -2771,9 +2772,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final mode = player.capabilities.fullscreen;
     if (mode == PlayerFullscreenMode.fixed) return Future.value();
     if (_usesHandheldPresentation) {
-      final next = !exitOnly && !_fullscreenOrientationRequested;
-      if (_fullscreenOrientationRequested != next) {
-        _fullscreenOrientationRequested = next;
+      final next = !exitOnly && !_handheldFullscreenRequested;
+      if (_handheldFullscreenRequested != next) {
+        _handheldFullscreenRequested = next;
         notifyListeners();
       }
       return Future.value();
@@ -3343,7 +3344,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
 
   void _queueFullscreenReset() {
     ++_fullscreenEpoch;
-    _fullscreenOrientationRequested = false;
+    _handheldFullscreenRequested = false;
     if (_usesHandheldPresentation) return;
     _fullscreen = false;
     _fullscreenOperations = _fullscreenOperations
