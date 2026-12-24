@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:lineup_desktop/platform/device_profile.dart';
 
 import '../app/navigation_shortcuts.dart';
+import '../platform/handheld_system_ui.dart';
 import '../channels/channel.dart';
 import '../channels/channel_artwork.dart';
 import '../ui/media_badges.dart';
@@ -31,7 +32,29 @@ import 'player_track_label.dart';
 
 part 'handheld_player.dart';
 
+bool _normalPortraitPlayer(BuildContext context) {
+  final window = LineupCanvas.windowSizeOf(context);
+  return window.height > window.width &&
+      LineupCanvas.usesPortraitCompositionOf(context);
+}
+
+bool _canToggleFullscreen(BuildContext context, PlayerCoordinator controller) {
+  if (!controller.canToggleFullscreen) return false;
+  if (!DeviceProfile.of(context).isHandheld) return true;
+  // Landscape already fills the window. Only an active phone orientation
+  // restriction gives Exit full screen an effect there.
+  return _normalPortraitPlayer(context) ||
+      (controller.handheldFullscreenRequested &&
+          HandheldSystemUi.landscapeLockedOf(context));
+}
+
 class PlayerView extends StatefulWidget {
+  static bool usesPortraitComposition(
+    BuildContext context,
+    PlayerCoordinator controller,
+  ) =>
+      !controller.handheldFullscreenRequested && _normalPortraitPlayer(context);
+
   const PlayerView({
     required this.controller,
     required this.openGuide,
@@ -114,12 +137,8 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   bool get _isTv => DeviceProfile.of(context).isTv;
   bool get _isHandheld => DeviceProfile.of(context).isHandheld;
 
-  bool get _portrait {
-    final window = LineupCanvas.windowSizeOf(context);
-    return !widget.controller.handheldFullscreenRequested &&
-        window.height > window.width &&
-        LineupCanvas.usesPortraitCompositionOf(context);
-  }
+  bool get _portrait =>
+      PlayerView.usesPortraitComposition(context, widget.controller);
 
   void _openFullGuide() {
     widget.controller.showFullGuide();
@@ -527,8 +546,9 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       default:
         if (controller.canToggleFullscreen &&
             controller.fullscreenControlActive) {
+          final consumesBack = _canToggleFullscreen(context, controller);
           unawaited(controller.exitFullscreen());
-          return true;
+          return consumesBack;
         }
         return false;
     }
@@ -696,6 +716,11 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
 
   KeyEventResult _executeKey(PlayerCommand command) {
     final controller = widget.controller;
+    if (command == PlayerAction.toggleFullscreen &&
+        _isHandheld &&
+        !_canToggleFullscreen(context, controller)) {
+      return KeyEventResult.handled;
+    }
     if (command.closesSleepPicker) controller.closeSleepPicker();
     switch (command) {
       case PlayerAction.ignored:
@@ -1674,7 +1699,7 @@ class _Osd extends StatelessWidget {
             },
           ),
         ),
-      if (controller.canToggleFullscreen)
+      if (_canToggleFullscreen(context, controller))
         IconButton(
           style: actionStyle,
           tooltip: controller.fullscreenControlActive

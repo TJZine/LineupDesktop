@@ -1124,6 +1124,119 @@ void main() {
       },
     );
 
+    Future<void> sendMultiWindow(WidgetTester tester, bool value) async {
+      const channel = MethodChannel('lineup/platform');
+      final done = Completer<void>();
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(MethodCall('multiWindowChanged', value)),
+        (_) => done.complete(),
+      );
+      await done.future;
+      await tester.pumpAndSettle();
+    }
+
+    Future<(_Fixture, PlayerCoordinator)> mountPlayer(
+      WidgetTester tester,
+      Size size,
+    ) async {
+      final f = _Fixture(PlayerState.playing, profile: _handheldPlayerProfile);
+      addTearDown(f.dispose);
+      f.native.capabilities = const PlayerCapabilities(
+        displayMatching: false,
+        fullscreen: PlayerFullscreenMode.systemBars,
+      );
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (_) async => null,
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = size;
+      tester.view.display
+        ..devicePixelRatio = 1
+        ..size = size;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.view.display.reset);
+      await _pumpHandheldPlayer(tester, f, shell: true);
+      final player = tester
+          .widget<PlayerView>(find.byType(PlayerView))
+          .controller;
+      player.showOsd();
+      await tester.pumpAndSettle();
+      return (f, player);
+    }
+
+    for (final size in const [Size(915, 412), Size(1280, 800)]) {
+      handheldTest('natural landscape offers no full screen action at $size', (
+        tester,
+      ) async {
+        final (_, player) = await mountPlayer(tester, size);
+        await sendMultiWindow(tester, false);
+        expect(find.byTooltip('Full screen'), findsNothing);
+        for (final key in [LogicalKeyboardKey.keyF, LogicalKeyboardKey.f11]) {
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+          expect(player.handheldFullscreenRequested, isFalse);
+        }
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(PlayerView), findsNothing);
+      });
+    }
+
+    handheldTest('immersive menu offers Mini Guide in portrait full screen', (
+      tester,
+    ) async {
+      final (_, player) = await mountPlayer(tester, const Size(800, 1280));
+      await tester.tap(find.byTooltip('Full screen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('player-app-menu')));
+      await tester.pumpAndSettle();
+      final entry = find.descendant(
+        of: find.byKey(const Key('immersive-app-menu')),
+        matching: find.text('Mini Guide'),
+      );
+      expect(entry, findsOneWidget);
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+      expect(player.overlay, PlayerOverlay.miniGuide);
+    });
+
+    for (final size in const [Size(412, 915), Size(800, 1280)]) {
+      handheldTest(
+        'full screen request in rotated $size follows multi-window facts',
+        (tester) async {
+          final (_, player) = await mountPlayer(tester, size);
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+          await tester.pumpAndSettle();
+          expect(player.handheldFullscreenRequested, isTrue);
+          tester.view.physicalSize = size.flipped;
+          await tester.pumpAndSettle();
+          final exit = find.byTooltip('Exit full screen');
+          // No orientation restriction before the first Android fact.
+          expect(exit, findsNothing);
+          await sendMultiWindow(tester, false);
+          expect(exit, size.shortestSide < 600 ? findsOneWidget : findsNothing);
+          if (size.shortestSide < 600) await sendMultiWindow(tester, true);
+          expect(exit, findsNothing);
+          for (final key in [LogicalKeyboardKey.keyF, LogicalKeyboardKey.f11]) {
+            await tester.sendKeyEvent(key);
+            await tester.pumpAndSettle();
+            expect(player.handheldFullscreenRequested, isTrue);
+          }
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(find.byType(PlayerView), findsNothing);
+          expect(player.handheldFullscreenRequested, isFalse);
+        },
+      );
+    }
+
     for (final size in const [
       Size(800, 1280),
       Size(412, 915),
@@ -1132,30 +1245,8 @@ void main() {
       handheldTest('requested full screen overrides $size through rotation', (
         tester,
       ) async {
-        final f = _Fixture(
-          PlayerState.playing,
-          profile: _handheldPlayerProfile,
-        );
-        addTearDown(f.dispose);
-        f.native.capabilities = const PlayerCapabilities(
-          displayMatching: false,
-          fullscreen: PlayerFullscreenMode.systemBars,
-        );
-        final messenger = tester.binding.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          (_) async => null,
-        );
-        addTearDown(
-          () =>
-              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-        );
-        tester.view
-          ..devicePixelRatio = 1
-          ..physicalSize = size;
-        addTearDown(tester.view.reset);
-        await _pumpHandheldPlayer(tester, f, shell: true);
-        final c = tester.widget<PlayerView>(find.byType(PlayerView)).controller;
+        final (f, c) = await mountPlayer(tester, size);
+        await sendMultiWindow(tester, false);
         expect(await c.tune('channel'), isTrue);
         f.native.emitState(PlayerState.playing);
         await tester.pumpAndSettle();
@@ -1179,7 +1270,11 @@ void main() {
         expect(find.byTooltip('Exit full screen'), findsOneWidget);
         tester.view.physicalSize = size.flipped;
         await tester.pumpAndSettle();
-        expect(find.byTooltip('Exit full screen'), findsOneWidget);
+        expect(
+          find.byTooltip('Exit full screen'),
+          size.shortestSide < 600 ? findsOneWidget : findsNothing,
+        );
+        expect(c.handheldFullscreenRequested, isTrue);
         tester.view.physicalSize = size;
         await tester.pumpAndSettle();
         expect(portrait, findsNothing);
@@ -1243,6 +1338,7 @@ void main() {
         await tester.pump();
         player.emitState(PlayerState.playing);
         await tester.pumpAndSettle();
+        await sendMultiWindow(tester, false);
         final view = find.byType(PlayerView);
         final coordinator = tester.widget<PlayerView>(view).controller;
         final canToggle = mode != PlayerFullscreenMode.fixed;

@@ -1243,10 +1243,7 @@ class _LineupShellState extends State<LineupShell> {
     final menu = _appMenu;
     if (menu == null) return const SizedBox.shrink();
     final anchor = menu.anchor;
-    final window = LineupCanvas.windowSizeOf(context);
-    final portraitPlayer =
-        window.height > window.width &&
-        LineupCanvas.usesPortraitCompositionOf(context);
+    final portraitPlayer = PlayerView.usesPortraitComposition(context, _player);
     final roles = LineupTheme.of(context);
     final textTheme = Theme.of(context).textTheme;
     final detailStyle = textTheme.bodyMedium?.copyWith(
@@ -1504,12 +1501,10 @@ class _LineupShellState extends State<LineupShell> {
                   widget.controller.stage == SetupStage.ready &&
                   _destination == ShellDestination.player &&
                   !_licensesOpen;
-              final window = LineupCanvas.windowSizeOf(context);
               return HandheldSystemUi(
                 playerVisible: playerVisible,
                 osdVisible:
-                    (window.height > window.width &&
-                        LineupCanvas.usesPortraitCompositionOf(context)) ||
+                    PlayerView.usesPortraitComposition(context, _player) ||
                     _player.overlay != PlayerOverlay.none ||
                     _appMenu != null,
                 fullscreen: _player.handheldFullscreenRequested,
