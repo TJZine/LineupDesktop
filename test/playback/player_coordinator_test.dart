@@ -11575,6 +11575,58 @@ void main() {
     },
   );
 
+  for (final supersede in [false, true]) {
+    test(
+      'refreshed replacement failure after exact seek supersede=$supersede',
+      () async {
+        final player = _RejectReplacementSeek();
+        final f = _ContinuationFixture(
+          player: player,
+          recoverAuthorization: true,
+          parts: _parts(
+            first: const Duration(minutes: 1),
+            second: const Duration(minutes: 1),
+          ),
+        );
+        addTearDown(f.close);
+        f.lineup.diagnostics.enabled = true;
+        final c = f.coordinator;
+        expect(await c.tune('channel-0'), isTrue);
+        player.emitError(
+          recoverable: true,
+          generation: player.generation,
+          failureCode: 'http_error',
+          httpStatus: 401,
+        );
+        await player.secondLoadStarted.future;
+        final seek = c.seekTo(const Duration(seconds: 75));
+        await player.exact.future;
+        expect(player.loadPlexTokens.last, 'test-token-2');
+        if (supersede) expect(await c.tune('channel-b'), isTrue);
+        player.releaseSecondLoad.complete();
+        player.reject.complete();
+        await seek;
+        await pumpEventQueue();
+        final reports = f.lineup.diagnostics.entries.where(
+          (e) => e.message == DiagnosticEvent.playbackRequestFailed.message,
+        );
+        expect(c.notice, isNull);
+        expect(reports, hasLength(supersede ? 0 : 1));
+        expect(c.canRetry, !supersede);
+        if (supersede) {
+          expect(c.error, isNull);
+          expect(c.currentChannel?.id, 'channel-b');
+        } else {
+          expect(reports.single.context['operation'], isNull);
+          expect(c.watchingProgram, isNull);
+          expect(c.error, isNotNull);
+          expect(await c.activateFromGuide('channel-0'), isTrue);
+          expect(player.loads, hasLength(4));
+        }
+      },
+    );
+  }
+
   test('cross-part seek takes over a pending authorization refresh', () async {
     final player = _BlockingSecondLoadPlayer();
     final f = _ContinuationFixture(
@@ -11752,6 +11804,49 @@ void main() {
         await f.close(tester);
       },
     );
+
+    for (final supersede in [false, true]) {
+      testWidgets(
+        'refreshed replacement failure in session supersede=$supersede',
+        (tester) async {
+          final f = await start(tester);
+          final c = f.coordinator;
+          f.expectSession();
+          f.player.autoDesktopClock = false;
+          triggerFallback(f);
+          await f.waitForNativeLoads(tester, 3);
+          f.expectSession();
+          Future<bool>? newer;
+          f.player.beforeLoadResult = () {
+            f.player.beforeLoadResult = null;
+            if (supersede) newer = c.tune('two');
+            throw const PlayerUnavailable('Rejected session replacement');
+          };
+          final seek = c.seekTo(const Duration(seconds: 45));
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pump();
+          await seek;
+          await tester.pump();
+          expect(f.starts.last['offset'], '45');
+          expect(c.notice, isNull);
+          expect(failures(f), hasLength(supersede ? 0 : 1));
+          expect(c.canRetry, !supersede);
+          if (supersede) {
+            expect(await newer, isTrue);
+            expect(c.currentChannel?.id, 'two');
+            expect(c.error, isNull);
+          } else {
+            expect(c.watchingProgram, isNull);
+            expect(c.error, isNotNull);
+            final activation = c.activateFromGuide('one');
+            await tester.pump();
+            expect(await activation, isTrue);
+            expect(f.player.loads, hasLength(5));
+          }
+          await f.close(tester);
+        },
+      );
+    }
 
     testWidgets('successful fallback updates the active request', (
       tester,
@@ -14282,6 +14377,20 @@ class _SecondLoadFailurePlayer extends _EventPlayer {
     if (loads.length == 2 && !failSeek) {
       Error.throwWithStackTrace(failure, StackTrace.current);
     }
+  }
+}
+
+class _RejectReplacementSeek extends _BlockingSecondLoadPlayer {
+  final exact = Completer<void>();
+  final reject = Completer<void>();
+  @override
+  Future<void> seek(Duration position, {SeekMode mode = SeekMode.exact}) async {
+    if (loads.length == 3 && mode == SeekMode.exact) {
+      exact.complete();
+      await reject.future;
+      throw const PlayerUnavailable('Rejected exact seek');
+    }
+    return super.seek(position, mode: mode);
   }
 }
 

@@ -2508,32 +2508,23 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     return seekTo(target);
   }
 
-  // Both kinds of replacement seek can take over a refreshed request before
-  // recovery publishes it. Commit the successful load to the same program only.
-  Future<LineupPlaybackRequest?> _loadSeekTarget(
-    LineupPlaybackRequest request,
-    (int, Duration) target, {
-    _SessionSeek? sessionSeek,
-    PlexPartMode mode = PlexPartMode.automatic,
-  }) async {
+  // A replacement seek retires the recovery chain. Transfer only the
+  // request already installed on its owned load, before dispatch can fail.
+  void _adoptRecoveredRequestForSeek(_PlaybackLoad load) {
+    final recovery = _loadRecovery;
+    final request = load.request;
     final active = _active;
-    final loaded = await _loadPartAtPosition(
-      request,
-      target.$1,
-      target.$2,
-      sessionSeek: sessionSeek,
-      mode: mode,
-    );
-    final load = _activeLoad;
-    if (loaded != null &&
-        active != null &&
-        identical(active, _active) &&
-        load != null &&
-        _ownsLoad(load) &&
-        identical(load.request, loaded)) {
-      _replaceActiveRequest(loaded);
+    if (recovery == null ||
+        request == null ||
+        active == null ||
+        _preparingTuneLoad != null ||
+        !identical(active.request, recovery.root.rejected.request) ||
+        recovery.root.rejected.tuneGeneration != load.tuneGeneration ||
+        !identical(recovery.replacement ?? recovery.rejected, load) ||
+        !_ownsLoad(load)) {
+      return;
     }
-    return loaded;
+    active.request = request;
   }
 
   Future<void> seekTo(Duration position) async {
@@ -2565,7 +2556,8 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         }
         load.seekMode = SeekMode.exact;
         if (target.$1 != load.partIndex) {
-          var operation = _loadSeekTarget(playback, target);
+          _adoptRecoveredRequestForSeek(load);
+          var operation = _loadPartAtPosition(playback, target.$1, target.$2);
           final tuneLoad = _preparingTuneLoad;
           if (tuneLoad != null &&
               tuneLoad.generation == tuneGeneration &&
@@ -2636,9 +2628,11 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       try {
         final current = seek.load;
         if (!_ownsLoad(current)) return;
-        var operation = _loadSeekTarget(
+        _adoptRecoveredRequestForSeek(current);
+        var operation = _loadPartAtPosition(
           current.request ?? request,
-          target,
+          target.$1,
+          target.$2,
           sessionSeek: seek,
           mode: current.session == null
               ? PlexPartMode.automatic
