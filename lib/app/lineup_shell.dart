@@ -1642,7 +1642,19 @@ class _LineupShellState extends State<LineupShell> {
         _player.error != null;
     final failureCause = _player.failureCause;
     final guideHasPicture = hasPlaybackSurface && !guidePlaybackUnavailable;
+    final failedChannel =
+        widget.profile.isHandheld &&
+            !guideHasPicture &&
+            _player.failedChannelId != null
+        ? _player.currentChannel
+        : null;
     final guideView = GuideView(
+      handheldFailureStrip: failedChannel == null
+          ? null
+          : HandheldGuideFailureStrip(
+              controller: _player,
+              channel: failedChannel,
+            ),
       controller: _guide,
       watchingChannelId: _player.watchingChannelId,
       watchingProgram: _player.watchingProgram,
@@ -1651,7 +1663,9 @@ class _LineupShellState extends State<LineupShell> {
       onClose: _closeGuide,
       onBack: widget.profile.isTv ? _handleTvBack : null,
       onOpenMenu: _portraitComposition ? null : _openAppMenu,
-      pictureInPicture: guideHasPicture
+      pictureInPicture: failedChannel != null
+          ? null
+          : guideHasPicture
           ? PlayerSurface(
               controller: _player,
               onOpenDiagnostics: _openPlayerDiagnostics,

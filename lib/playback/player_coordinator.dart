@@ -462,6 +462,36 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   bool get cursorVisible => _cursorVisible;
   bool get tuning => _tuning;
   bool get canRetry => _canRetry;
+
+  // A failed tune need not be the persisted selection. Never offer the
+  // previous channel in its place, or turn authorization cleanup into Play.
+  Channel? get handheldRecoveryChannel {
+    if (_authorizationPlaybackBlocked ||
+        _backgroundSuspended ||
+        _tuning ||
+        status.state == PlayerState.unsupported ||
+        failureCause == PlaybackFailureCause.authorization ||
+        failureCause == PlaybackFailureCause.sessionChildUnauthorized) {
+      return null;
+    }
+    if (_error == null) {
+      return status.state == PlayerState.error ? null : currentChannel;
+    }
+    if (_failureCause == null && _retryChannelId == null) return currentChannel;
+    final index = _channelIndexById[_retryChannelId];
+    return index == null ? null : _indexedChannels[index];
+  }
+
+  Future<void> recoverHandheldPlayback() async {
+    final channel = handheldRecoveryChannel;
+    if (channel == null) return;
+    if (canRetry) {
+      await retry();
+    } else {
+      await tune(channel.id);
+    }
+  }
+
   bool get hasPlaybackIntent =>
       _tuning ||
       _activeLoad != null ||
@@ -1090,8 +1120,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     } catch (error) {
       if (!_disposed) {
         _recordPlaybackFailure(error, operation: 'lifecycle_stop');
-        _error =
-            'Playback could not be stopped. Retry or choose another channel.';
+        _error = controlsHandheldPresentation
+            ? 'Playback could not be stopped.'
+            : 'Playback could not be stopped. Retry or choose another channel.';
         notifyListeners();
       }
     }
@@ -2377,8 +2408,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     } catch (error) {
       if (_disposed) return;
       _recordPlaybackFailure(error);
-      _error =
-          'Playback could not be stopped. Retry or choose another channel.';
+      _error = controlsHandheldPresentation && _retryChannelId == null
+          ? 'Playback could not be stopped.'
+          : 'Playback could not be stopped. Retry or choose another channel.';
       _canRetry = _retryChannelId != null;
       _setOverlay(PlayerOverlay.error, timed: false);
     }
@@ -3256,6 +3288,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (!_authorizationPlaybackBlocked &&
         currentChannel == null &&
+        !(controlsHandheldPresentation && _failureCause != null) &&
         lineup.channels.isNotEmpty) {
       _error = null;
     }

@@ -282,16 +282,24 @@ extension _PortraitGuideLayout on _GuideViewState {
       rulerHeight: rulerHeight,
       header: ColoredBox(
         color: LineupTheme.of(context).deepBackground,
-        child: ValueListenableBuilder<TextEditingValue>(
-          valueListenable: _searchController,
-          builder: (context, value, _) => _HandheldGuideHeader(
-            onNow: _returnToNow,
-            onFilter: () => _openHandheldChannelFilter(context, controller),
-            onSearch: () =>
-                _openHandheldChannelSearch(context, _searchController),
-            filterLabel: filter.key == ChannelFilter.all ? null : filter.label,
-            query: controller.searchQuery.isEmpty ? '' : value.text.trim(),
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _searchController,
+              builder: (context, value, _) => _HandheldGuideHeader(
+                onNow: _returnToNow,
+                onFilter: () => _openHandheldChannelFilter(context, controller),
+                onSearch: () =>
+                    _openHandheldChannelSearch(context, _searchController),
+                filterLabel: filter.key == ChannelFilter.all
+                    ? null
+                    : filter.label,
+                query: controller.searchQuery.isEmpty ? '' : value.text.trim(),
+              ),
+            ),
+            ?widget.handheldFailureStrip,
+          ],
         ),
       ),
       picture: picture == null || openPlayer == null

@@ -411,6 +411,7 @@ class GuideView extends StatefulWidget {
     this.setupFocusNode,
     this.showIdleArtwork = false,
     this.pictureInPicture,
+    this.handheldFailureStrip,
     this.onOpenPlayer,
     this.playbackMessage,
     this.watchingChannelId,
@@ -425,6 +426,7 @@ class GuideView extends StatefulWidget {
   final Future<void> Function(String channelId) onTune;
   final LineupMenuCallback? onOpenMenu;
   final Widget? pictureInPicture;
+  final Widget? handheldFailureStrip;
   final VoidCallback? onSetUpChannels;
   final FocusNode? setupFocusNode;
   final bool showIdleArtwork;
@@ -1814,6 +1816,7 @@ class _GuideViewState extends State<GuideView>
                   style: theme.textTheme.bodyMedium!,
                   child: _ClassicGuideSurface(
                     color: roles.deepBackground,
+                    failureStrip: widget.handheldFailureStrip,
                     showcaseHeight: policy.showcaseHeight,
                     toolbar: _toolbar(
                       controls: _mergedBar
@@ -1837,6 +1840,7 @@ class _ClassicGuideSurface extends StatelessWidget {
   const _ClassicGuideSurface({
     required this.color,
     required this.showcaseHeight,
+    this.failureStrip,
     required this.toolbar,
     required this.showcase,
     required this.body,
@@ -1844,6 +1848,7 @@ class _ClassicGuideSurface extends StatelessWidget {
 
   final Color color;
   final double showcaseHeight;
+  final Widget? failureStrip;
   final Widget toolbar;
   final Widget? showcase;
   final Widget body;
@@ -1861,6 +1866,7 @@ class _ClassicGuideSurface extends StatelessWidget {
           child: Column(
             children: [
               toolbar,
+              ?failureStrip,
               const SizedBox(width: double.infinity, height: 2),
             ],
           ),

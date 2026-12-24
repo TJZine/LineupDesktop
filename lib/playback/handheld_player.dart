@@ -207,29 +207,12 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                                       program: program,
                                       now: now,
                                     ),
-                                  if (stopped) ...[
+                                  if (stopped &&
+                                      controller.handheldRecoveryChannel !=
+                                          null) ...[
                                     const SizedBox(height: 16),
-                                    Wrap(
-                                      spacing: 12,
-                                      runSpacing: 8,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: [
-                                        if (controller.canRetry)
-                                          FilledButton(
-                                            style: FilledButton.styleFrom(
-                                              minimumSize: const Size(56, 54),
-                                            ),
-                                            onPressed: controller.retry,
-                                            child: const Text('Retry'),
-                                          ),
-                                        Text(
-                                          'Or choose another channel below.',
-                                          style: LineupTypography.body.copyWith(
-                                            color: roles.secondaryText,
-                                          ),
-                                        ),
-                                      ],
+                                    _HandheldRecoveryButton(
+                                      controller: controller,
                                     ),
                                   ],
                                   const SizedBox(height: 16),
@@ -295,7 +278,8 @@ class _HandheldPortraitPlayer extends StatelessWidget {
     return _chip(
       subtitle ? Icons.subtitles_outlined : Icons.audiotrack,
       detail == null ? name : '$name · $detail',
-      tracks.any((track) => track.type == type)
+      !_showStoppedVideo(controller) &&
+              tracks.any((track) => track.type == type)
           ? () {
               if (controller.overlay != PlayerOverlay.nowPlaying &&
                   controller.overlay != PlayerOverlay.osd &&
@@ -557,6 +541,75 @@ class _HandheldProgramProgress extends StatelessWidget {
   }
 }
 
+class _HandheldRecoveryButton extends StatelessWidget {
+  const _HandheldRecoveryButton({required this.controller});
+  final PlayerCoordinator controller;
+
+  @override
+  Widget build(BuildContext context) => FilledButton(
+    style: FilledButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      minimumSize: Size.square(
+        math.max(56, LineupCanvas.minimumTouchExtentOf(context)),
+      ),
+    ),
+    onPressed: controller.recoverHandheldPlayback,
+    child: Text(controller.canRetry ? 'Retry' : 'Play'),
+  );
+}
+
+class HandheldGuideFailureStrip extends StatelessWidget {
+  const HandheldGuideFailureStrip({
+    required this.controller,
+    required this.channel,
+    super.key,
+  });
+  final PlayerCoordinator controller;
+  final Channel channel;
+
+  @override
+  Widget build(BuildContext context) {
+    final roles = LineupTheme.of(context);
+    return Semantics(
+      key: const Key('handheld-guide-failure'),
+      liveRegion: true,
+      child: Container(
+        color: roles.primarySurface,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  HandheldWordText(
+                    '${channel.number} · ${channel.name}',
+                    maxLines: 3,
+                    style: LineupTypography.small.copyWith(
+                      color: roles.secondaryText,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  HandheldWordText(
+                    controller.error ?? controller.status.message,
+                    style: LineupTypography.body.copyWith(
+                      color: roles.primaryText,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (controller.handheldRecoveryChannel != null) ...[
+              const SizedBox(width: 12),
+              _HandheldRecoveryButton(controller: controller),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _HandheldStoppedVideo extends StatelessWidget {
   const _HandheldStoppedVideo({required this.controller});
 
@@ -583,17 +636,19 @@ class _HandheldStoppedVideo extends StatelessWidget {
                     90,
                   ).copyWith(color: roles.primaryText),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  controller.error ?? controller.status.message,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: LineupTypography.body.copyWith(
-                    fontSize: 16,
-                    color: roles.secondaryText,
+                if (controller.error != null ||
+                    controller.status.state == PlayerState.unsupported ||
+                    controller.status.state == PlayerState.error) ...[
+                  const SizedBox(height: 6),
+                  HandheldWordText(
+                    controller.error ?? controller.status.message,
+                    textAlign: TextAlign.center,
+                    style: LineupTypography.body.copyWith(
+                      fontSize: 16,
+                      color: roles.secondaryText,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),

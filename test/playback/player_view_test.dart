@@ -888,6 +888,174 @@ void main() {
       },
     );
 
+    for (final state in [
+      'stop',
+      'timer',
+      'retry',
+      'play',
+      'deleted',
+      'unsupported',
+      'blocked',
+      'failed stop',
+    ]) {
+      handheldTest('portrait recovery for $state', (tester) async {
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+          failStop: state == 'blocked' || state == 'failed stop',
+          channelCount: 2,
+          tracks: const [audio, subtitle],
+        );
+        addTearDown(f.dispose);
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(412, 915);
+        addTearDown(tester.view.reset);
+        await _pumpHandheldPlayer(tester, f);
+        final c = f.player;
+        expect(await c.tune('channel'), isTrue);
+        f.native.emitState(PlayerState.playing);
+        await tester.pump();
+        switch (state) {
+          case 'stop' || 'failed stop':
+            await c.requestStop();
+          case 'timer':
+            c.setSleepTimer(const Duration(minutes: 15));
+            await tester.pump(const Duration(minutes: 15));
+          case 'blocked':
+            expect(await c.logout(), isFalse);
+          case 'unsupported':
+            f.native.emitState(PlayerState.unsupported);
+          default:
+            f.native.emitState(
+              PlayerState.error,
+              failureCode: 'network_error',
+              recoverable: state != 'play',
+            );
+            await tester.pumpAndSettle();
+            if (state == 'deleted') f.lineup.removeFirstChannel();
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('Or choose another channel below.'), findsNothing);
+        expect(find.text('Stopped'), findsNothing);
+        expect(find.text('Playback stopped by timer'), findsNothing);
+        expect(find.byKey(const Key('player-osd-progress-line')), findsNothing);
+        if (['deleted', 'retry', 'play'].contains(state)) {
+          expect(
+            find.text(PlaybackFailureCause.serverUnreachable.message),
+            findsOneWidget,
+          );
+        }
+        for (final icon in [
+          Icons.subtitles_outlined,
+          Icons.audiotrack,
+          Icons.bedtime_outlined,
+        ]) {
+          final button = tester.widget<OutlinedButton>(
+            find.widgetWithIcon(OutlinedButton, icon),
+          );
+          expect(button.enabled, icon == Icons.bedtime_outlined);
+        }
+        final action = switch (state) {
+          'stop' || 'timer' || 'play' => 'Play',
+          'failed stop' || 'retry' => 'Retry',
+          _ => null,
+        };
+        for (final label in ['Play', 'Retry']) {
+          final button = find.widgetWithText(FilledButton, label);
+          expect(button, label == action ? findsOneWidget : findsNothing);
+          if (label == action) {
+            await tester.ensureVisible(button);
+            await tester.tap(button);
+            await tester.pumpAndSettle();
+          }
+        }
+        if (state == 'blocked') expect(await c.tune('channel'), isFalse);
+        expect(
+          f.native.loadCalls,
+          action == null || state == 'failed stop' ? 1 : 2,
+        );
+      });
+    }
+
+    for (final size in const [
+      Size(360, 800),
+      Size(412, 915),
+      Size(915, 412),
+      Size(800, 360),
+      Size(690, 840),
+      Size(800, 1280),
+      Size(960, 600),
+      Size(1280, 800),
+    ]) {
+      for (final scale in [1.0, 1.3, 2.0]) {
+        handheldTest('failure strip at $size text $scale', (tester) async {
+          final f = _Fixture(
+            PlayerState.playing,
+            profile: _handheldPlayerProfile,
+            channelCount: 2,
+          );
+          addTearDown(f.dispose);
+          tester.view
+            ..devicePixelRatio = 1
+            ..physicalSize = size
+            ..padding = size.height < 500
+                ? const FakeViewPadding(left: 36, right: 36)
+                : const FakeViewPadding(top: 36, bottom: 24);
+          addTearDown(tester.view.reset);
+          await _pumpHandheldPlayer(
+            tester,
+            f,
+            shell: true,
+            scaler: AndroidFontScale(scale),
+          );
+          final c = tester
+              .widget<PlayerView>(find.byType(PlayerView))
+              .controller;
+          expect(await c.tune('channel-1'), isTrue);
+          f.native.emitState(PlayerState.playing);
+          await tester.pumpAndSettle();
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          for (final retry in [true, false]) {
+            f.native.emitState(
+              PlayerState.error,
+              failureCode: 'network_error',
+              recoverable: retry,
+            );
+            await tester.pumpAndSettle();
+            final strip = find.byKey(const Key('handheld-guide-failure'));
+            expect(strip, findsOneWidget);
+            expect(
+              tester.widget<Semantics>(strip).properties.liveRegion,
+              isTrue,
+            );
+            expect(
+              find.descendant(of: strip, matching: find.text('8 · Channel 1')),
+              findsOneWidget,
+            );
+            expect(
+              find.text(PlaybackFailureCause.serverUnreachable.message),
+              findsOneWidget,
+            );
+            final button = find.widgetWithText(
+              FilledButton,
+              retry ? 'Retry' : 'Play',
+            );
+            expectHandheldTarget(tester, button, touch: true);
+            final loads = f.native.loadCalls;
+            await tester.tap(button);
+            await tester.pumpAndSettle();
+            expect(f.native.loadCalls, loads + 1);
+            expect(c.currentChannel?.id, 'channel-1');
+            f.native.emitState(PlayerState.playing);
+            await tester.pumpAndSettle();
+            expect(strip, findsNothing);
+          }
+        });
+      }
+    }
+
     handheldTest(
       'portrait stopped state and minimize use existing recovery paths',
       (tester) async {
@@ -11974,6 +12142,7 @@ Future<void> _pumpHandheldPlayer(
   double scale = 1,
   VoidCallback? onGuide,
   bool shell = false,
+  TextScaler? scaler,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -11985,7 +12154,7 @@ Future<void> _pumpHandheldPlayer(
         profile: _handheldPlayerProfile,
         child: MediaQuery(
           data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(scale)),
+              .copyWith(textScaler: scaler ?? TextScaler.linear(scale)),
           child: LineupCanvas(child: child!),
         ),
       ),
@@ -12286,6 +12455,11 @@ class _Lineup extends LineupController {
     notifyListeners();
   }
 
+  void removeFirstChannel() {
+    fixtureActor.replaceChannels(channels.skip(1).toList());
+    notifyListeners();
+  }
+
   void bumpContentGeneration() {
     _contentGeneration++;
     notifyListeners();
@@ -12478,13 +12652,14 @@ class _Native implements NativePlayer {
     PlayerState state, {
     Duration? at,
     String failureCode = 'synthetic',
+    bool recoverable = true,
   }) {
     _events.add(
       PlayerEvent(
         status: PlayerStatus(
           state: state,
           message: state.name,
-          recoverable: true,
+          recoverable: recoverable,
           failureCode: state == PlayerState.error ? failureCode : null,
         ),
         position: at ?? position,
