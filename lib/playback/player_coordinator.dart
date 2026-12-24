@@ -344,7 +344,14 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   _TuneLoad? _preparingTuneLoad;
   _PlaybackLoad? _activeLoad;
   int? get _activeLoadGeneration => _activeLoad?.generation;
-  bool get _awaitingTuneLoad => _tuning && _activeLoad == null;
+  // During sign-in the rejected load still owns the generation, but
+  // commands must wait for its replacement to consume the viewer intent.
+  bool get _awaitingRecovery =>
+      resumeOnInactive &&
+      _activeLoad != null &&
+      identical(_loadRecovery?.rejected, _activeLoad);
+  bool get _awaitingDispatch =>
+      (_tuning && _activeLoad == null) || _awaitingRecovery;
   int get _activePartIndex => _activeLoad?.partIndex ?? 0;
   final Map<int, Duration> _partDurations = {};
   int? _advancingGeneration;
@@ -394,7 +401,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   /// Before a load exists (or while it is pending/held), controls toggle intent;
   /// a ready load uses observed playback even while selection is being saved.
   bool get playbackToggleWillPause =>
-      displayHoldActive || _awaitingTuneLoad || _activeLoad?.pending == true
+      displayHoldActive || _awaitingDispatch || _activeLoad?.pending == true
       ? !_pauseRequested
       : !_outsidePaused && _status.state == PlayerState.playing;
 
@@ -402,7 +409,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   /// user intent then, and an observed pause once playback has settled.
   bool get handheldPaused {
     if (_outsidePaused) return true;
-    if (_awaitingTuneLoad ||
+    if (_awaitingDispatch ||
         _activeLoad?.pending == true ||
         _displayMatching.suppressingPlaybackTransition) {
       return _userPaused;
@@ -440,7 +447,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       !_authorizationPlaybackBlocked &&
       !_backgroundSuspended &&
       !_retiringPlayback &&
-      !_awaitingTuneLoad &&
+      !_awaitingDispatch &&
       !showStoppedVideo &&
       hasPlaybackIntent;
 
@@ -826,7 +833,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
 
   void _event(PlayerEvent event) {
     if (_disposed || _backgroundSuspended) return;
-    if (event.generation != _activeLoadGeneration) return;
+    if (event.generation != _activeLoadGeneration || _awaitingRecovery) return;
     final load = _activeLoad;
     if (_observedPlaybackStart(event.status.state)) _hasStartedPlayback = true;
     final sessionClock = load?.sessionClock;
@@ -1003,7 +1010,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
             mode: PlexPartMode.restartSession,
             sessionRestarts: 1,
           );
-          notifyListeners();
           return;
         }
         if (reactive && _claimReactiveFallback()) {
@@ -2168,9 +2174,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     PlexPartMode mode = PlexPartMode.automatic,
     int sessionRestarts = 0,
   }) {
-    // An intermediate error is not a failure slate. Keep the same handheld
-    // controls mounted while the program is being recovered.
-    if (controlsHandheldPresentation && _status.state == PlayerState.error) {
+    if (resumeOnInactive && _status.state == PlayerState.error) {
       _status = const PlayerStatus(
         state: PlayerState.loading,
         message: 'Preparing playback',
@@ -2200,6 +2204,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       recovery.result.ignore();
     } else {
       unawaited(_settleActiveLoadRecovery(recovery));
+    }
+    if (_awaitingRecovery || mode == PlexPartMode.restartSession) {
+      notifyListeners();
     }
   }
 
@@ -2960,7 +2967,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final controlGeneration = ++_controlGeneration;
     final tuneGeneration = _tuneGeneration;
     final load = _activeLoad;
-    final awaitingTuneLoad = _awaitingTuneLoad;
+    final awaitingDispatch = _awaitingDispatch;
     final awaitingPart = load != null && load.part == null;
     final wasUserPaused = _userPaused;
     _userPaused = paused;
@@ -2976,7 +2983,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         intentRevision == _playbackIntentRevision &&
         tuneGeneration == _tuneGeneration &&
         identical(load, _activeLoad);
-    if (resumeOnInactive && (awaitingTuneLoad || load?.pending == true)) {
+    if (resumeOnInactive && (awaitingDispatch || load?.pending == true)) {
       notifyListeners();
     }
     if (!paused && await _expireSleepIfNeeded()) return;
@@ -2992,7 +2999,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     if (!awaitingPart && sessionAlignmentHeld) return;
     // Until a part is chosen, dispatch and session alignment consume the
     // latest intent. Waiting here could replay it over a display hold.
-    if (!awaitingTuneLoad && !awaitingPart) {
+    if (!awaitingDispatch && !awaitingPart) {
       // Load applies its captured pause flag on the native worker. A control
       // must follow it, and only the latest intent may survive this wait.
       if (load != null) {
@@ -3003,7 +3010,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           return;
         }
       }
-      if (!current()) return;
+      if (!current() || _awaitingRecovery) return;
       try {
         await (paused ? player.pause() : player.play());
       } catch (error) {

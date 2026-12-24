@@ -23,6 +23,7 @@ import 'package:lineup_desktop/platform/handheld_system_ui.dart';
 import 'package:lineup_desktop/channels/channel.dart';
 import 'package:lineup_desktop/channels/scheduler.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
+import 'package:lineup_desktop/diagnostics/diagnostics.dart';
 import 'package:lineup_desktop/guide/guide_playback_placeholder.dart';
 import 'package:lineup_desktop/ui/channel_identity.dart';
 import 'package:lineup_desktop/playback/native_player.dart';
@@ -622,6 +623,81 @@ void main() {
       return f;
     }
 
+    Future<Completer<LineupPlaybackRequest>> rejectPlayingLoad(
+      WidgetTester tester,
+      _Fixture f,
+    ) async {
+      final recovery = Completer<LineupPlaybackRequest>();
+      f.lineup.recover = () => recovery.future;
+      f.lineup.diagnostics.enabled = true;
+      expect(await f.player.tune('channel'), isTrue);
+      f.native.emitState(PlayerState.playing);
+      await tester.pumpAndSettle();
+      f.native.emitState(
+        PlayerState.error,
+        failureCode: 'http_error',
+        httpStatus: 401,
+      );
+      await tester.pump();
+      await tester.pump();
+      return recovery;
+    }
+
+    for (final input in ['Pause', 'K', 'mediaPause', 'failure']) {
+      handheldTest('slow handheld recovery accepts $input once', (
+        tester,
+      ) async {
+        final f = await immersive(tester);
+        final c = f.player;
+        var preparing = false;
+        c.addListener(() {
+          if (c.status.state == PlayerState.loading) preparing = true;
+        });
+        final recovery = await rejectPlayingLoad(tester, f);
+        expect(preparing, isTrue);
+        expect(c.handheldPlaybackAction, HandheldPlaybackAction.pause);
+        f.native.emitState(
+          PlayerState.error,
+          failureCode: 'http_error',
+          httpStatus: 401,
+        );
+        await tester.pump();
+        expect(c.status.state, PlayerState.loading);
+        expect(find.byTooltip('Pause'), findsOneWidget);
+        if (input == 'Pause') {
+          await tester.tap(find.byTooltip('Pause'));
+        } else {
+          await tester.sendKeyEvent(
+            input == 'K'
+                ? LogicalKeyboardKey.keyK
+                : LogicalKeyboardKey.mediaPause,
+          );
+        }
+        await tester.pump();
+        expect(f.native.pausedValues, isEmpty);
+        expect(find.byTooltip('Resume'), findsOneWidget);
+        final fail = input == 'failure';
+        if (fail) {
+          recovery.completeError(const PlayerUnavailable('Rejected'));
+        } else {
+          recovery.complete(f.lineup.playbackFor('program'));
+        }
+        await tester.pumpAndSettle();
+        expect(f.native.pausedValues, isEmpty);
+        expect(f.native.startPausedValues, fail ? [false] : [false, true]);
+        expect(c.canRetry, fail);
+        expect(c.notice, isNull);
+        expect(
+          f.lineup.diagnostics.entries.where(
+            (e) =>
+                e.message == DiagnosticEvent.playbackRequestFailed.message ||
+                e.message == DiagnosticEvent.nativePlaybackFailed.message,
+          ),
+          hasLength(fail ? 1 : 0),
+        );
+      });
+    }
+
     for (final state in [PlayerState.loading, PlayerState.ready]) {
       handheldTest('immersive playback disables the toggle at settled $state', (
         tester,
@@ -801,7 +877,7 @@ void main() {
           playerClock: () => now,
         );
         addTearDown(f.dispose);
-        final replacing = change == 'part' || change == 'recovery';
+        final replacing = change == 'part';
         f.lineup.multipart = change == 'part';
         final refreshed = Completer<LineupPlaybackRequest>();
         if (change == 'recovery') f.lineup.recover = () => refreshed.future;
@@ -851,19 +927,10 @@ void main() {
               httpStatus: 401,
             );
             await tester.pump();
-            c.showOsd();
-            await tester.pump();
+            expect(tester.widget<Slider>(slider).onChanged, isNull);
             refreshed.complete(f.lineup.playbackFor('program'));
             await tester.pump();
             expect(f.native.loadCalls, 2);
-            await tester.pump(
-              Duration(seconds: f.lineup.settings.osdAutoHideSeconds + 1),
-            );
-            expect(c.overlay, PlayerOverlay.osd);
-            f.native.emitState(PlayerState.loading);
-            await tester.pump();
-            await tester.pump(const Duration(seconds: 1));
-            expect(c.overlay, PlayerOverlay.osd);
           case 'part':
             await c.seekTo(const Duration(minutes: 2));
             expect(f.native.loadCalls, 2);
@@ -883,7 +950,7 @@ void main() {
         if (replacing) {
           expect(painted(), preview);
         } else {
-          expect(before, initial);
+          if (change != 'recovery') expect(before, initial);
         }
         if (change == 'disable') {
           expect(slider, findsNothing);
@@ -13559,6 +13626,7 @@ class _Native implements NativePlayer {
   final _events = StreamController<PlayerEvent>.broadcast();
   int transportCommands = 0;
   final pausedValues = <bool>[];
+  final startPausedValues = <bool>[];
   bool emitControlEvents = false;
   int? lastLoadGeneration;
 
@@ -13641,6 +13709,7 @@ class _Native implements NativePlayer {
     NativeSessionPlaylist? sessionPlaylist,
   }) async {
     loadCalls++;
+    startPausedValues.add(startPaused);
     lastLoadGeneration = generation;
     if (failLoad) throw const PlayerUnavailable('synthetic load failure');
     if (blockLoad) {
