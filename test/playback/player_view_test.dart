@@ -803,21 +803,131 @@ void main() {
       }
     }
 
+    Future<_Fixture> recoverySlate(WidgetTester tester, bool failed) async {
+      final f = await immersive(tester);
+      final c = f.player;
+      await c.tune('channel');
+      f.native.emitState(PlayerState.playing);
+      await tester.pumpAndSettle();
+      if (failed) {
+        f.native.emitState(PlayerState.error, failureCode: 'network_error');
+      } else {
+        await c.requestStop();
+      }
+      await tester.pumpAndSettle();
+      return f;
+    }
+
+    Future<void> sendPlayerKey(
+      WidgetTester tester,
+      LogicalKeyboardKey key,
+    ) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    for (final failed in [false, true]) {
+      for (final key in [LogicalKeyboardKey.space, LogicalKeyboardKey.enter]) {
+        handheldTest('Sleep sheet activation ${key.debugName} failed=$failed', (
+          tester,
+        ) async {
+          final f = await recoverySlate(tester, failed);
+          final c = f.player;
+          final before = (f.native.transportCommands, f.native.stopCalls);
+          for (final choice in ['Done', '30 minutes']) {
+            await tester.tap(find.text('Sleep'));
+            await tester.pumpAndSettle();
+            final focus = Focus.of(tester.element(find.text(choice)));
+            if (choice != 'Done') focus.requestFocus();
+            await tester.pumpAndSettle();
+            expect(focus.hasPrimaryFocus, isTrue);
+            final generation = c.overlayPresentationGeneration;
+            await sendPlayerKey(tester, key);
+            expect(c.overlayPresentationGeneration, generation);
+            expect(f.native.loadCalls, 1);
+            expect((f.native.transportCommands, f.native.stopCalls), before);
+            expect(c.overlay, PlayerOverlay.osd);
+            expect(c.sleepPickerOpen, isFalse);
+            expect(
+              c.sleepDuration,
+              choice == 'Done' ? null : const Duration(minutes: 30),
+            );
+          }
+        });
+      }
+
+      handheldTest('Sleep sheet arrows stay local failed=$failed', (
+        tester,
+      ) async {
+        final f = await recoverySlate(tester, failed);
+        final before = (f.native.transportCommands, f.native.stopCalls);
+        await tester.tap(find.text('Sleep'));
+        await tester.pumpAndSettle();
+        for (final (key, label) in [
+          (LogicalKeyboardKey.arrowUp, 'Done'),
+          (LogicalKeyboardKey.arrowDown, 'Off'),
+          (LogicalKeyboardKey.arrowDown, '30 minutes'),
+          (LogicalKeyboardKey.arrowUp, 'Off'),
+          (LogicalKeyboardKey.arrowUp, 'Done'),
+        ]) {
+          await sendPlayerKey(tester, key);
+          expect(f.player.overlay, PlayerOverlay.osd);
+          expect(f.player.sleepPickerOpen, isTrue);
+          expect(
+            Focus.of(tester.element(find.text(label))).hasPrimaryFocus,
+            isTrue,
+            reason: label,
+          );
+        }
+        expect(f.native.loadCalls, 1);
+        expect((f.native.transportCommands, f.native.stopCalls), before);
+      });
+    }
+
+    for (final type in [
+      null,
+      PlayerTrackType.subtitle,
+      PlayerTrackType.audio,
+    ]) {
+      handheldTest(
+        'portrait sheet keys stay local for ${type?.name ?? 'Sleep'}',
+        (tester) async {
+          final f = await immersive(tester);
+          tester.view.physicalSize = const Size(412, 915);
+          await f.player.tune('channel');
+          f.native.emitTracks(const [audio, secondAudio, subtitle]);
+          await tester.pumpAndSettle();
+          if (type == null) {
+            f.player.showSleepTimer();
+          } else {
+            f.player.showTracks(type);
+          }
+          await tester.pumpAndSettle();
+          final overlay = f.player.overlay;
+          final before = (f.native.transportCommands, f.native.stopCalls);
+          final done = Focus.of(tester.element(find.text('Done')));
+          expect(done.hasPrimaryFocus, isTrue);
+          await sendPlayerKey(tester, LogicalKeyboardKey.arrowDown);
+          expect(f.player.overlay, overlay);
+          expect(done.hasPrimaryFocus, isFalse);
+          await sendPlayerKey(tester, LogicalKeyboardKey.arrowUp);
+          expect(done.hasPrimaryFocus, isTrue);
+          await sendPlayerKey(tester, LogicalKeyboardKey.space);
+          expect(find.byKey(const Key('handheld-player-sheet')), findsNothing);
+          expect(f.player.overlay, PlayerOverlay.osd);
+          expect(f.native.loadCalls, 1);
+          expect((f.native.transportCommands, f.native.stopCalls), before);
+          expect(f.native.selectedTracks, isEmpty);
+        },
+      );
+    }
+
     for (final failed in [false, true]) {
       handheldTest('slate Sleep focus stays in the sheet failed=$failed', (
         tester,
       ) async {
-        final f = await immersive(tester);
+        final f = await recoverySlate(tester, failed);
         final c = f.player;
-        await c.tune('channel');
-        f.native.emitState(PlayerState.playing);
-        await tester.pumpAndSettle();
-        if (failed) {
-          f.native.emitState(PlayerState.error, failureCode: 'network_error');
-        } else {
-          await c.requestStop();
-        }
-        await tester.pumpAndSettle();
         FocusNode button(String text) =>
             Focus.of(tester.element(find.text(text)));
         for (final close in ['Done', '30 minutes', 'Back']) {

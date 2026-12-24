@@ -716,7 +716,7 @@ class _HandheldPlayerPicker extends StatelessWidget {
                 top: Radius.circular(20),
               ),
               clipBehavior: Clip.antiAlias,
-              child: FocusScope(
+              child: _pickerFocus(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -742,7 +742,7 @@ class _HandheldPlayerPicker extends StatelessWidget {
                             style: TextButton.styleFrom(
                               minimumSize: const Size(54, 54),
                             ),
-                            autofocus: restoreSleepFocus != null,
+                            autofocus: true,
                             onPressed: dismiss,
                             child: const Text('Done'),
                           ),

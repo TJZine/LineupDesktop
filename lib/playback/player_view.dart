@@ -4843,6 +4843,30 @@ Widget _pickerChoiceText(String label, TextStyle? style) => LayoutBuilder(
   },
 );
 
+// Activate and move within the picker before Player shortcuts see the key.
+Widget _pickerFocus({required Widget child}) => FocusScope(
+  autofocus: true,
+  child: FocusTraversalGroup(
+    child: Shortcuts(
+      shortcuts: <ShortcutActivator, Intent>{
+        const SingleActivator(LogicalKeyboardKey.arrowUp):
+            const DirectionalFocusIntent(TraversalDirection.up),
+        const SingleActivator(LogicalKeyboardKey.arrowDown):
+            const DirectionalFocusIntent(TraversalDirection.down),
+        const SingleActivator(LogicalKeyboardKey.enter): const ActivateIntent(),
+        const SingleActivator(LogicalKeyboardKey.numpadEnter):
+            const ActivateIntent(),
+        const SingleActivator(LogicalKeyboardKey.space): const ActivateIntent(),
+        const SingleActivator(LogicalKeyboardKey.select):
+            const ActivateIntent(),
+        const SingleActivator(LogicalKeyboardKey.mediaPlayPause):
+            const ActivateIntent(),
+      },
+      child: child,
+    ),
+  ),
+);
+
 class _SleepTimerPicker extends StatelessWidget {
   const _SleepTimerPicker({
     required this.controller,
@@ -4868,94 +4892,67 @@ class _SleepTimerPicker extends StatelessWidget {
     final theme = Theme.of(context);
     final selected = controller.sleepDuration;
     final remaining = controller.sleepRemaining;
-    // A fresh scope lets the selected preset take focus even when the
-    // invoking OSD action already owns keyboard or remote input.
-    return FocusScope(
-      autofocus: true,
-      child: FocusTraversalGroup(
-        child: Shortcuts(
-          shortcuts: <ShortcutActivator, Intent>{
-            const SingleActivator(LogicalKeyboardKey.arrowUp):
-                const DirectionalFocusIntent(TraversalDirection.up),
-            const SingleActivator(LogicalKeyboardKey.arrowDown):
-                const DirectionalFocusIntent(TraversalDirection.down),
-            const SingleActivator(LogicalKeyboardKey.enter):
-                const ActivateIntent(),
-            const SingleActivator(LogicalKeyboardKey.numpadEnter):
-                const ActivateIntent(),
-            const SingleActivator(LogicalKeyboardKey.space):
-                const ActivateIntent(),
-            const SingleActivator(LogicalKeyboardKey.select):
-                const ActivateIntent(),
-            const SingleActivator(LogicalKeyboardKey.mediaPlayPause):
-                const ActivateIntent(),
-          },
-          child: SingleChildScrollView(
-            child: Padding(
-              padding: const EdgeInsets.all(_pickerPadding),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+    return _pickerFocus(
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.all(_pickerPadding),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _sleepPickerTitle,
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontSize: 26,
-                          ),
-                        ),
-                      ),
-                      _sleepCloseButton(context, () {
-                        controller.closeOverlay();
-                        restoreFocus();
-                      }),
-                    ],
+                  Expanded(
+                    child: Text(
+                      _sleepPickerTitle,
+                      style: theme.textTheme.titleLarge?.copyWith(fontSize: 26),
+                    ),
                   ),
-                  if (remaining != null)
-                    Text(
-                      'Sleep · ${(remaining.inSeconds / 60).ceil()}m',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: supportingText,
-                        fontSize: 19,
-                      ),
-                    ),
-                  for (final choice in _sleepChoices)
-                    LineupRowSurface(
-                      selected: choice.$2 == selected,
-                      child: ListTile(
-                        key: Key(
-                          'sleep-timer-${choice.$2?.inMinutes ?? 'off'}',
-                        ),
-                        minTileHeight: math.max(
-                          44,
-                          LineupCanvas.minimumTouchExtentOf(context),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: _sleepTilePadding,
-                        ),
-                        horizontalTitleGap: _sleepTileTitleGap,
-                        titleTextStyle: _sleepTileTextStyle(context),
-                        autofocus: choice.$2 == selected,
-                        title: Text(choice.$1),
-                        trailing: choice.$2 == selected
-                            ? Builder(
-                                builder: (context) => Icon(
-                                  Icons.check,
-                                  color: LineupFocusInk.isActive(context)
-                                      ? LineupTheme.of(context).primaryText
-                                      : roles.progressFill,
-                                  size: _sleepSelectionSize,
-                                  semanticLabel: 'Selected preset',
-                                ),
-                              )
-                            : null,
-                        onTap: () => _choose(choice.$2),
-                      ),
-                    ),
+                  _sleepCloseButton(context, () {
+                    controller.closeOverlay();
+                    restoreFocus();
+                  }),
                 ],
               ),
-            ),
+              if (remaining != null)
+                Text(
+                  'Sleep · ${(remaining.inSeconds / 60).ceil()}m',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: supportingText,
+                    fontSize: 19,
+                  ),
+                ),
+              for (final choice in _sleepChoices)
+                LineupRowSurface(
+                  selected: choice.$2 == selected,
+                  child: ListTile(
+                    key: Key('sleep-timer-${choice.$2?.inMinutes ?? 'off'}'),
+                    minTileHeight: math.max(
+                      44,
+                      LineupCanvas.minimumTouchExtentOf(context),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: _sleepTilePadding,
+                    ),
+                    horizontalTitleGap: _sleepTileTitleGap,
+                    titleTextStyle: _sleepTileTextStyle(context),
+                    autofocus: choice.$2 == selected,
+                    title: Text(choice.$1),
+                    trailing: choice.$2 == selected
+                        ? Builder(
+                            builder: (context) => Icon(
+                              Icons.check,
+                              color: LineupFocusInk.isActive(context)
+                                  ? LineupTheme.of(context).primaryText
+                                  : roles.progressFill,
+                              size: _sleepSelectionSize,
+                              semanticLabel: 'Selected preset',
+                            ),
+                          )
+                        : null,
+                    onTap: () => _choose(choice.$2),
+                  ),
+                ),
+            ],
           ),
         ),
       ),
