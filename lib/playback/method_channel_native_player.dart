@@ -995,6 +995,7 @@ class MethodChannelNativePlayer
         _applyVideoTargetParameters(value);
     }
     _emit(
+      statusUpdated: name == 'pause',
       tracksUpdated: name == 'track-list' && value is List,
       positionUpdated:
           name == 'time-pos' && value is num && value.isFinite && value >= 0,
@@ -1364,7 +1365,11 @@ class MethodChannelNativePlayer
     _emit();
   }
 
-  void _emit({bool tracksUpdated = false, bool positionUpdated = false}) {
+  void _emit({
+    bool statusUpdated = true,
+    bool tracksUpdated = false,
+    bool positionUpdated = false,
+  }) {
     if (_events.isClosed) return;
     _events.add(
       PlayerEvent(
@@ -1373,6 +1378,7 @@ class MethodChannelNativePlayer
         duration: _duration,
         telemetry: _telemetry,
         tracks: _tracks,
+        statusUpdated: statusUpdated,
         tracksUpdated: tracksUpdated,
         positionUpdated: positionUpdated,
         sessionAdjustment: _sessionAdjustment,

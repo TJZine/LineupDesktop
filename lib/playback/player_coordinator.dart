@@ -861,23 +861,37 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final holdTransition = _displayMatching.suppressTransition(
       event.status.state,
     );
-    _status = event.status.state == PlayerState.error
-        ? PlayerStatus(
-            state: PlayerState.error,
-            message: 'Playback error',
-            recoverable: event.status.recoverable,
-            failureCode: event.status.failureCode,
-            httpStatus: event.status.httpStatus,
-          )
-        : event.status;
-    if (resumeOnInactive && load != null && !sessionAlignmentHeld) {
-      if (!holdTransition &&
-          event.status.state == PlayerState.paused &&
-          (previousState == PlayerState.playing || load.dispatchedToPlay) &&
-          !_userPaused) {
-        _outsidePaused = true;
-      } else if (!displayHoldActive &&
-          event.status.state == PlayerState.playing) {
+    // After alignment release a property update can still carry the
+    // internal pause. Only a new status observation ends that gap.
+    final stalePause =
+        resumeOnInactive &&
+        !event.statusUpdated &&
+        event.status.state == PlayerState.paused &&
+        previousState == PlayerState.ready;
+    if (!stalePause) {
+      _status = event.status.state == PlayerState.error
+          ? PlayerStatus(
+              state: PlayerState.error,
+              message: 'Playback error',
+              recoverable: event.status.recoverable,
+              failureCode: event.status.failureCode,
+              httpStatus: event.status.httpStatus,
+            )
+          : event.status;
+    }
+    if (resumeOnInactive &&
+        load != null &&
+        event.statusUpdated &&
+        !sessionAlignmentHeld) {
+      if (!holdTransition && event.status.state == PlayerState.paused) {
+        if (!_userPaused &&
+            (load.dispatchedToPlay || previousState == PlayerState.playing)) {
+          _outsidePaused = true;
+        }
+        load.dispatchedToPlay = false;
+      } else if (event.status.state == PlayerState.playing &&
+          !displayHoldActive) {
+        load.dispatchedToPlay = false;
         _outsidePaused = false;
       }
     }
@@ -957,7 +971,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         }.contains(event.status.state)) {
       _activeLoad?.replacing = false;
     }
-    if (!terminal && sessionAlignmentHeld) {
+    if (!terminal && (sessionAlignmentHeld || stalePause)) {
       if (previousFacts != _eventVisibleFacts) notifyListeners();
       return;
     }
@@ -2948,6 +2962,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final load = _activeLoad;
     final awaitingTuneLoad = _awaitingTuneLoad;
     final awaitingPart = load != null && load.part == null;
+    final wasUserPaused = _userPaused;
     _userPaused = paused;
     if (paused) {
       _outsidePaused = false;
@@ -2994,7 +3009,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       } catch (error) {
         if (current() &&
             _ownsPlaybackControl(controlGeneration, tuneGeneration)) {
-          if (resumeOnInactive && paused) _userPaused = false;
+          if (resumeOnInactive) _userPaused = wasUserPaused;
           _publishControlFailure(paused ? 'pause' : 'play', error);
         }
         return;

@@ -3979,6 +3979,96 @@ void main() {
   }
 
   group('handheld transient pauses', () {
+    for (final reject in [false, true]) {
+      test(
+        'viewer Resume snapshots keep the viewer place reject=$reject',
+        () async {
+          const channel = MethodChannel('lineup/native_player');
+          final messenger =
+              TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+          final starts = <bool>[];
+          var plays = 0;
+          int? id;
+          Future<void> property(String name, Object value) => _nativeEvent({
+            'type': 'property',
+            'name': name,
+            'value': value,
+            'loadId': id,
+          });
+          messenger.setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'load') {
+              id = call.arguments['loadId'] as int;
+              final paused = call.arguments['startPaused'] as bool;
+              starts.add(paused);
+              await _nativeEvent({
+                'type': 'state',
+                'loadId': id,
+                'state': 'playing',
+                'paused': paused,
+              });
+            } else if (call.method == 'stop') {
+              await _nativeEvent({
+                'type': 'stopResult',
+                'stopId': call.arguments['stopId'],
+                'success': true,
+              });
+            } else if (call.method == 'play') {
+              plays++;
+              if (reject && plays == 1)
+                throw PlatformException(code: 'command_error');
+            }
+            return null;
+          });
+          addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+          final lineup = _TestLineup(
+            playbackParts: _parts(
+              first: const Duration(minutes: 1),
+              second: const Duration(minutes: 1),
+            ),
+          );
+          final now = lineup.channels.first.anchor.add(
+            const Duration(seconds: 10),
+          );
+          final guide = GuideController(
+            lineup: lineup,
+            clock: () => now,
+            loadSchedule: (channel) async => _schedule(channel),
+          );
+          final player = MethodChannelNativePlayer();
+          await player.initialize();
+          final c = PlayerCoordinator(
+            player: player,
+            lineup: lineup,
+            guide: guide,
+            clock: () => now,
+            resumeOnInactive: true,
+          );
+          addTearDown(lineup.dispose);
+          addTearDown(guide.dispose);
+          addTearDown(player.dispose);
+          addTearDown(c.dispose);
+          expect(await c.tune('channel-0'), isTrue);
+          await c.pause();
+          await property('pause', true);
+          await c.togglePlayback();
+          expect(plays, 1);
+          if (reject) {
+            expect(c.notice, isNotNull);
+            await c.seekTo(const Duration(seconds: 75));
+            expect(starts, [false, true]);
+          }
+          final snapshot = player.events.firstWhere((e) => e.positionUpdated);
+          await property('time-pos', 15.0);
+          expect((await snapshot).statusUpdated, isFalse);
+          await property('duration', 60.0);
+          expect(c.handheldPaused, isTrue);
+          await c.togglePlayback();
+          expect(plays, 2);
+          expect(starts, reject ? [false, true] : [false]);
+        },
+      );
+    }
+
     for (final replacing in [false, true]) {
       test(
         'paused first readiness rejoins live replacing=$replacing',
@@ -4105,6 +4195,8 @@ void main() {
       await tester.pump();
       expect(await tune, isTrue);
       expect(c.handheldPaused, isFalse);
+      expect(c.handheldPlaybackAction, isNull);
+      f.player.observe(live, state: PlayerState.paused, snapshot: true);
       expect(c.handheldPlaybackAction, isNull);
       expect(f.player.plays, 1);
       f.player.observe(live, state: PlayerState.paused);
@@ -15613,6 +15705,7 @@ class _SessionNative extends FakeNativePlayer
     String? failureCode,
     int? httpStatus,
     int? fromGeneration,
+    bool snapshot = false,
   }) {
     _sessionEvents.add(
       PlayerEvent(
@@ -15632,6 +15725,7 @@ class _SessionNative extends FakeNativePlayer
         tracks: const [],
         positionUpdated: true,
         sessionAdjustment: adjustment,
+        statusUpdated: !snapshot,
         generation: fromGeneration ?? generation,
       ),
     );
