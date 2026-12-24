@@ -904,6 +904,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     final insets = _PlayerInsets.of(context);
     final channel = controller.currentChannel;
     final channelTagSuppressed =
+        (_isHandheld && overlay == PlayerOverlay.nowPlaying) ||
         channel == null ||
         controller.notice != null ||
         controller.busyLabel != null ||

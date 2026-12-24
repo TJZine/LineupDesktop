@@ -548,6 +548,35 @@ void main() {
       });
     }
 
+    handheldTest('Now playing and program info hide the channel badge', (
+      tester,
+    ) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        richProgram: true,
+      );
+      addTearDown(f.dispose);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(915, 412);
+      addTearDown(tester.view.reset);
+      await _pumpHandheldPlayer(tester, f);
+      expect(await f.player.tune('channel'), isTrue);
+      f.native.emitState(PlayerState.playing);
+      await tester.pumpAndSettle();
+      final badge = find.byKey(const Key('player-osd-channel-bug'));
+      expect(badge, findsOneWidget);
+      for (final open in [f.player.showNowPlaying, f.player.showProgramInfo]) {
+        open();
+        await tester.pumpAndSettle();
+        expect(badge, findsNothing);
+      }
+      f.player.showOsd();
+      await tester.pumpAndSettle();
+      expect(badge, findsOneWidget);
+    });
+
     handheldTest('one tap tunes a landscape Mini Guide row', (tester) async {
       final f = _Fixture(
         PlayerState.playing,
