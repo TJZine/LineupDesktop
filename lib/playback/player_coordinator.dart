@@ -788,7 +788,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     if (resumeOnInactive && load != null && !sessionAlignmentHeld) {
       if (!holdTransition &&
           event.status.state == PlayerState.paused &&
-          previousState == PlayerState.playing &&
+          (previousState == PlayerState.playing || load.dispatchedToPlay) &&
           !_userPaused) {
         _outsidePaused = true;
       } else if (!displayHoldActive &&
@@ -1298,7 +1298,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     _error = null;
     ++_controlGeneration;
     try {
-      await _load(media);
+      final load = _startLoad(media);
+      await load.readiness;
+      if (resumeOnInactive && _ownsLoad(load)) load.pending = false;
       if (!_disposed && generation == _tuneGeneration) showOsd();
     } catch (error) {
       if (_disposed || generation != _tuneGeneration) return;
@@ -1425,7 +1427,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
               ownsTune() &&
               joinSeekGeneration == _seekGeneration &&
               joinPauseRevision == _pauseIntentRevision &&
-              !_userPaused,
+              !_pauseRequested,
         );
         program = joined.$1;
         request = joined.$2;
@@ -1658,8 +1660,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     if (id != null) await tune(id);
   }
 
-  Future<void> _load(Uri media) => _startLoad(media).readiness;
-
   _PlaybackLoad _startLoad(
     Uri media, {
     LineupPlaybackRequest? request,
@@ -1796,6 +1796,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           message: 'Ready',
         );
       }
+      load.dispatchedToPlay = true;
       await player.play();
     }
     if (_ownsLoad(load)) notifyListeners();
@@ -1826,13 +1827,14 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     }
     _nativeCleanupRequired = true;
     load.nativeDispatched = true;
+    load.dispatchedToPlay = !startPaused && !sessionAlignmentHeld;
     final session = load.session;
     return Future<void>.sync(
       () => player.load(
         part.uri,
         plexToken: part is DirectPartLoad ? part.token : null,
         generation: load.generation,
-        startPaused: startPaused || sessionAlignmentHeld,
+        startPaused: !load.dispatchedToPlay,
         startPosition: session == null ? load.nativeStartPosition : null,
         kind: session == null ? LoadKind.direct : LoadKind.plexSession,
         sessionPlaylist: session?.playlist,
@@ -2865,7 +2867,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     if (!current()) return;
     if (!paused && _outsidePaused) {
       _outsidePaused = false;
-      final channelId = _active?.channel?.id;
+      final channelId = _tuning ? _retryChannelId : _active?.channel?.id;
       if (channelId != null) {
         await _tune(channelId);
         return;
@@ -3762,6 +3764,9 @@ class _PlaybackLoad {
   // landing observation. Native restart diagnostics read libmpv directly.
   Duration resumePosition = Duration.zero;
   bool replacing;
+  // Native readiness can already be paused before the first playing event.
+  // Alignment dispatches paused and only requests play at release.
+  bool dispatchedToPlay = false;
   bool pending = true;
   bool liveJoinCorrected = false;
   late final Future<void> readiness;

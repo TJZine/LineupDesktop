@@ -3979,6 +3979,148 @@ void main() {
   }
 
   group('handheld transient pauses', () {
+    for (final replacing in [false, true]) {
+      test(
+        'paused first readiness rejoins live replacing=$replacing',
+        () async {
+          final player = _EventPlayer(sync: true);
+          final f = _ContinuationFixture(
+            player: player,
+            isHandheld: true,
+            parts: _parts(
+              first: const Duration(minutes: 1),
+              second: const Duration(minutes: 1),
+            ),
+          );
+          addTearDown(f.close);
+          final c = f.coordinator;
+          expect(await c.tune('channel-0'), isTrue);
+          if (replacing) {
+            player.emitStatus(
+              PlayerState.playing,
+              generation: player.generation,
+            );
+            await c.seekTo(const Duration(seconds: 75));
+          }
+          expect(player.loadStartPaused.last, isFalse);
+          player.emitStatus(PlayerState.loading, generation: player.generation);
+          player.emitStatus(PlayerState.paused, generation: player.generation);
+          expect(c.handheldPaused, isTrue);
+          await c.seekTo(Duration(seconds: replacing ? 15 : 75));
+          expect(player.loadStartPaused.last, isTrue);
+          player.emitStatus(PlayerState.paused, generation: player.generation);
+          f.now = f.now.add(const Duration(seconds: 145));
+          await c.togglePlayback();
+          expect(player.plays, 0);
+          expect(f.lineup.lastPlaybackItemId, 'short-1');
+          expect(player.loads, hasLength(replacing ? 4 : 3));
+        },
+      );
+    }
+
+    for (final playEarly in [true, false]) {
+      test(
+        'paused first readiness holds the schedule before commit playEarly=$playEarly',
+        () async {
+          final player = _BlockingEventPlayer();
+          final f = _ContinuationFixture(player: player, isHandheld: true);
+          addTearDown(f.close);
+          final c = f.coordinator;
+          final tune = c.tune('channel-0');
+          await player.firstLoadStarted.future;
+          f.now = f.now.add(const Duration(seconds: 145));
+          player.emitStatus(PlayerState.paused, generation: player.generation);
+          await Future<void>.delayed(Duration.zero);
+          expect(c.handheldPaused, isTrue);
+          final early = playEarly ? c.togglePlayback() : null;
+          player.releaseFirstLoad.complete();
+          await tune;
+          if (early == null) {
+            expect(player.loads, hasLength(1));
+            await c.togglePlayback();
+          } else {
+            await early;
+          }
+          expect(f.lineup.lastPlaybackItemId, 'short-1');
+          expect(player.plays, 0);
+          expect(player.loads, hasLength(2));
+        },
+      );
+    }
+
+    test('deliberately paused readiness resumes in place', () async {
+      final player = _EventPlayer(sync: true);
+      final f = _ContinuationFixture(player: player, isHandheld: true);
+      addTearDown(f.close);
+      final c = f.coordinator;
+      final tune = c.tune('channel-0');
+      await c.pause();
+      expect(await tune, isTrue);
+      expect(player.loadStartPaused, [true]);
+      player.emitStatus(PlayerState.loading, generation: player.generation);
+      player.emitStatus(PlayerState.paused, generation: player.generation);
+      await c.togglePlayback();
+      expect(player.plays, 1);
+      expect(player.loads, hasLength(1));
+    });
+
+    test(
+      'standalone readiness follows observations without a channel rejoin',
+      () async {
+        final player = _EventPlayer(sync: true);
+        final f = _ContinuationFixture(player: player, isHandheld: true);
+        addTearDown(f.close);
+        final c = f.coordinator;
+        await c.loadInitialMedia(Uri.parse('file:///synthetic.mp4'));
+        player.emitStatus(PlayerState.loading, generation: player.generation);
+        player.emitStatus(PlayerState.paused, generation: player.generation);
+        expect(c.handheldPaused, isTrue);
+        await c.togglePlayback();
+        expect(player.plays, 1);
+        player.emitStatus(PlayerState.playing, generation: player.generation);
+        await c.pause();
+        player.emitStatus(PlayerState.playing, generation: player.generation);
+        expect(c.handheldPaused, isFalse);
+        expect(player.loads, hasLength(1));
+      },
+    );
+
+    testWidgets('released session readiness can be an outside pause', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: true);
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      await f.setUp(resumeOnInactive: true);
+      f.expectSession();
+      f.expectSession();
+      final c = f.coordinator;
+      final tune = c.tune('one');
+      await f.waitForNativeLoads(tester, 1);
+      const live = Duration(seconds: 1810);
+      f.player.observe(
+        live,
+        state: PlayerState.paused,
+        adjustment: Duration.zero,
+      );
+      await tester.pump();
+      expect(await tune, isTrue);
+      expect(c.handheldPaused, isFalse);
+      expect(f.player.plays, 1);
+      f.player.observe(live, state: PlayerState.paused);
+      expect(c.handheldPaused, isTrue);
+      final play = c.togglePlayback();
+      await f.waitForNativeLoads(tester, 2);
+      f.player.observe(
+        live,
+        state: PlayerState.paused,
+        adjustment: Duration.zero,
+      );
+      await tester.pump();
+      await play;
+      expect(f.player.plays, 2);
+      await f.close(tester);
+    });
+
     for (final outside in [false, true]) {
       testWidgets('internal display pause preserves outside=$outside', (
         tester,
