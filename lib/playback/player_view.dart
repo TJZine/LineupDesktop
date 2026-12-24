@@ -2286,7 +2286,7 @@ class _OsdTitle extends StatelessWidget {
 
 enum _OsdProgressPart { timing, line, portrait }
 
-class _OsdProgress extends StatefulWidget {
+class _OsdProgress extends StatelessWidget {
   const _OsdProgress({
     required this.controller,
     required this.detailsExpanded,
@@ -2299,18 +2299,6 @@ class _OsdProgress extends StatefulWidget {
   final _OsdProgressPart part;
 
   @override
-  State<_OsdProgress> createState() => _OsdProgressState();
-}
-
-class _OsdProgressState extends State<_OsdProgress> {
-  PlayerCoordinator get controller => widget.controller;
-  _OsdProgressPart get part => widget.part;
-  bool get detailsExpanded => widget.detailsExpanded;
-
-  // Preview a handheld drag locally and issue one seek on release.
-  double? _dragPosition;
-
-  @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,
     builder: (context, _) => _build(context),
@@ -2318,7 +2306,6 @@ class _OsdProgressState extends State<_OsdProgress> {
 
   Widget _build(BuildContext context) {
     final roles = LineupTheme.of(context);
-    final dvrControlsEnabled = controller.lineup.settings.dvrControlsEnabled;
     final program = controller.currentProgram;
     final next = controller.nextProgram;
     final scheduleTiming =
@@ -2339,13 +2326,19 @@ class _OsdProgressState extends State<_OsdProgress> {
         : rawPosition < 0
         ? 0
         : rawPosition;
-    final sliderMax = (duration > 0 ? duration : 1).toDouble();
-    final sliderPosition = (_dragPosition ?? position.toDouble()).clamp(
-      0.0,
-      sliderMax,
-    );
     final displayedPosition = Duration(milliseconds: position.toInt());
-    final progressValue = duration <= 0 ? 0.0 : sliderPosition / duration;
+    if (part != _OsdProgressPart.timing) {
+      final identity = DeviceProfile.of(context).isHandheld
+          ? controller.handheldSeekIdentity
+          : null;
+      return _ProgressLane(
+        key: ValueKey(identity),
+        controller: controller,
+        position: displayedPosition,
+        duration: timingDuration,
+        portrait: part == _OsdProgressPart.portrait,
+      );
+    }
     final remaining = duration <= 0
         ? null
         : _timeLeft(displayedPosition, Duration(milliseconds: duration));
@@ -2354,106 +2347,153 @@ class _OsdProgressState extends State<_OsdProgress> {
       fontSize: 20,
       fontWeight: FontWeight.w400,
     );
-    if (part == _OsdProgressPart.timing) {
-      String upNext(GuideProgram next, String name) =>
-          'Up next · ${ScheduleWallTime(next.scheduled.start).timeLabel(context)} · $name';
-      final timing = Text(
-        '${_duration(displayedPosition)} / ${_duration(timingDuration)}',
-        key: const Key('player-osd-timing'),
-        style: osdSecondaryStyle?.copyWith(
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
-      );
-      final left = remaining == null
-          ? null
-          : Text(
-              remaining,
-              key: const Key('player-osd-remaining'),
-              style: osdSecondaryStyle,
-            );
-      final lane = _OsdProgress(
-        controller: controller,
-        detailsExpanded: detailsExpanded,
-        part: _OsdProgressPart.line,
-      );
-      Text upcoming(GuideProgram next, TextAlign align) => Text(
-        upNext(next, programTitle(next.scheduled.item)),
-        semanticsLabel: upNext(next, programSemanticTitle(next.scheduled.item)),
-        key: const Key('player-osd-next'),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        textAlign: align,
-        style: osdSecondaryStyle,
-      );
-      const block = Key('player-osd-progress-block');
-      Widget standard() => Row(
-        key: block,
-        children: [
-          timing,
-          const SizedBox(width: 20),
-          Expanded(flex: 3, child: lane),
-          if (left != null) ...[const SizedBox(width: 20), left],
-          if (next != null) ...[
-            const SizedBox(width: 24),
-            Expanded(
-              flex: 2,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: upcoming(next, TextAlign.end),
-              ),
+    String upNext(GuideProgram next, String name) =>
+        'Up next · ${ScheduleWallTime(next.scheduled.start).timeLabel(context)} · $name';
+    final timing = Text(
+      '${_duration(displayedPosition)} / ${_duration(timingDuration)}',
+      key: const Key('player-osd-timing'),
+      style: osdSecondaryStyle?.copyWith(
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+    final left = remaining == null
+        ? null
+        : Text(
+            remaining,
+            key: const Key('player-osd-remaining'),
+            style: osdSecondaryStyle,
+          );
+    final lane = _OsdProgress(
+      controller: controller,
+      detailsExpanded: detailsExpanded,
+      part: _OsdProgressPart.line,
+    );
+    Text upcoming(GuideProgram next, TextAlign align) => Text(
+      upNext(next, programTitle(next.scheduled.item)),
+      semanticsLabel: upNext(next, programSemanticTitle(next.scheduled.item)),
+      key: const Key('player-osd-next'),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: align,
+      style: osdSecondaryStyle,
+    );
+    const block = Key('player-osd-progress-block');
+    Widget standard() => Row(
+      key: block,
+      children: [
+        timing,
+        const SizedBox(width: 20),
+        Expanded(flex: 3, child: lane),
+        if (left != null) ...[const SizedBox(width: 20), left],
+        if (next != null) ...[
+          const SizedBox(width: 24),
+          Expanded(
+            flex: 2,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: upcoming(next, TextAlign.end),
             ),
-          ],
+          ),
         ],
-      );
-      if (!DeviceProfile.of(context).isHandheld) return standard();
-      return LayoutBuilder(
-        builder: (context, constraints) {
-          final width = constraints.maxWidth;
-          final timeSize = _textSize(context, timing.data!, timing.style);
-          final leftSize = left == null
-              ? Size.zero
-              : _textSize(context, left.data!, left.style);
-          final labelWidth = timeSize.width + leftSize.width;
-          final space = width - labelWidth - (left == null ? 20 : 40);
-          final laneWidth = next == null ? space : (space - 24) * 3 / 5;
-          if (laneWidth >= 120) return standard();
+      ],
+    );
+    if (!DeviceProfile.of(context).isHandheld) return standard();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final timeSize = _textSize(context, timing.data!, timing.style);
+        final leftSize = left == null
+            ? Size.zero
+            : _textSize(context, left.data!, left.style);
+        final labelWidth = timeSize.width + leftSize.width;
+        final space = width - labelWidth - (left == null ? 20 : 40);
+        final laneWidth = next == null ? space : (space - 24) * 3 / 5;
+        if (laneWidth >= 120) return standard();
 
-          final separate = left != null && labelWidth > width;
-          final labelsHeight = separate
-              ? timeSize.height + leftSize.height
-              : math.max(timeSize.height, leftSize.height);
-          final laneHeight = math.max(
-            48.0,
-            LineupCanvas.minimumTouchExtentOf(context),
-          );
-          return Column(
-            key: block,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              lane,
-              if (left == null || separate) ...[
-                timing,
-                ?left,
-              ] else
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [timing, left],
-                ),
-              if (next != null &&
-                  laneHeight + labelsHeight + timeSize.height <=
-                      widget.availableHeight)
-                upcoming(next, TextAlign.start),
-            ],
-          );
-        },
-      );
-    }
-    final portrait = part == _OsdProgressPart.portrait;
+        final separate = left != null && labelWidth > width;
+        final labelsHeight = separate
+            ? timeSize.height + leftSize.height
+            : math.max(timeSize.height, leftSize.height);
+        final laneHeight = math.max(
+          48.0,
+          LineupCanvas.minimumTouchExtentOf(context),
+        );
+        return Column(
+          key: block,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            lane,
+            if (left == null || separate) ...[
+              timing,
+              ?left,
+            ] else
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [timing, left],
+              ),
+            if (next != null &&
+                laneHeight + labelsHeight + timeSize.height <= availableHeight)
+              upcoming(next, TextAlign.start),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ProgressLane extends StatefulWidget {
+  const _ProgressLane({
+    required super.key,
+    required this.controller,
+    required this.position,
+    required this.duration,
+    required this.portrait,
+  });
+  final PlayerCoordinator controller;
+  final Duration position;
+  final Duration duration;
+  final bool portrait;
+
+  @override
+  State<_ProgressLane> createState() => _ProgressLaneState();
+}
+
+class _ProgressLaneState extends State<_ProgressLane> {
+  double? _dragPosition;
+  VoidCallback? _releaseOsd;
+
+  @override
+  void dispose() {
+    _releaseOsd?.call();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = widget.controller;
+    final portrait = widget.portrait;
+    final displayedPosition = widget.position;
+    final timingDuration = widget.duration;
+    final duration = timingDuration.inMilliseconds;
+    final sliderMax = (duration > 0 ? duration : 1).toDouble();
+    final sliderPosition =
+        (_dragPosition ?? displayedPosition.inMilliseconds.toDouble()).clamp(
+          0.0,
+          sliderMax,
+        );
+    final progressValue = duration <= 0 ? 0.0 : sliderPosition / duration;
+    final roles = LineupTheme.of(context);
+    final dvrControlsEnabled = controller.lineup.settings.dvrControlsEnabled;
     final handheld = DeviceProfile.of(context).isHandheld;
-    final sliderInteractive =
-        controller.duration > Duration.zero &&
-        controller.status.state != PlayerState.unsupported;
+    final identity = handheld ? controller.handheldSeekIdentity : null;
+    final sliderInteractive = handheld
+        ? identity != null
+        : controller.duration > Duration.zero &&
+              controller.status.state != PlayerState.unsupported;
+    // An input event may arrive after the tune changes but before rebuild.
+    bool ownsGesture() =>
+        mounted && controller.handheldSeekIdentity == identity;
     void seek(double value) =>
         unawaited(controller.seekTo(Duration(milliseconds: value.round())));
     // Keep the transparent seek target on the inset visible lane. Its Overlay
@@ -2477,13 +2517,23 @@ class _OsdProgressState extends State<_OsdProgress> {
               : null,
           value: sliderPosition,
           max: sliderMax,
+          onChangeStart: handheld && sliderInteractive && !portrait
+              ? (_) {
+                  if (ownsGesture()) _releaseOsd = controller.holdOsdForSeek();
+                }
+              : null,
           onChanged: !sliderInteractive
               ? null
               : handheld
-              ? (value) => setState(() => _dragPosition = value)
+              ? (value) {
+                  if (ownsGesture()) setState(() => _dragPosition = value);
+                }
               : seek,
           onChangeEnd: handheld && sliderInteractive
               ? (value) {
+                  _releaseOsd?.call();
+                  _releaseOsd = null;
+                  if (!ownsGesture()) return;
                   setState(() => _dragPosition = null);
                   seek(value);
                 }

@@ -782,6 +782,133 @@ void main() {
       expect(f.native.loadCalls, 2);
     });
 
+    for (final change in [
+      'rollover',
+      'channel',
+      'disable',
+      'part',
+      'recovery',
+    ]) {
+      handheldTest('handheld drag ownership through $change', (tester) async {
+        var now = DateTime(2026, 12, 24, 12);
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+          shortPrograms: true,
+          channelCount: 2,
+          dvrControlsEnabled: true,
+          guideClock: () => now,
+          playerClock: () => now,
+        );
+        addTearDown(f.dispose);
+        final replacing = change == 'part' || change == 'recovery';
+        f.lineup.multipart = change == 'part';
+        final refreshed = Completer<LineupPlaybackRequest>();
+        if (change == 'recovery') f.lineup.recover = () => refreshed.future;
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = change == 'recovery'
+              ? const Size(915, 412)
+              : const Size(412, 915);
+        addTearDown(tester.view.reset);
+        await _pumpHandheldPlayer(tester, f);
+        final c = f.player;
+        expect(await c.tune('channel'), isTrue);
+        f.native.emitState(PlayerState.playing, at: const Duration(minutes: 5));
+        await tester.pumpAndSettle();
+        final slider = find.byType(Slider);
+        double painted() => tester
+            .widget<LinearProgressIndicator>(
+              find.descendant(
+                of: find.byKey(const Key('player-osd-progress-line')),
+                matching: find.byType(LinearProgressIndicator),
+              ),
+            )
+            .value!;
+        final gesture = await tester.startGesture(tester.getCenter(slider));
+        await gesture.moveBy(const Offset(90, 0));
+        await tester.pump();
+        final preview = painted();
+        expect(preview, greaterThan(.5));
+        final initial = f.native.transportCommands;
+        switch (change) {
+          case 'rollover':
+            now = now.add(const Duration(minutes: 30));
+            f.native.emitState(PlayerState.ended, at: const Duration(hours: 1));
+            await tester.pumpAndSettle();
+            expect(f.native.loadCalls, 2);
+          case 'channel':
+            expect(await c.tune('channel-1'), isTrue);
+            expect(c.currentChannel!.id, 'channel-1');
+          case 'disable':
+            await f.lineup.updateSettings(
+              (s) => s.copyWith(dvrControlsEnabled: false),
+            );
+          case 'recovery':
+            f.native.emitState(
+              PlayerState.error,
+              failureCode: 'http_error',
+              httpStatus: 401,
+            );
+            await tester.pump();
+            c.showOsd();
+            await tester.pump();
+            refreshed.complete(f.lineup.playbackFor('program'));
+            await tester.pump();
+            expect(f.native.loadCalls, 2);
+            await tester.pump(
+              Duration(seconds: f.lineup.settings.osdAutoHideSeconds + 1),
+            );
+            expect(c.overlay, PlayerOverlay.osd);
+            f.native.emitState(PlayerState.loading);
+            await tester.pump();
+            await tester.pump(const Duration(seconds: 1));
+            expect(c.overlay, PlayerOverlay.osd);
+          case 'part':
+            await c.seekTo(const Duration(minutes: 2));
+            expect(f.native.loadCalls, 2);
+        }
+        if (change == 'channel' || change == 'rollover') {
+          await tester.pumpAndSettle();
+          expect(painted(), 0);
+          expect(tester.widget<Slider>(slider).onChanged, isNull);
+        }
+        f.native.emitState(PlayerState.playing, at: const Duration(minutes: 1));
+        await tester.pumpAndSettle();
+        if (change == 'rollover') {
+          expect(c.watchingProgram!.scheduled.item.id, 'program-next');
+        }
+        final before = f.native.transportCommands;
+        final successorProgress = painted();
+        if (replacing) {
+          expect(painted(), preview);
+        } else {
+          expect(before, initial);
+        }
+        if (change == 'disable') {
+          expect(slider, findsNothing);
+          await f.lineup.updateSettings(
+            (s) => s.copyWith(dvrControlsEnabled: true),
+          );
+          await tester.pumpAndSettle();
+        }
+        await gesture.moveBy(const Offset(-20, 0));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(f.native.transportCommands - before, replacing ? 1 : 0);
+        if (!replacing) {
+          expect(successorProgress, closeTo(1 / 60, .001));
+          expect(painted(), closeTo(1 / 60, .001));
+        }
+        if (change == 'recovery') {
+          await tester.pump(
+            Duration(seconds: f.lineup.settings.osdAutoHideSeconds + 1),
+          );
+          expect(c.overlay, PlayerOverlay.none);
+        }
+      });
+    }
+
     handheldTest('Now playing and program info hide the channel badge', (
       tester,
     ) async {
@@ -13146,11 +13273,24 @@ class _Lineup extends LineupController {
     seed: channel.shuffleSeed,
   );
 
+  bool multipart = false;
+  Future<LineupPlaybackRequest> Function()? recover;
+
   @override
   LineupPlaybackRequest playbackFor(String itemId) =>
       LineupPlaybackRequest.parts([
-        LineupPlaybackPart(uri: Uri.parse('lineup-test://$itemId')),
-      ]);
+        if (multipart) ...[
+          LineupPlaybackPart(
+            uri: Uri.parse('lineup-test://$itemId/1'),
+            duration: const Duration(minutes: 30),
+          ),
+          LineupPlaybackPart(
+            uri: Uri.parse('lineup-test://$itemId/2'),
+            duration: const Duration(minutes: 30),
+          ),
+        ] else
+          LineupPlaybackPart(uri: Uri.parse('lineup-test://$itemId')),
+      ], authorizationRecovery: recover);
 }
 
 ChannelItem _fixtureItem(
@@ -13326,6 +13466,7 @@ class _Native implements NativePlayer {
     PlayerState state, {
     Duration? at,
     String failureCode = 'synthetic',
+    int? httpStatus,
     bool recoverable = true,
   }) {
     _events.add(
@@ -13335,6 +13476,7 @@ class _Native implements NativePlayer {
           message: state.name,
           recoverable: recoverable,
           failureCode: state == PlayerState.error ? failureCode : null,
+          httpStatus: httpStatus,
         ),
         position: at ?? position,
         duration: duration,

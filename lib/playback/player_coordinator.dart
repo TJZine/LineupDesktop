@@ -286,6 +286,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   int _overlayEpoch = 0;
   int _overlayPresentationGeneration = 0;
   bool _overlayFocusSuspended = false;
+  VoidCallback? _releaseSeekDrag;
   int _sleepEpoch = 0;
   PlayerOverlay _overlay = PlayerOverlay.none;
   String _channelNumber = '';
@@ -442,6 +443,15 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       !_awaitingTuneLoad &&
       !showStoppedVideo &&
       hasPlaybackIntent;
+
+  // Part changes and recovery replace the load inside the same program.
+  // A new tune or live-join correction must retire the old slider gesture.
+  Object? get handheldSeekIdentity =>
+      canSeekHandheld &&
+          lineup.settings.dvrControlsEnabled &&
+          _duration > Duration.zero
+      ? (this, _tuneGeneration, _representedProgram?.id)
+      : null;
 
   HandheldPlaybackAction? get handheldPlaybackAction {
     if (_disposed ||
@@ -1053,7 +1063,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     } else {
       switch (event.status.state) {
         case PlayerState.loading:
-          if (_preservePresentation) break;
+          if (_preservePresentation || _releaseSeekDrag != null) break;
           _cancelOverlayTimer();
           if (_overlay == PlayerOverlay.osd) {
             _presentOverlay(PlayerOverlay.none);
@@ -1274,6 +1284,12 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     return generation;
   }
 
+  void _resetHandheldTiming() {
+    if (!controlsHandheldPresentation) return;
+    _position = Duration.zero;
+    _duration = Duration.zero;
+  }
+
   Future<bool> _tune(
     String channelId, {
     GuideProgram? endedProgram,
@@ -1305,6 +1321,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final generation = _nextTuneGeneration(
       announceChannel: endedProgram == null,
     );
+    _resetHandheldTiming();
     _continuationGeneration = endedProgram == null ? null : generation;
     if (endedProgram == null) _hasStartedPlayback = false;
     ++_controlGeneration;
@@ -1616,6 +1633,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         if (current.id != program.id) {
           program = current;
           _resolvingProgram = current;
+          _resetHandheldTiming();
           request = await _loadPlayback(
             tuneLoad,
             lineup.playbackFor(current.scheduled.item.id),
@@ -2136,6 +2154,14 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     PlexPartMode mode = PlexPartMode.automatic,
     int sessionRestarts = 0,
   }) {
+    // An intermediate error is not a failure slate. Keep the same handheld
+    // controls mounted while the program is being recovered.
+    if (controlsHandheldPresentation && _status.state == PlayerState.error) {
+      _status = const PlayerStatus(
+        state: PlayerState.loading,
+        message: 'Preparing playback',
+      );
+    }
     final current = _loadRecovery;
     final recovery = _LoadRecovery(
       load,
@@ -3147,6 +3173,20 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  // Keep the immersive lane mounted across timeout and replacement loading.
+  // A retiring lane cannot restart the timer for a newer gesture or panel.
+  VoidCallback? holdOsdForSeek() {
+    if (_overlay != PlayerOverlay.osd) return null;
+    _cancelOverlayTimer();
+    void release() {
+      if (_disposed || !identical(_releaseSeekDrag, release)) return;
+      _releaseSeekDrag = null;
+      _scheduleOverlayHide(PlayerOverlay.osd);
+    }
+
+    return _releaseSeekDrag = release;
+  }
+
   void overlayFocusChanged(
     PlayerOverlay overlay,
     int presentationGeneration,
@@ -3314,7 +3354,10 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     if (value == PlayerOverlay.osd && _keepPausedOsd) {
       return;
     }
-    if ((_overlayFocusSuspended || _sleepPickerOpen) && _overlay == value) {
+    if ((_overlayFocusSuspended ||
+            _sleepPickerOpen ||
+            _releaseSeekDrag != null) &&
+        _overlay == value) {
       return;
     }
     final epoch = ++_overlayEpoch;
@@ -3337,6 +3380,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
 
   void _presentOverlay(PlayerOverlay value) {
     _overlayPresentationGeneration++;
+    _releaseSeekDrag = null;
     _overlayFocusSuspended = false;
     _sleepPickerOpen = false;
     _overlay = value;
