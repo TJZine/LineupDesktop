@@ -5,6 +5,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
     required this.controller,
     required this.trackDisplays,
     required this.surface,
+    required this.miniGuide,
     required this.scrollStorage,
     required this.onMinimize,
   });
@@ -12,6 +13,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
   final PlayerCoordinator controller;
   final PlayerTrackDisplayCache trackDisplays;
   final PlayerSurface surface;
+  final Widget? miniGuide;
   final PageStorageBucket scrollStorage;
   final VoidCallback onMinimize;
 
@@ -38,9 +40,9 @@ class _HandheldPortraitPlayer extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         ExcludeSemantics(
-          excluding: sheet || info,
+          excluding: sheet || info || miniGuide != null,
           child: ExcludeFocus(
-            excluding: sheet || info,
+            excluding: sheet || info || miniGuide != null,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -252,6 +254,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
             ),
           ),
         ),
+        ?miniGuide,
         if (controller.overlay == PlayerOverlay.channelNumber)
           _ChannelNumber(controller: controller),
         if (sheet)

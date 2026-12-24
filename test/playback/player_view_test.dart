@@ -1870,6 +1870,19 @@ void main() {
       },
     );
 
+    handheldTest(
+      'a directly opened portrait Mini Guide stays visible until Back',
+      (tester) async {
+        final (_, c) = await mountPlayer(tester, const Size(412, 915));
+        c.showMiniGuide();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('mini-guide-row-channel')), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(c.overlay, PlayerOverlay.osd);
+      },
+    );
+
     handheldTest('immersive menu offers Mini Guide in portrait full screen', (
       tester,
     ) async {

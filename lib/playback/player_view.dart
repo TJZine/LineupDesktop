@@ -114,6 +114,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   final _subtitleLayerKey = GlobalKey();
   final _overlayFocus = FocusNode(debugLabel: 'Player overlay controls');
   final _handheldSurfaceKey = GlobalKey();
+  int? _immersiveMiniGuideGeneration;
   final _portraitScrollStorage = PageStorageBucket();
   late PlayerOverlay _renderedOverlay;
   late int _bottomPanelGeneration;
@@ -1008,11 +1009,18 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       subtitleLayerKey: _subtitleLayerKey,
       onClose: _openFullGuide,
     );
+    if (!portrait && _isHandheld) {
+      _immersiveMiniGuideGeneration = overlay == PlayerOverlay.miniGuide
+          ? presentationGeneration
+          : null;
+    }
     if (portrait) {
       // Either rotation or clearing a full screen request can remove the
       // immersive panel. Its invisible selection must not keep owning keys.
-      if (overlay == PlayerOverlay.miniGuide ||
-          overlay == PlayerOverlay.nowPlaying) {
+      final retiringMiniGuide =
+          overlay == PlayerOverlay.miniGuide &&
+          _immersiveMiniGuideGeneration == presentationGeneration;
+      if (retiringMiniGuide || overlay == PlayerOverlay.nowPlaying) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted &&
               _portrait &&
@@ -1037,6 +1045,14 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                 controller: controller,
                 trackDisplays: _trackDisplays,
                 surface: surface,
+                miniGuide:
+                    overlay == PlayerOverlay.miniGuide && !retiringMiniGuide
+                    ? _MiniGuide(
+                        controller: controller,
+                        active: _appActive,
+                        openGuide: widget.openGuide,
+                      )
+                    : null,
                 scrollStorage: _portraitScrollStorage,
                 onMinimize: _openFullGuide,
               ),
