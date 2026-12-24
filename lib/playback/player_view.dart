@@ -740,9 +740,14 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
             PlayerAction.fastForward ||
             PlayerAction.rewind:
           if (!controller.canSeekHandheld) return KeyEventResult.handled;
+        case PlayerAction.showMiniGuide:
+          if (_portrait) return KeyEventResult.handled;
+        case PlayerAction.showNowPlaying:
+          if (_portrait || controller.showStoppedVideo) {
+            return KeyEventResult.handled;
+          }
         case PlayerAction.showAudioTracks ||
             PlayerAction.showSubtitleTracks ||
-            PlayerAction.showNowPlaying ||
             PlayerAction.stop:
           if (controller.showStoppedVideo) return KeyEventResult.handled;
         default:
@@ -1004,6 +1009,19 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       onClose: _openFullGuide,
     );
     if (portrait) {
+      // Either rotation or clearing a full screen request can remove the
+      // immersive panel. Its invisible selection must not keep owning keys.
+      if (overlay == PlayerOverlay.miniGuide ||
+          overlay == PlayerOverlay.nowPlaying) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              _portrait &&
+              controller.overlayPresentationGeneration ==
+                  presentationGeneration) {
+            controller.showOsd();
+          }
+        });
+      }
       return Material(
         color: Colors.transparent,
         child: Focus(

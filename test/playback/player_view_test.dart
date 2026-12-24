@@ -1783,6 +1783,93 @@ void main() {
       });
     }
 
+    for (final panel in [PlayerOverlay.miniGuide, PlayerOverlay.nowPlaying]) {
+      for (final rotate in [false, true]) {
+        handheldTest(
+          'immersive panel $panel retires on portrait rotate=$rotate',
+          (tester) async {
+            final (f, c) = await mountPlayer(
+              tester,
+              rotate ? const Size(1280, 800) : const Size(800, 1280),
+            );
+            expect(await c.tune('channel'), isTrue);
+            f.native.emitState(PlayerState.playing);
+            await tester.pumpAndSettle();
+            if (!rotate) await c.toggleFullscreen();
+            if (panel == PlayerOverlay.miniGuide) {
+              c.showMiniGuide();
+            } else {
+              c.showNowPlaying();
+            }
+            await tester.pumpAndSettle();
+            expect(c.overlay, panel);
+            final loads = f.native.loadCalls;
+            if (rotate) {
+              tester.view.physicalSize = const Size(800, 1280);
+            } else if (panel == PlayerOverlay.miniGuide) {
+              await tester.sendKeyEvent(LogicalKeyboardKey.f11);
+            } else {
+              await tester.tap(find.byTooltip('Exit full screen'));
+            }
+            await tester.pumpAndSettle();
+            expect(c.handheldFullscreenRequested, isFalse);
+            expect(c.overlay, PlayerOverlay.osd);
+            await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+            await tester.pumpAndSettle();
+            expect(f.native.loadCalls, loads);
+          },
+        );
+      }
+    }
+
+    handheldTest(
+      'portrait key ownership keeps a timed channel entry visible on exit',
+      (tester) async {
+        final (_, c) = await mountPlayer(tester, const Size(360, 800), text: 2);
+        await c.toggleFullscreen();
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.digit7);
+        await tester.pumpAndSettle();
+        final buffer = find.byKey(const Key('channel-number-buffer'));
+        expect(buffer, findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(c.handheldFullscreenRequested, isFalse);
+        expect(buffer, findsOneWidget);
+        c.closeOverlay();
+      },
+    );
+
+    handheldTest('portrait key ownership excludes invisible immersive panels', (
+      tester,
+    ) async {
+      final (_, c) = await mountPlayer(tester, const Size(412, 915));
+      for (final key in [
+        LogicalKeyboardKey.arrowUp,
+        LogicalKeyboardKey.arrowDown,
+        LogicalKeyboardKey.keyI,
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(c.overlay, PlayerOverlay.osd);
+      }
+    });
+
+    handheldTest(
+      'immersive failure exit responds to F11 as well as the button',
+      (tester) async {
+        final (f, c) = await mountPlayer(tester, const Size(800, 1280));
+        await c.toggleFullscreen();
+        f.native.failLoad = true;
+        expect(await c.tune('channel'), isFalse);
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Exit full screen'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.f11);
+        await tester.pumpAndSettle();
+        expect(c.handheldFullscreenRequested, isFalse);
+      },
+    );
+
     handheldTest('immersive menu offers Mini Guide in portrait full screen', (
       tester,
     ) async {

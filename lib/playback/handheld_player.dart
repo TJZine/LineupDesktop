@@ -252,6 +252,8 @@ class _HandheldPortraitPlayer extends StatelessWidget {
             ),
           ),
         ),
+        if (controller.overlay == PlayerOverlay.channelNumber)
+          _ChannelNumber(controller: controller),
         if (sheet)
           _HandheldPlayerPicker(
             controller: controller,

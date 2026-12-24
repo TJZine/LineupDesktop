@@ -184,6 +184,9 @@ PlayerCommand resolvePlayerKey(
     };
   }
   if (handheld && overlay == PlayerOverlay.error && !unsupported) {
+    if (initialPress && _fullscreenKeys.contains(key)) {
+      return PlayerAction.toggleFullscreen;
+    }
     if (keyboardPlayback || key == LogicalKeyboardKey.mediaPlayPause) {
       return initialPress ? PlayerAction.togglePlayback : PlayerAction.consumed;
     }
