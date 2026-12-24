@@ -4105,6 +4105,7 @@ void main() {
       await tester.pump();
       expect(await tune, isTrue);
       expect(c.handheldPaused, isFalse);
+      expect(c.handheldPlaybackAction, isNull);
       expect(f.player.plays, 1);
       f.player.observe(live, state: PlayerState.paused);
       expect(c.handheldPaused, isTrue);

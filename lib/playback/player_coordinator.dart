@@ -32,6 +32,16 @@ enum PlayerOverlay {
   error,
 }
 
+enum HandheldPlaybackAction {
+  pause('Pause'),
+  resume('Resume'),
+  play('Play'),
+  retry('Retry');
+
+  const HandheldPlaybackAction(this.label);
+  final String label;
+}
+
 enum PlaybackFailureCause {
   serverUnreachable("Lineup can’t reach your Plex server."),
   serverTimeout('Your Plex server took too long to respond.'),
@@ -397,6 +407,71 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       return _userPaused;
     }
     return _status.state == PlayerState.paused;
+  }
+
+  bool get showStoppedVideo {
+    final state = status.state;
+    final hasError = error != null;
+    final preparing =
+        !hasError &&
+        (displayHoldActive || state == PlayerState.loading || tuning);
+    final unavailable =
+        hasError ||
+        state == PlayerState.error ||
+        state == PlayerState.unsupported;
+    final stopped =
+        !hasPlaybackIntent &&
+        const {
+          PlayerState.stopped,
+          PlayerState.idle,
+          PlayerState.ended,
+        }.contains(state);
+    return !preparing && (unavailable || stopped);
+  }
+
+  // A retired engine may still report its last state while stop is pending.
+  // Only a new tune or a replacement can take intent during native cleanup.
+  bool get _retiringPlayback =>
+      _nativeStopOperation != null && !_tuning && _activeLoad == null;
+
+  bool get canSeekHandheld =>
+      !_disposed &&
+      !_authorizationPlaybackBlocked &&
+      !_backgroundSuspended &&
+      !_retiringPlayback &&
+      !_awaitingTuneLoad &&
+      !showStoppedVideo &&
+      hasPlaybackIntent;
+
+  HandheldPlaybackAction? get handheldPlaybackAction {
+    if (_disposed ||
+        _authorizationPlaybackBlocked ||
+        _backgroundSuspended ||
+        _retiringPlayback) {
+      return null;
+    }
+    if (showStoppedVideo) {
+      if (handheldRecoveryChannel == null) return null;
+      return canRetry
+          ? HandheldPlaybackAction.retry
+          : HandheldPlaybackAction.play;
+    }
+    if (handheldPaused) return HandheldPlaybackAction.resume;
+    if (playbackToggleWillPause) return HandheldPlaybackAction.pause;
+    return null;
+  }
+
+  Future<void> activateHandheldPlayback() async {
+    switch (handheldPlaybackAction) {
+      case HandheldPlaybackAction.play || HandheldPlaybackAction.retry:
+        await recoverHandheldPlayback();
+      case HandheldPlaybackAction.pause:
+        await pause();
+      case HandheldPlaybackAction.resume:
+        await play();
+      case null:
+        return;
+    }
   }
 
   bool get _keepPausedOsd => controlsHandheldPresentation && handheldPaused;

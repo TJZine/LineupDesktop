@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -149,7 +148,10 @@ class HandheldMiniPlayer extends StatelessWidget {
           final channelLabel = channel == null
               ? ''
               : '${channel.number} · ${channel.name}';
-          final pause = controller.playbackToggleWillPause;
+          final action = controller.handheldPlaybackAction;
+          final activate = action == null
+              ? null
+              : controller.activateHandheldPlayback;
           return SafeArea(
             top: false,
             bottom: false,
@@ -225,13 +227,13 @@ class HandheldMiniPlayer extends StatelessWidget {
                   ColoredBox(
                     color: roles.primarySurface,
                     child: LineupTouchTarget(
-                      onPressed: () => unawaited(controller.togglePlayback()),
+                      onPressed: activate,
                       child: IconButton(
                         key: const Key('handheld-mini-playback'),
-                        tooltip: pause ? 'Pause' : 'Play',
-                        onPressed: () => unawaited(controller.togglePlayback()),
+                        tooltip: action?.label,
+                        onPressed: activate,
                         icon: Icon(
-                          pause
+                          action == HandheldPlaybackAction.pause
                               ? Icons.pause_rounded
                               : Icons.play_arrow_rounded,
                         ),

@@ -183,6 +183,12 @@ PlayerCommand resolvePlayerKey(
       _ => PlayerAction.ignored,
     };
   }
+  if (handheld && overlay == PlayerOverlay.error && !unsupported) {
+    if (keyboardPlayback || key == LogicalKeyboardKey.mediaPlayPause) {
+      return initialPress ? PlayerAction.togglePlayback : PlayerAction.consumed;
+    }
+    if (key == LogicalKeyboardKey.mediaPlay) return PlayerAction.play;
+  }
   final overlayOwnsKey = switch (overlay) {
     PlayerOverlay.audioTracks ||
     PlayerOverlay.subtitleTracks => !_guideKeys.contains(key),

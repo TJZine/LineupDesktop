@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/app/lineup_shell.dart';
+import 'package:lineup_desktop/app/handheld_navigation.dart';
 import 'package:lineup_desktop/platform/handheld_system_ui.dart';
 import 'package:lineup_desktop/channels/channel.dart';
 import 'package:lineup_desktop/channels/scheduler.dart';
@@ -600,6 +601,186 @@ void main() {
         expect(find.byTooltip('Pause'), findsNothing);
       });
     }
+
+    Future<_Fixture> immersive(
+      WidgetTester tester, {
+      bool block = false,
+    }) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        blockLoad: block,
+        dvrControlsEnabled: true,
+      );
+      addTearDown(f.dispose);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(915, 412);
+      addTearDown(tester.view.reset);
+      await _pumpHandheldPlayer(tester, f);
+      f.native.emitControlEvents = true;
+      return f;
+    }
+
+    for (final state in [PlayerState.loading, PlayerState.ready]) {
+      handheldTest('immersive playback disables the toggle at settled $state', (
+        tester,
+      ) async {
+        final f = await immersive(tester);
+        await f.player.tune('channel');
+        f.native.emitState(state);
+        f.player.showOsd();
+        await tester.pump();
+        expect(find.byTooltip('Resume'), findsNothing);
+        expect(find.byTooltip('Pause'), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+        await tester.pump();
+        expect(f.native.pausedValues, isEmpty);
+        f.native.emitState(PlayerState.playing);
+        await tester.pumpAndSettle();
+        f.player.showOsd();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Pause'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Resume'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlayPause);
+        await tester.pumpAndSettle();
+        expect(f.native.pausedValues, [true, false]);
+      });
+    }
+
+    handheldTest('paused immersive preparation keeps the viewer command', (
+      tester,
+    ) async {
+      final f = await immersive(tester, block: true);
+      final tune = f.player.tune('channel');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byTooltip('Pause'));
+      await tester.pump();
+      expect(find.byTooltip('Resume'), findsOneWidget);
+      f.native.completeLoad();
+      await tester.pumpAndSettle();
+      expect(await tune, isTrue);
+      expect(f.native.pausedValues, [true]);
+    });
+
+    handheldTest('retiring playback cannot resume while waiting for stop', (
+      tester,
+    ) async {
+      final f = await immersive(tester);
+      await f.player.tune('channel');
+      f.native.emitState(PlayerState.paused);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Resume'), findsOneWidget);
+      final gate = f.native.stopGate = Completer<void>();
+      final stopping = f.player.stop();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      gate.complete();
+      await stopping;
+      expect(f.native.pausedValues, isEmpty);
+      expect(f.native.loadCalls, 1);
+    });
+
+    for (final failed in [true, false]) {
+      for (final key in [true, false]) {
+        handheldTest('immersive playback recovery failed=$failed key=$key', (
+          tester,
+        ) async {
+          final f = await immersive(tester);
+          final c = f.player;
+          await c.tune('channel');
+          f.native.emitState(PlayerState.playing);
+          await tester.pumpAndSettle();
+          if (failed) {
+            f.native.emitState(PlayerState.error, failureCode: 'network_error');
+          } else {
+            await c.requestStop();
+          }
+          await tester.pumpAndSettle();
+          if (key) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+          } else {
+            c.showOsd();
+            await tester.pumpAndSettle();
+            expect(find.byTooltip('Resume'), findsNothing);
+            expect(find.byType(Slider), findsNothing);
+            expect(find.byKey(const Key('player-osd-audio')), findsNothing);
+            final action = find.widgetWithText(
+              FilledButton,
+              failed ? 'Retry' : 'Play',
+            );
+            expectHandheldTarget(tester, action, touch: true);
+            await tester.tap(action);
+          }
+          await tester.pumpAndSettle();
+          expect(f.native.loadCalls, 2);
+          expect(f.native.pausedValues, isEmpty);
+        });
+      }
+    }
+
+    handheldTest('retiring playback rejects seeks and still offers Sleep', (
+      tester,
+    ) async {
+      final f = await immersive(tester);
+      await f.player.tune('channel');
+      f.native.emitState(PlayerState.playing);
+      await tester.pumpAndSettle();
+      await f.player.requestStop();
+      f.player.showOsd();
+      await tester.pumpAndSettle();
+      final before = f.native.transportCommands;
+      for (final key in [
+        LogicalKeyboardKey.keyA,
+        LogicalKeyboardKey.keyC,
+        LogicalKeyboardKey.keyI,
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(f.player.overlay, PlayerOverlay.osd);
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+      await tester.pumpAndSettle();
+      expect(f.native.transportCommands, before);
+      await tester.tap(find.text('Sleep'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sleep timer'), findsOneWidget);
+    });
+
+    handheldTest('mini playback uses the failed tune recovery action', (
+      tester,
+    ) async {
+      final f = await immersive(tester);
+      await f.player.tune('channel');
+      f.native.emitState(PlayerState.error, failureCode: 'network_error');
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LineupTheme.forName(LineupThemeName.emberSteel),
+          builder: (_, child) => DeviceProfileScope(
+            profile: _handheldPlayerProfile,
+            child: LineupCanvas(child: child!),
+          ),
+          home: Scaffold(
+            body: Align(
+              child: HandheldMiniPlayer(
+                controller: f.player,
+                onOpenPlayer: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('handheld-mini-playback')));
+      await tester.pumpAndSettle();
+      expect(f.native.pausedValues, isEmpty);
+      expect(f.native.loadCalls, 2);
+    });
 
     handheldTest('Now playing and program info hide the channel badge', (
       tester,
@@ -13316,8 +13497,10 @@ class _Native implements NativePlayer {
 
   @override
   Future<void> setVolume(double volume) async {}
+  Completer<void>? stopGate;
   @override
   Future<void> stop() async {
+    if (stopGate != null) await stopGate!.future;
     if (failStop) throw const PlayerUnavailable('Synthetic stop failure.');
   }
 

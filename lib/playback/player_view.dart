@@ -315,6 +315,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       controller.sessionAlignmentHeld,
       controller.tuning,
       controller.hasPlaybackIntent,
+      _isHandheld ? controller.handheldPlaybackAction : null,
       controller.lineup.settings,
       controller.hasStartedPlayback,
     );
@@ -721,6 +722,33 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         !_canToggleFullscreen(context, controller)) {
       return KeyEventResult.handled;
     }
+    if (_isHandheld) {
+      final action = controller.handheldPlaybackAction;
+      switch (command) {
+        case PlayerAction.togglePlayback:
+          if (action == null) return KeyEventResult.handled;
+        case PlayerAction.play || PlayerAction.playAndShowOsd:
+          if (action == null || action == HandheldPlaybackAction.pause) {
+            return KeyEventResult.handled;
+          }
+        case PlayerAction.pause || PlayerAction.pauseAndShowOsd:
+          if (action != HandheldPlaybackAction.pause) {
+            return KeyEventResult.handled;
+          }
+        case PlayerAction.seekForward ||
+            PlayerAction.seekBackward ||
+            PlayerAction.fastForward ||
+            PlayerAction.rewind:
+          if (!controller.canSeekHandheld) return KeyEventResult.handled;
+        case PlayerAction.showAudioTracks ||
+            PlayerAction.showSubtitleTracks ||
+            PlayerAction.showNowPlaying ||
+            PlayerAction.stop:
+          if (controller.showStoppedVideo) return KeyEventResult.handled;
+        default:
+          break;
+      }
+    }
     if (command.closesSleepPicker) controller.closeSleepPicker();
     switch (command) {
       case PlayerAction.ignored:
@@ -807,7 +835,11 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       case PlayerAction.showOsdFromInfo:
         controller.showOsd();
       case PlayerAction.togglePlayback:
-        unawaited(controller.togglePlayback());
+        unawaited(
+          _isHandheld
+              ? controller.activateHandheldPlayback()
+              : controller.togglePlayback(),
+        );
         if (controller.overlay != PlayerOverlay.programInfo) {
           controller.showOsd();
         }
@@ -830,7 +862,11 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       case PlayerAction.showSubtitleTracks:
         controller.showTracks(PlayerTrackType.subtitle);
       case PlayerAction.play || PlayerAction.playAndShowOsd:
-        unawaited(controller.play());
+        unawaited(
+          _isHandheld
+              ? controller.activateHandheldPlayback()
+              : controller.play(),
+        );
         if (command == PlayerAction.playAndShowOsd) controller.showOsd();
       case PlayerAction.pause || PlayerAction.pauseAndShowOsd:
         unawaited(controller.pause());
@@ -918,7 +954,8 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     final trackPopover = !_handheldComposition && _trackPopoverOpen
         ? trackType
         : null;
-    final showsBottomPanel = bottomPanel || trackPopover != null;
+    final stopped = _isHandheld && controller.showStoppedVideo;
+    final showsBottomPanel = !stopped && (bottomPanel || trackPopover != null);
     final presentationKey = ValueKey((
       showsBottomPanel ? PlayerOverlay.osd : overlay,
       showsBottomPanel ? _bottomPanelGeneration : presentationGeneration,
@@ -929,6 +966,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     final insets = _PlayerInsets.of(context);
     final channel = controller.currentChannel;
     final channelTagSuppressed =
+        stopped ||
         (_isHandheld && overlay == PlayerOverlay.nowPlaying) ||
         channel == null ||
         controller.notice != null ||
@@ -944,6 +982,22 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       controller: controller,
       fullPlayer: true,
       compactStopped: portrait,
+      stoppedActions: stopped && !portrait
+          ? [
+              TextButton.icon(
+                onPressed: controller.showSleepTimer,
+                icon: const Icon(Icons.bedtime_outlined),
+                label: const Text('Sleep'),
+              ),
+              ..._windowActions(
+                context,
+                controller,
+                widget.openMenu,
+                _menuFocus,
+                _canToggleFullscreen(context, controller),
+              ),
+            ]
+          : const [],
       onOpenDiagnostics: widget.onOpenDiagnostics,
       subtitleAvoidance: _subtitleAvoidance,
       subtitleLayerKey: _subtitleLayerKey,
@@ -1110,6 +1164,11 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                           child: _OverlayTextTheme(
                             key: presentationKey,
                             child: switch (overlay) {
+                              _ when stopped && controller.sleepPickerOpen =>
+                                _HandheldPlayerPicker(
+                                  controller: controller,
+                                  trackDisplays: _trackDisplays,
+                                ),
                               _ when showsBottomPanel => _Osd(
                                 trackDisplays: _trackDisplays,
                                 detailsExpanded:
@@ -1206,6 +1265,7 @@ class PlayerSurface extends StatelessWidget {
     this.showSubtitles = true,
     this.fullPlayer = false,
     this.compactStopped = false,
+    this.stoppedActions = const [],
     this.subtitleAvoidance,
     this.subtitleLayerKey,
     this.onClose,
@@ -1218,6 +1278,7 @@ class PlayerSurface extends StatelessWidget {
   final bool showSubtitles;
   final bool fullPlayer;
   final bool compactStopped;
+  final List<Widget> stoppedActions;
   final SubtitlePanelAvoidance? subtitleAvoidance;
   final GlobalKey? subtitleLayerKey;
   final VoidCallback? onClose;
@@ -1234,7 +1295,7 @@ class PlayerSurface extends StatelessWidget {
             state == PlayerState.loading ||
             controller.tuning);
     final roles = LineupTheme.of(context);
-    if (fullPlayer && _showStoppedVideo(controller)) {
+    if (fullPlayer && controller.showStoppedVideo) {
       if (compactStopped) return _HandheldStoppedVideo(controller: controller);
       if ((hasError || state == PlayerState.error || unsupported) &&
           controller.overlay == PlayerOverlay.miniGuide) {
@@ -1242,6 +1303,7 @@ class PlayerSurface extends StatelessWidget {
       }
       return _StoppedSlate(
         controller: controller,
+        actions: stoppedActions,
         onClose: onClose,
         onOpenDiagnostics: onOpenDiagnostics,
       );
@@ -1437,6 +1499,58 @@ class _AnimatedChannelBug extends StatelessWidget {
   }
 }
 
+List<Widget> _windowActions(
+  BuildContext context,
+  PlayerCoordinator controller,
+  LineupMenuCallback? openMenu,
+  FocusNode menuFocus,
+  bool fullscreenAction,
+) {
+  return <Widget>[
+    if (openMenu != null)
+      Builder(
+        builder: (invokerContext) => _osdAction(
+          context,
+          key: const Key('player-app-menu'),
+          focusNode: menuFocus,
+          label: 'More',
+          tooltip: 'Lineup menu',
+          semanticLabel: 'Lineup menu',
+          icon: Icons.menu,
+          onPressed: () {
+            controller.closeSleepPicker();
+            openMenu(invokerContext, menuFocus);
+          },
+        ),
+      ),
+    if (fullscreenAction)
+      IconButton(
+        style: _playerActionStyle(context),
+        tooltip: controller.fullscreenControlActive
+            ? 'Exit full screen'
+            : 'Full screen',
+        onPressed:
+            controller.status.state == PlayerState.unsupported &&
+                !controller.handheldFullscreenRequested
+            ? null
+            : () {
+                controller.closeSleepPicker();
+                unawaited(controller.toggleFullscreen());
+              },
+        padding: null,
+        iconSize: 20,
+        icon: Icon(
+          controller.fullscreenControlActive
+              ? Icons.fullscreen_exit
+              : Icons.fullscreen,
+          semanticLabel: controller.fullscreenControlActive
+              ? 'Exit full screen'
+              : 'Full screen',
+        ),
+      ),
+  ];
+}
+
 class _Osd extends StatelessWidget {
   const _Osd({
     required this.trackDisplays,
@@ -1522,10 +1636,14 @@ class _Osd extends StatelessWidget {
         : null;
     final actionStyle = _playerActionStyle(context);
     final handheld = DeviceProfile.of(context).isHandheld;
-    final playbackLabel = controller.playbackToggleWillPause
+    final action = handheld ? controller.handheldPlaybackAction : null;
+    final pause = handheld
+        ? action == HandheldPlaybackAction.pause
+        : controller.playbackToggleWillPause;
+    final playbackLabel = handheld
+        ? action?.label
+        : pause
         ? 'Pause'
-        : handheld
-        ? 'Resume'
         : 'Play';
     final playbackAction = IconButton(
       focusNode: controls[_PlayerControl.playback],
@@ -1533,16 +1651,20 @@ class _Osd extends StatelessWidget {
           ? actionStyle.copyWith(iconSize: const WidgetStatePropertyAll(28))
           : actionStyle,
       tooltip: playbackLabel,
-      onPressed: unsupported
+      onPressed: unsupported || (handheld && action == null)
           ? null
           : () {
               controller.closeSleepPicker();
-              unawaited(controller.togglePlayback());
+              unawaited(
+                handheld
+                    ? controller.activateHandheldPlayback()
+                    : controller.togglePlayback(),
+              );
             },
       padding: null,
       iconSize: handheld ? 28 : 36,
       icon: Icon(
-        controller.playbackToggleWillPause ? Icons.pause : Icons.play_arrow,
+        pause ? Icons.pause : Icons.play_arrow,
         semanticLabel: playbackLabel,
       ),
     );
@@ -1673,47 +1795,13 @@ class _Osd extends StatelessWidget {
       ),
     ];
     final fullscreenAction = _canToggleFullscreen(context, controller);
-    final windowActions = <Widget>[
-      if (openMenu != null)
-        Builder(
-          builder: (invokerContext) => _osdAction(
-            context,
-            key: const Key('player-app-menu'),
-            focusNode: menuFocus,
-            label: 'More',
-            tooltip: 'Lineup menu',
-            semanticLabel: 'Lineup menu',
-            icon: Icons.menu,
-            onPressed: () {
-              controller.closeSleepPicker();
-              openMenu!(invokerContext, menuFocus);
-            },
-          ),
-        ),
-      if (fullscreenAction)
-        IconButton(
-          style: actionStyle,
-          tooltip: controller.fullscreenControlActive
-              ? 'Exit full screen'
-              : 'Full screen',
-          onPressed: unsupported
-              ? null
-              : () {
-                  controller.closeSleepPicker();
-                  unawaited(controller.toggleFullscreen());
-                },
-          padding: null,
-          iconSize: 20,
-          icon: Icon(
-            controller.fullscreenControlActive
-                ? Icons.fullscreen_exit
-                : Icons.fullscreen,
-            semanticLabel: controller.fullscreenControlActive
-                ? 'Exit full screen'
-                : 'Full screen',
-          ),
-        ),
-    ];
+    final windowActions = _windowActions(
+      context,
+      controller,
+      openMenu,
+      menuFocus,
+      fullscreenAction,
+    );
     final title = program?.scheduled.item.title ?? 'Nothing playing';
     final logoPath = program == null
         ? null
@@ -5742,28 +5830,6 @@ class _StatusBug extends StatelessWidget {
   }
 }
 
-bool _showStoppedVideo(PlayerCoordinator controller) {
-  final state = controller.status.state;
-  final hasError = controller.error != null;
-  final preparing =
-      !hasError &&
-      (controller.displayHoldActive ||
-          state == PlayerState.loading ||
-          controller.tuning);
-  final unavailable =
-      hasError ||
-      state == PlayerState.error ||
-      state == PlayerState.unsupported;
-  final stopped =
-      !controller.hasPlaybackIntent &&
-      const {
-        PlayerState.stopped,
-        PlayerState.idle,
-        PlayerState.ended,
-      }.contains(state);
-  return !preparing && (unavailable || stopped);
-}
-
 String _stoppedTitle(PlayerCoordinator controller) =>
     controller.status.state == PlayerState.unsupported
     ? 'Playback unavailable'
@@ -5776,10 +5842,12 @@ String _stoppedTitle(PlayerCoordinator controller) =>
 class _StoppedSlate extends StatelessWidget {
   const _StoppedSlate({
     required this.controller,
+    required this.actions,
     this.onClose,
     this.onOpenDiagnostics,
   });
   final PlayerCoordinator controller;
+  final List<Widget> actions;
   final VoidCallback? onClose;
   final VoidCallback? onOpenDiagnostics;
   @override
@@ -5788,6 +5856,7 @@ class _StoppedSlate extends StatelessWidget {
     final failed =
         controller.error != null ||
         controller.status.state == PlayerState.error;
+    final handheld = DeviceProfile.of(context).isHandheld;
     final title = _stoppedTitle(controller);
     final channel = controller.currentChannel;
     final slate = ColoredBox(
@@ -5824,22 +5893,35 @@ class _StoppedSlate extends StatelessWidget {
                       title,
                       style: Theme.of(context).textTheme.headlineLarge,
                     ),
-                    const SizedBox(height: 12),
-                    Text(
-                      controller.error ??
-                          (failed
-                              ? PlaybackFailureCause.unknown.messageFor(
-                                  hasStartedPlayback:
-                                      controller.hasStartedPlayback,
-                                )
-                              : controller.status.message),
-                      textAlign: TextAlign.center,
-                    ),
+                    if (!handheld ||
+                        failed ||
+                        controller.status.state == PlayerState.unsupported) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        controller.error ??
+                            (failed
+                                ? PlaybackFailureCause.unknown.messageFor(
+                                    hasStartedPlayback:
+                                        controller.hasStartedPlayback,
+                                  )
+                                : controller.status.message),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                     const SizedBox(height: 20),
                     Wrap(
                       spacing: 12,
+                      alignment: handheld
+                          ? WrapAlignment.center
+                          : WrapAlignment.start,
+                      crossAxisAlignment: handheld
+                          ? WrapCrossAlignment.center
+                          : WrapCrossAlignment.start,
                       children: [
-                        if (controller.canRetry)
+                        if (handheld &&
+                            controller.handheldPlaybackAction != null)
+                          _HandheldRecoveryButton(controller: controller),
+                        if (!handheld && controller.canRetry)
                           FilledButton(
                             autofocus: DeviceProfile.of(context).isTv,
                             onPressed: controller.retry,
@@ -5866,6 +5948,7 @@ class _StoppedSlate extends StatelessWidget {
                             onPressed: onClose ?? controller.closeOverlay,
                             child: const Text('Close'),
                           ),
+                        ...actions,
                       ],
                     ),
                   ],

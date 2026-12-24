@@ -58,9 +58,12 @@ void main() {
           LogicalKeyboardKey.space: PlayerAction.tuneMiniGuide,
         },
         PlayerOverlay.fullGuide => media,
+        PlayerOverlay.error => {
+          ...toggleKeys,
+          LogicalKeyboardKey.mediaPlay: PlayerAction.play,
+        },
         PlayerOverlay.audioTracks ||
         PlayerOverlay.subtitleTracks ||
-        PlayerOverlay.error ||
         PlayerOverlay.channelNumber =>
           const <LogicalKeyboardKey, PlayerAction>{},
       };

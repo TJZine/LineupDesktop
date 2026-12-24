@@ -21,12 +21,13 @@ class _HandheldPortraitPlayer extends StatelessWidget {
     final insets = LineupCanvas.contentInsets(context);
     final channel = controller.currentChannel;
     final program = controller.watchingProgram ?? controller.currentProgram;
-    final paused = controller.handheldPaused;
-    final label = paused ? 'Resume' : 'Pause';
+    final action = controller.handheldPlaybackAction;
+    final paused = action == HandheldPlaybackAction.resume;
+    final label = action?.label;
     final item = program?.scheduled.item;
     final now = controller.guide.now;
     final channels = controller.lineup.channels;
-    final stopped = _showStoppedVideo(controller);
+    final stopped = controller.showStoppedVideo;
     final sheet =
         controller.sleepPickerOpen ||
         controller.overlay == PlayerOverlay.audioTracks ||
@@ -74,7 +75,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                             ),
                           ),
                         if (paused ||
-                            (controller.playbackToggleWillPause &&
+                            (action == HandheldPlaybackAction.pause &&
                                 controller.overlay == PlayerOverlay.osd))
                           Center(
                             child: IconButton.filled(
@@ -89,9 +90,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                                 backgroundColor: roles.primaryText,
                                 foregroundColor: roles.deepBackground,
                               ),
-                              onPressed: paused
-                                  ? controller.play
-                                  : controller.pause,
+                              onPressed: controller.activateHandheldPlayback,
                               iconSize: 40,
                               icon: Icon(
                                 paused
@@ -207,9 +206,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                                       program: program,
                                       now: now,
                                     ),
-                                  if (stopped &&
-                                      controller.handheldRecoveryChannel !=
-                                          null) ...[
+                                  if (stopped && action != null) ...[
                                     const SizedBox(height: 16),
                                     _HandheldRecoveryButton(
                                       controller: controller,
@@ -278,8 +275,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
     return _chip(
       subtitle ? Icons.subtitles_outlined : Icons.audiotrack,
       detail == null ? name : '$name · $detail',
-      !_showStoppedVideo(controller) &&
-              tracks.any((track) => track.type == type)
+      !controller.showStoppedVideo && tracks.any((track) => track.type == type)
           ? () {
               if (controller.overlay != PlayerOverlay.nowPlaying &&
                   controller.overlay != PlayerOverlay.osd &&
