@@ -621,7 +621,13 @@ class _HandheldGuideRow extends StatelessWidget {
       from: first,
       now: now,
     );
-    if (programs.isEmpty) return _rowStatus(context, failed: false);
+    if (programs.isEmpty) {
+      return _rowStatus(
+        context,
+        failed: controller.portraitFailedAt(channel.id, first),
+        onRetry: () => controller.retryPortrait(channel.id),
+      );
+    }
     var low = 0;
     var high = programs.length;
     while (low < high) {
@@ -690,11 +696,14 @@ class _HandheldGuideRow extends StatelessWidget {
           top: 0,
           bottom: 0,
           right: 0,
-          child: ColoredBox(
-            color: LineupTheme.of(context).primarySurface,
-            child: const Center(
-              child: HandheldWordText('Loading schedule…', maxLines: 2),
+          child: _rowStatus(
+            context,
+            failed: controller.portraitFailedAt(
+              channel.id,
+              programs.last.scheduled.end,
             ),
+            onRetry: () => controller.retryPortrait(channel.id),
+            partial: true,
           ),
         ),
       );
@@ -702,44 +711,69 @@ class _HandheldGuideRow extends StatelessWidget {
     return Stack(fit: StackFit.expand, children: cards);
   }
 
-  Widget _rowStatus(BuildContext context, {required bool failed}) {
-    void retry() => controller.retry(channel.id);
+  Widget _rowStatus(
+    BuildContext context, {
+    required bool failed,
+    VoidCallback? onRetry,
+    bool partial = false,
+  }) {
+    final retry = onRetry ?? () => controller.retry(channel.id);
+    final extent = LineupCanvas.minimumTouchExtentOf(context);
+    final label = failed ? 'Schedule unavailable' : 'Loading schedule…';
+    final status = Padding(
+      padding: EdgeInsets.symmetric(horizontal: partial ? 8 : 10),
+      child: HandheldWordText(
+        label,
+        maxLines: 3,
+        style: LineupTypography.body.copyWith(fontSize: 15, height: 1.15),
+      ),
+    );
+    final button = TextButton(
+      style: TextButton.styleFrom(
+        minimumSize: Size.square(extent),
+        visualDensity: VisualDensity.standard,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+      ),
+      onPressed: retry,
+      child: const Text('Retry'),
+    );
     return ColoredBox(
       color: LineupTheme.of(context).primarySurface,
-      child: Row(
-        children: [
-          SizedBox(
-            width: geometry.column,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: HandheldWordText(
-                failed ? 'Schedule unavailable' : 'Loading schedule…',
-                maxLines: 3,
-                style: LineupTypography.body.copyWith(
-                  fontSize: 15,
-                  height: 1.15,
-                ),
-              ),
-            ),
-          ),
-          if (failed)
-            Expanded(
-              child: Center(
-                child: TextButton(
-                  style: TextButton.styleFrom(
-                    minimumSize: Size.square(
-                      LineupCanvas.minimumTouchExtentOf(context),
+      child: partial
+          ? LayoutBuilder(
+              builder: (context, box) {
+                if (!failed) return Center(child: status);
+                if (box.maxWidth < 120) {
+                  return Semantics(
+                    button: true,
+                    label: '$label. Retry',
+                    onTap: retry,
+                    excludeSemantics: true,
+                    child: InkWell(
+                      onTap: retry,
+                      child: Center(
+                        child: Icon(
+                          Icons.refresh,
+                          size: math.min(24, box.maxWidth),
+                        ),
+                      ),
                     ),
-                    visualDensity: VisualDensity.standard,
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                  ),
-                  onPressed: retry,
-                  child: const Text('Retry'),
-                ),
-              ),
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: status),
+                    button,
+                  ],
+                );
+              },
+            )
+          : Row(
+              children: [
+                SizedBox(width: geometry.column, child: status),
+                if (failed) Expanded(child: Center(child: button)),
+              ],
             ),
-        ],
-      ),
     );
   }
 }

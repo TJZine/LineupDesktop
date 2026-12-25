@@ -331,55 +331,125 @@ class GuideController extends ChangeNotifier {
     final live = now ?? _clock();
     final horizon = live.add(portraitHorizon);
     final left = from == null || from.isBefore(live) ? live : from;
-    final right = through.isAfter(horizon) ? horizon : through;
+    // Projection failures belong to this index and only its missing suffix.
+    // Don't reattempt that suffix on every pixel of a drag.
+    final failure = entry.portraitFailure;
+    final limit = failure != null && failure.isBefore(horizon)
+        ? failure
+        : horizon;
+    final right = through.isAfter(limit) ? limit : through;
     if (!left.isBefore(right)) return const [];
 
     final programs = entry.portrait;
-    // A jump outside the retained span seeks directly into the index. Leave
-    // room on the left for a reverse drag, including after a clock correction.
-    if (programs.isNotEmpty &&
-        (left.isBefore(programs.first.scheduled.start) ||
-            left.isAfter(programs.last.scheduled.end))) {
-      programs.clear();
-    }
-    final end = programs.lastOrNull?.scheduled.end;
+    final seek =
+        programs.isEmpty ||
+        left.isBefore(programs.first.scheduled.start) ||
+        left.isAfter(programs.last.scheduled.end);
+    final end = seek ? null : programs.last.scheduled.end;
+    final margin = entry.prefetch ? _portraitMargin : Duration.zero;
     if (end != null &&
-        (!end.isBefore(horizon) || !end.isBefore(right.add(_portraitMargin)))) {
+        (!end.isBefore(limit) || !end.isBefore(right.add(margin)))) {
       return entry.view;
     }
-    final ahead = right.add(_portraitReadAhead);
-    final target = ahead.isAfter(horizon) ? horizon : ahead;
-    final behind = left.subtract(_portraitMargin);
-    final start = end ?? (behind.isBefore(live) ? live : behind);
 
-    ScheduleWindowResult project(DateTime start) {
+    ScheduleWindowResult? window;
+    if (entry.prefetch) {
+      final ahead = right.add(_portraitReadAhead);
+      final target = ahead.isAfter(limit) ? limit : ahead;
+      final behind = left.subtract(margin);
+      final start = end ?? (behind.isBefore(live) ? live : behind);
+      ScheduleWindowResult project(DateTime start) {
+        _portraitProjectionCount++;
+        return scheduleWindowResult(start, target, channel.anchor, entry.index);
+      }
+
+      try {
+        window = project(start);
+        if (window.truncated && !window.lastProjectedEnd!.isAfter(left)) {
+          window = project(left);
+        }
+      } on ScheduleBuildException {
+        entry.prefetch = false;
+        window = null;
+      }
+    }
+
+    final additions = window?.programs ?? <ScheduledProgram>[];
+    var truncated = window?.truncated ?? false;
+    if (window == null) {
+      // Retry just the uncovered visible range. Resolve one airing at a
+      // time so even a partially valid result keeps its usable prefix.
+      var cursor = end ?? left;
+      if (!cursor.isBefore(right)) return entry.view;
       _portraitProjectionCount++;
-      return scheduleWindowResult(start, target, channel.anchor, entry.index);
+      try {
+        while (cursor.isBefore(right) &&
+            additions.length < scheduleWindowLimit) {
+          final airing = programAt(cursor, channel.anchor, entry.index);
+          additions.add(airing);
+          cursor = airing.end;
+        }
+        truncated = cursor.isBefore(right);
+      } on ScheduleBuildException {
+        entry.portraitFailure = cursor;
+        if (additions.isEmpty) return seek ? const [] : entry.view;
+      }
     }
 
+    // Commit a seek only after the new interval has yielded usable cards.
+    if (seek) programs.clear();
+    while (programs.isNotEmpty && !programs.first.scheduled.end.isAfter(live)) {
+      programs.removeFirst();
+    }
+    for (final scheduled in additions) {
+      programs.add(GuideProgram(channelId: channelId, scheduled: scheduled));
+    }
+    if (truncated && programs.last.scheduled.end.isBefore(right)) {
+      _scheduleProjectionNotification();
+    }
+    return entry.view;
+  }
+
+  bool portraitFailedAt(String channelId, DateTime instant) {
+    final entry = _schedules[channelId];
+    if (entry == null || entry.retryingPortrait) return false;
+    final boundary = entry.portraitFailure;
+    return boundary != null && !instant.isBefore(boundary);
+  }
+
+  void retryPortrait(String channelId) {
+    final entry = _schedules[channelId];
+    final channel = _channelById[channelId];
+    if (_disposed ||
+        channel == null ||
+        entry == null ||
+        entry.portraitFailure == null ||
+        entry.retryingPortrait) {
+      return;
+    }
+    entry.retryingPortrait = true;
+    if (_explicitQueuedIds.add(channelId)) _pendingExplicit.addFirst(channel);
+    _pump();
+    notifyListeners();
+  }
+
+  Future<void> _reloadPortrait(Channel channel, _GuideSchedule entry) async {
     try {
-      var window = project(start);
-      // For very short clips even the reverse margin can exceed the scheduler
-      // limit. Prioritize the visible portion on a seek.
-      if (window.truncated && !window.lastProjectedEnd!.isAfter(left)) {
-        window = project(left);
+      final schedule = await _loadScheduleWithTimeout(channel);
+      if (_disposed || !identical(_schedules[channel.id], entry)) return;
+      // A deterministic failure needs a fresh index to recover. Validate
+      // the missing boundary before replacing the usable cached index.
+      programAt(entry.portraitFailure!, channel.anchor, schedule);
+      _putSchedule(channel.id, _GuideSchedule(schedule));
+    } catch (_) {
+      // Keep the old index, desktop row and visible cards on a failed retry.
+    } finally {
+      entry.retryingPortrait = false;
+      _activeLoads--;
+      if (!_disposed) {
+        _pump();
+        notifyListeners();
       }
-      while (programs.isNotEmpty &&
-          !programs.first.scheduled.end.isAfter(live)) {
-        programs.removeFirst();
-      }
-      for (final scheduled in window.programs) {
-        programs.add(GuideProgram(channelId: channelId, scheduled: scheduled));
-      }
-      // The next build continues at lastProjectedEnd, never past a gap.
-      // Further read-ahead can wait until the viewport moves.
-      if (window.truncated && window.lastProjectedEnd!.isBefore(right)) {
-        _scheduleProjectionNotification();
-      }
-      return entry.view;
-    } on ScheduleBuildException catch (error) {
-      _failProjection(channelId, error);
-      return const [];
     }
   }
 
@@ -1152,6 +1222,11 @@ class GuideController extends ChangeNotifier {
       }
       final generation = _generation;
       _activeLoads++;
+      final entry = _schedules[channel.id];
+      if (entry != null && entry.retryingPortrait) {
+        unawaited(_reloadPortrait(channel, entry));
+        continue;
+      }
       _loadingGenerationByChannel[channel.id] = generation;
       _putRow(
         channel.id,
@@ -1605,6 +1680,9 @@ class _GuideSchedule {
   _GuideSchedule(this.index);
 
   final ScheduleIndex index;
+  bool prefetch = true;
+  DateTime? portraitFailure;
+  bool retryingPortrait = false;
   late final portrait = ListQueue<GuideProgram>();
   late final view = UnmodifiableListView(portrait);
 }

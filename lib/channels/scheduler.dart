@@ -450,6 +450,8 @@ List<ScheduledProgram> scheduleWindow(
   ScheduleIndex schedule,
 ) => scheduleWindowResult(start, end, anchor, schedule).programs;
 
+const scheduleWindowLimit = 1000;
+
 ScheduleWindowResult scheduleWindowResult(
   DateTime start,
   DateTime end,
@@ -464,7 +466,8 @@ ScheduleWindowResult scheduleWindowResult(
     );
   }
   final programs = <ScheduledProgram>[programAt(start, anchor, schedule)];
-  while (programs.last.end.isBefore(end) && programs.length < 1000) {
+  while (programs.last.end.isBefore(end) &&
+      programs.length < scheduleWindowLimit) {
     programs.add(programAt(programs.last.end, anchor, schedule));
   }
   return ScheduleWindowResult(
