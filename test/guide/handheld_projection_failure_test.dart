@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show SemanticsAction;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/channels/channel.dart';
@@ -94,6 +95,167 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Partial Retry only activates inside a full 48 dp of missing time',
+    (tester) async {
+      var loads = 0;
+      final guide = await _mount(
+        tester,
+        reload: (channel) async {
+          loads++;
+          return buildChannelSchedule(
+            channel,
+            loads == 1 ? [..._items, _overflow] : _items,
+          );
+        },
+      );
+      final position = tester
+          .state<ScrollableState>(
+            find.byKey(const Key('handheld-guide-scroll')),
+          )
+          .position;
+      final width = position.viewportDimension;
+      final boundary = width * (.62 + 240 * .55 / 30);
+      final last = find.bySemanticsLabel(
+        RegExp(r'^Program 3, channel 1\. Starts'),
+      );
+      final retry = find.bySemanticsLabel('Schedule unavailable. Retry');
+      for (final dp in [47.9, 48.1]) {
+        position.jumpTo(boundary - width + dp / .9);
+        await tester.pumpAndSettle();
+        final edge = tester.getTopRight(last).dx;
+        expect(360 - edge, closeTo(dp, .001));
+        if (dp < 48) {
+          expect(retry, findsNothing);
+          expect(find.byIcon(Icons.refresh), findsNothing);
+          final status = tester.getSemantics(
+            find.bySemanticsLabel('Schedule unavailable'),
+          );
+          expect(
+            status.getSemanticsData().hasAction(SemanticsAction.tap),
+            isFalse,
+          );
+          await tester.tapAt(Offset(359, tester.getCenter(last).dy));
+          await tester.pumpAndSettle();
+          expect(loads, 1);
+        } else {
+          expectHandheldTarget(tester, retry, touch: true);
+          expect(tester.getTopLeft(retry).dx, closeTo(edge, .001));
+          await tester.tapAt(Offset(edge - .1, tester.getCenter(last).dy));
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const Key('handheld-program-sheet')),
+            findsOneWidget,
+          );
+          expect(loads, 1);
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          await tester.tap(retry);
+          await tester.pumpAndSettle();
+          expect(loads, 2);
+          expect(retry, findsNothing);
+          expect(guide.row('one').state, GuideLoadState.ready);
+        }
+      }
+    },
+  );
+
+  testWidgets('Portrait recovery publishes the new prefix in landscape', (
+    tester,
+  ) async {
+    var loads = 0;
+    final guide = await _mount(
+      tester,
+      reload: (channel) async {
+        return buildChannelSchedule(
+          channel,
+          ++loads == 1
+              ? [..._items, _overflow]
+              : const [
+                  ChannelItem(
+                    id: 'new',
+                    title: 'New program',
+                    duration: Duration(minutes: 45),
+                  ),
+                ],
+        );
+      },
+    );
+    final window = (guide.windowStart, guide.windowEnd);
+    await _browse(tester, 215);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('Retry'), findsNothing);
+    final recovered = guide.currentProgram('one')!;
+    expect(recovered.scheduled.item.id, 'new');
+    tester.view.physicalSize = const Size(1280, 800) * 2;
+    await tester.pumpAndSettle();
+    expect((guide.windowStart, guide.windowEnd), window);
+    expect(guide.row('one').programs.first.id, recovered.id);
+    expect(
+      guide.row('one').programs.every((p) => p.scheduled.item.id == 'new'),
+      isTrue,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp(r'^New program, .*currently airing')),
+      findsOneWidget,
+    );
+    expect(find.text('Program 0'), findsNothing);
+  });
+
+  testWidgets(
+    'Portrait retry rejects an index that fails the desktop projection',
+    (tester) async {
+      // At the epoch the maximum cycle can overflow either end of DateTime.
+      // First the tail is invalid, then the replacement has a valid tail but
+      // its legacy airing starts outside the representable range.
+      final now = DateTime.utc(1969, 12, 31, 22);
+      const huge = ChannelItem(
+        id: 'huge',
+        title: 'Outside range',
+        duration: Duration(days: 100000000),
+      );
+      final boundary = now.add(const Duration(hours: 4));
+      final old = buildSchedule(
+        [huge],
+        mode: PlaybackMode.sequential,
+        seed: 0,
+        transition: ScheduleTransition(
+          boundary: boundary,
+          legacyCycleItems: _items,
+        ),
+      );
+      final bad = buildSchedule(
+        _items,
+        mode: PlaybackMode.sequential,
+        seed: 0,
+        transition: ScheduleTransition(
+          boundary: now.add(const Duration(hours: 1)),
+          legacyCycleItems: const [huge],
+        ),
+      );
+      expect(programAt(boundary, now, bad).item.id, 'item-3');
+      expect(
+        () => programAt(now, now, bad),
+        throwsA(isA<ScheduleBuildException>()),
+      );
+      var loads = 0;
+      final guide = await _mount(
+        tester,
+        now: now,
+        reload: (_) async => ++loads == 1 ? old : bad,
+      );
+      final row = guide.row('one');
+      await _browse(tester, 215);
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(loads, 2);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(guide.row('one'), same(row));
+      expect(guide.currentProgram('one')!.id, row.programs.first.id);
+    },
+  );
+
   testWidgets('portrait Retry replaces only the missing range after recovery', (
     tester,
   ) async {
@@ -152,7 +314,10 @@ void main() {
     );
     expect(retry, findsNothing);
     expect(find.text('Loading schedule…'), findsNothing);
-    expect(guide.row('one'), same(desktop));
+    expect(
+      guide.row('one').programs.map((p) => p.id),
+      desktop.programs.map((p) => p.id),
+    );
     expect(guide.currentProgram('one')!.id, desktop.programs.first.id);
   });
 }
@@ -170,6 +335,7 @@ Future<void> _browse(WidgetTester tester, int minutes) async {
 Future<GuideController> _mount(
   WidgetTester tester, {
   GuideScheduleLoader? reload,
+  DateTime? now,
 }) async {
   tester.view
     ..devicePixelRatio = 2
@@ -194,7 +360,7 @@ Future<GuideController> _mount(
   addTearDown(lineup.dispose);
   final guide = GuideController(
     lineup: lineup,
-    clock: () => _origin,
+    clock: () => now ?? _origin,
     loadSchedule:
         reload ??
         (channel) async =>

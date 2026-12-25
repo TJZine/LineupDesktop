@@ -441,7 +441,10 @@ class GuideController extends ChangeNotifier {
       // A deterministic failure needs a fresh index to recover. Validate
       // the missing boundary before replacing the usable cached index.
       programAt(entry.portraitFailure!, channel.anchor, schedule);
+      final row = _projectWindow(channel, schedule);
       _putSchedule(channel.id, _GuideSchedule(schedule));
+      _putRow(channel.id, row);
+      _updateFocusAndSelection(channel.id);
     } catch (_) {
       // Keep the old index, desktop row and visible cards on a failed retry.
     } finally {
@@ -1386,9 +1389,10 @@ class GuideController extends ChangeNotifier {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  GuideRowData _projectedRow(Channel channel, ScheduleIndex schedule) {
-    try {
-      return GuideRowData(
+  // A retry must be able to validate the current window without evicting
+  // the working index or publishing a failed row.
+  GuideRowData _projectWindow(Channel channel, ScheduleIndex schedule) =>
+      GuideRowData(
         state: GuideLoadState.ready,
         programs:
             scheduleWindow(_windowStart, windowEnd, channel.anchor, schedule)
@@ -1398,6 +1402,10 @@ class GuideController extends ChangeNotifier {
                 )
                 .toList(growable: false),
       );
+
+  GuideRowData _projectedRow(Channel channel, ScheduleIndex schedule) {
+    try {
+      return _projectWindow(channel, schedule);
     } on ScheduleBuildException catch (error) {
       _failProjection(channel.id, error, scheduleNotification: false);
       return GuideRowData(state: GuideLoadState.error, error: error);

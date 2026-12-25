@@ -762,8 +762,16 @@ class _HandheldGuideRow extends StatelessWidget {
           ? LayoutBuilder(
               builder: (context, box) {
                 if (!failed) return Center(child: status);
+                if (box.maxWidth < extent || box.maxHeight < extent) {
+                  return Semantics(
+                    container: true,
+                    label: label,
+                    child: const SizedBox.expand(),
+                  );
+                }
                 if (box.maxWidth < 120) {
                   return Semantics(
+                    container: true,
                     button: true,
                     label: '$label. Retry',
                     onTap: retry,
