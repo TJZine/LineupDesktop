@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -69,6 +70,209 @@ const _programs = [
 
 void main() {
   setUpAll(loadPinnedTestFonts);
+  Future<void> press(WidgetTester t, LogicalKeyboardKey key) async {
+    await t.sendKeyEvent(key);
+    await t.pumpAndSettle();
+  }
+
+  void focused(WidgetTester t, Finder target, {bool large = false}) {
+    expect(target.hitTestable(), findsOneWidget);
+    final focus = FocusManager.instance.primaryFocus!;
+    expect(
+      find.descendant(
+        of: target,
+        matching: find.byElementPredicate((e) => identical(e, focus.context)),
+      ),
+      findsOneWidget,
+    );
+    final roles = LineupTheme.of(t.element(target));
+    final frames = t.widgetList<DecoratedBox>(
+      find.descendant(of: target, matching: find.byType(DecoratedBox)),
+    );
+    expect(
+      frames.any(
+        (box) =>
+            box.position == DecorationPosition.foreground &&
+            box.decoration is BoxDecoration &&
+            (box.decoration as BoxDecoration).border ==
+                Border.all(color: roles.focusBorder, width: large ? 5 : 3),
+      ),
+      isTrue,
+    );
+  }
+
+  for (final large in [false, true]) {
+    _testGuideWidgets(
+      'Portrait keys require visible focus before activating, large=$large',
+      (t) async {
+        _configure(t, const Size(360, 800), 3, 1);
+        final f = _GuideFixture();
+        await f.mount(t, large: large);
+        for (final key in [
+          LogicalKeyboardKey.enter,
+          LogicalKeyboardKey.select,
+          LogicalKeyboardKey.space,
+        ]) {
+          await press(t, key);
+          expect(f.tunes, isEmpty);
+        }
+        await press(t, LogicalKeyboardKey.arrowDown);
+        final card = find.byKey(ValueKey(f.guide.currentProgram('ch-0')!.id));
+        focused(t, card, large: large);
+        await press(t, LogicalKeyboardKey.select);
+        expect(f.tunes, ['ch-0']);
+        await press(t, LogicalKeyboardKey.arrowLeft);
+        focused(t, _tile(0), large: large);
+        await press(t, LogicalKeyboardKey.arrowDown);
+        focused(t, _tile(1), large: large);
+        await press(t, LogicalKeyboardKey.space);
+        expect(f.tunes, ['ch-0', 'ch-1']);
+        await press(t, LogicalKeyboardKey.arrowRight);
+        focused(
+          t,
+          find.byKey(ValueKey(f.guide.currentProgram('ch-1')!.id)),
+          large: large,
+        );
+        await f.unmount(t);
+      },
+    );
+  }
+  _testGuideWidgets(
+    'Portrait keys traverse short and long airings beyond the desktop window',
+    (t) async {
+      _configure(t, const Size(412, 915), 3, 1);
+      final f = _GuideFixture(
+        channelCount: 32,
+        programs: const [
+          ChannelItem(
+            id: 'long',
+            title: 'Long',
+            duration: Duration(minutes: 110),
+          ),
+          ChannelItem(
+            id: 'short',
+            title: 'Short',
+            duration: Duration(minutes: 5),
+          ),
+          ChannelItem(
+            id: 'next',
+            title: 'Next',
+            duration: Duration(minutes: 5),
+          ),
+        ],
+      )..now = _origin;
+      await f.mount(t);
+
+      final vertical = t.widget<ListView>(find.byKey(_scheduleKey)).controller!;
+      final ppm = (412 / .9 - 108) * .55 / 30;
+      _horizontal(t).jumpTo(624 * ppm);
+      await t.pumpAndSettle();
+      Finder at(int minutes, [int row = 0]) => find.byKey(
+        ValueKey(
+          f.guide
+              .currentProgram(
+                'ch-$row',
+                _origin.add(Duration(minutes: minutes)),
+              )!
+              .id,
+        ),
+      );
+      await press(t, LogicalKeyboardKey.arrowRight);
+      focused(t, at(590));
+      await press(t, LogicalKeyboardKey.arrowRight);
+      focused(t, at(595));
+      await press(t, LogicalKeyboardKey.arrowRight);
+      focused(t, at(600));
+      await press(t, LogicalKeyboardKey.enter);
+      expect(find.byKey(_sheetKey), findsOneWidget);
+      expect(
+        f.guide.focusedProgram!.scheduled.start.toLocal(),
+        _origin.add(const Duration(hours: 10)),
+      );
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      focused(t, at(600));
+      await press(t, LogicalKeyboardKey.arrowRight);
+      focused(t, at(710));
+      expect(
+        _horizontal(t).pixels,
+        closeTo(715 * ppm - (412 / .9 - 108) * .38, .01),
+      );
+      for (var i = 1; i <= 14; i++) {
+        await press(t, LogicalKeyboardKey.arrowDown);
+        focused(t, at(710, i));
+      }
+      expect(vertical.offset, greaterThan(0));
+      await press(t, LogicalKeyboardKey.arrowUp);
+      focused(t, at(710, 13));
+      await press(t, LogicalKeyboardKey.arrowLeft);
+      focused(t, at(600, 13));
+      final before = vertical.offset;
+      await press(t, LogicalKeyboardKey.pageDown);
+      expect(vertical.offset, greaterThan(before + 5 * 84));
+      await press(t, LogicalKeyboardKey.pageUp);
+      expect(vertical.offset, closeTo(before, .01));
+      for (final key in [
+        LogicalKeyboardKey.home,
+        LogicalKeyboardKey.keyP,
+        LogicalKeyboardKey.mediaPlay,
+      ]) {
+        _horizontal(t).jumpTo(600 * ppm);
+        await t.pumpAndSettle();
+        await press(t, key);
+        expect(_horizontal(t).extentBefore, 0);
+      }
+      expect(f.tunes, isEmpty);
+      await f.unmount(t);
+    },
+  );
+  _testGuideWidgets(
+    'Portrait keys retain the airing until it expires or leaves the viewport',
+    (t) async {
+      _configure(t, const Size(412, 915), 3, 1);
+      final f = _GuideFixture(channelCount: 32);
+      await f.mount(t);
+
+      final live = find.byKey(ValueKey(f.guide.currentProgram('ch-0')!.id));
+      await press(t, LogicalKeyboardKey.arrowLeft);
+      focused(t, live);
+      _horizontal(t).jumpTo(60);
+      f.now = f.now.add(const Duration(minutes: 1));
+      await t.pump(const Duration(seconds: 30));
+      await f.lineup.setFavorite('ch-0', false);
+      await t.pumpAndSettle();
+      focused(t, live);
+      final before = f.lineup.channels;
+      f.lineup.fixtureActor.replaceChannels([
+        before[1].copyWith(number: 1),
+        before[0].copyWith(number: 2, name: 'Renamed'),
+        ...before.skip(2),
+      ]);
+      await t.pumpAndSettle();
+      expect(f.guide.channels[1].id, 'ch-0');
+      focused(t, live);
+      f.now = _origin.add(const Duration(minutes: 30));
+      await t.pump(const Duration(seconds: 30));
+      await t.pumpAndSettle();
+      expect(live, findsNothing);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'Guide grid');
+      await press(t, LogicalKeyboardKey.arrowUp);
+      _horizontal(t).jumpTo(3000);
+      await t.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'Guide grid');
+      await press(t, LogicalKeyboardKey.enter);
+      expect(find.byKey(_sheetKey), findsNothing);
+      _horizontal(t).jumpTo(0);
+      await t.pumpAndSettle();
+      await press(t, LogicalKeyboardKey.arrowRight);
+      t.widget<ListView>(find.byKey(_scheduleKey)).controller!.jumpTo(84 * 2);
+      await t.pumpAndSettle();
+      await press(t, LogicalKeyboardKey.enter);
+      expect(f.tunes, isEmpty);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'Guide grid');
+      await f.unmount(t);
+    },
+  );
 
   _testGuideWidgets(
     'Returning from Settings restores the absolute edge through metadata changes',
@@ -1474,12 +1678,16 @@ class _GuideFixture {
   Future<void> mount(
     WidgetTester tester, {
     bool picture = false,
+    bool large = false,
     double tabBarHeight = 0,
   }) async {
     final watching = picture ? await guide.ensureCurrentProgram('ch-0') : null;
     await tester.pumpWidget(
       MaterialApp(
-        theme: LineupTheme.forName(LineupThemeName.emberSteel),
+        theme: LineupTheme.forName(
+          LineupThemeName.emberSteel,
+          largeFocusIndicators: large,
+        ),
         builder: (_, child) => DeviceProfileScope(
           profile: _handheld,
           child: LineupCanvas(child: child!),

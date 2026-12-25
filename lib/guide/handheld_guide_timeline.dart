@@ -5,6 +5,7 @@ class _HandheldGuideTimeline extends StatelessWidget {
     required this.controller,
     required this.clock,
     required this.timelineStart,
+    required this.viewportKey,
     required this.horizontal,
     required this.onTimelineStartChanged,
     required this.railWidth,
@@ -27,6 +28,7 @@ class _HandheldGuideTimeline extends StatelessWidget {
   final GuideController controller;
   final ValueNotifier<DateTime> clock;
   final DateTime? timelineStart;
+  final GlobalKey<_GuideTimeViewportState> viewportKey;
   final ScrollController horizontal;
   final ValueChanged<DateTime?> onTimelineStartChanged;
   final double railWidth;
@@ -60,6 +62,7 @@ class _HandheldGuideTimeline extends StatelessWidget {
       return ValueListenableBuilder<DateTime>(
         valueListenable: clock,
         builder: (context, now, _) => _GuideTimeViewport(
+          key: viewportKey,
           now: now,
           savedTime: timelineStart,
           onChanged: onTimelineStartChanged,
@@ -96,6 +99,10 @@ class _HandheldGuideTimeline extends StatelessWidget {
                                 controller: scroll,
                                 padding: EdgeInsets.zero,
                                 itemCount: channels.length,
+                                findChildIndexCallback: (key) =>
+                                    key is ValueKey<String>
+                                    ? controller.visibleChannelIndex(key.value)
+                                    : null,
                                 itemExtent: rowHeight,
                                 physics: _GuideRowScrollPhysics(
                                   rowHeight: rowHeight,
@@ -103,6 +110,7 @@ class _HandheldGuideTimeline extends StatelessWidget {
                                 itemBuilder: (context, index) {
                                   final channel = channels[index];
                                   return _HandheldGuideRow(
+                                    key: ValueKey(channel.id),
                                     controller: controller,
                                     channel: channel,
                                     railWidth: railWidth,
@@ -175,6 +183,7 @@ class _HandheldGuideTimeline extends StatelessWidget {
 /// simulation in the same coordinate system. Only absolute times are saved.
 class _GuideTimeViewport extends StatefulWidget {
   const _GuideTimeViewport({
+    super.key,
     required this.now,
     required this.savedTime,
     required this.onChanged,
@@ -481,8 +490,23 @@ class _HandheldNowLine extends StatelessWidget {
   );
 }
 
+int _firstProgramAfter(List<GuideProgram> programs, DateTime instant) {
+  var low = 0;
+  var high = programs.length;
+  while (low < high) {
+    final mid = (low + high) ~/ 2;
+    if (programs[mid].scheduled.end.isAfter(instant)) {
+      high = mid;
+    } else {
+      low = mid + 1;
+    }
+  }
+  return low;
+}
+
 class _HandheldGuideRow extends StatelessWidget {
   const _HandheldGuideRow({
+    super.key,
     required this.controller,
     required this.channel,
     required this.railWidth,
@@ -531,6 +555,7 @@ class _HandheldGuideRow extends StatelessWidget {
           SizedBox(
             width: railWidth,
             child: _HandheldGuideAction(
+              channel: channel,
               key: ValueKey('handheld-guide-channel-${channel.id}'),
               label: source == null
                   ? '$channelLabel Watch.'
@@ -628,18 +653,12 @@ class _HandheldGuideRow extends StatelessWidget {
         onRetry: () => controller.retryPortrait(channel.id),
       );
     }
-    var low = 0;
-    var high = programs.length;
-    while (low < high) {
-      final mid = (low + high) ~/ 2;
-      if (programs[mid].scheduled.end.isAfter(first)) {
-        high = mid;
-      } else {
-        low = mid + 1;
-      }
-    }
     final cards = <Widget>[];
-    for (var i = low; i < programs.length; i++) {
+    for (
+      var i = _firstProgramAfter(programs, first);
+      i < programs.length;
+      i++
+    ) {
       final program = programs[i];
       final start = geometry.x(program.scheduled.start);
       if (start >= geometry.width) break;
@@ -778,16 +797,19 @@ class _HandheldGuideRow extends StatelessWidget {
   }
 }
 
-class _HandheldGuideAction extends StatelessWidget {
+class _HandheldGuideAction extends StatefulWidget {
   const _HandheldGuideAction({
     required this.label,
     required this.onTap,
     required this.child,
+    this.channel,
+    this.program,
     this.onLongPress,
     this.color,
     super.key,
   });
-
+  final Channel? channel;
+  final GuideProgram? program;
   final String label;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
@@ -795,25 +817,73 @@ class _HandheldGuideAction extends StatelessWidget {
   final Color? color;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    container: true,
-    button: true,
-    label: label,
-    onTap: onTap,
-    onLongPress: onLongPress,
-    excludeSemantics: true,
-    child: Material(
-      type: color == null ? MaterialType.transparency : MaterialType.canvas,
-      color: color,
-      borderRadius: color == null ? null : BorderRadius.circular(8),
-      child: InkWell(
-        excludeFromSemantics: true,
-        onTap: onTap,
-        onLongPress: onLongPress,
-        child: child,
+  State<_HandheldGuideAction> createState() => _HandheldGuideActionState();
+}
+
+class _HandheldGuideActionState extends State<_HandheldGuideAction> {
+  late final _GuideCellFocus? cell = widget.channel == null
+      ? null
+      : _GuideCellFocus(this);
+
+  @override
+  void deactivate() {
+    if (cell?.hasPrimaryFocus == true) {
+      context.findAncestorStateOfType<_GuideViewState>()?._grid.requestFocus();
+    }
+    super.deactivate();
+  }
+
+  @override
+  void dispose() {
+    cell?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final roles = LineupTheme.of(context);
+    final focused = cell?.hasPrimaryFocus == true;
+    final ring = LineupFocusScope.visible(context, focused);
+    return Semantics(
+      container: true,
+      button: true,
+      label: widget.label,
+      onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
+      excludeSemantics: true,
+      child: Material(
+        type: widget.color == null
+            ? MaterialType.transparency
+            : MaterialType.canvas,
+        color: widget.color,
+        borderRadius: widget.color == null ? null : BorderRadius.circular(8),
+        child: InkWell(
+          focusNode: cell,
+          onFocusChange: cell == null
+              ? null
+              : (_) {
+                  if (mounted) setState(() {});
+                },
+          excludeFromSemantics: true,
+          onTap: widget.onTap,
+          onLongPress: widget.onLongPress,
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: ring
+                  ? Border.all(
+                      color: roles.focusBorder,
+                      width: roles.focusBorderWidth,
+                    )
+                  : null,
+            ),
+            child: widget.child,
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _HandheldGuideCard extends StatelessWidget {
@@ -860,6 +930,8 @@ class _HandheldGuideCard extends StatelessWidget {
               : roles.elevatedSurface
         : roles.primarySurface;
     return _HandheldGuideAction(
+      channel: channel,
+      program: program,
       label: '${programSemanticTitle(item)}, channel ${channel.number}. $state',
       onTap: onTap,
       onLongPress: onDetails,

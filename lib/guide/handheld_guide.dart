@@ -346,6 +346,7 @@ extension _PortraitGuideLayout on _GuideViewState {
                       controller.row(channel.id).state == GuideLoadState.error,
                 );
             return _HandheldGuideTimeline(
+              viewportKey: _timeViewport,
               controller: controller,
               clock: _presentationClock,
               timelineStart: _handheldTimelineStart,

@@ -266,6 +266,7 @@ class GuideController extends ChangeNotifier {
       rowHeight.isFinite && rowHeight > 0
       ? _verticalRowPosition * rowHeight
       : 0;
+  int? visibleChannelIndex(String channelId) => _visibleIndexById[channelId];
   int get focusedChannelIndex =>
       _visibleIndexById[_focusedChannelId] ??
       (_visibleChannels.isEmpty ? -1 : 0);

@@ -32,6 +32,7 @@ import 'resolved_text_style.dart';
 
 part 'handheld_guide.dart';
 part 'handheld_guide_empty.dart';
+part 'handheld_guide_focus.dart';
 part 'handheld_guide_program.dart';
 part 'handheld_guide_timeline.dart';
 
@@ -498,6 +499,7 @@ class _GuideViewState extends State<GuideView>
   final _scheduleKey = GlobalKey(debugLabel: 'Guide schedule');
   final _pictureKey = GlobalKey(debugLabel: 'Guide picture recovery');
   final _searchController = TextEditingController();
+  final _timeViewport = GlobalKey<_GuideTimeViewportState>();
   DateTime? _handheldTimelineStart;
   final _handheldHorizontal = ScrollController(keepScrollOffset: false);
   late int _timelineGeneration;
@@ -910,6 +912,7 @@ class _GuideViewState extends State<GuideView>
   }
 
   void _scrolled() {
+    if (mounted && _timeViewport.currentState != null) _checkPortraitFocus();
     if (mounted) setState(() {});
     _scheduleViewportRequest();
   }
@@ -1037,6 +1040,9 @@ class _GuideViewState extends State<GuideView>
         (_clearResultsSearchFocus.hasPrimaryFocus || node.hasPrimaryFocus)) {
       _searchFocus.requestFocus();
       return KeyEventResult.handled;
+    }
+    if (_timeViewport.currentState != null) {
+      return _portraitKey(event, commandModified);
     }
     if (!node.hasPrimaryFocus) return KeyEventResult.ignored;
     return _gridKey(node, event);
