@@ -7,9 +7,13 @@ import 'package:lineup_desktop/ui/handheld_text.dart';
 import '../support/golden_test_support.dart';
 import '../support/handheld_probe.dart';
 
+// Four 25-unit glyphs with less than one fitting step to spare. An exact 100
+// would depend on how each platform rounds the measured width.
+const _fitWidth = 100.2;
+
 void main() {
   testWidgets('nonlinear scaling fits only the over-wide word', (tester) async {
-    await _pump(tester, 100, const HandheldWordText('Hi MMMM'));
+    await _pump(tester, _fitWidth, const HandheldWordText('Hi MMMM'));
     final paragraph = _paragraph(tester);
     final short = _glyphs(paragraph, 0, 2);
     final fitted = _glyphs(paragraph, 3, 7);
@@ -18,7 +22,7 @@ void main() {
     expect(fitted, hasLength(4));
     expect(fitted.map((glyph) => glyph.top).toSet(), hasLength(1));
     expect(fitted.first.width, closeTo(25, .01));
-    expect(fitted.last.right, lessThanOrEqualTo(100.01));
+    expect(fitted.last.right, lessThanOrEqualTo(_fitWidth));
     expect(fitted.first.top, greaterThan(short.first.top));
   });
 
@@ -134,7 +138,7 @@ void main() {
       const IntrinsicHeight(
         child: HandheldWordText(
           'Hi\nMMMM',
-          maxWidth: 100,
+          maxWidth: _fitWidth,
           textAlign: TextAlign.center,
         ),
       ),
@@ -142,7 +146,7 @@ void main() {
     final paragraph = _paragraph(tester);
     final short = _glyphs(paragraph, 0, 2);
     final fitted = _glyphs(paragraph, 3, 7);
-    expect(paragraph.size.width, 100);
+    expect(paragraph.size.width, closeTo(100, .01));
     expect(short.first.left, closeTo((100 - 54) / 2, .01));
     expect(fitted, hasLength(4));
     expect(fitted.map((glyph) => glyph.top).toSet(), hasLength(1));
