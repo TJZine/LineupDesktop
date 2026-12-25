@@ -873,6 +873,12 @@ class _GuideViewState extends State<GuideView>
     final revealFocus = focusedChannelId != _lastFocusedChannelId;
     _lastFocusedChannelId = focusedChannelId;
     if (!revealFocus) return;
+    // Reconciliation publishes the replacement selection before _changed
+    // receives the new schedule. Portrait navigation reveals its own rows.
+    if (_timeViewport.currentState != null &&
+        _timelineGeneration != widget.controller.scheduleGeneration) {
+      return;
+    }
     if (_revealScheduled) return;
     _revealScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {

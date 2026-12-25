@@ -101,6 +101,38 @@ void main() {
     );
   }
 
+  _testGuideWidgets(
+    'Removing the controller selection keeps the portrait row offset',
+    (t) async {
+      _configure(t, const Size(412, 915), 3, 1);
+      final f = _GuideFixture(channelCount: 32);
+      await f.mount(t);
+      final rows = t.widget<ListView>(find.byKey(_scheduleKey)).controller!;
+      rows.jumpTo(5 * 84);
+      _horizontal(t).jumpTo(3500);
+      await t.pumpAndSettle();
+      expect(f.guide.focusedChannelId, 'ch-0');
+      f.lineup.fixtureActor.replaceChannels(f.lineup.channels.skip(1).toList());
+      await t.pumpAndSettle();
+      expect(f.guide.focusedChannelId, 'ch-1');
+      expect(rows.offset, 5 * 84);
+      expect(_horizontal(t).extentBefore, 0);
+      await press(t, LogicalKeyboardKey.arrowDown);
+      focused(t, find.byKey(ValueKey(f.guide.currentProgram('ch-6')!.id)));
+      await press(t, LogicalKeyboardKey.arrowUp);
+      expect(rows.offset, 4 * 84);
+      focused(t, find.byKey(ValueKey(f.guide.currentProgram('ch-5')!.id)));
+      f.lineup.fixtureActor.replaceChannels(
+        f.lineup.channels.skip(1).take(12).toList(),
+      );
+      await t.pumpAndSettle();
+      expect(rows.position.maxScrollExtent, inExclusiveRange(0, 4 * 84));
+      // Guide scrolling ends at the last whole-row offset.
+      expect(rows.offset, (rows.position.maxScrollExtent ~/ 84) * 84);
+      await f.unmount(t);
+    },
+  );
+
   for (final large in [false, true]) {
     _testGuideWidgets(
       'Portrait keys require visible focus before activating, large=$large',
