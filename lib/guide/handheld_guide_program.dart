@@ -435,11 +435,7 @@ class _HandheldProgramSheet extends StatelessWidget {
                         ),
                       ),
                     ),
-                    for (final next in later)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: _laterListing(context, next, secondary),
-                      ),
+                    _laterListings(secondary),
                   ],
                   const SizedBox(height: 20),
                   if (program.scheduled.start.isAfter(now))
@@ -481,17 +477,60 @@ class _HandheldProgramSheet extends StatelessWidget {
     );
   }
 
-  Widget _laterListing(
-    BuildContext context,
-    GuideProgram next,
-    TextStyle style,
-  ) {
-    final time = ScheduleWallTime(next.scheduled.start).timeLabel(context);
-    final item = next.scheduled.item;
-    return HandheldWordText(
-      '$time  ${programTitle(item)}',
-      semanticsLabel: '$time  ${programSemanticTitle(item)}',
-      style: style,
-    );
-  }
+  Widget _laterListings(TextStyle style) => LayoutBuilder(
+    builder: (context, box) {
+      const gap = 12.0;
+      final times = [
+        for (final entry in later)
+          ScheduleWallTime(entry.scheduled.start).timeLabel(context),
+      ];
+      final timeWidth = times
+          .map((time) => _labelWidth(context, style, time))
+          .reduce(math.max)
+          .ceilToDouble();
+      final titleWidth = box.maxWidth - timeWidth - gap;
+      // Reflow the entire list before a column would force a title word to
+      // shrink. Keep continuation lines under their own title in either mode.
+      final stacked = later.any(
+        (entry) =>
+            programTitle(entry.scheduled.item)
+                .split(RegExp(r'\s+'))
+                .any((word) => _labelWidth(context, style, word) > titleWidth),
+      );
+
+      Widget listing(int index) {
+        final item = later[index].scheduled.item;
+        final time = Text(times[index], style: style, maxLines: 1);
+        final title = HandheldWordText(programTitle(item), style: style);
+        return Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Semantics(
+            container: true,
+            excludeSemantics: true,
+            label: '${times[index]}  ${programSemanticTitle(item)}',
+            child: stacked
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [time, title],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(width: timeWidth, child: time),
+                      const SizedBox(width: gap),
+                      Expanded(child: title),
+                    ],
+                  ),
+          ),
+        );
+      }
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var index = 0; index < later.length; index++) listing(index),
+        ],
+      );
+    },
+  );
 }

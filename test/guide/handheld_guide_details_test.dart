@@ -11,7 +11,6 @@ import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/guide/guide_view.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
-import 'package:lineup_desktop/ui/handheld_text.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -81,6 +80,85 @@ void main() {
     },
   );
 
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('Successor times and titles stay grouped at text $scale', (
+      tester,
+    ) async {
+      const long = 'Documentaries from around the world and beyond';
+      final items = [
+        ..._items.take(2),
+        const ChannelItem(
+          id: 'long',
+          title: long,
+          duration: Duration(hours: 1),
+        ),
+        ..._items.skip(3),
+      ];
+      await _mount(
+        tester,
+        scale: scale,
+        reload: (channel) async => buildChannelSchedule(channel, items),
+      );
+      await tester.longPress(
+        find.bySemanticsLabel(RegExp(r'^Program 0, channel 1\.')),
+      );
+      await tester.pumpAndSettle();
+
+      final sheet = find.byKey(const Key('handheld-program-sheet'));
+      Finder text(String value) => find.descendant(
+        of: sheet,
+        matching: find.text(value, findRichText: true),
+      );
+      final entries = [
+        ('10:00 AM', 'Harbor Lights'),
+        ('11:00 AM', long),
+        ('12:00 PM', 'Program 3'),
+        ('1:00 PM', 'Program 4'),
+        ('2:00 PM', 'Program 5'),
+      ];
+      final titleLeft = tester.getTopLeft(text(entries.first.$2)).dx;
+      final timeLeft = tester.getTopLeft(text(entries.first.$1)).dx;
+      for (final (time, title) in entries) {
+        final timestamp = tester.getRect(text(time));
+        final name = tester.getRect(text(title));
+        expect(timestamp.left, closeTo(timeLeft, .01));
+        expect(name.left, closeTo(titleLeft, .01));
+        if (scale == 1) {
+          expect(name.left, greaterThan(timestamp.right));
+          expect(name.top, closeTo(timestamp.top, .01));
+        } else {
+          expect(name.left, closeTo(timestamp.left, .01));
+          expect(name.top, greaterThanOrEqualTo(timestamp.bottom));
+        }
+        if (title == long) {
+          expect(name.height, greaterThan(timestamp.height * 1.5));
+          expectHandheldWords([
+            tester.renderObject<RenderParagraph>(text(title)),
+          ]);
+        }
+
+        await tester.ensureVisible(text(title));
+        await tester.pumpAndSettle();
+        final spoken = title == 'Harbor Lights' ? '$title, Program 1' : title;
+        final labels = tester.semantics
+            .simulatedAccessibilityTraversal()
+            .where(
+              (node) =>
+                  node.label.startsWith(time) ||
+                  node.label == title ||
+                  node.label == spoken,
+            )
+            .toList();
+        expect(labels, hasLength(1));
+        expect(labels.single.label, '$time  $spoken');
+        expect(
+          labels.single.getSemanticsData().hasAction(SemanticsAction.tap),
+          isFalse,
+        );
+      }
+    });
+  }
+
   testWidgets('A held program lists its next five, even after index eviction', (
     tester,
   ) async {
@@ -114,11 +192,7 @@ void main() {
       ),
     );
     final entry = find.bySemanticsLabel('10:00 AM  Harbor Lights, Program 1');
-    await tester.ensureVisible(
-      find.byWidgetPredicate(
-        (widget) => widget is HandheldWordText && widget.text == expected.first,
-      ),
-    );
+    await tester.ensureVisible(entry);
     await tester.pumpAndSettle();
     expect(
       tester
@@ -253,16 +327,19 @@ void main() {
 
 List<String> _laterLabels(WidgetTester tester) {
   expect(find.text('Later on this channel'), findsOneWidget);
-  return tester
-      .widgetList<HandheldWordText>(
-        find.descendant(
-          of: find.byKey(const Key('handheld-program-sheet')),
-          matching: find.byType(HandheldWordText),
-        ),
-      )
-      .map((w) => w.text)
-      .where((label) => RegExp(r'^[0-9]+:[0-9]+ [AP]M  ').hasMatch(label))
-      .toList();
+  final entries = find.descendant(
+    of: find.byKey(const Key('handheld-program-sheet')),
+    matching: find.bySemanticsLabel(RegExp(r'^[0-9]+:[0-9]+ [AP]M  ')),
+  );
+  return [
+    for (var i = 0; i < entries.evaluate().length; i++)
+      tester
+          .widgetList<RichText>(
+            find.descendant(of: entries.at(i), matching: find.byType(RichText)),
+          )
+          .map((text) => text.text.toPlainText())
+          .join('  '),
+  ];
 }
 
 Future<void> _clear(WidgetTester tester, String label) async {

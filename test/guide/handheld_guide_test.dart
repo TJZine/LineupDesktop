@@ -657,13 +657,15 @@ void main() {
           }
           expectHandheldWords([
             tester.renderObject<RenderParagraph>(
-              find.descendant(
-                of: find.byKey(_sheetKey),
-                matching: find.text(
-                  'Documentary and Discovery',
-                  findRichText: true,
-                ),
-              ),
+              find
+                  .descendant(
+                    of: find.byKey(_sheetKey),
+                    matching: find.text(
+                      'Documentary and Discovery',
+                      findRichText: true,
+                    ),
+                  )
+                  .first,
             ),
           ]);
           await tester.ensureVisible(find.byKey(_watchKey));
@@ -1007,7 +1009,7 @@ void main() {
         of: find.byKey(_sheetKey),
         matching: find.text('Second short', findRichText: true),
       ),
-      findsOneWidget,
+      findsNWidgets(2),
     );
     expect(fixture.tunes, ['ch-0']);
     await fixture.unmount(tester);
