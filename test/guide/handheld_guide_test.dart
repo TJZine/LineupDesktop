@@ -420,6 +420,52 @@ void main() {
     await f.unmount(tester);
   });
 
+  _testGuideWidgets(
+    'Scrolled traversal is row-major and both endpoints expose only the way back',
+    (tester) async {
+      _configure(tester, const Size(360, 800), 3, 2);
+      final f = _GuideFixture()..now = _origin.add(const Duration(minutes: 29));
+      await f.mount(tester);
+      final pos = _horizontal(tester);
+      Iterable<SemanticsNode> nodes(SemanticsAction action) => find.semantics
+          .byPredicate((node) => node.getSemanticsData().hasAction(action))
+          .evaluate();
+      expect(nodes(SemanticsAction.scrollLeft), hasLength(1));
+      expect(nodes(SemanticsAction.scrollRight), isEmpty);
+      pos.jumpTo(60 * (400 - 108) * .55 / 30);
+      await tester.pumpAndSettle();
+      final labels = tester.semantics
+          .simulatedAccessibilityTraversal()
+          .where(
+            (node) =>
+                node.label.contains(' Starts ') &&
+                node.getSemanticsData().hasAction(SemanticsAction.tap),
+          )
+          .map((node) => node.label)
+          .take(6)
+          .toList();
+      expect(labels, [
+        for (final channel in [1, 2]) ...[
+          startsWith(
+            'Documentary and Discovery, channel $channel. Starts 9:30 AM',
+          ),
+          startsWith('Midday Cinema, channel $channel. Starts 10:00 AM'),
+          startsWith(
+            'Morning Cinema, First episode, channel $channel. Starts 10:30 AM',
+          ),
+        ],
+      ]);
+      pos.jumpTo(pos.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(nodes(SemanticsAction.scrollLeft), isEmpty);
+      final back = nodes(SemanticsAction.scrollRight).single;
+      back.owner!.performAction(back.id, SemanticsAction.scrollRight);
+      await tester.pumpAndSettle();
+      expect(pos.extentAfter, greaterThan(0));
+      await f.unmount(tester);
+    },
+  );
+
   _testGuideWidgets('Scroll actions and individual cards remain ordered', (
     tester,
   ) async {
