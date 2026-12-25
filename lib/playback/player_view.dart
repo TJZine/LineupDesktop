@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:lineup_desktop/platform/device_profile.dart';
 
 import '../app/navigation_shortcuts.dart';
+import '../platform/handheld_system_ui.dart';
 import '../channels/channel.dart';
 import '../channels/channel_artwork.dart';
 import '../ui/media_badges.dart';
@@ -31,7 +32,29 @@ import 'player_track_label.dart';
 
 part 'handheld_player.dart';
 
+bool _normalPortraitPlayer(BuildContext context) {
+  final window = LineupCanvas.windowSizeOf(context);
+  return window.height > window.width &&
+      LineupCanvas.usesPortraitCompositionOf(context);
+}
+
+bool _canToggleFullscreen(BuildContext context, PlayerCoordinator controller) {
+  if (!controller.canToggleFullscreen) return false;
+  if (!DeviceProfile.of(context).isHandheld) return true;
+  // Landscape already fills the window. Only an active phone orientation
+  // restriction gives Exit full screen an effect there.
+  return _normalPortraitPlayer(context) ||
+      (controller.handheldFullscreenRequested &&
+          HandheldSystemUi.landscapeLockedOf(context));
+}
+
 class PlayerView extends StatefulWidget {
+  static bool usesPortraitComposition(
+    BuildContext context,
+    PlayerCoordinator controller,
+  ) =>
+      !controller.handheldFullscreenRequested && _normalPortraitPlayer(context);
+
   const PlayerView({
     required this.controller,
     required this.openGuide,
@@ -61,6 +84,8 @@ enum _PlayerControl {
   subtitles,
   audio,
   sleep,
+  slateSleep,
+  slateMenu,
   menu,
   close,
   moreInfo,
@@ -91,6 +116,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   final _subtitleLayerKey = GlobalKey();
   final _overlayFocus = FocusNode(debugLabel: 'Player overlay controls');
   final _handheldSurfaceKey = GlobalKey();
+  int? _immersiveMiniGuideGeneration;
   final _portraitScrollStorage = PageStorageBucket();
   late PlayerOverlay _renderedOverlay;
   late int _bottomPanelGeneration;
@@ -107,6 +133,9 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   };
   FocusNode get _menuFocus => _controls[_PlayerControl.menu]!;
   FocusNode get _sleepFocus => _controls[_PlayerControl.sleep]!;
+  // The outgoing OSD still owns its nodes while the slate appears.
+  FocusNode get _slateMenuFocus => _controls[_PlayerControl.slateMenu]!;
+  FocusNode get _slateSleepFocus => _controls[_PlayerControl.slateSleep]!;
   _PlayerControl _lastAction = _PlayerControl.subtitles;
   PlayerOverlay? _trackOrigin;
   bool _trackPopoverOpen = false;
@@ -114,11 +143,8 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   bool get _isTv => DeviceProfile.of(context).isTv;
   bool get _isHandheld => DeviceProfile.of(context).isHandheld;
 
-  bool get _portrait {
-    final window = LineupCanvas.windowSizeOf(context);
-    return window.height > window.width &&
-        LineupCanvas.usesPortraitCompositionOf(context);
-  }
+  bool get _portrait =>
+      PlayerView.usesPortraitComposition(context, widget.controller);
 
   void _openFullGuide() {
     widget.controller.showFullGuide();
@@ -281,6 +307,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     return (
       controller.overlay,
       controller.overlayPresentationGeneration,
+      controller.handheldFullscreenRequested,
       controller.currentChannel,
       controller.status.state,
       controller.status.message,
@@ -294,6 +321,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       controller.sessionAlignmentHeld,
       controller.tuning,
       controller.hasPlaybackIntent,
+      _isHandheld ? controller.handheldPlaybackAction : null,
       controller.lineup.settings,
       controller.hasStartedPlayback,
     );
@@ -525,8 +553,9 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       default:
         if (controller.canToggleFullscreen &&
             controller.fullscreenControlActive) {
+          final consumesBack = _canToggleFullscreen(context, controller);
           unawaited(controller.exitFullscreen());
-          return true;
+          return consumesBack;
         }
         return false;
     }
@@ -544,6 +573,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
             LogicalKeyboardKey.goBack,
             overlay: controller.overlay,
             tvRemote: _isTv,
+            handheld: _isHandheld,
             dvr: controller.lineup.settings.dvrControlsEnabled,
             unsupported: controller.status.state == PlayerState.unsupported,
             initialPress: true,
@@ -670,6 +700,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         event.logicalKey,
         overlay: controller.overlay,
         tvRemote: _isTv,
+        handheld: _isHandheld,
         dvr: controller.lineup.settings.dvrControlsEnabled,
         unsupported: controller.status.state == PlayerState.unsupported,
         initialPress: event is KeyDownEvent,
@@ -692,6 +723,43 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
 
   KeyEventResult _executeKey(PlayerCommand command) {
     final controller = widget.controller;
+    if (command == PlayerAction.toggleFullscreen &&
+        _isHandheld &&
+        !_canToggleFullscreen(context, controller)) {
+      return KeyEventResult.handled;
+    }
+    if (_isHandheld) {
+      final action = controller.handheldPlaybackAction;
+      switch (command) {
+        case PlayerAction.togglePlayback:
+          if (action == null) return KeyEventResult.handled;
+        case PlayerAction.play || PlayerAction.playAndShowOsd:
+          if (action == null || action == HandheldPlaybackAction.pause) {
+            return KeyEventResult.handled;
+          }
+        case PlayerAction.pause || PlayerAction.pauseAndShowOsd:
+          if (!controller.canPauseHandheld) {
+            return KeyEventResult.handled;
+          }
+        case PlayerAction.seekForward ||
+            PlayerAction.seekBackward ||
+            PlayerAction.fastForward ||
+            PlayerAction.rewind:
+          if (!controller.canSeekHandheld) return KeyEventResult.handled;
+        case PlayerAction.showMiniGuide:
+          if (_portrait) return KeyEventResult.handled;
+        case PlayerAction.showNowPlaying:
+          if (_portrait || controller.showStoppedVideo) {
+            return KeyEventResult.handled;
+          }
+        case PlayerAction.showAudioTracks ||
+            PlayerAction.showSubtitleTracks ||
+            PlayerAction.stop:
+          if (controller.showStoppedVideo) return KeyEventResult.handled;
+        default:
+          break;
+      }
+    }
     if (command.closesSleepPicker) controller.closeSleepPicker();
     switch (command) {
       case PlayerAction.ignored:
@@ -778,7 +846,11 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       case PlayerAction.showOsdFromInfo:
         controller.showOsd();
       case PlayerAction.togglePlayback:
-        unawaited(controller.togglePlayback());
+        unawaited(
+          _isHandheld
+              ? controller.activateHandheldPlayback()
+              : controller.togglePlayback(),
+        );
         if (controller.overlay != PlayerOverlay.programInfo) {
           controller.showOsd();
         }
@@ -801,7 +873,11 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       case PlayerAction.showSubtitleTracks:
         controller.showTracks(PlayerTrackType.subtitle);
       case PlayerAction.play || PlayerAction.playAndShowOsd:
-        unawaited(controller.play());
+        unawaited(
+          _isHandheld
+              ? controller.activateHandheldPlayback()
+              : controller.play(),
+        );
         if (command == PlayerAction.playAndShowOsd) controller.showOsd();
       case PlayerAction.pause || PlayerAction.pauseAndShowOsd:
         unawaited(controller.pause());
@@ -833,7 +909,11 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   void _restoreSleepFocus() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        (_keyboardInput ? _sleepFocus : _rootFocus).requestFocus();
+        if (_isHandheld && _isLiveControl(_slateSleepFocus)) {
+          _slateSleepFocus.requestFocus();
+        } else {
+          (_keyboardInput ? _sleepFocus : _rootFocus).requestFocus();
+        }
       }
     });
   }
@@ -889,7 +969,8 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     final trackPopover = !_handheldComposition && _trackPopoverOpen
         ? trackType
         : null;
-    final showsBottomPanel = bottomPanel || trackPopover != null;
+    final stopped = _isHandheld && controller.showStoppedVideo;
+    final showsBottomPanel = !stopped && (bottomPanel || trackPopover != null);
     final presentationKey = ValueKey((
       showsBottomPanel ? PlayerOverlay.osd : overlay,
       showsBottomPanel ? _bottomPanelGeneration : presentationGeneration,
@@ -900,6 +981,8 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     final insets = _PlayerInsets.of(context);
     final channel = controller.currentChannel;
     final channelTagSuppressed =
+        stopped ||
+        (_isHandheld && overlay == PlayerOverlay.nowPlaying) ||
         channel == null ||
         controller.notice != null ||
         controller.busyLabel != null ||
@@ -914,12 +997,50 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       controller: controller,
       fullPlayer: true,
       compactStopped: portrait,
+      stoppedActions: stopped && !portrait
+          ? [
+              TextButton.icon(
+                focusNode: _slateSleepFocus,
+                onPressed: controller.showSleepTimer,
+                icon: const Icon(Icons.bedtime_outlined),
+                label: const Text('Sleep'),
+              ),
+              ..._windowActions(
+                context,
+                controller,
+                widget.openMenu,
+                _slateMenuFocus,
+                _canToggleFullscreen(context, controller),
+                slate: true,
+              ),
+            ]
+          : const [],
       onOpenDiagnostics: widget.onOpenDiagnostics,
       subtitleAvoidance: _subtitleAvoidance,
       subtitleLayerKey: _subtitleLayerKey,
       onClose: _openFullGuide,
     );
+    if (!portrait && _isHandheld) {
+      _immersiveMiniGuideGeneration = overlay == PlayerOverlay.miniGuide
+          ? presentationGeneration
+          : null;
+    }
     if (portrait) {
+      // Either rotation or clearing a full screen request can remove the
+      // immersive panel. Its invisible selection must not keep owning keys.
+      final retiringMiniGuide =
+          overlay == PlayerOverlay.miniGuide &&
+          _immersiveMiniGuideGeneration == presentationGeneration;
+      if (retiringMiniGuide || overlay == PlayerOverlay.nowPlaying) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              _portrait &&
+              controller.overlayPresentationGeneration ==
+                  presentationGeneration) {
+            controller.showOsd();
+          }
+        });
+      }
       return Material(
         color: Colors.transparent,
         child: Focus(
@@ -935,6 +1056,14 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                 controller: controller,
                 trackDisplays: _trackDisplays,
                 surface: surface,
+                miniGuide:
+                    overlay == PlayerOverlay.miniGuide && !retiringMiniGuide
+                    ? _MiniGuide(
+                        controller: controller,
+                        active: _appActive,
+                        openGuide: widget.openGuide,
+                      )
+                    : null,
                 scrollStorage: _portraitScrollStorage,
                 onMinimize: _openFullGuide,
               ),
@@ -1080,6 +1209,12 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                           child: _OverlayTextTheme(
                             key: presentationKey,
                             child: switch (overlay) {
+                              _ when stopped && controller.sleepPickerOpen =>
+                                _HandheldPlayerPicker(
+                                  restoreSleepFocus: _restoreSleepFocus,
+                                  controller: controller,
+                                  trackDisplays: _trackDisplays,
+                                ),
                               _ when showsBottomPanel => _Osd(
                                 trackDisplays: _trackDisplays,
                                 detailsExpanded:
@@ -1176,6 +1311,7 @@ class PlayerSurface extends StatelessWidget {
     this.showSubtitles = true,
     this.fullPlayer = false,
     this.compactStopped = false,
+    this.stoppedActions = const [],
     this.subtitleAvoidance,
     this.subtitleLayerKey,
     this.onClose,
@@ -1188,6 +1324,7 @@ class PlayerSurface extends StatelessWidget {
   final bool showSubtitles;
   final bool fullPlayer;
   final bool compactStopped;
+  final List<Widget> stoppedActions;
   final SubtitlePanelAvoidance? subtitleAvoidance;
   final GlobalKey? subtitleLayerKey;
   final VoidCallback? onClose;
@@ -1204,7 +1341,7 @@ class PlayerSurface extends StatelessWidget {
             state == PlayerState.loading ||
             controller.tuning);
     final roles = LineupTheme.of(context);
-    if (fullPlayer && _showStoppedVideo(controller)) {
+    if (fullPlayer && controller.showStoppedVideo) {
       if (compactStopped) return _HandheldStoppedVideo(controller: controller);
       if ((hasError || state == PlayerState.error || unsupported) &&
           controller.overlay == PlayerOverlay.miniGuide) {
@@ -1212,6 +1349,7 @@ class PlayerSurface extends StatelessWidget {
       }
       return _StoppedSlate(
         controller: controller,
+        actions: stoppedActions,
         onClose: onClose,
         onOpenDiagnostics: onOpenDiagnostics,
       );
@@ -1407,6 +1545,84 @@ class _AnimatedChannelBug extends StatelessWidget {
   }
 }
 
+List<Widget> _windowActions(
+  BuildContext context,
+  PlayerCoordinator controller,
+  LineupMenuCallback? openMenu,
+  FocusNode menuFocus,
+  bool fullscreenAction, {
+  bool slate = false,
+}) {
+  final label = controller.fullscreenControlActive
+      ? 'Exit full screen'
+      : 'Full screen';
+  final icon = controller.fullscreenControlActive
+      ? Icons.fullscreen_exit
+      : Icons.fullscreen;
+  final disabled =
+      controller.status.state == PlayerState.unsupported &&
+      !controller.handheldFullscreenRequested;
+  void toggle() {
+    controller.closeSleepPicker();
+    unawaited(controller.toggleFullscreen());
+  }
+
+  return [
+    if (openMenu != null)
+      Builder(
+        builder: (invokerContext) {
+          void open() {
+            controller.closeSleepPicker();
+            openMenu(invokerContext, menuFocus);
+          }
+
+          const key = Key('player-app-menu');
+          if (slate) {
+            return Tooltip(
+              message: 'Lineup menu',
+              child: TextButton.icon(
+                key: key,
+                focusNode: menuFocus,
+                onPressed: open,
+                icon: const Icon(Icons.menu),
+                label: const Text('More'),
+              ),
+            );
+          }
+          return _osdAction(
+            context,
+            key: key,
+            focusNode: menuFocus,
+            label: 'More',
+            tooltip: 'Lineup menu',
+            semanticLabel: 'Lineup menu',
+            icon: Icons.menu,
+            onPressed: open,
+          );
+        },
+      ),
+    if (fullscreenAction)
+      if (slate)
+        Tooltip(
+          message: label,
+          child: TextButton.icon(
+            onPressed: disabled ? null : toggle,
+            icon: Icon(icon),
+            label: Text(label),
+          ),
+        )
+      else
+        IconButton(
+          style: _playerActionStyle(context),
+          tooltip: label,
+          onPressed: disabled ? null : toggle,
+          padding: null,
+          iconSize: 20,
+          icon: Icon(icon, semanticLabel: label),
+        ),
+  ];
+}
+
 class _Osd extends StatelessWidget {
   const _Osd({
     required this.trackDisplays,
@@ -1439,16 +1655,6 @@ class _Osd extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget scrollOnHandheld(Widget panel) =>
-        LineupCanvas.compositionOf(context) == LineupComposition.handheld
-        ? ScrollConfiguration(
-            // Android's stretch transform reads its size when the picker
-            // resolves the button's position during layout.
-            behavior: ScrollConfiguration.of(context)
-                .copyWith(overscroll: false),
-            child: SingleChildScrollView(child: panel),
-          )
-        : panel;
     final displays = trackDisplays.forTracks(controller.tracks);
     final roles = LineupTheme.of(context);
     final size = MediaQuery.sizeOf(context);
@@ -1501,55 +1707,75 @@ class _Osd extends StatelessWidget {
           )
         : null;
     final actionStyle = _playerActionStyle(context);
+    final handheld = DeviceProfile.of(context).isHandheld;
+    final action = handheld ? controller.handheldPlaybackAction : null;
+    final pause = handheld
+        ? action == HandheldPlaybackAction.pause
+        : controller.playbackToggleWillPause;
+    final playbackLabel = handheld
+        ? action?.label
+        : pause
+        ? 'Pause'
+        : 'Play';
+    final playbackAction = IconButton(
+      focusNode: controls[_PlayerControl.playback],
+      style: handheld
+          ? actionStyle.copyWith(iconSize: const WidgetStatePropertyAll(28))
+          : actionStyle,
+      tooltip: playbackLabel,
+      onPressed: unsupported || (handheld && action == null)
+          ? null
+          : () {
+              controller.closeSleepPicker();
+              unawaited(
+                handheld
+                    ? controller.activateHandheldPlayback()
+                    : controller.togglePlayback(),
+              );
+            },
+      padding: null,
+      iconSize: handheld ? 28 : 36,
+      icon: Icon(
+        pause ? Icons.pause : Icons.play_arrow,
+        semanticLabel: playbackLabel,
+      ),
+    );
     final transportActions = <Widget>[
-      IconButton(
-        focusNode: controls[_PlayerControl.previous],
-        style: actionStyle,
-        tooltip: 'Previous channel',
-        onPressed: unsupported
-            ? null
-            : () {
-                controller.closeSleepPicker();
-                unawaited(controller.previousChannel());
-              },
-        padding: null,
-        iconSize: 28,
-        icon: const Icon(
-          Icons.skip_previous,
-          semanticLabel: 'Previous channel',
+      if (handheld) playbackAction,
+      if (dvrControlsEnabled) ...[
+        IconButton(
+          focusNode: controls[_PlayerControl.previous],
+          style: actionStyle,
+          tooltip: 'Previous channel',
+          onPressed: unsupported
+              ? null
+              : () {
+                  controller.closeSleepPicker();
+                  unawaited(controller.previousChannel());
+                },
+          padding: null,
+          iconSize: 28,
+          icon: const Icon(
+            Icons.skip_previous,
+            semanticLabel: 'Previous channel',
+          ),
         ),
-      ),
-      IconButton(
-        focusNode: controls[_PlayerControl.playback],
-        style: actionStyle,
-        tooltip: controller.playbackToggleWillPause ? 'Pause' : 'Play',
-        onPressed: unsupported
-            ? null
-            : () {
-                controller.closeSleepPicker();
-                unawaited(controller.togglePlayback());
-              },
-        padding: null,
-        iconSize: 36,
-        icon: Icon(
-          controller.playbackToggleWillPause ? Icons.pause : Icons.play_arrow,
-          semanticLabel: controller.playbackToggleWillPause ? 'Pause' : 'Play',
+        if (!handheld) playbackAction,
+        IconButton(
+          focusNode: controls[_PlayerControl.next],
+          style: actionStyle,
+          tooltip: 'Next channel',
+          onPressed: unsupported
+              ? null
+              : () {
+                  controller.closeSleepPicker();
+                  unawaited(controller.nextChannel());
+                },
+          padding: null,
+          iconSize: 28,
+          icon: const Icon(Icons.skip_next, semanticLabel: 'Next channel'),
         ),
-      ),
-      IconButton(
-        focusNode: controls[_PlayerControl.next],
-        style: actionStyle,
-        tooltip: 'Next channel',
-        onPressed: unsupported
-            ? null
-            : () {
-                controller.closeSleepPicker();
-                unawaited(controller.nextChannel());
-              },
-        padding: null,
-        iconSize: 28,
-        icon: const Icon(Icons.skip_next, semanticLabel: 'Next channel'),
-      ),
+      ],
     ];
     final selectedAudio = controller.tracks
         .where((track) => track.type == PlayerTrackType.audio && track.selected)
@@ -1587,7 +1813,7 @@ class _Osd extends StatelessWidget {
     final sleepLabel = remainingMinutes == null
         ? 'Sleep'
         : 'Sleep ${remainingMinutes}m';
-    final optionActions = <Widget>[
+    List<Widget> options({required bool showValues}) => [
       _PickerAnchor(
         handle: pickerAnchors[_PlayerControl.subtitles]!,
         child: _osdAction(
@@ -1595,7 +1821,7 @@ class _Osd extends StatelessWidget {
           key: const Key('player-osd-subtitles'),
           focusNode: controls[_PlayerControl.subtitles],
           label: 'Subtitles',
-          value: subtitlesValue,
+          value: showValues ? subtitlesValue : null,
           tooltip: subtitlesDescription,
           semanticLabel: subtitlesDescription,
           icon: Icons.subtitles_outlined,
@@ -1614,7 +1840,7 @@ class _Osd extends StatelessWidget {
           key: const Key('player-osd-audio'),
           focusNode: controls[_PlayerControl.audio],
           label: 'Audio',
-          value: audioDisplay?.compactText,
+          value: showValues ? audioDisplay?.compactText : null,
           tooltip: audioDescription,
           semanticLabel: audioDescription,
           icon: Icons.audiotrack,
@@ -1640,54 +1866,23 @@ class _Osd extends StatelessWidget {
         ),
       ),
     ];
-    final windowActions = <Widget>[
-      if (openMenu != null)
-        Builder(
-          builder: (invokerContext) => _osdAction(
-            context,
-            key: const Key('player-app-menu'),
-            focusNode: menuFocus,
-            label: 'More',
-            tooltip: 'Lineup menu',
-            semanticLabel: 'Lineup menu',
-            icon: Icons.menu,
-            onPressed: () {
-              controller.closeSleepPicker();
-              openMenu!(invokerContext, menuFocus);
-            },
-          ),
-        ),
-      if (controller.canToggleFullscreen)
-        IconButton(
-          style: actionStyle,
-          tooltip: controller.fullscreenControlActive
-              ? 'Exit full screen'
-              : 'Full screen',
-          onPressed: unsupported
-              ? null
-              : () {
-                  controller.closeSleepPicker();
-                  unawaited(controller.toggleFullscreen());
-                },
-          padding: null,
-          iconSize: 20,
-          icon: Icon(
-            controller.fullscreenControlActive
-                ? Icons.fullscreen_exit
-                : Icons.fullscreen,
-            semanticLabel: controller.fullscreenControlActive
-                ? 'Exit full screen'
-                : 'Full screen',
-          ),
-        ),
-    ];
+    final fullscreenAction = _canToggleFullscreen(context, controller);
+    final windowActions = _windowActions(
+      context,
+      controller,
+      openMenu,
+      menuFocus,
+      fullscreenAction,
+    );
     final title = program?.scheduled.item.title ?? 'Nothing playing';
     final logoPath = program == null
         ? null
         : _artworkPath(program.scheduled.item, GuideArtworkKind.clearLogo);
     final item = program?.scheduled.item;
     final primaryTitle = item == null ? title : programTitle(item);
-    final episodeFacts = item == null ? null : _osdEpisodeFacts(item);
+    final episodeFacts = item == null
+        ? null
+        : _osdEpisodeFacts(item, handheld: handheld);
     final statusFacts = [
       episodeFacts,
       _statusLabel(controller.presentedState),
@@ -1770,18 +1965,56 @@ class _Osd extends StatelessWidget {
       style: osdSecondaryStyle,
     );
     final timingAnchor = _PickerAnchorHandle();
-    final progress = _PickerAnchor(
+    Widget progress(double height) => _PickerAnchor(
       handle: timingAnchor,
       child: _OsdProgress(
         controller: controller,
         detailsExpanded: detailsExpanded,
         part: _OsdProgressPart.timing,
+        availableHeight: height,
       ),
     );
+
+    Widget panelContent(List<Widget> children) {
+      Column column(List<Widget> items) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: items,
+      );
+      if (LineupCanvas.compositionOf(context) != LineupComposition.handheld) {
+        return column([...children, progress(double.infinity)]);
+      }
+      // Reserve room for the actual wrapped controls before offering Up next.
+      // Use the whole viewport, independent of the current scroll offset.
+      return ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(overscroll: false),
+        child: CustomScrollView(
+          shrinkWrap: true,
+          slivers: [
+            SliverToBoxAdapter(child: column(children)),
+            SliverLayoutBuilder(
+              builder: (_, constraints) => SliverToBoxAdapter(
+                child: progress(
+                  constraints.viewportMainAxisExtent -
+                      constraints.precedingScrollExtent,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     Widget actionGroup(List<Widget> children) =>
         Row(mainAxisSize: MainAxisSize.min, children: children);
-    final availableWidth = size.width - leftInset - rightInset;
-    final labelStyle = _osdOptionStyle(context).textStyle?.resolve({});
+    final availableWidth =
+        size.width -
+        leftInset -
+        rightInset -
+        (handheld ? LineupCanvas.fullSafeInsetsOf(context).horizontal : 0);
+    const spacing = 6.0;
+    final optionStyle = _osdOptionStyle(context);
+    final labelStyle = optionStyle.textStyle?.resolve({});
     final minimumSize =
         actionStyle.minimumSize?.resolve({}) ?? const Size(44, 44);
     final padding = (actionStyle.padding?.resolve({}) ?? EdgeInsets.zero)
@@ -1795,29 +2028,89 @@ class _Osd extends StatelessWidget {
     final iconActionWidth = math
         .max(minimumWidth, 20 + padding.horizontal)
         .ceilToDouble();
-    double labelledActionWidth(String label) => math
-        .max(minimumWidth, _textWidth(context, label, labelStyle) + 26 + 8 + 40)
-        .ceilToDouble();
-    final baselineStandardWidth =
-        [
-          subtitlesLabel,
-          audioLabel,
-          sleepLabel,
-        ].map(labelledActionWidth).fold(0.0, (total, width) => total + width) +
-        (openMenu == null ? 0 : labelledActionWidth('More')) +
-        (desktop ? iconActionWidth : 0) +
-        6 * (optionActions.length + windowActions.length);
-    final transportWidth = dvrControlsEnabled ? 168 : 0;
-    final baselineControlsWidth = baselineStandardWidth + transportWidth;
-    final wrapActions = baselineControlsWidth > availableWidth * .65;
-    final standardWidth =
-        baselineStandardWidth + (desktop ? labelledActionWidth('Guide') : 0);
-    // The Guide action can wrap within its row. Keep the baseline choice
-    // between beside-title and below-title controls.
-    final controlsWidth = math.min(
-      standardWidth + transportWidth,
-      wrapActions ? availableWidth : availableWidth * .65,
-    );
+    final bool wrapActions;
+    final double controlsWidth;
+    final double standardWidth;
+    var optionActions = options(showValues: true);
+    if (handheld) {
+      final optionPadding = optionStyle.padding!
+          .resolve({})!
+          .resolve(Directionality.of(context));
+      final optionMinimum = optionStyle.minimumSize!.resolve({})!.width;
+      double labelled(String label, [String? value]) {
+        final text = TextPainter.computeWidth(
+          text: TextSpan(
+            style: labelStyle,
+            children: _osdActionText(label, value),
+          ),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          locale: Localizations.maybeLocaleOf(context),
+          maxLines: 1,
+        );
+        return math.max(
+          optionMinimum,
+          text + 26 + 8 + optionPadding.horizontal,
+        );
+      }
+
+      final transport =
+          math.max(minimumWidth, 28 + padding.horizontal) *
+          transportActions.length;
+      final gaps =
+          transportActions.length +
+          (guideAction == null ? 0 : 1) +
+          optionActions.length +
+          windowActions.length -
+          1;
+      final fixed =
+          transport +
+          spacing * gaps +
+          (guideAction == null ? 0 : labelled('Guide')) +
+          labelled(
+            'Sleep',
+            remainingMinutes == null ? null : '${remainingMinutes}m',
+          ) +
+          (openMenu == null ? 0 : labelled('More')) +
+          (fullscreenAction ? iconActionWidth : 0);
+      final full =
+          fixed +
+          labelled('Subtitles', subtitlesValue) +
+          labelled('Audio', audioDisplay?.compactText);
+      final showValues = full <= availableWidth;
+      if (!showValues) optionActions = options(showValues: false);
+      standardWidth = showValues
+          ? full
+          : fixed + labelled('Subtitles') + labelled('Audio');
+      wrapActions = standardWidth > availableWidth * .65;
+      controlsWidth = wrapActions
+          ? availableWidth
+          : standardWidth.ceilToDouble();
+    } else {
+      double labelledActionWidth(String label) => math
+          .max(
+            minimumWidth,
+            _textWidth(context, label, labelStyle) + 26 + 8 + 40,
+          )
+          .ceilToDouble();
+      final baselineStandardWidth =
+          [subtitlesLabel, audioLabel, sleepLabel]
+              .map(labelledActionWidth)
+              .fold(0.0, (total, width) => total + width) +
+          (openMenu == null ? 0 : labelledActionWidth('More')) +
+          (desktop ? iconActionWidth : 0) +
+          spacing * (optionActions.length + windowActions.length);
+      final transportWidth = dvrControlsEnabled ? 168 : 0;
+      wrapActions =
+          baselineStandardWidth + transportWidth > availableWidth * .65;
+      // Preserve the desktop beside-title threshold without the Guide action.
+      standardWidth =
+          baselineStandardWidth + (desktop ? labelledActionWidth('Guide') : 0);
+      controlsWidth = math.min(
+        standardWidth + transportWidth,
+        wrapActions ? availableWidth : availableWidth * .65,
+      );
+    }
     final groupedActions = SizedBox(
       width: math.min(controlsWidth, availableWidth),
       child: LayoutBuilder(
@@ -1832,16 +2125,18 @@ class _Osd extends StatelessWidget {
               spacing: 16,
               runSpacing: 6,
               children: [
-                if (dvrControlsEnabled) actionGroup(transportActions),
+                if (!handheld && transportActions.isNotEmpty)
+                  actionGroup(transportActions),
                 SizedBox(
-                  width: math.min(standardWidth, width),
+                  width: handheld ? width : math.min(standardWidth, width),
                   child: Wrap(
                     key: const Key('player-osd-standard-actions'),
-                    spacing: 6,
+                    spacing: spacing,
                     runSpacing: 6,
                     alignment: WrapAlignment.end,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      if (handheld) ...transportActions,
                       ?guideAction,
                       ...optionActions,
                       ...windowActions,
@@ -1913,86 +2208,76 @@ class _Osd extends StatelessWidget {
                     Semantics(
                       container: true,
                       label: 'Playback controls',
-                      child: scrollOnHandheld(
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (detailsExpanded) ...[
-                              Flexible(
-                                fit: FlexFit.loose,
-                                child: _NowPlaying(
-                                  closeFocus: controls[_PlayerControl.close]!,
-                                  moreInfoFocus:
-                                      controls[_PlayerControl.moreInfo]!,
-                                  controller: controller,
-                                  maxHeight: math.max(
-                                    80,
-                                    size.height -
-                                        (wrapActions ? 280 : 190) -
-                                        (dvrControlsEnabled ? 40 : 0) +
-                                        // The additive compact More info action must
-                                        // not crop the shelf's four cast/role pairs.
-                                        (DeviceProfile.of(context).isTv
-                                            ? 52
-                                            : 0),
-                                  ),
-                                ),
+                      child: panelContent([
+                        if (detailsExpanded) ...[
+                          Flexible(
+                            fit: FlexFit.loose,
+                            child: _NowPlaying(
+                              closeFocus: controls[_PlayerControl.close]!,
+                              moreInfoFocus: controls[_PlayerControl.moreInfo]!,
+                              controller: controller,
+                              maxHeight: math.max(
+                                80,
+                                size.height -
+                                    (wrapActions ? 280 : 190) -
+                                    (dvrControlsEnabled ? 40 : 0) +
+                                    // The additive compact More info action must
+                                    // not crop the shelf's four cast/role pairs.
+                                    (DeviceProfile.of(context).isTv ? 52 : 0),
                               ),
-                              const SizedBox(height: 20),
-                              if (horizontal && !wrapActions)
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Expanded(child: playbackStatus),
-                                    const SizedBox(width: 24),
-                                    groupedActions,
-                                  ],
-                                )
-                              else ...[
-                                playbackStatus,
-                                const SizedBox(height: 6),
-                                Align(
-                                  alignment: Alignment.centerRight,
-                                  child: groupedActions,
-                                ),
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                          if (horizontal && !wrapActions)
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Expanded(child: playbackStatus),
+                                const SizedBox(width: 24),
+                                groupedActions,
                               ],
-                            ] else if (horizontal && !wrapActions)
-                              Row(
-                                key: const Key('player-osd-horizontal-layout'),
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Expanded(child: identity),
-                                  SizedBox(width: 24),
-                                  groupedActions,
-                                ],
-                              )
-                            else ...[
-                              KeyedSubtree(
-                                key: horizontal
-                                    ? const Key('player-osd-horizontal-layout')
-                                    : null,
-                                child: identity,
-                              ),
-                              SizedBox(height: 6),
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: wrapActions
-                                    ? groupedActions
-                                    : Row(
-                                        key: const Key(
-                                          'player-osd-stacked-controls',
-                                        ),
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [groupedActions],
-                                      ),
-                              ),
-                            ],
-                            SizedBox(height: 10),
-                            progress,
+                            )
+                          else ...[
+                            playbackStatus,
+                            const SizedBox(height: 6),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: groupedActions,
+                            ),
                           ],
-                        ),
-                      ),
+                        ] else if (horizontal && !wrapActions)
+                          Row(
+                            key: const Key('player-osd-horizontal-layout'),
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(child: identity),
+                              SizedBox(width: 24),
+                              groupedActions,
+                            ],
+                          )
+                        else ...[
+                          KeyedSubtree(
+                            key: horizontal
+                                ? const Key('player-osd-horizontal-layout')
+                                : null,
+                            child: identity,
+                          ),
+                          SizedBox(height: 6),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: wrapActions
+                                ? groupedActions
+                                : Row(
+                                    key: const Key(
+                                      'player-osd-stacked-controls',
+                                    ),
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [groupedActions],
+                                  ),
+                          ),
+                        ],
+                        SizedBox(height: 10),
+                      ]),
                     ),
                   ),
                 ),
@@ -2071,14 +2356,16 @@ class _OsdTitle extends StatelessWidget {
   }
 }
 
-enum _OsdProgressPart { timing, line }
+enum _OsdProgressPart { timing, line, portrait }
 
 class _OsdProgress extends StatelessWidget {
   const _OsdProgress({
     required this.controller,
     required this.detailsExpanded,
     required this.part,
+    this.availableHeight = double.infinity,
   });
+  final double availableHeight;
   final PlayerCoordinator controller;
   final bool detailsExpanded;
   final _OsdProgressPart part;
@@ -2091,7 +2378,6 @@ class _OsdProgress extends StatelessWidget {
 
   Widget _build(BuildContext context) {
     final roles = LineupTheme.of(context);
-    final dvrControlsEnabled = controller.lineup.settings.dvrControlsEnabled;
     final program = controller.currentProgram;
     final next = controller.nextProgram;
     final scheduleTiming =
@@ -2112,10 +2398,19 @@ class _OsdProgress extends StatelessWidget {
         : rawPosition < 0
         ? 0
         : rawPosition;
-    final sliderMax = (duration > 0 ? duration : 1).toDouble();
-    final sliderPosition = position.toDouble().clamp(0.0, sliderMax);
     final displayedPosition = Duration(milliseconds: position.toInt());
-    final progressValue = duration <= 0 ? 0.0 : position.toDouble() / duration;
+    if (part != _OsdProgressPart.timing) {
+      final identity = DeviceProfile.of(context).isHandheld
+          ? controller.handheldSeekIdentity
+          : null;
+      return _ProgressLane(
+        key: ValueKey(identity),
+        controller: controller,
+        position: displayedPosition,
+        duration: timingDuration,
+        portrait: part == _OsdProgressPart.portrait,
+      );
+    }
     final remaining = duration <= 0
         ? null
         : _timeLeft(displayedPosition, Duration(milliseconds: duration));
@@ -2124,63 +2419,161 @@ class _OsdProgress extends StatelessWidget {
       fontSize: 20,
       fontWeight: FontWeight.w400,
     );
-    if (part == _OsdProgressPart.timing) {
-      String upNext(GuideProgram next, String name) =>
-          'Up next · ${ScheduleWallTime(next.scheduled.start).timeLabel(context)} · $name';
-      return Row(
-        key: const Key('player-osd-progress-block'),
-        children: [
-          Text(
-            '${_duration(displayedPosition)} / ${_duration(timingDuration)}',
-            key: const Key('player-osd-timing'),
-            style: osdSecondaryStyle?.copyWith(
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          const SizedBox(width: 20),
+    String upNext(GuideProgram next, String name) =>
+        'Up next · ${ScheduleWallTime(next.scheduled.start).timeLabel(context)} · $name';
+    final timing = Text(
+      '${_duration(displayedPosition)} / ${_duration(timingDuration)}',
+      key: const Key('player-osd-timing'),
+      style: osdSecondaryStyle?.copyWith(
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+    final left = remaining == null
+        ? null
+        : Text(
+            remaining,
+            key: const Key('player-osd-remaining'),
+            style: osdSecondaryStyle,
+          );
+    final lane = _OsdProgress(
+      controller: controller,
+      detailsExpanded: detailsExpanded,
+      part: _OsdProgressPart.line,
+    );
+    Text upcoming(GuideProgram next, TextAlign align) => Text(
+      upNext(next, programTitle(next.scheduled.item)),
+      semanticsLabel: upNext(next, programSemanticTitle(next.scheduled.item)),
+      key: const Key('player-osd-next'),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: align,
+      style: osdSecondaryStyle,
+    );
+    const block = Key('player-osd-progress-block');
+    Widget standard() => Row(
+      key: block,
+      children: [
+        timing,
+        const SizedBox(width: 20),
+        Expanded(flex: 3, child: lane),
+        if (left != null) ...[const SizedBox(width: 20), left],
+        if (next != null) ...[
+          const SizedBox(width: 24),
           Expanded(
-            flex: 3,
-            child: _OsdProgress(
-              controller: controller,
-              detailsExpanded: detailsExpanded,
-              part: _OsdProgressPart.line,
+            flex: 2,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: upcoming(next, TextAlign.end),
             ),
           ),
-          if (remaining != null) ...[
-            const SizedBox(width: 20),
-            Text(
-              remaining,
-              key: const Key('player-osd-remaining'),
-              style: osdSecondaryStyle,
-            ),
-          ],
-          if (next != null) ...[
-            const SizedBox(width: 24),
-            Expanded(
-              flex: 2,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  upNext(next, programTitle(next.scheduled.item)),
-                  semanticsLabel: upNext(
-                    next,
-                    programSemanticTitle(next.scheduled.item),
-                  ),
-                  key: const Key('player-osd-next'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
-                  style: osdSecondaryStyle,
-                ),
-              ),
-            ),
-          ],
         ],
-      );
-    }
-    final sliderInteractive =
-        controller.duration > Duration.zero &&
-        controller.status.state != PlayerState.unsupported;
+      ],
+    );
+    if (!DeviceProfile.of(context).isHandheld) return standard();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final timeSize = _textSize(context, timing.data!, timing.style);
+        final leftSize = left == null
+            ? Size.zero
+            : _textSize(context, left.data!, left.style);
+        final labelWidth = timeSize.width + leftSize.width;
+        final space = width - labelWidth - (left == null ? 20 : 40);
+        final laneWidth = next == null ? space : (space - 24) * 3 / 5;
+        if (laneWidth >= 120) return standard();
+
+        final separate = left != null && labelWidth + 24 > width;
+        final labelsHeight = separate
+            ? timeSize.height + leftSize.height
+            : math.max(timeSize.height, leftSize.height);
+        final laneHeight = math.max(
+          48.0,
+          LineupCanvas.minimumTouchExtentOf(context),
+        );
+        return Column(
+          key: block,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            lane,
+            if (left == null || separate) ...[
+              timing,
+              ?left,
+            ] else
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [timing, left],
+              ),
+            if (next != null &&
+                laneHeight + labelsHeight + timeSize.height <= availableHeight)
+              upcoming(next, TextAlign.start),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ProgressLane extends StatefulWidget {
+  const _ProgressLane({
+    required super.key,
+    required this.controller,
+    required this.position,
+    required this.duration,
+    required this.portrait,
+  });
+  final PlayerCoordinator controller;
+  final Duration position;
+  final Duration duration;
+  final bool portrait;
+
+  @override
+  State<_ProgressLane> createState() => _ProgressLaneState();
+}
+
+class _ProgressLaneState extends State<_ProgressLane> {
+  double? _dragPosition;
+  VoidCallback? _releaseOsd;
+
+  void _endDrag() {
+    _releaseOsd?.call();
+    _releaseOsd = null;
+    if (mounted) setState(() => _dragPosition = null);
+  }
+
+  @override
+  void dispose() {
+    _releaseOsd?.call();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = widget.controller;
+    final portrait = widget.portrait;
+    final displayedPosition = widget.position;
+    final timingDuration = widget.duration;
+    final duration = timingDuration.inMilliseconds;
+    final sliderMax = (duration > 0 ? duration : 1).toDouble();
+    final sliderPosition =
+        (_dragPosition ?? displayedPosition.inMilliseconds.toDouble()).clamp(
+          0.0,
+          sliderMax,
+        );
+    final progressValue = duration <= 0 ? 0.0 : sliderPosition / duration;
+    final roles = LineupTheme.of(context);
+    final dvrControlsEnabled = controller.lineup.settings.dvrControlsEnabled;
+    final handheld = DeviceProfile.of(context).isHandheld;
+    final identity = handheld ? controller.handheldSeekIdentity : null;
+    final sliderInteractive = handheld
+        ? identity != null
+        : controller.duration > Duration.zero &&
+              controller.status.state != PlayerState.unsupported;
+    // An input event may arrive after the tune changes but before rebuild.
+    bool ownsGesture() =>
+        mounted && controller.handheldSeekIdentity == identity;
+    void seek(double value) =>
+        unawaited(controller.seekTo(Duration(milliseconds: value.round())));
     // Keep the transparent seek target on the inset visible lane. Its Overlay
     // gives the full semantics/touch target room beyond the four-pixel track.
     final slider = Overlay.wrap(
@@ -2202,16 +2595,36 @@ class _OsdProgress extends StatelessWidget {
               : null,
           value: sliderPosition,
           max: sliderMax,
-          onChanged: sliderInteractive
-              ? (value) =>
-                    controller.seekTo(Duration(milliseconds: value.round()))
+          onChangeStart: handheld && sliderInteractive
+              ? (value) {
+                  if (!ownsGesture()) return;
+                  _dragPosition = value;
+                  if (!portrait) _releaseOsd = controller.holdOsdForSeek();
+                }
+              : null,
+          onChanged: !sliderInteractive
+              ? null
+              : handheld
+              ? (value) {
+                  if (ownsGesture()) setState(() => _dragPosition = value);
+                }
+              : seek,
+          onChangeEnd: handheld && sliderInteractive
+              ? (value) {
+                  // Slider also ends the gesture after a pointer cancel.
+                  if (!ownsGesture() || _dragPosition == null) return;
+                  _endDrag();
+                  seek(value);
+                }
               : null,
         ),
       ),
     );
     return SizedBox(
       key: const Key('player-osd-progress-line'),
-      height: 48,
+      height: portrait && !dvrControlsEnabled
+          ? 4
+          : math.max(48, LineupCanvas.minimumTouchExtentOf(context)),
       child: SizedBox(
         child: Semantics(
           container: true,
@@ -2223,13 +2636,15 @@ class _OsdProgress extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               Align(
-                alignment: Alignment.center,
+                alignment: portrait ? Alignment.bottomCenter : Alignment.center,
                 child: SizedBox(
                   height: 4,
                   child: LinearProgressIndicator(
                     value: progressValue,
                     color: roles.progressFill,
-                    backgroundColor: roles.progressTrack,
+                    backgroundColor: portrait
+                        ? Colors.transparent
+                        : roles.progressTrack,
                   ),
                 ),
               ),
@@ -2238,7 +2653,12 @@ class _OsdProgress extends StatelessWidget {
                   key: DeviceProfile.of(context).isTv
                       ? const Key('player-safe-dvr-target')
                       : null,
-                  child: slider,
+                  child: handheld
+                      ? Listener(
+                          onPointerCancel: (_) => _endDrag(),
+                          child: slider,
+                        )
+                      : slider,
                 ),
             ],
           ),
@@ -3869,6 +4289,14 @@ class _MiniGuideRow extends StatelessWidget {
                   _miniGuideSupportText(nextSupport!),
                 if (tuned) 'Now watching',
               ].join('. ');
+              final handheld = DeviceProfile.of(context).isHandheld;
+              void focus() => controller.focusMiniGuideChannel(channel.id);
+              void activate() {
+                focus();
+                unawaited(controller.tuneMiniGuideSelection());
+              }
+
+              final canTune = !unsupported && !unavailable;
               return Semantics(
                 key: Key('mini-guide-row-${channel.id}'),
                 selected: focused,
@@ -3887,13 +4315,9 @@ class _MiniGuideRow extends StatelessWidget {
                   child: Material(
                     color: Colors.transparent,
                     child: InkWell(
-                      onTap: () => controller.focusMiniGuideChannel(channel.id),
-                      onDoubleTap: unsupported || unavailable
-                          ? null
-                          : () {
-                              controller.focusMiniGuideChannel(channel.id);
-                              unawaited(controller.tuneMiniGuideSelection());
-                            },
+                      onTap: handheld && canTune ? activate : focus,
+                      onLongPress: handheld ? focus : null,
+                      onDoubleTap: !handheld && canTune ? activate : null,
                       child: rowHeight == null
                           ? Padding(
                               padding: EdgeInsets.symmetric(
@@ -4421,6 +4845,30 @@ Widget _pickerChoiceText(String label, TextStyle? style) => LayoutBuilder(
   },
 );
 
+// Activate and move within the picker before Player shortcuts see the key.
+Widget _pickerFocus({required Widget child}) => FocusScope(
+  autofocus: true,
+  child: FocusTraversalGroup(
+    child: Shortcuts(
+      shortcuts: <ShortcutActivator, Intent>{
+        const SingleActivator(LogicalKeyboardKey.arrowUp):
+            const DirectionalFocusIntent(TraversalDirection.up),
+        const SingleActivator(LogicalKeyboardKey.arrowDown):
+            const DirectionalFocusIntent(TraversalDirection.down),
+        const SingleActivator(LogicalKeyboardKey.enter): const ActivateIntent(),
+        const SingleActivator(LogicalKeyboardKey.numpadEnter):
+            const ActivateIntent(),
+        const SingleActivator(LogicalKeyboardKey.space): const ActivateIntent(),
+        const SingleActivator(LogicalKeyboardKey.select):
+            const ActivateIntent(),
+        const SingleActivator(LogicalKeyboardKey.mediaPlayPause):
+            const ActivateIntent(),
+      },
+      child: child,
+    ),
+  ),
+);
+
 class _SleepTimerPicker extends StatelessWidget {
   const _SleepTimerPicker({
     required this.controller,
@@ -4446,94 +4894,67 @@ class _SleepTimerPicker extends StatelessWidget {
     final theme = Theme.of(context);
     final selected = controller.sleepDuration;
     final remaining = controller.sleepRemaining;
-    // A fresh scope lets the selected preset take focus even when the
-    // invoking OSD action already owns keyboard or remote input.
-    return FocusScope(
-      autofocus: true,
-      child: FocusTraversalGroup(
-        child: Shortcuts(
-          shortcuts: <ShortcutActivator, Intent>{
-            const SingleActivator(LogicalKeyboardKey.arrowUp):
-                const DirectionalFocusIntent(TraversalDirection.up),
-            const SingleActivator(LogicalKeyboardKey.arrowDown):
-                const DirectionalFocusIntent(TraversalDirection.down),
-            const SingleActivator(LogicalKeyboardKey.enter):
-                const ActivateIntent(),
-            const SingleActivator(LogicalKeyboardKey.numpadEnter):
-                const ActivateIntent(),
-            const SingleActivator(LogicalKeyboardKey.space):
-                const ActivateIntent(),
-            const SingleActivator(LogicalKeyboardKey.select):
-                const ActivateIntent(),
-            const SingleActivator(LogicalKeyboardKey.mediaPlayPause):
-                const ActivateIntent(),
-          },
-          child: SingleChildScrollView(
-            child: Padding(
-              padding: const EdgeInsets.all(_pickerPadding),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+    return _pickerFocus(
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.all(_pickerPadding),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          _sleepPickerTitle,
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            fontSize: 26,
-                          ),
-                        ),
-                      ),
-                      _sleepCloseButton(context, () {
-                        controller.closeOverlay();
-                        restoreFocus();
-                      }),
-                    ],
+                  Expanded(
+                    child: Text(
+                      _sleepPickerTitle,
+                      style: theme.textTheme.titleLarge?.copyWith(fontSize: 26),
+                    ),
                   ),
-                  if (remaining != null)
-                    Text(
-                      'Sleep · ${(remaining.inSeconds / 60).ceil()}m',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: supportingText,
-                        fontSize: 19,
-                      ),
-                    ),
-                  for (final choice in _sleepChoices)
-                    LineupRowSurface(
-                      selected: choice.$2 == selected,
-                      child: ListTile(
-                        key: Key(
-                          'sleep-timer-${choice.$2?.inMinutes ?? 'off'}',
-                        ),
-                        minTileHeight: math.max(
-                          44,
-                          LineupCanvas.minimumTouchExtentOf(context),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: _sleepTilePadding,
-                        ),
-                        horizontalTitleGap: _sleepTileTitleGap,
-                        titleTextStyle: _sleepTileTextStyle(context),
-                        autofocus: choice.$2 == selected,
-                        title: Text(choice.$1),
-                        trailing: choice.$2 == selected
-                            ? Builder(
-                                builder: (context) => Icon(
-                                  Icons.check,
-                                  color: LineupFocusInk.isActive(context)
-                                      ? LineupTheme.of(context).primaryText
-                                      : roles.progressFill,
-                                  size: _sleepSelectionSize,
-                                  semanticLabel: 'Selected preset',
-                                ),
-                              )
-                            : null,
-                        onTap: () => _choose(choice.$2),
-                      ),
-                    ),
+                  _sleepCloseButton(context, () {
+                    controller.closeOverlay();
+                    restoreFocus();
+                  }),
                 ],
               ),
-            ),
+              if (remaining != null)
+                Text(
+                  'Sleep · ${(remaining.inSeconds / 60).ceil()}m',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: supportingText,
+                    fontSize: 19,
+                  ),
+                ),
+              for (final choice in _sleepChoices)
+                LineupRowSurface(
+                  selected: choice.$2 == selected,
+                  child: ListTile(
+                    key: Key('sleep-timer-${choice.$2?.inMinutes ?? 'off'}'),
+                    minTileHeight: math.max(
+                      44,
+                      LineupCanvas.minimumTouchExtentOf(context),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: _sleepTilePadding,
+                    ),
+                    horizontalTitleGap: _sleepTileTitleGap,
+                    titleTextStyle: _sleepTileTextStyle(context),
+                    autofocus: choice.$2 == selected,
+                    title: Text(choice.$1),
+                    trailing: choice.$2 == selected
+                        ? Builder(
+                            builder: (context) => Icon(
+                              Icons.check,
+                              color: LineupFocusInk.isActive(context)
+                                  ? LineupTheme.of(context).primaryText
+                                  : roles.progressFill,
+                              size: _sleepSelectionSize,
+                              semanticLabel: 'Selected preset',
+                            ),
+                          )
+                        : null,
+                    onTap: () => _choose(choice.$2),
+                  ),
+                ),
+            ],
           ),
         ),
       ),
@@ -5540,28 +5961,6 @@ class _StatusBug extends StatelessWidget {
   }
 }
 
-bool _showStoppedVideo(PlayerCoordinator controller) {
-  final state = controller.status.state;
-  final hasError = controller.error != null;
-  final preparing =
-      !hasError &&
-      (controller.displayHoldActive ||
-          state == PlayerState.loading ||
-          controller.tuning);
-  final unavailable =
-      hasError ||
-      state == PlayerState.error ||
-      state == PlayerState.unsupported;
-  final stopped =
-      !controller.hasPlaybackIntent &&
-      const {
-        PlayerState.stopped,
-        PlayerState.idle,
-        PlayerState.ended,
-      }.contains(state);
-  return !preparing && (unavailable || stopped);
-}
-
 String _stoppedTitle(PlayerCoordinator controller) =>
     controller.status.state == PlayerState.unsupported
     ? 'Playback unavailable'
@@ -5574,10 +5973,12 @@ String _stoppedTitle(PlayerCoordinator controller) =>
 class _StoppedSlate extends StatelessWidget {
   const _StoppedSlate({
     required this.controller,
+    required this.actions,
     this.onClose,
     this.onOpenDiagnostics,
   });
   final PlayerCoordinator controller;
+  final List<Widget> actions;
   final VoidCallback? onClose;
   final VoidCallback? onOpenDiagnostics;
   @override
@@ -5586,6 +5987,7 @@ class _StoppedSlate extends StatelessWidget {
     final failed =
         controller.error != null ||
         controller.status.state == PlayerState.error;
+    final handheld = DeviceProfile.of(context).isHandheld;
     final title = _stoppedTitle(controller);
     final channel = controller.currentChannel;
     final slate = ColoredBox(
@@ -5622,22 +6024,35 @@ class _StoppedSlate extends StatelessWidget {
                       title,
                       style: Theme.of(context).textTheme.headlineLarge,
                     ),
-                    const SizedBox(height: 12),
-                    Text(
-                      controller.error ??
-                          (failed
-                              ? PlaybackFailureCause.unknown.messageFor(
-                                  hasStartedPlayback:
-                                      controller.hasStartedPlayback,
-                                )
-                              : controller.status.message),
-                      textAlign: TextAlign.center,
-                    ),
+                    if (!handheld ||
+                        failed ||
+                        controller.status.state == PlayerState.unsupported) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        controller.error ??
+                            (failed
+                                ? PlaybackFailureCause.unknown.messageFor(
+                                    hasStartedPlayback:
+                                        controller.hasStartedPlayback,
+                                  )
+                                : controller.status.message),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                     const SizedBox(height: 20),
                     Wrap(
                       spacing: 12,
+                      alignment: handheld
+                          ? WrapAlignment.center
+                          : WrapAlignment.start,
+                      crossAxisAlignment: handheld
+                          ? WrapCrossAlignment.center
+                          : WrapCrossAlignment.start,
                       children: [
-                        if (controller.canRetry)
+                        if (handheld &&
+                            controller.handheldPlaybackAction != null)
+                          _HandheldRecoveryButton(controller: controller),
+                        if (!handheld && controller.canRetry)
                           FilledButton(
                             autofocus: DeviceProfile.of(context).isTv,
                             onPressed: controller.retry,
@@ -5664,6 +6079,7 @@ class _StoppedSlate extends StatelessWidget {
                             onPressed: onClose ?? controller.closeOverlay,
                             child: const Text('Close'),
                           ),
+                        ...actions,
                       ],
                     ),
                   ],
@@ -5674,6 +6090,13 @@ class _StoppedSlate extends StatelessWidget {
         ),
       ),
     );
+    if (handheld) {
+      final covered = controller.sleepPickerOpen;
+      return ExcludeFocus(
+        excluding: covered,
+        child: ExcludeSemantics(excluding: covered, child: slate),
+      );
+    }
     if (!DeviceProfile.of(context).isTv) return slate;
     final active =
         controller.overlay == PlayerOverlay.none ||
@@ -5756,6 +6179,22 @@ String _duration(Duration value) {
 String? _timeLeft(Duration position, Duration duration) =>
     duration <= Duration.zero ? null : remainingLabel(duration - position);
 
+List<TextSpan> _osdActionText(
+  String label,
+  String? value, [
+  Color? valueColor,
+]) => [
+  TextSpan(
+    text: label,
+    style: const TextStyle(fontWeight: FontWeight.w600),
+  ),
+  if (value != null)
+    TextSpan(
+      text: ' $value',
+      style: TextStyle(fontWeight: FontWeight.w400, color: valueColor),
+    ),
+];
+
 Widget _osdAction(
   BuildContext context, {
   required Key key,
@@ -5790,22 +6229,13 @@ Widget _osdAction(
                 final style = DefaultTextStyle.of(context).style;
                 return Text.rich(
                   TextSpan(
-                    children: [
-                      TextSpan(
-                        text: label,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      if (value != null)
-                        TextSpan(
-                          text: ' $value',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w400,
-                            color: style.color == roles.onFocus
-                                ? roles.onFocus
-                                : roles.secondaryText,
-                          ),
-                        ),
-                    ],
+                    children: _osdActionText(
+                      label,
+                      value,
+                      style.color == roles.onFocus
+                          ? roles.onFocus
+                          : roles.secondaryText,
+                    ),
                   ),
                 );
               },
@@ -5894,11 +6324,11 @@ class _MiniGuideSupport extends StatelessWidget {
   }
 }
 
-String? _osdEpisodeFacts(ChannelItem item) {
+String? _osdEpisodeFacts(ChannelItem item, {required bool handheld}) {
   final numbered = [
     if (item.seasonNumber != null) 'S${item.seasonNumber}',
     if (item.episodeNumber != null) 'E${item.episodeNumber}',
-  ].join(' · ');
+  ].join(handheld ? ' ' : ' · ');
   final showTitle = item.showTitle?.trim();
   if (showTitle?.isNotEmpty != true) return numbered.isEmpty ? null : numbered;
 
@@ -5910,6 +6340,8 @@ String? _osdEpisodeFacts(ChannelItem item) {
   }
   return episodeTitle.isEmpty || episodeTitle == showTitle
       ? numbered
+      : handheld
+      ? '$numbered · $episodeTitle'
       : '$numbered — $episodeTitle';
 }
 
@@ -6021,7 +6453,15 @@ ButtonStyle _osdOptionStyle(BuildContext context) {
         borderRadius: BorderRadius.all(Radius.circular(6)),
       ),
     ),
-    padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 20)),
+    padding: WidgetStatePropertyAll(
+      EdgeInsets.symmetric(
+        horizontal:
+            DeviceProfile.of(context).isHandheld &&
+                MediaQuery.sizeOf(context).width < 1200
+            ? 8
+            : 20,
+      ),
+    ),
   );
 }
 

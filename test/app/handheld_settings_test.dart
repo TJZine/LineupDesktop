@@ -35,6 +35,43 @@ const _protectedOverwideProfileName =
 
 void main() {
   setUpAll(loadPinnedTestFonts);
+  for (final display in const [Size(412, 915), Size(800, 1280)]) {
+    _h4Test('browser failure follows QR visibility on $display', (
+      tester,
+    ) async {
+      _window(tester, const Size(412, 915), 1, 1);
+      tester.view.display.size = display;
+      const channel = MethodChannel('lineup/platform');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => false);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await _pump(
+        tester,
+        UiFixture(
+          profile: _handheld,
+          scenario: LineupScenario(
+            stage: SetupStage.linking,
+            activePin: PlexPin(
+              id: 7,
+              code: 'ABCD',
+              expiresAt: DateTime.now().add(const Duration(minutes: 4)),
+            ),
+          ),
+        ),
+      );
+      final phone = display.shortestSide < 600;
+      expect(find.byType(QrImageView), phone ? findsNothing : findsOneWidget);
+      await _tap(tester, find.text('Open browser'));
+      expect(
+        find.text(
+          phone
+              ? "Couldn't open your browser. Copy the code, then visit plex.tv/link on any device."
+              : 'Couldn’t open your browser. Scan the QR code or visit plex.tv/link and enter the code.',
+        ),
+        findsOneWidget,
+      );
+    });
+  }
   for (final (size, dpr) in const [
     (Size(412, 915), 2.625),
     (Size(360, 800), 3.0),
@@ -78,7 +115,11 @@ void main() {
           expect(find.text('‹ Back to Guide'), findsNothing);
         }
         await _tap(tester, playback);
-        expect(find.text('Pause and seek controls'), findsOneWidget);
+        expect(find.text('Additional playback controls'), findsOneWidget);
+        expect(
+          find.text('Allow seeking and stopping, including from media keys.'),
+          findsOneWidget,
+        );
         expect(find.text('Match display HDR in fullscreen'), findsNothing);
         if (list) {
           final back = find.byTooltip('Back to Settings');
@@ -344,7 +385,7 @@ void main() {
     await tester.pumpAndSettle();
     await roundTrip();
     expect(find.text('Playback'), findsOneWidget);
-    expect(find.text('Pause and seek controls'), findsNothing);
+    expect(find.text('Additional playback controls'), findsNothing);
 
     await _tap(tester, find.text('Appearance'));
     await roundTrip();
@@ -386,7 +427,7 @@ void main() {
         tester.view.physicalSize = const Size(412, 915);
         await tester.pumpAndSettle();
         if (open) {
-          expect(find.text('Pause and seek controls'), findsOneWidget);
+          expect(find.text('Additional playback controls'), findsOneWidget);
           await tester.binding.handlePopRoute();
           await tester.pumpAndSettle();
         }

@@ -17,6 +17,93 @@ typedef _Case = ({
 });
 
 void main() {
+  test('handheld playback commands by overlay, with and without extras', () {
+    final toggleKeys = {
+      LogicalKeyboardKey.space: PlayerAction.togglePlayback,
+      LogicalKeyboardKey.keyK: PlayerAction.togglePlayback,
+      LogicalKeyboardKey.mediaPlayPause: PlayerAction.togglePlayback,
+      LogicalKeyboardKey.headsetHook: PlayerAction.togglePlayback,
+    };
+    final media = {
+      LogicalKeyboardKey.mediaPlay: PlayerAction.play,
+      LogicalKeyboardKey.mediaPause: PlayerAction.pause,
+      LogicalKeyboardKey.mediaStop: PlayerAction.stop,
+      LogicalKeyboardKey.mediaRewind: PlayerAction.rewind,
+      LogicalKeyboardKey.mediaFastForward: PlayerAction.fastForward,
+    };
+    final extras = {
+      LogicalKeyboardKey.mediaStop,
+      LogicalKeyboardKey.mediaRewind,
+      LogicalKeyboardKey.mediaFastForward,
+    };
+    for (final overlay in PlayerOverlay.values) {
+      // Omitted keys belong to the overlay.
+      final commands = switch (overlay) {
+        PlayerOverlay.none || PlayerOverlay.osd => {...toggleKeys, ...media},
+        PlayerOverlay.nowPlaying => {
+          ...toggleKeys,
+          LogicalKeyboardKey.mediaPlay: PlayerAction.playAndShowOsd,
+          LogicalKeyboardKey.mediaPause: PlayerAction.pauseAndShowOsd,
+          LogicalKeyboardKey.mediaStop: PlayerAction.stop,
+          LogicalKeyboardKey.mediaRewind: PlayerAction.seekBackward,
+          LogicalKeyboardKey.mediaFastForward: PlayerAction.seekForward,
+        },
+        PlayerOverlay.programInfo => {
+          ...media,
+          LogicalKeyboardKey.mediaPlayPause: PlayerAction.togglePlayback,
+          LogicalKeyboardKey.headsetHook: PlayerAction.togglePlayback,
+        },
+        PlayerOverlay.miniGuide => {
+          ...media,
+          LogicalKeyboardKey.space: PlayerAction.tuneMiniGuide,
+        },
+        PlayerOverlay.fullGuide => media,
+        PlayerOverlay.error => {
+          ...toggleKeys,
+          LogicalKeyboardKey.mediaPlay: PlayerAction.play,
+        },
+        PlayerOverlay.audioTracks ||
+        PlayerOverlay.subtitleTracks ||
+        PlayerOverlay.channelNumber =>
+          const <LogicalKeyboardKey, PlayerAction>{},
+      };
+      for (final key in [...toggleKeys.keys, ...media.keys]) {
+        final unavailable = switch (overlay) {
+          _ when key == LogicalKeyboardKey.keyK || media.containsKey(key) =>
+            PlayerAction.consumed,
+          PlayerOverlay.none ||
+          PlayerOverlay.miniGuide => PlayerAction.consumed,
+          PlayerOverlay.osd ||
+          PlayerOverlay.nowPlaying => PlayerAction.togglePlayback,
+          PlayerOverlay.programInfo when key != LogicalKeyboardKey.space =>
+            PlayerAction.consumed,
+          _ => PlayerAction.ignored,
+        };
+        for (final dvr in [false, true]) {
+          final expected = !dvr && extras.contains(key)
+              ? PlayerAction.consumed
+              : commands[key] ?? PlayerAction.ignored;
+          for (final unsupported in [false, true]) {
+            final command = resolvePlayerKey(
+              key,
+              overlay: overlay,
+              handheld: true,
+              tvRemote: false,
+              unsupported: unsupported,
+              initialPress: true,
+              hasProgram: true,
+              dvr: dvr,
+            );
+            expect(
+              command,
+              unsupported ? unavailable : expected,
+              reason: '$overlay $key unsupported=$unsupported dvr=$dvr',
+            );
+          }
+        }
+      }
+    }
+  });
   final cases = <_Case>[];
   void row(
     Iterable<LogicalKeyboardKey> keys,

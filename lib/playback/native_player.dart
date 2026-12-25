@@ -452,6 +452,7 @@ class PlayerEvent {
     required this.duration,
     required this.telemetry,
     required this.tracks,
+    this.statusUpdated = true,
     this.tracksUpdated = false,
     this.positionUpdated = false,
     this.sessionAdjustment,
@@ -463,6 +464,9 @@ class PlayerEvent {
   final Duration duration;
   final PlayerTelemetry telemetry;
   final List<PlayerTrack> tracks;
+
+  /// A native state or pause event, rather than a property snapshot.
+  final bool statusUpdated;
 
   /// A track-list property update arrived for this load, including an empty list.
   /// Other events may carry the reset snapshot without establishing no video.

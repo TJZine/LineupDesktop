@@ -595,6 +595,15 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     return widget.controller.pinUsable;
   }
 
+  bool get _hideLinkQr {
+    if (!DeviceProfile.of(context).isHandheld ||
+        LineupCanvas.compositionOf(context) != LineupComposition.handheld) {
+      return false;
+    }
+    final display = View.of(context).display;
+    return (display.size / display.devicePixelRatio).shortestSide < 600;
+  }
+
   Future<void> _openBrowser() async {
     if (!_usableLink || _openingBrowser) return;
     final pinId = widget.controller.activePin!.id;
@@ -605,7 +614,10 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     try {
       await widget.openBrowser();
     } catch (_) {
-      feedback = 'Couldn’t open your browser. Scan the QR code or visit plex.tv/link and enter the code.';
+      if (!mounted) return;
+      feedback = _hideLinkQr
+          ? "Couldn't open your browser. Copy the code, then visit plex.tv/link on any device."
+          : 'Couldn’t open your browser. Scan the QR code or visit plex.tv/link and enter the code.';
     }
     if (!mounted || _browserPinId != pinId) return;
     setState(() {
@@ -988,8 +1000,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     final pin = controller.activePin;
     final roles = LineupTheme.of(context);
     final textScaler = MediaQuery.textScalerOf(context);
-    final display = View.of(context).display;
-    final hideQr = (display.size / display.devicePixelRatio).shortestSide < 600;
+    final hideQr = _hideLinkQr;
     final narrow = contentWidth <= 720 || textScaler.scale(1) >= 1.6;
     final theme = Theme.of(context);
     final bodyStyle = theme.textTheme.bodyMedium?.copyWith(

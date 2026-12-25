@@ -26,13 +26,14 @@ class HandheldSystemUiPolicy {
   final bool osdVisible;
   final bool fullscreen;
 
+  bool get canRestrictOrientation =>
+      multiWindow == false &&
+      !displaySize.isEmpty &&
+      displaySize.isFinite &&
+      displaySize.shortestSide < 600;
+
   List<DeviceOrientation> get orientations {
-    if (multiWindow != false ||
-        displaySize.isEmpty ||
-        !displaySize.isFinite ||
-        displaySize.shortestSide >= 600) {
-      return const [];
-    }
+    if (!canRestrictOrientation) return const [];
     if (!playerVisible) return const [DeviceOrientation.portraitUp];
     return [
       if (!fullscreen) DeviceOrientation.portraitUp,
@@ -42,7 +43,8 @@ class HandheldSystemUiPolicy {
   }
 
   bool get hideBars =>
-      playerVisible && (!osdVisible || windowSize.width > windowSize.height);
+      playerVisible &&
+      (fullscreen || !osdVisible || windowSize.width > windowSize.height);
 }
 
 /// Hosted only on Android handheld. It owns and retires one observation and
@@ -63,8 +65,22 @@ class HandheldSystemUi extends StatefulWidget {
   final NativePlayer? player;
   final Widget child;
 
+  static bool landscapeLockedOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_LandscapeLock>()?.active ??
+      false;
+
   @override
   State<HandheldSystemUi> createState() => _HandheldSystemUiState();
+}
+
+class _LandscapeLock extends InheritedWidget {
+  const _LandscapeLock({required this.active, required super.child});
+
+  final bool active;
+
+  @override
+  bool updateShouldNotify(_LandscapeLock oldWidget) =>
+      active != oldWidget.active;
 }
 
 class _HandheldSystemUiState extends State<HandheldSystemUi>
@@ -178,19 +194,24 @@ class _HandheldSystemUiState extends State<HandheldSystemUi>
   @override
   Widget build(BuildContext context) {
     final view = View.of(context);
-    _schedule(
-      HandheldSystemUiPolicy(
-        displaySize: view.display.size / view.display.devicePixelRatio,
-        windowSize: view.physicalSize / view.devicePixelRatio,
-        multiWindow: _multiWindow,
-        playerVisible: widget.playerVisible,
-        osdVisible: widget.osdVisible,
-        fullscreen: widget.fullscreen,
-      ),
+    final policy = HandheldSystemUiPolicy(
+      displaySize: view.display.size / view.display.devicePixelRatio,
+      windowSize: view.physicalSize / view.devicePixelRatio,
+      multiWindow: _multiWindow,
+      playerVisible: widget.playerVisible,
+      osdVisible: widget.osdVisible,
+      fullscreen: widget.fullscreen,
     );
+    _schedule(policy);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: _bars,
-      child: widget.child,
+      child: _LandscapeLock(
+        active:
+            policy.playerVisible &&
+            policy.fullscreen &&
+            policy.canRestrictOrientation,
+        child: widget.child,
+      ),
     );
   }
 

@@ -66,18 +66,18 @@ final _enterKeys = {
   LogicalKeyboardKey.numpadEnter,
   LogicalKeyboardKey.select,
 };
-final _mediaTransportKeys = {
+final _mediaPlaybackKeys = {
   LogicalKeyboardKey.mediaPlay,
   LogicalKeyboardKey.mediaPause,
   LogicalKeyboardKey.mediaPlayPause,
+};
+final _mediaSeekAndStopKeys = {
   LogicalKeyboardKey.mediaStop,
   LogicalKeyboardKey.mediaRewind,
   LogicalKeyboardKey.mediaFastForward,
 };
-final _keyboardTransportKeys = {
-  LogicalKeyboardKey.space,
+final _keyboardSeekKeys = {
   LogicalKeyboardKey.keyJ,
-  LogicalKeyboardKey.keyK,
   LogicalKeyboardKey.keyL,
   LogicalKeyboardKey.arrowLeft,
   LogicalKeyboardKey.arrowRight,
@@ -96,12 +96,16 @@ PlayerCommand resolvePlayerKey(
   required bool unsupported,
   required bool initialPress,
   required bool hasProgram,
+  bool handheld = false,
   bool tvOsdAtBottom = false,
   // macOS only: Command chords belong to the app menu and system, so no
   // Player action may claim them. Ctrl handling is unchanged.
   bool commandPressed = false,
 }) {
   if (commandPressed) return PlayerAction.ignored;
+  if (handheld && key == LogicalKeyboardKey.headsetHook) {
+    key = LogicalKeyboardKey.mediaPlayPause;
+  }
   // Android TV's Menu key is a shell action, not the optional Info command.
   // Resolve it before the shared TV aliases turn contextMenu into keyI.
   if (tvRemote && key == LogicalKeyboardKey.contextMenu) {
@@ -119,9 +123,22 @@ PlayerCommand resolvePlayerKey(
     PlayerOverlay.none || PlayerOverlay.osd || PlayerOverlay.nowPlaying => true,
     _ => false,
   };
-  final mediaTransport = _mediaTransportKeys.contains(key);
+  final mediaSeekOrStop = _mediaSeekAndStopKeys.contains(key);
+  final mediaPlayback = _mediaPlaybackKeys.contains(key);
+  final keyboardPlayback =
+      key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.keyK;
+  // One press toggles once even if the headset or keyboard auto-repeats.
+  if (handheld &&
+      !initialPress &&
+      (mediaPlayback ||
+          (ordinary && keyboardPlayback) ||
+          key == LogicalKeyboardKey.mediaStop)) {
+    return PlayerAction.consumed;
+  }
   if (!dvr &&
-      (mediaTransport || (ordinary && _keyboardTransportKeys.contains(key)))) {
+      (mediaSeekOrStop ||
+          (ordinary && _keyboardSeekKeys.contains(key)) ||
+          (!handheld && (mediaPlayback || (ordinary && keyboardPlayback))))) {
     return PlayerAction.consumed;
   }
   final digit = _digit(key);
@@ -132,7 +149,8 @@ PlayerCommand resolvePlayerKey(
       key == LogicalKeyboardKey.mediaPlayPause;
   if (unsupported &&
       (digit != null ||
-          (mediaTransport && key != LogicalKeyboardKey.mediaPlayPause) ||
+          ((mediaSeekOrStop || mediaPlayback) &&
+              key != LogicalKeyboardKey.mediaPlayPause) ||
           _fullscreenKeys.contains(key) ||
           key == LogicalKeyboardKey.keyJ ||
           key == LogicalKeyboardKey.keyK ||
@@ -164,6 +182,15 @@ PlayerCommand resolvePlayerKey(
       LogicalKeyboardKey.pageDown => PlayerAction.nextChannel,
       _ => PlayerAction.ignored,
     };
+  }
+  if (handheld && overlay == PlayerOverlay.error && !unsupported) {
+    if (initialPress && _fullscreenKeys.contains(key)) {
+      return PlayerAction.toggleFullscreen;
+    }
+    if (keyboardPlayback || key == LogicalKeyboardKey.mediaPlayPause) {
+      return initialPress ? PlayerAction.togglePlayback : PlayerAction.consumed;
+    }
+    if (key == LogicalKeyboardKey.mediaPlay) return PlayerAction.play;
   }
   final overlayOwnsKey = switch (overlay) {
     PlayerOverlay.audioTracks ||
@@ -203,9 +230,7 @@ PlayerCommand resolvePlayerKey(
         ? PlayerAction.showOsd
         : PlayerAction.ignored;
   }
-  if (key == LogicalKeyboardKey.space ||
-      key == LogicalKeyboardKey.keyK ||
-      key == LogicalKeyboardKey.mediaPlayPause) {
+  if (keyboardPlayback || key == LogicalKeyboardKey.mediaPlayPause) {
     return ordinary ? PlayerAction.togglePlayback : PlayerAction.ignored;
   }
   if (key == LogicalKeyboardKey.arrowLeft || key == LogicalKeyboardKey.keyJ) {

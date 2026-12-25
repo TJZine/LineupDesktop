@@ -32,6 +32,16 @@ enum PlayerOverlay {
   error,
 }
 
+enum HandheldPlaybackAction {
+  pause('Pause'),
+  resume('Resume'),
+  play('Play'),
+  retry('Retry');
+
+  const HandheldPlaybackAction(this.label);
+  final String label;
+}
+
 enum PlaybackFailureCause {
   serverUnreachable("Lineup can’t reach your Plex server."),
   serverTimeout('Your Plex server took too long to respond.'),
@@ -96,7 +106,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       player: player,
       clock: _clock,
       changed: notifyListeners,
-      canResume: () => !sessionAlignmentHeld,
+      canResume: () => !sessionAlignmentHeld && !_outsidePaused,
     );
     _displaySubscription = player.displayReports.listen(
       _displayMatching.receive,
@@ -231,7 +241,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   void setPlayerDestinationVisible(bool value) {
     if (_playerDestinationVisible == value) return;
     _playerDestinationVisible = value;
-    if (!value) _fullscreenOrientationRequested = false;
+    if (!value) _handheldFullscreenRequested = false;
     notifyListeners();
   }
 
@@ -276,6 +286,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   int _overlayEpoch = 0;
   int _overlayPresentationGeneration = 0;
   bool _overlayFocusSuspended = false;
+  VoidCallback? _releaseSeekDrag;
   int _sleepEpoch = 0;
   PlayerOverlay _overlay = PlayerOverlay.none;
   String _channelNumber = '';
@@ -302,7 +313,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   bool _fullscreen = false;
-  bool _fullscreenOrientationRequested = false;
+  bool _handheldFullscreenRequested = false;
   bool _cursorVisible = true;
   bool _cursorIdle = false;
   bool _tuning = false;
@@ -320,6 +331,10 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   // A pause retires pending live-join correction even if Play follows.
   int _pauseIntentRevision = 0;
   bool _userPaused = false;
+  // An outside pause belongs to the tune, including its replacement loads.
+  // Unlike a viewer pause, Play must rejoin the live schedule.
+  bool _outsidePaused = false;
+  bool get _pauseRequested => _userPaused || _outsidePaused;
   int _seekGeneration = 0;
   int? _pendingExplicitSeekGeneration;
   _SessionSeek? _sessionSeek;
@@ -329,7 +344,14 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   _TuneLoad? _preparingTuneLoad;
   _PlaybackLoad? _activeLoad;
   int? get _activeLoadGeneration => _activeLoad?.generation;
-  bool get _awaitingTuneLoad => _tuning && _activeLoad == null;
+  // During sign-in the rejected load still owns the generation, but
+  // commands must wait for its replacement to consume the viewer intent.
+  bool get _awaitingRecovery =>
+      resumeOnInactive &&
+      _activeLoad != null &&
+      identical(_loadRecovery?.rejected, _activeLoad);
+  bool get _awaitingDispatch =>
+      (_tuning && _activeLoad == null) || _awaitingRecovery;
   int get _activePartIndex => _activeLoad?.partIndex ?? 0;
   final Map<int, Duration> _partDurations = {};
   int? _advancingGeneration;
@@ -379,9 +401,103 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   /// Before a load exists (or while it is pending/held), controls toggle intent;
   /// a ready load uses observed playback even while selection is being saved.
   bool get playbackToggleWillPause =>
-      displayHoldActive || _awaitingTuneLoad || _activeLoad?.pending == true
-      ? !_userPaused
-      : _status.state == PlayerState.playing;
+      displayHoldActive || _awaitingDispatch || _activeLoad?.pending == true
+      ? !_pauseRequested
+      : !_outsidePaused && _status.state == PlayerState.playing;
+
+  /// During preparation, native pause can be an internal hold. Show only
+  /// user intent then, and an observed pause once playback has settled.
+  bool get handheldPaused {
+    if (_outsidePaused) return true;
+    if (_awaitingDispatch ||
+        _activeLoad?.pending == true ||
+        _displayMatching.suppressingPlaybackTransition) {
+      return _userPaused;
+    }
+    return _status.state == PlayerState.paused;
+  }
+
+  bool get showStoppedVideo {
+    final state = status.state;
+    final hasError = error != null;
+    final preparing =
+        !hasError &&
+        (displayHoldActive || state == PlayerState.loading || tuning);
+    final unavailable =
+        hasError ||
+        state == PlayerState.error ||
+        state == PlayerState.unsupported;
+    final stopped =
+        !hasPlaybackIntent &&
+        const {
+          PlayerState.stopped,
+          PlayerState.idle,
+          PlayerState.ended,
+        }.contains(state);
+    return !preparing && (unavailable || stopped);
+  }
+
+  // A retired engine may still report its last state while stop is pending.
+  // Only a new tune or a replacement can take intent during native cleanup.
+  bool get _retiringPlayback =>
+      _nativeStopOperation != null && !_tuning && _activeLoad == null;
+
+  bool get canSeekHandheld =>
+      !_disposed &&
+      !_authorizationPlaybackBlocked &&
+      !_backgroundSuspended &&
+      !_retiringPlayback &&
+      !_awaitingDispatch &&
+      !showStoppedVideo &&
+      hasPlaybackIntent;
+
+  Object? get handheldSeekIdentity =>
+      canSeekHandheld &&
+          lineup.settings.dvrControlsEnabled &&
+          _duration > Duration.zero
+      ? (this, _activeLoadGeneration)
+      : null;
+
+  HandheldPlaybackAction? get handheldPlaybackAction {
+    if (_disposed ||
+        _authorizationPlaybackBlocked ||
+        _backgroundSuspended ||
+        _retiringPlayback) {
+      return null;
+    }
+    if (showStoppedVideo) {
+      if (handheldRecoveryChannel == null) return null;
+      return canRetry
+          ? HandheldPlaybackAction.retry
+          : HandheldPlaybackAction.play;
+    }
+    if (handheldPaused) return HandheldPlaybackAction.resume;
+    if (playbackToggleWillPause) return HandheldPlaybackAction.pause;
+    return null;
+  }
+
+  // A dedicated Pause can turn an interruption into a viewer pause.
+  bool get canPauseHandheld => switch (handheldPlaybackAction) {
+    HandheldPlaybackAction.pause => true,
+    HandheldPlaybackAction.resume => _outsidePaused,
+    _ => false,
+  };
+
+  Future<void> activateHandheldPlayback() async {
+    switch (handheldPlaybackAction) {
+      case HandheldPlaybackAction.play || HandheldPlaybackAction.retry:
+        await recoverHandheldPlayback();
+      case HandheldPlaybackAction.pause:
+        await pause();
+      case HandheldPlaybackAction.resume:
+        await play();
+      case null:
+        return;
+    }
+  }
+
+  bool get _keepPausedOsd => controlsHandheldPresentation && handheldPaused;
+
   Duration get position => _position;
   Duration get duration => _duration;
   PlayerTelemetry get telemetry => _telemetry;
@@ -451,9 +567,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   bool get hasStartedPlayback => _hasStartedPlayback;
   String? get error => _error;
   bool get fullscreen => _fullscreen;
-  bool get fullscreenOrientationRequested => _fullscreenOrientationRequested;
+  bool get handheldFullscreenRequested => _handheldFullscreenRequested;
   bool get fullscreenControlActive =>
-      _usesHandheldPresentation ? fullscreenOrientationRequested : fullscreen;
+      _usesHandheldPresentation ? handheldFullscreenRequested : fullscreen;
   bool get _usesHandheldPresentation =>
       controlsHandheldPresentation &&
       player.capabilities.fullscreen == PlayerFullscreenMode.systemBars;
@@ -462,6 +578,36 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   bool get cursorVisible => _cursorVisible;
   bool get tuning => _tuning;
   bool get canRetry => _canRetry;
+
+  // A failed tune need not be the persisted selection. Never offer the
+  // previous channel in its place, or turn authorization cleanup into Play.
+  Channel? get handheldRecoveryChannel {
+    if (_authorizationPlaybackBlocked ||
+        _backgroundSuspended ||
+        _tuning ||
+        status.state == PlayerState.unsupported ||
+        failureCause == PlaybackFailureCause.authorization ||
+        failureCause == PlaybackFailureCause.sessionChildUnauthorized) {
+      return null;
+    }
+    if (_error == null) {
+      return status.state == PlayerState.error ? null : currentChannel;
+    }
+    if (_failureCause == null && _retryChannelId == null) return currentChannel;
+    final index = _channelIndexById[_retryChannelId];
+    return index == null ? null : _indexedChannels[index];
+  }
+
+  Future<void> recoverHandheldPlayback() async {
+    final channel = handheldRecoveryChannel;
+    if (channel == null) return;
+    if (canRetry) {
+      await retry();
+    } else {
+      await tune(channel.id);
+    }
+  }
+
   bool get hasPlaybackIntent =>
       _tuning ||
       _activeLoad != null ||
@@ -638,7 +784,8 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       displayMatchingSession(
         active: _displayMatching.session,
         enabled: lineup.settings.matchDisplayHdr,
-        fullscreen: _fullscreen,
+        // Hiding Android system bars is not a display mode transition.
+        fullscreen: _fullscreen && !_usesHandheldPresentation,
         intent:
             hasPlaybackIntent &&
             !_scopeStopPending &&
@@ -647,7 +794,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         fullGuide: _overlay == PlayerOverlay.fullGuide,
         error: _error != null || _overlay == PlayerOverlay.error,
       ),
-      userPaused: _userPaused,
+      userPaused: _pauseRequested,
     );
   }
 
@@ -691,7 +838,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
 
   void _event(PlayerEvent event) {
     if (_disposed || _backgroundSuspended) return;
-    if (event.generation != _activeLoadGeneration) return;
+    if (event.generation != _activeLoadGeneration || _awaitingRecovery) return;
     final load = _activeLoad;
     if (_observedPlaybackStart(event.status.state)) _hasStartedPlayback = true;
     final sessionClock = load?.sessionClock;
@@ -726,22 +873,38 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final holdTransition = _displayMatching.suppressTransition(
       event.status.state,
     );
-    _status = event.status.state == PlayerState.error
-        ? PlayerStatus(
-            state: PlayerState.error,
-            message: 'Playback error',
-            recoverable: event.status.recoverable,
-            failureCode: event.status.failureCode,
-            httpStatus: event.status.httpStatus,
-          )
-        : event.status;
-    if (resumeOnInactive && load != null && !holdTransition) {
-      if (event.status.state == PlayerState.paused &&
-          previousState == PlayerState.playing &&
-          !_userPaused) {
-        load.transientPause = true;
-      } else if (event.status.state == PlayerState.playing) {
-        load.transientPause = false;
+    // After alignment release a property update can still carry the
+    // internal pause. Only a new status observation ends that gap.
+    final stalePause =
+        resumeOnInactive &&
+        !event.statusUpdated &&
+        event.status.state == PlayerState.paused &&
+        previousState == PlayerState.ready;
+    if (!stalePause) {
+      _status = event.status.state == PlayerState.error
+          ? PlayerStatus(
+              state: PlayerState.error,
+              message: 'Playback error',
+              recoverable: event.status.recoverable,
+              failureCode: event.status.failureCode,
+              httpStatus: event.status.httpStatus,
+            )
+          : event.status;
+    }
+    if (resumeOnInactive &&
+        load != null &&
+        event.statusUpdated &&
+        !sessionAlignmentHeld) {
+      if (!holdTransition && event.status.state == PlayerState.paused) {
+        if (!_userPaused &&
+            (load.dispatchedToPlay || previousState == PlayerState.playing)) {
+          _outsidePaused = true;
+        }
+        load.dispatchedToPlay = false;
+      } else if (event.status.state == PlayerState.playing &&
+          !displayHoldActive) {
+        load.dispatchedToPlay = false;
+        _outsidePaused = false;
       }
     }
     if (load != null &&
@@ -820,7 +983,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         }.contains(event.status.state)) {
       _activeLoad?.replacing = false;
     }
-    if (!terminal && sessionAlignmentHeld) {
+    if (!terminal && (sessionAlignmentHeld || stalePause)) {
       if (previousFacts != _eventVisibleFacts) notifyListeners();
       return;
     }
@@ -852,7 +1015,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
             mode: PlexPartMode.restartSession,
             sessionRestarts: 1,
           );
-          notifyListeners();
           return;
         }
         if (reactive && _claimReactiveFallback()) {
@@ -926,7 +1088,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     } else {
       switch (event.status.state) {
         case PlayerState.loading:
-          if (_preservePresentation) break;
+          if (_preservePresentation || _releaseSeekDrag != null) break;
           _cancelOverlayTimer();
           if (_overlay == PlayerOverlay.osd) {
             _presentOverlay(PlayerOverlay.none);
@@ -1090,8 +1252,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     } catch (error) {
       if (!_disposed) {
         _recordPlaybackFailure(error, operation: 'lifecycle_stop');
-        _error =
-            'Playback could not be stopped. Retry or choose another channel.';
+        _error = controlsHandheldPresentation
+            ? 'Playback could not be stopped.'
+            : 'Playback could not be stopped. Retry or choose another channel.';
         notifyListeners();
       }
     }
@@ -1135,6 +1298,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   int _nextTuneGeneration({bool announceChannel = false}) {
+    _outsidePaused = false;
     _cancelSessionSeek();
     _channelTagTimer?.cancel();
     _channelTagTimer = null;
@@ -1143,6 +1307,12 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     // retunes (including Retry and foreground resume) announce the channel.
     _channelTagTuneGeneration = announceChannel ? generation : null;
     return generation;
+  }
+
+  void _resetHandheldTiming() {
+    if (!controlsHandheldPresentation) return;
+    _position = Duration.zero;
+    _duration = Duration.zero;
   }
 
   Future<bool> _tune(
@@ -1176,6 +1346,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final generation = _nextTuneGeneration(
       announceChannel: endedProgram == null,
     );
+    _resetHandheldTiming();
     _continuationGeneration = endedProgram == null ? null : generation;
     if (endedProgram == null) _hasStartedPlayback = false;
     ++_controlGeneration;
@@ -1244,7 +1415,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     _error = null;
     ++_controlGeneration;
     try {
-      await _load(media);
+      final load = _startLoad(media);
+      await load.readiness;
+      if (resumeOnInactive && _ownsLoad(load)) load.pending = false;
       if (!_disposed && generation == _tuneGeneration) showOsd();
     } catch (error) {
       if (_disposed || generation != _tuneGeneration) return;
@@ -1371,7 +1544,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
               ownsTune() &&
               joinSeekGeneration == _seekGeneration &&
               joinPauseRevision == _pauseIntentRevision &&
-              !_userPaused,
+              !_pauseRequested,
         );
         program = joined.$1;
         request = joined.$2;
@@ -1485,6 +1658,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         if (current.id != program.id) {
           program = current;
           _resolvingProgram = current;
+          _resetHandheldTiming();
           request = await _loadPlayback(
             tuneLoad,
             lineup.playbackFor(current.scheduled.item.id),
@@ -1603,8 +1777,6 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final id = _retryChannelId ?? currentChannel?.id;
     if (id != null) await tune(id);
   }
-
-  Future<void> _load(Uri media) => _startLoad(media).readiness;
 
   _PlaybackLoad _startLoad(
     Uri media, {
@@ -1735,13 +1907,14 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     if (!_ownsLoad(load) || load.policyFailure != null) return;
     _recordSessionAlignment(clock);
     load.alignmentReleased = true;
-    if (!_userPaused && !_displayMatching.takeOverPause()) {
+    if (!_pauseRequested && !_displayMatching.takeOverPause()) {
       if (_status.state == PlayerState.paused) {
         _status = const PlayerStatus(
           state: PlayerState.ready,
           message: 'Ready',
         );
       }
+      load.dispatchedToPlay = true;
       await player.play();
     }
     if (_ownsLoad(load)) notifyListeners();
@@ -1754,7 +1927,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final startPaused = _displayMatching.beginLoad(
       load.generation,
       load.startTarget,
-      userPaused: _userPaused,
+      userPaused: _pauseRequested,
     );
     if (!_ownsLoad(load)) {
       return Future<void>.error(const _PlaybackSuperseded());
@@ -1772,13 +1945,14 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     }
     _nativeCleanupRequired = true;
     load.nativeDispatched = true;
+    load.dispatchedToPlay = !startPaused && !sessionAlignmentHeld;
     final session = load.session;
     return Future<void>.sync(
       () => player.load(
         part.uri,
         plexToken: part is DirectPartLoad ? part.token : null,
         generation: load.generation,
-        startPaused: startPaused || sessionAlignmentHeld,
+        startPaused: !load.dispatchedToPlay,
         startPosition: session == null ? load.nativeStartPosition : null,
         kind: session == null ? LoadKind.direct : LoadKind.plexSession,
         sessionPlaylist: session?.playlist,
@@ -2005,6 +2179,12 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     PlexPartMode mode = PlexPartMode.automatic,
     int sessionRestarts = 0,
   }) {
+    if (resumeOnInactive && _status.state == PlayerState.error) {
+      _status = const PlayerStatus(
+        state: PlayerState.loading,
+        message: 'Preparing playback',
+      );
+    }
     final current = _loadRecovery;
     final recovery = _LoadRecovery(
       load,
@@ -2029,6 +2209,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       recovery.result.ignore();
     } else {
       unawaited(_settleActiveLoadRecovery(recovery));
+    }
+    if (_awaitingRecovery || mode == PlexPartMode.restartSession) {
+      notifyListeners();
     }
   }
 
@@ -2304,6 +2487,15 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> pause() => _setPlaybackPaused(true);
 
+  // Only a confirmed viewer or timer stop replaces the failure slate.
+  // Background cleanup and authorization fences retain their own outcomes.
+  void _clearStoppedFailure() {
+    if (!controlsHandheldPresentation || _authorizationPlaybackBlocked) return;
+    _error = null;
+    _retryChannelId = null;
+    if (_overlay == PlayerOverlay.error) _presentOverlay(PlayerOverlay.none);
+  }
+
   Future<void> stop() => _stop();
 
   Future<void> _stop({bool forBackground = false}) async {
@@ -2347,6 +2539,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
       if (_disposed || generation != _tuneGeneration) return;
+      if (!forBackground) _clearStoppedFailure();
       if (!keepIdle) {
         _status = const PlayerStatus(
           state: PlayerState.stopped,
@@ -2376,12 +2569,22 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       }
     } catch (error) {
       if (_disposed) return;
-      _recordPlaybackFailure(error);
-      _error =
-          'Playback could not be stopped. Retry or choose another channel.';
-      _canRetry = _retryChannelId != null;
-      _setOverlay(PlayerOverlay.error, timed: false);
+      _reportStopFailure(error);
     }
+  }
+
+  void _reportStopFailure(Object error) {
+    _recordPlaybackFailure(error);
+    if (controlsHandheldPresentation && _authorizationPlaybackBlocked) {
+      _restoreAuthorizationStopError();
+      notifyListeners();
+      return;
+    }
+    _error = controlsHandheldPresentation && _retryChannelId == null
+        ? 'Playback could not be stopped.'
+        : 'Playback could not be stopped. Retry or choose another channel.';
+    _canRetry = _retryChannelId != null;
+    _setOverlay(PlayerOverlay.error, timed: false);
   }
 
   Future<bool> logout() => _transitionAuthorization(lineup.logout);
@@ -2468,6 +2671,25 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     return seekTo(target);
   }
 
+  // A replacement seek retires the recovery chain. Transfer only the
+  // request already installed on its owned load, before dispatch can fail.
+  void _adoptRecoveredRequestForSeek(_PlaybackLoad load) {
+    final recovery = _loadRecovery;
+    final request = load.request;
+    final active = _active;
+    if (recovery == null ||
+        request == null ||
+        active == null ||
+        _preparingTuneLoad != null ||
+        !identical(active.request, recovery.root.rejected.request) ||
+        recovery.root.rejected.tuneGeneration != load.tuneGeneration ||
+        !identical(recovery.replacement ?? recovery.rejected, load) ||
+        !_ownsLoad(load)) {
+      return;
+    }
+    active.request = request;
+  }
+
   Future<void> seekTo(Duration position) async {
     if (_authorizationPlaybackBlocked) return;
     final seekGeneration = ++_seekGeneration;
@@ -2497,6 +2719,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         }
         load.seekMode = SeekMode.exact;
         if (target.$1 != load.partIndex) {
+          _adoptRecoveredRequestForSeek(load);
           var operation = _loadPartAtPosition(playback, target.$1, target.$2);
           final tuneLoad = _preparingTuneLoad;
           if (tuneLoad != null &&
@@ -2568,6 +2791,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       try {
         final current = seek.load;
         if (!_ownsLoad(current)) return;
+        _adoptRecoveredRequestForSeek(current);
         var operation = _loadPartAtPosition(
           current.request ?? request,
           target.$1,
@@ -2712,9 +2936,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final mode = player.capabilities.fullscreen;
     if (mode == PlayerFullscreenMode.fixed) return Future.value();
     if (_usesHandheldPresentation) {
-      final next = !exitOnly && !_fullscreenOrientationRequested;
-      if (_fullscreenOrientationRequested != next) {
-        _fullscreenOrientationRequested = next;
+      final next = !exitOnly && !_handheldFullscreenRequested;
+      if (_handheldFullscreenRequested != next) {
+        _handheldFullscreenRequested = next;
         notifyListeners();
       }
       return Future.value();
@@ -2757,11 +2981,13 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final controlGeneration = ++_controlGeneration;
     final tuneGeneration = _tuneGeneration;
     final load = _activeLoad;
-    final awaitingTuneLoad = _awaitingTuneLoad;
+    final awaitingDispatch = _awaitingDispatch;
     final awaitingPart = load != null && load.part == null;
+    final wasUserPaused = _userPaused;
+    final wasOutsidePaused = _outsidePaused;
     _userPaused = paused;
     if (paused) {
-      if (load != null && _ownsLoad(load)) load.transientPause = false;
+      _outsidePaused = false;
       ++_pauseIntentRevision;
       _displayMatching.userPause();
     } else {
@@ -2772,32 +2998,47 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         intentRevision == _playbackIntentRevision &&
         tuneGeneration == _tuneGeneration &&
         identical(load, _activeLoad);
-    try {
-      if (!paused && await _expireSleepIfNeeded()) return;
-      if (!current() || (!awaitingPart && sessionAlignmentHeld)) return;
-      if (!paused && load?.transientPause == true) {
-        load!.transientPause = false;
-        final channelId = _active?.channel?.id;
-        if (channelId != null) {
-          await _tune(channelId);
+    if (resumeOnInactive && (awaitingDispatch || load?.pending == true)) {
+      notifyListeners();
+    }
+    if (!paused && await _expireSleepIfNeeded()) return;
+    if (!current()) return;
+    if (!paused && _outsidePaused) {
+      _outsidePaused = false;
+      final channelId = _tuning ? _retryChannelId : _active?.channel?.id;
+      if (channelId != null) {
+        await _tune(channelId);
+        return;
+      }
+    }
+    if (!awaitingPart && sessionAlignmentHeld) return;
+    // Until a part is chosen, dispatch and session alignment consume the
+    // latest intent. Waiting here could replay it over a display hold.
+    if (!awaitingDispatch && !awaitingPart) {
+      // Load applies its captured pause flag on the native worker. A control
+      // must follow it, and only the latest intent may survive this wait.
+      if (load != null) {
+        try {
+          await load.readiness;
+        } catch (_) {
+          // The tune or recovery owns load failure. No control was sent.
           return;
         }
       }
-      // Until a part is chosen, dispatch and session alignment consume the
-      // latest intent. Waiting here could replay it over a display hold.
-      if (!awaitingTuneLoad && !awaitingPart) {
-        // Load applies its captured pause flag on the native worker. A control
-        // must follow it, and only the latest intent may survive this wait.
-        if (load != null) await load.readiness;
-        if (!current()) return;
+      if (!current() || _awaitingRecovery) return;
+      try {
         await (paused ? player.pause() : player.play());
+      } catch (error) {
+        if (current() &&
+            _ownsPlaybackControl(controlGeneration, tuneGeneration)) {
+          if (resumeOnInactive) {
+            _userPaused = wasUserPaused;
+            _outsidePaused = wasOutsidePaused;
+          }
+          _publishControlFailure(paused ? 'pause' : 'play', error);
+        }
+        return;
       }
-    } catch (error) {
-      if (current() &&
-          _ownsPlaybackControl(controlGeneration, tuneGeneration)) {
-        _publishControlFailure(paused ? 'pause' : 'play', error);
-      }
-      return;
     }
     if (current() && _ownsPlaybackControl(controlGeneration, tuneGeneration)) {
       if (_overlay != PlayerOverlay.programInfo) showOsd();
@@ -2972,6 +3213,20 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
+  // Keep the immersive lane mounted across timeout and replacement loading.
+  // A retiring lane cannot restart the timer for a newer gesture or panel.
+  VoidCallback? holdOsdForSeek() {
+    if (_overlay != PlayerOverlay.osd) return null;
+    _cancelOverlayTimer();
+    void release() {
+      if (_disposed || !identical(_releaseSeekDrag, release)) return;
+      _releaseSeekDrag = null;
+      _scheduleOverlayHide(PlayerOverlay.osd);
+    }
+
+    return _releaseSeekDrag = release;
+  }
+
   void overlayFocusChanged(
     PlayerOverlay overlay,
     int presentationGeneration,
@@ -3062,6 +3317,10 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           tuneGeneration != _tuneGeneration) {
         return;
       }
+      if (controlsHandheldPresentation) {
+        _reportStopFailure(error);
+        return;
+      }
       _recordPlaybackFailure(error);
       _showNotice(
         'Playback could not be stopped when the sleep timer expired.',
@@ -3076,6 +3335,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     _releaseActive();
     _telemetry = const PlayerTelemetry();
     _tracks = const [];
+    _clearStoppedFailure();
     _status = const PlayerStatus(
       state: PlayerState.stopped,
       message: 'Playback stopped by timer',
@@ -3135,7 +3395,13 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   void _scheduleOverlayHide(PlayerOverlay value, {Duration? timeout}) {
     _overlayTimer?.cancel();
     _overlayTimer = null;
-    if ((_overlayFocusSuspended || _sleepPickerOpen) && _overlay == value) {
+    if (value == PlayerOverlay.osd && _keepPausedOsd) {
+      return;
+    }
+    if ((_overlayFocusSuspended ||
+            _sleepPickerOpen ||
+            _releaseSeekDrag != null) &&
+        _overlay == value) {
       return;
     }
     final epoch = ++_overlayEpoch;
@@ -3146,6 +3412,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       () {
         if (_disposed || epoch != _overlayEpoch || _overlay != value) return;
         _overlayTimer = null;
+        if (value == PlayerOverlay.osd && _keepPausedOsd) return;
         _presentOverlay(PlayerOverlay.none);
         if (_status.state == PlayerState.playing && _cursorIdle) {
           _cursorVisible = false;
@@ -3157,6 +3424,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
 
   void _presentOverlay(PlayerOverlay value) {
     _overlayPresentationGeneration++;
+    _releaseSeekDrag = null;
     _overlayFocusSuspended = false;
     _sleepPickerOpen = false;
     _overlay = value;
@@ -3224,6 +3492,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (!_authorizationPlaybackBlocked &&
         currentChannel == null &&
+        !(controlsHandheldPresentation && _failureCause != null) &&
         lineup.channels.isNotEmpty) {
       _error = null;
     }
@@ -3278,7 +3547,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
 
   void _queueFullscreenReset() {
     ++_fullscreenEpoch;
-    _fullscreenOrientationRequested = false;
+    _handheldFullscreenRequested = false;
     if (_usesHandheldPresentation) return;
     _fullscreen = false;
     _fullscreenOperations = _fullscreenOperations
@@ -3386,6 +3655,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _retirePlaybackIntent() {
+    _outsidePaused = false;
     _activeLoad?.cancellation.cancel();
     _activeLoad = null;
     _displayMatching.cancelLoad();
@@ -3656,8 +3926,10 @@ class _PlaybackLoad {
   // Resume intent until actual telemetry supersedes it; never used as a
   // landing observation. Native restart diagnostics read libmpv directly.
   Duration resumePosition = Duration.zero;
-  bool transientPause = false;
   bool replacing;
+  // Native readiness can already be paused before the first playing event.
+  // Alignment dispatches paused and only requests play at release.
+  bool dispatchedToPlay = false;
   bool pending = true;
   bool liveJoinCorrected = false;
   late final Future<void> readiness;

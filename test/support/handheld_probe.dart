@@ -90,3 +90,40 @@ void expectHandheldWords(Iterable<RenderParagraph> paragraphs) {
     }
   }
 }
+
+/// Android nonlinear font curves used in the December audit.
+class AndroidFontScale extends TextScaler {
+  const AndroidFontScale(this.factor);
+  final double factor;
+  static const _from = [8.0, 10.0, 12.0, 14.0, 18.0, 20.0, 24.0, 30.0, 100.0];
+  static List<double> _table(double f) => f == 2.0
+      ? const [16.0, 20.0, 24.0, 26.0, 30.0, 34.0, 36.0, 38.0, 100.0]
+      : f == 1.3
+      ? const [10.4, 13.0, 15.6, 18.8, 21.6, 23.6, 26.4, 30.0, 100.0]
+      : _from;
+
+  @override
+  double scale(double fontSize) {
+    final to = _table(factor);
+    if (fontSize <= _from.first) return fontSize * to.first / _from.first;
+    if (fontSize >= _from.last) return fontSize * to.last / _from.last;
+    for (var i = 1; i < _from.length; i++) {
+      if (fontSize <= _from[i]) {
+        final t = (fontSize - _from[i - 1]) / (_from[i] - _from[i - 1]);
+        return to[i - 1] + t * (to[i] - to[i - 1]);
+      }
+    }
+    return fontSize;
+  }
+
+  @override
+  // ignore: deprecated_member_use
+  double get textScaleFactor => factor;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AndroidFontScale && other.factor == factor;
+
+  @override
+  int get hashCode => factor.hashCode;
+}

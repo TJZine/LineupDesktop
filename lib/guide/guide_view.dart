@@ -411,6 +411,7 @@ class GuideView extends StatefulWidget {
     this.setupFocusNode,
     this.showIdleArtwork = false,
     this.pictureInPicture,
+    this.handheldFailureStrip,
     this.onOpenPlayer,
     this.playbackMessage,
     this.watchingChannelId,
@@ -425,6 +426,7 @@ class GuideView extends StatefulWidget {
   final Future<void> Function(String channelId) onTune;
   final LineupMenuCallback? onOpenMenu;
   final Widget? pictureInPicture;
+  final Widget? handheldFailureStrip;
   final VoidCallback? onSetUpChannels;
   final FocusNode? setupFocusNode;
   final bool showIdleArtwork;
@@ -1814,6 +1816,7 @@ class _GuideViewState extends State<GuideView>
                   style: theme.textTheme.bodyMedium!,
                   child: _ClassicGuideSurface(
                     color: roles.deepBackground,
+                    failureStrip: widget.handheldFailureStrip,
                     showcaseHeight: policy.showcaseHeight,
                     toolbar: _toolbar(
                       controls: _mergedBar
@@ -1837,6 +1840,7 @@ class _ClassicGuideSurface extends StatelessWidget {
   const _ClassicGuideSurface({
     required this.color,
     required this.showcaseHeight,
+    this.failureStrip,
     required this.toolbar,
     required this.showcase,
     required this.body,
@@ -1844,6 +1848,7 @@ class _ClassicGuideSurface extends StatelessWidget {
 
   final Color color;
   final double showcaseHeight;
+  final Widget? failureStrip;
   final Widget toolbar;
   final Widget? showcase;
   final Widget body;
@@ -1861,6 +1866,7 @@ class _ClassicGuideSurface extends StatelessWidget {
           child: Column(
             children: [
               toolbar,
+              ?failureStrip,
               const SizedBox(width: double.infinity, height: 2),
             ],
           ),
@@ -3990,8 +3996,8 @@ class _Programs extends StatelessWidget {
           past: !program.scheduled.end.isAfter(now),
           left: rect.left,
           width: rect.width,
-          onTap: () => controller.focusProgram(program),
-          onDoubleTap: () {
+          onFocus: () => controller.focusProgram(program),
+          onActivate: () {
             if (!program.isCurrentAt(controller.now)) {
               controller.focusProgram(program);
               return;
@@ -4112,9 +4118,9 @@ class _ProgramCell extends StatefulWidget {
     required this.past,
     required this.left,
     required this.width,
-    required this.onTap,
+    required this.onFocus,
     required this.reduceMotion,
-    this.onDoubleTap,
+    required this.onActivate,
     required this.nowLine,
   });
   final GuideProgram program;
@@ -4124,9 +4130,9 @@ class _ProgramCell extends StatefulWidget {
   final bool past;
   final double left;
   final double width;
-  final VoidCallback onTap;
+  final VoidCallback onFocus;
   final bool reduceMotion;
-  final VoidCallback? onDoubleTap;
+  final VoidCallback onActivate;
   final Widget nowLine;
 
   @override
@@ -4155,6 +4161,7 @@ class _ProgramCellState extends State<_ProgramCell> {
         : roles.primarySurface.withValues(alpha: 0.55);
     final border = Border.all(color: Colors.transparent, width: 1);
 
+    final handheld = DeviceProfile.of(context).isHandheld;
     final program = widget.program.scheduled;
     final startLabel = ScheduleWallTime(program.start).timeLabel(context);
     final endLabel = ScheduleWallTime(program.end).timeLabel(context);
@@ -4170,7 +4177,8 @@ class _ProgramCellState extends State<_ProgramCell> {
           button: true,
           selected: widget.selected,
           focused: widget.focused,
-          onTap: widget.onDoubleTap ?? widget.onTap,
+          onTap: widget.onActivate,
+          onLongPress: handheld ? widget.onFocus : null,
           label:
               '${programSemanticTitle(program.item)}, $startLabel to $endLabel${widget.current
                   ? ', currently airing'
@@ -4182,11 +4190,12 @@ class _ProgramCellState extends State<_ProgramCell> {
             onExit: (_) => setState(() => _hovered = false),
             child: InkWell(
               excludeFromSemantics: true,
-              onTap: widget.onTap,
+              onTap: handheld ? widget.onActivate : widget.onFocus,
               onFocusChange: (focused) {
-                if (focused) widget.onTap();
+                if (focused) widget.onFocus();
               },
-              onDoubleTap: widget.onDoubleTap,
+              onLongPress: handheld ? widget.onFocus : null,
+              onDoubleTap: handheld ? null : widget.onActivate,
               child: AnimatedContainer(
                 duration: widget.reduceMotion
                     ? Duration.zero
@@ -4259,7 +4268,7 @@ class _ProgramCellContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final item = program.scheduled.item;
-    final episodeCode = _episodeCode(item);
+    final episodeCode = _episodeCode(context, item);
     final primaryTitle = programTitle(item);
     final episodeTitle = item.title != primaryTitle ? item.title : null;
     return LayoutBuilder(
@@ -5126,7 +5135,7 @@ class _ProgramDetails extends StatelessWidget {
             !isTv && box.maxHeight < minimumIdentityHeight + actualTimingHeight;
         final adaptEpisode = !isTv && !mergeFacts && !scrollDetails;
         final movie = adaptEpisode && item.mediaKind == ChannelMediaKind.movie;
-        final episodeCode = movie ? null : _episodeCode(item);
+        final episodeCode = movie ? null : _episodeCode(context, item);
         final episodeTitle = movie || item.title.trim() == title.trim()
             ? ''
             : item.title.trim();
@@ -5496,10 +5505,11 @@ class _GuideMediaBadge extends StatelessWidget {
   }
 }
 
-String? _episodeCode(ChannelItem item) {
+String? _episodeCode(BuildContext context, ChannelItem item) {
   final season = item.seasonNumber;
   final episode = item.episodeNumber;
   if (season == null || episode == null) return null;
+  if (DeviceProfile.of(context).isHandheld) return 'S$season E$episode';
   return 'S${season.toString().padLeft(2, '0')}E${episode.toString().padLeft(2, '0')}';
 }
 

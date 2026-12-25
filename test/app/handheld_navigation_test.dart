@@ -8,6 +8,7 @@ import 'package:lineup_desktop/app/handheld_navigation.dart';
 import 'package:lineup_desktop/app/navigation_shortcuts.dart';
 import 'package:lineup_desktop/app/settings_view.dart';
 import 'package:lineup_desktop/channels/channel.dart';
+import 'package:lineup_desktop/channels/scheduler.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/playback/player_coordinator.dart';
 import 'package:lineup_desktop/playback/native_player.dart';
@@ -60,6 +61,76 @@ void main() {
   Future<void> tab(WidgetTester tester, String name) async {
     await tester.tap(find.byKey(ValueKey('handheld-tab-$name')));
     await tester.pumpAndSettle();
+  }
+
+  for (final (fromGuide, action) in [
+    (false, 'Retry'),
+    (false, 'Play'),
+    (true, 'Retry'),
+    (true, 'Play'),
+    (true, 'Tune A'),
+  ]) {
+    navigationTest(
+      'unsaved failed B from ${fromGuide ? 'Guide' : 'Player'}: $action',
+      (tester) async {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(412, 915);
+        addTearDown(tester.view.reset);
+        final controller = _TwoChannelController();
+        addTearDown(controller.dispose);
+        final player = _RejectSecondLoad(recoverable: action != 'Play');
+        final app = UiFixture(
+          profile: _handheld,
+          controller: controller,
+          player: player,
+          guideClock: () => _now,
+        );
+        await tester.pumpWidget(app.build());
+        await tester.pumpAndSettle();
+        final channelA = find.byKey(const ValueKey('handheld-guide-channel-A'));
+        await tester.tap(channelA);
+        await tester.pumpAndSettle();
+        final c = tester.widget<PlayerView>(find.byType(PlayerView)).controller;
+        expect(c.watchingChannelId, 'A');
+        final saves = controller.fixtureStore.savedStates.length;
+        expect(await c.tune('B'), isFalse);
+        await tester.pumpAndSettle();
+        expect(controller.currentChannelId, 'A');
+        expect(controller.fixtureStore.savedStates, hasLength(saves));
+        expect(c.failedChannelId, 'B');
+        expect(find.text('2 · Channel B'), findsOneWidget);
+        expect(find.text('1 · Channel A'), findsNothing);
+
+        final strip = find.byKey(const Key('handheld-guide-failure'));
+        if (fromGuide) {
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(of: strip, matching: find.text('2 · Channel B')),
+            findsOneWidget,
+          );
+        }
+        final direct = action == 'Tune A';
+        await tester.tap(
+          direct ? channelA : find.widgetWithText(FilledButton, action),
+        );
+        await tester.pumpAndSettle();
+        expect(player.loads.map((uri) => uri.path), [
+          '/item-A',
+          '/item-B',
+          direct ? '/item-A' : '/item-B',
+        ]);
+        expect(controller.currentChannelId, direct ? 'A' : 'B');
+        expect(c.failedChannelId, isNull);
+        if (direct) {
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(channelA, findsOneWidget);
+        }
+        expect(strip, findsNothing);
+      },
+    );
   }
 
   // 800x1280 exercises the approved tablet bar without attributing existing
@@ -398,3 +469,83 @@ UiFixture _ready() => UiFixture(
     ],
   ),
 );
+
+class _TwoChannelController extends FixtureController {
+  _TwoChannelController()
+    : super(
+        scenario: LineupScenario(
+          stage: SetupStage.ready,
+          settings: const LineupSettings(reduceMotion: true),
+          currentChannelId: 'A',
+          channels: [
+            for (final (number, id) in [(1, 'A'), (2, 'B')])
+              Channel(
+                id: id,
+                number: number,
+                name: 'Channel $id',
+                source: ManualSource([
+                  ChannelItem(
+                    id: 'item-$id',
+                    title: 'Program $id',
+                    duration: const Duration(hours: 24),
+                  ),
+                ]),
+                playbackMode: PlaybackMode.sequential,
+                anchor: _now,
+                shuffleSeed: number,
+              ),
+          ],
+        ),
+      );
+
+  @override
+  Future<ScheduleIndex> loadScheduleFor(Channel channel) async => buildSchedule(
+    (channel.source as ManualSource).items,
+    mode: channel.playbackMode,
+    seed: channel.shuffleSeed,
+  );
+
+  @override
+  LineupPlaybackRequest playbackFor(String itemId) =>
+      LineupPlaybackRequest.parts([
+        LineupPlaybackPart(uri: Uri.parse('test://media/$itemId')),
+      ]);
+}
+
+class _RejectSecondLoad extends FixturePlayer {
+  _RejectSecondLoad({required this.recoverable});
+  final bool recoverable;
+
+  @override
+  Future<void> load(
+    Uri media, {
+    String? plexToken,
+    int? generation,
+    bool startPaused = false,
+    Duration? startPosition,
+    LoadKind kind = LoadKind.direct,
+    NativeSessionPlaylist? sessionPlaylist,
+  }) async {
+    await super.load(
+      media,
+      plexToken: plexToken,
+      generation: generation,
+      startPaused: startPaused,
+      startPosition: startPosition,
+      kind: kind,
+      sessionPlaylist: sessionPlaylist,
+    );
+    if (loads.length == 2) {
+      emit(
+        PlayerStatus(
+          state: PlayerState.error,
+          message: 'Unavailable',
+          failureCode: 'network_error',
+          recoverable: recoverable,
+        ),
+      );
+    } else {
+      emit(const PlayerStatus(state: PlayerState.playing, message: 'Playing'));
+    }
+  }
+}

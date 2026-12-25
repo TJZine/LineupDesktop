@@ -1243,10 +1243,7 @@ class _LineupShellState extends State<LineupShell> {
     final menu = _appMenu;
     if (menu == null) return const SizedBox.shrink();
     final anchor = menu.anchor;
-    final window = LineupCanvas.windowSizeOf(context);
-    final portraitPlayer =
-        window.height > window.width &&
-        LineupCanvas.usesPortraitCompositionOf(context);
+    final portraitPlayer = PlayerView.usesPortraitComposition(context, _player);
     final roles = LineupTheme.of(context);
     final textTheme = Theme.of(context).textTheme;
     final detailStyle = textTheme.bodyMedium?.copyWith(
@@ -1504,15 +1501,13 @@ class _LineupShellState extends State<LineupShell> {
                   widget.controller.stage == SetupStage.ready &&
                   _destination == ShellDestination.player &&
                   !_licensesOpen;
-              final window = LineupCanvas.windowSizeOf(context);
               return HandheldSystemUi(
                 playerVisible: playerVisible,
                 osdVisible:
-                    (window.height > window.width &&
-                        LineupCanvas.usesPortraitCompositionOf(context)) ||
+                    PlayerView.usesPortraitComposition(context, _player) ||
                     _player.overlay != PlayerOverlay.none ||
                     _appMenu != null,
-                fullscreen: _player.fullscreenOrientationRequested,
+                fullscreen: _player.handheldFullscreenRequested,
                 player: widget.player,
                 child: child!,
               );
@@ -1642,7 +1637,19 @@ class _LineupShellState extends State<LineupShell> {
         _player.error != null;
     final failureCause = _player.failureCause;
     final guideHasPicture = hasPlaybackSurface && !guidePlaybackUnavailable;
+    final failedChannel =
+        widget.profile.isHandheld &&
+            !guideHasPicture &&
+            _player.failedChannelId != null
+        ? _player.currentChannel
+        : null;
     final guideView = GuideView(
+      handheldFailureStrip: failedChannel == null
+          ? null
+          : HandheldGuideFailureStrip(
+              controller: _player,
+              channel: failedChannel,
+            ),
       controller: _guide,
       watchingChannelId: _player.watchingChannelId,
       watchingProgram: _player.watchingProgram,
@@ -1651,7 +1658,9 @@ class _LineupShellState extends State<LineupShell> {
       onClose: _closeGuide,
       onBack: widget.profile.isTv ? _handleTvBack : null,
       onOpenMenu: _portraitComposition ? null : _openAppMenu,
-      pictureInPicture: guideHasPicture
+      pictureInPicture: failedChannel != null
+          ? null
+          : guideHasPicture
           ? PlayerSurface(
               controller: _player,
               onOpenDiagnostics: _openPlayerDiagnostics,

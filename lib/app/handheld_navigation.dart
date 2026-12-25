@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +7,7 @@ import '../playback/player_view.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
 import '../ui/lineup_canvas.dart';
+import '../ui/program_text.dart';
 import 'navigation_shortcuts.dart';
 
 /// Portrait-composition navigation. A selection is a destination, never a
@@ -141,12 +141,17 @@ class HandheldMiniPlayer extends StatelessWidget {
             MediaQuery.textScalerOf(context).scale(17) / 17,
           );
           final channel = controller.currentChannel;
-          final title =
-              controller.currentProgram?.scheduled.item.title ?? 'Player';
+          final item = (controller.watchingProgram ?? controller.currentProgram)
+              ?.scheduled
+              .item;
+          final title = item == null ? 'Player' : programTitle(item);
           final channelLabel = channel == null
               ? ''
               : '${channel.number} · ${channel.name}';
-          final pause = controller.playbackToggleWillPause;
+          final action = controller.handheldPlaybackAction;
+          final activate = action == null
+              ? null
+              : controller.activateHandheldPlayback;
           return SafeArea(
             top: false,
             bottom: false,
@@ -159,7 +164,8 @@ class HandheldMiniPlayer extends StatelessWidget {
                   Expanded(
                     child: Semantics(
                       button: true,
-                      label: 'Open Player, $title, $channelLabel',
+                      label:
+                          'Open Player, ${item == null ? title : programSemanticTitle(item)}, $channelLabel',
                       onTap: onOpenPlayer,
                       excludeSemantics: true,
                       child: InkWell(
@@ -221,13 +227,13 @@ class HandheldMiniPlayer extends StatelessWidget {
                   ColoredBox(
                     color: roles.primarySurface,
                     child: LineupTouchTarget(
-                      onPressed: () => unawaited(controller.togglePlayback()),
+                      onPressed: activate,
                       child: IconButton(
                         key: const Key('handheld-mini-playback'),
-                        tooltip: pause ? 'Pause' : 'Play',
-                        onPressed: () => unawaited(controller.togglePlayback()),
+                        tooltip: action?.label,
+                        onPressed: activate,
                         icon: Icon(
-                          pause
+                          action == HandheldPlaybackAction.pause
                               ? Icons.pause_rounded
                               : Icons.play_arrow_rounded,
                         ),

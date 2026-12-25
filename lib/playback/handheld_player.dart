@@ -5,6 +5,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
     required this.controller,
     required this.trackDisplays,
     required this.surface,
+    required this.miniGuide,
     required this.scrollStorage,
     required this.onMinimize,
   });
@@ -12,6 +13,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
   final PlayerCoordinator controller;
   final PlayerTrackDisplayCache trackDisplays;
   final PlayerSurface surface;
+  final Widget? miniGuide;
   final PageStorageBucket scrollStorage;
   final VoidCallback onMinimize;
 
@@ -20,11 +22,14 @@ class _HandheldPortraitPlayer extends StatelessWidget {
     final roles = LineupTheme.of(context);
     final insets = LineupCanvas.contentInsets(context);
     final channel = controller.currentChannel;
-    final program = controller.currentProgram;
+    final program = controller.watchingProgram ?? controller.currentProgram;
+    final action = controller.handheldPlaybackAction;
+    final paused = action == HandheldPlaybackAction.resume;
+    final label = action?.label;
     final item = program?.scheduled.item;
     final now = controller.guide.now;
     final channels = controller.lineup.channels;
-    final stopped = _showStoppedVideo(controller);
+    final stopped = controller.showStoppedVideo;
     final sheet =
         controller.sleepPickerOpen ||
         controller.overlay == PlayerOverlay.audioTracks ||
@@ -35,9 +40,9 @@ class _HandheldPortraitPlayer extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         ExcludeSemantics(
-          excluding: sheet || info,
+          excluding: sheet || info || miniGuide != null,
           child: ExcludeFocus(
-            excluding: sheet || info,
+            excluding: sheet || info || miniGuide != null,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -52,6 +57,52 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       surface,
+                      if (!stopped) ...[
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          excludeFromSemantics: true,
+                          onTap: controller.overlay == PlayerOverlay.osd
+                              ? controller.closeOverlay
+                              : controller.showOsd,
+                        ),
+                        if (program != null)
+                          Positioned(
+                            bottom: 0,
+                            left: 0,
+                            right: 0,
+                            child: _OsdProgress(
+                              controller: controller,
+                              detailsExpanded: false,
+                              part: _OsdProgressPart.portrait,
+                            ),
+                          ),
+                        if (paused ||
+                            (action == HandheldPlaybackAction.pause &&
+                                controller.overlay == PlayerOverlay.osd))
+                          Center(
+                            child: IconButton.filled(
+                              tooltip: label,
+                              style: IconButton.styleFrom(
+                                minimumSize: Size.square(
+                                  math.max(
+                                    72,
+                                    LineupCanvas.minimumTouchExtentOf(context),
+                                  ),
+                                ),
+                                backgroundColor: roles.primaryText,
+                                foregroundColor: roles.deepBackground,
+                              ),
+                              onPressed: controller.activateHandheldPlayback,
+                              iconSize: 40,
+                              icon: Icon(
+                                paused
+                                    ? Icons.play_arrow_rounded
+                                    : Icons.pause_rounded,
+                                semanticLabel: label,
+                              ),
+                            ),
+                          ),
+                      ],
                       Positioned(
                         top: 4,
                         left: math.max(4, insets.left),
@@ -67,24 +118,10 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                           right: math.max(4, insets.right),
                           bottom: 6,
                           child: _PortraitVideoAction(
-                            label: controller.fullscreenControlActive
-                                ? 'Exit full screen'
-                                : 'Full screen',
-                            icon: controller.fullscreenControlActive
-                                ? Icons.fullscreen_exit
-                                : Icons.fullscreen,
+                            label: 'Full screen',
+                            icon: Icons.fullscreen,
                             onPressed: () =>
                                 unawaited(controller.toggleFullscreen()),
-                          ),
-                        ),
-                      if (program != null)
-                        Positioned(
-                          bottom: 0,
-                          left: 0,
-                          right: 0,
-                          child: _HandheldProgramProgress(
-                            program: program,
-                            now: now,
                           ),
                         ),
                     ],
@@ -155,9 +192,9 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                                     ),
                                   const SizedBox(height: 6),
                                   HandheldWordText(
-                                    item?.showTitle ??
-                                        item?.title ??
-                                        'Nothing playing',
+                                    item == null
+                                        ? 'Nothing playing'
+                                        : programTitle(item),
                                     style: LineupTypography.title(
                                       30,
                                       90,
@@ -171,29 +208,10 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                                       program: program,
                                       now: now,
                                     ),
-                                  if (stopped) ...[
+                                  if (stopped && action != null) ...[
                                     const SizedBox(height: 16),
-                                    Wrap(
-                                      spacing: 12,
-                                      runSpacing: 8,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: [
-                                        if (controller.canRetry)
-                                          FilledButton(
-                                            style: FilledButton.styleFrom(
-                                              minimumSize: const Size(56, 54),
-                                            ),
-                                            onPressed: controller.retry,
-                                            child: const Text('Retry'),
-                                          ),
-                                        Text(
-                                          'Or choose another channel below.',
-                                          style: LineupTypography.body.copyWith(
-                                            color: roles.secondaryText,
-                                          ),
-                                        ),
-                                      ],
+                                    _HandheldRecoveryButton(
+                                      controller: controller,
                                     ),
                                   ],
                                   const SizedBox(height: 16),
@@ -207,7 +225,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                                         Icons.bedtime_outlined,
                                         switch (controller.sleepRemaining) {
                                           final remaining? =>
-                                            'Sleep · ${(remaining.inSeconds / 60).ceil()}m',
+                                            'Sleep · ${durationLabel(remaining)}',
                                           null => 'Sleep',
                                         },
                                         controller.showSleepTimer,
@@ -236,6 +254,9 @@ class _HandheldPortraitPlayer extends StatelessWidget {
             ),
           ),
         ),
+        ?miniGuide,
+        if (controller.overlay == PlayerOverlay.channelNumber)
+          _ChannelNumber(controller: controller),
         if (sheet)
           _HandheldPlayerPicker(
             controller: controller,
@@ -259,7 +280,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
     return _chip(
       subtitle ? Icons.subtitles_outlined : Icons.audiotrack,
       detail == null ? name : '$name · $detail',
-      tracks.any((track) => track.type == type)
+      !controller.showStoppedVideo && tracks.any((track) => track.type == type)
           ? () {
               if (controller.overlay != PlayerOverlay.nowPlaying &&
                   controller.overlay != PlayerOverlay.osd &&
@@ -328,7 +349,7 @@ class _HandheldPlayerEpisodeFacts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final facts = _osdEpisodeFacts(item);
+    final facts = _osdEpisodeFacts(item, handheld: true);
     if (facts == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 4),
@@ -361,9 +382,13 @@ class _HandheldPlayerTiming extends StatelessWidget {
       padding: const EdgeInsets.only(top: 4),
       child: Text(
         [
-          '${ScheduleWallTime(scheduled.start).timeLabel(context)}–${ScheduleWallTime(scheduled.end).timeLabel(context)}',
-          _scheduledMinutesLeft(program, now),
-          if (next != null) 'Up next ${next.showTitle ?? next.title}',
+          programTimeRange(context, scheduled.start, scheduled.end),
+          remainingLabel(
+            controller.duration > Duration.zero
+                ? controller.duration - controller.position
+                : scheduled.end.difference(now),
+          ),
+          if (next != null) 'Up next ${programTitle(next)}',
         ].join(' · '),
         style: LineupTypography.body.copyWith(
           fontSize: 16,
@@ -372,27 +397,6 @@ class _HandheldPlayerTiming extends StatelessWidget {
       ),
     );
   }
-}
-
-String? _wholeMinutesLeft(Duration position, Duration duration) {
-  if (duration <= Duration.zero) return null;
-  final remaining = duration - position;
-  if (remaining <= Duration.zero) return '0m left';
-  const millisecondsPerMinute =
-      Duration.secondsPerMinute * Duration.millisecondsPerSecond;
-  final minutes =
-      (remaining.inMilliseconds + millisecondsPerMinute - 1) ~/
-      millisecondsPerMinute;
-  return '${minutes}m left';
-}
-
-String _scheduledMinutesLeft(GuideProgram program, DateTime now) {
-  final scheduled = program.scheduled;
-  return _wholeMinutesLeft(
-        now.difference(scheduled.start),
-        scheduled.end.difference(scheduled.start),
-      ) ??
-      '0m left';
 }
 
 class _HandheldPlayerChannelRow extends StatelessWidget {
@@ -456,7 +460,12 @@ class _HandheldPlayerChannelRow extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                item?.showTitle ?? item?.title ?? channel.name,
+                                item == null
+                                    ? channel.name
+                                    : programTitle(item),
+                                semanticsLabel: item == null
+                                    ? null
+                                    : programSemanticTitle(item),
                                 style: LineupTypography.control.copyWith(
                                   fontSize: 17,
                                   color: roles.primaryText,
@@ -477,7 +486,11 @@ class _HandheldPlayerChannelRow extends StatelessWidget {
                                       text: [
                                         channel.name,
                                         if (program case final program?)
-                                          _scheduledMinutesLeft(program, now),
+                                          remainingLabel(
+                                            program.scheduled.end.difference(
+                                              now,
+                                            ),
+                                          ),
                                       ].join(' · '),
                                     ),
                                   ],
@@ -491,11 +504,7 @@ class _HandheldPlayerChannelRow extends StatelessWidget {
                           ),
                         ),
                         if (program case final program?)
-                          _HandheldProgramProgress(
-                            program: program,
-                            now: now,
-                            height: 3,
-                          )
+                          _HandheldProgramProgress(program: program, now: now)
                         else
                           const SizedBox.shrink(),
                       ],
@@ -512,15 +521,10 @@ class _HandheldPlayerChannelRow extends StatelessWidget {
 }
 
 class _HandheldProgramProgress extends StatelessWidget {
-  const _HandheldProgramProgress({
-    required this.program,
-    required this.now,
-    this.height = 4,
-  });
+  const _HandheldProgramProgress({required this.program, required this.now});
 
   final GuideProgram program;
   final DateTime now;
-  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -528,11 +532,86 @@ class _HandheldProgramProgress extends StatelessWidget {
     final duration = scheduled.end.difference(scheduled.start).inMilliseconds;
     final elapsed = now.difference(scheduled.start).inMilliseconds;
     return SizedBox(
-      height: height,
+      height: 3,
       child: FractionallySizedBox(
         alignment: AlignmentDirectional.centerStart,
         widthFactor: duration <= 0 ? 0 : (elapsed / duration).clamp(0, 1),
         child: ColoredBox(color: LineupTheme.of(context).progressFill),
+      ),
+    );
+  }
+}
+
+class _HandheldRecoveryButton extends StatelessWidget {
+  const _HandheldRecoveryButton({
+    required this.controller,
+    this.compact = false,
+  });
+  final bool compact;
+  final PlayerCoordinator controller;
+
+  @override
+  Widget build(BuildContext context) => FilledButton(
+    style: FilledButton.styleFrom(
+      padding: compact
+          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
+          : null,
+      minimumSize: Size.square(
+        math.max(56, LineupCanvas.minimumTouchExtentOf(context)),
+      ),
+    ),
+    onPressed: controller.recoverHandheldPlayback,
+    child: Text(controller.canRetry ? 'Retry' : 'Play'),
+  );
+}
+
+class HandheldGuideFailureStrip extends StatelessWidget {
+  const HandheldGuideFailureStrip({
+    required this.controller,
+    required this.channel,
+    super.key,
+  });
+  final PlayerCoordinator controller;
+  final Channel channel;
+
+  @override
+  Widget build(BuildContext context) {
+    final roles = LineupTheme.of(context);
+    return Semantics(
+      key: const Key('handheld-guide-failure'),
+      liveRegion: true,
+      child: Container(
+        color: roles.primarySurface,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  HandheldWordText(
+                    '${channel.number} · ${channel.name}',
+                    maxLines: 3,
+                    style: LineupTypography.small.copyWith(
+                      color: roles.secondaryText,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  HandheldWordText(
+                    controller.error ?? controller.status.message,
+                    style: LineupTypography.body.copyWith(
+                      color: roles.primaryText,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (controller.handheldRecoveryChannel != null) ...[
+              const SizedBox(width: 12),
+              _HandheldRecoveryButton(controller: controller, compact: true),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -564,17 +643,19 @@ class _HandheldStoppedVideo extends StatelessWidget {
                     90,
                   ).copyWith(color: roles.primaryText),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  controller.error ?? controller.status.message,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: LineupTypography.body.copyWith(
-                    fontSize: 16,
-                    color: roles.secondaryText,
+                if (controller.error != null ||
+                    controller.status.state == PlayerState.unsupported ||
+                    controller.status.state == PlayerState.error) ...[
+                  const SizedBox(height: 6),
+                  HandheldWordText(
+                    controller.error ?? controller.status.message,
+                    textAlign: TextAlign.center,
+                    style: LineupTypography.body.copyWith(
+                      fontSize: 16,
+                      color: roles.secondaryText,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -586,17 +667,24 @@ class _HandheldStoppedVideo extends StatelessWidget {
 
 class _HandheldPlayerPicker extends StatelessWidget {
   const _HandheldPlayerPicker({
+    this.restoreSleepFocus,
     required this.controller,
     required this.trackDisplays,
   });
 
   final PlayerCoordinator controller;
   final PlayerTrackDisplayCache trackDisplays;
+  final VoidCallback? restoreSleepFocus;
 
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
     final sleep = controller.sleepPickerOpen;
+    void dismiss() {
+      controller.closeOverlay();
+      restoreSleepFocus?.call();
+    }
+
     final subtitles = controller.overlay == PlayerOverlay.subtitleTracks;
     final type = subtitles ? PlayerTrackType.subtitle : PlayerTrackType.audio;
     final displays = trackDisplays.forTracks(controller.tracks);
@@ -613,7 +701,7 @@ class _HandheldPlayerPicker extends StatelessWidget {
         ModalBarrier(
           color: roles.scrim.withValues(alpha: .55),
           dismissible: true,
-          onDismiss: controller.closeOverlay,
+          onDismiss: dismiss,
           semanticsLabel: 'Close $title',
         ),
         Align(
@@ -628,7 +716,7 @@ class _HandheldPlayerPicker extends StatelessWidget {
                 top: Radius.circular(20),
               ),
               clipBehavior: Clip.antiAlias,
-              child: FocusScope(
+              child: _pickerFocus(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -654,7 +742,8 @@ class _HandheldPlayerPicker extends StatelessWidget {
                             style: TextButton.styleFrom(
                               minimumSize: const Size(54, 54),
                             ),
-                            onPressed: controller.closeOverlay,
+                            autofocus: true,
+                            onPressed: dismiss,
                             child: const Text('Done'),
                           ),
                         ],
@@ -690,8 +779,10 @@ class _HandheldPlayerPicker extends StatelessWidget {
                                     title: label,
                                     selected:
                                         duration == controller.sleepDuration,
-                                    onTap: () =>
-                                        controller.setSleepTimer(duration),
+                                    onTap: () {
+                                      controller.setSleepTimer(duration);
+                                      restoreSleepFocus?.call();
+                                    },
                                   ),
                               ]
                             : [

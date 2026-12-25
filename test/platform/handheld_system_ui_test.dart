@@ -66,6 +66,19 @@ void main() {
       expect(policy(multiWindow: true).orientations, isEmpty);
       expect(policy(multiWindow: null).orientations, isEmpty);
       expect(policy(player: true, osd: true).hideBars, isFalse);
+      expect(
+        policy(player: true, fullscreen: true, multiWindow: true).hideBars,
+        isTrue,
+      );
+      expect(
+        policy(
+          player: true,
+          fullscreen: true,
+          display: const Size(800, 1280),
+        ).hideBars,
+        isTrue,
+      );
+      expect(policy(fullscreen: true).hideBars, isFalse);
       expect(policy(player: true, osd: false).hideBars, isTrue);
       expect(
         policy(player: true, window: const Size(915, 412)).hideBars,

@@ -18,10 +18,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/app/lineup_shell.dart';
+import 'package:lineup_desktop/app/handheld_navigation.dart';
 import 'package:lineup_desktop/platform/handheld_system_ui.dart';
 import 'package:lineup_desktop/channels/channel.dart';
 import 'package:lineup_desktop/channels/scheduler.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
+import 'package:lineup_desktop/diagnostics/diagnostics.dart';
 import 'package:lineup_desktop/guide/guide_playback_placeholder.dart';
 import 'package:lineup_desktop/ui/channel_identity.dart';
 import 'package:lineup_desktop/playback/native_player.dart';
@@ -374,12 +376,890 @@ void main() {
       testWidgets(name, (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         try {
+          await tester.runAsync(loadPinnedTestFonts);
           await callback(tester);
         } finally {
           debugDefaultTargetPlatformOverride = null;
         }
       });
     }
+
+    for (final dvr in [false, true]) {
+      handheldTest(
+        'viewer and outside pauses, media keys and drag, controls=$dvr',
+        (tester) async {
+          var now = DateTime(2026, 12, 23, 12);
+          final f = _Fixture(
+            PlayerState.playing,
+            profile: _handheldPlayerProfile,
+            shortPrograms: true,
+            guideClock: () => now,
+            playerClock: () => now,
+            dvrControlsEnabled: dvr,
+          );
+          addTearDown(f.dispose);
+          tester.view
+            ..devicePixelRatio = 1
+            ..physicalSize = const Size(360, 800);
+          addTearDown(tester.view.reset);
+          f.native.emitControlEvents = true;
+          final c = f.player;
+          await _pumpHandheldPlayer(tester, f);
+          expect(await c.tune('channel'), isTrue);
+          f.native.emitState(PlayerState.playing);
+          c.closeOverlay();
+          await tester.pumpAndSettle();
+          final pause = find.byTooltip('Pause');
+          final resume = find.byTooltip('Resume');
+          final video = find.byKey(const Key('handheld-player-video'));
+          Future<void> picture() async {
+            await tester.tapAt(tester.getTopLeft(video) + const Offset(80, 80));
+            await tester.pump();
+          }
+
+          await picture();
+          expect(pause, findsOneWidget);
+          await picture();
+          expect(pause, findsNothing);
+          await picture();
+          final timeout = Duration(
+            seconds: f.lineup.settings.osdAutoHideSeconds,
+          );
+          await tester.pump(timeout);
+          expect(pause, findsNothing);
+          await picture();
+          await tester.tap(pause);
+          await tester.pumpAndSettle();
+          expect(f.native.pausedValues, [true]);
+          final watched = c.watchingProgram!;
+          now = now.add(const Duration(minutes: 31));
+          await tester.pump(const Duration(seconds: 31));
+          expect(c.guide.currentProgram('channel')!.id, isNot(watched.id));
+          expect(c.watchingProgram, same(watched));
+          await tester.pumpAndSettle();
+          expect(find.text('Program'), findsOneWidget);
+          expect(find.text('Replacement Program'), findsOneWidget);
+          expect(resume, findsOneWidget);
+          final beforeDrag = f.native.transportCommands;
+          final progress = find.byType(Slider);
+          expect(progress, dvr ? findsOneWidget : findsNothing);
+          if (dvr) expectHandheldTarget(tester, progress, touch: true);
+          await tester.dragFrom(
+            tester.getBottomLeft(video) + const Offset(35, -10),
+            const Offset(150, 0),
+          );
+          await tester.pumpAndSettle();
+          expect(f.native.transportCommands - beforeDrag, dvr ? 1 : 0);
+          tester.view.physicalSize = const Size(915, 412);
+          await tester.pumpAndSettle();
+          await tester.pump(timeout);
+          await tester.pumpAndSettle();
+          expect(resume, findsOneWidget);
+          expect(f.native.pausedValues, [true]);
+          await tester.tap(resume);
+          await tester.pumpAndSettle();
+          expect(f.native.pausedValues, [true, false]);
+          expect(f.native.loadCalls, 1);
+          for (final key in [
+            LogicalKeyboardKey.space,
+            LogicalKeyboardKey.keyK,
+            LogicalKeyboardKey.mediaPlayPause,
+            LogicalKeyboardKey.mediaPause,
+          ]) {
+            final before = f.native.pausedValues.length;
+            await tester.sendKeyEvent(key);
+            await tester.pumpAndSettle();
+            expect(f.native.pausedValues.skip(before), [
+              true,
+            ], reason: key.keyLabel);
+            await tester.sendKeyEvent(
+              key == LogicalKeyboardKey.mediaPause
+                  ? LogicalKeyboardKey.mediaPlay
+                  : key,
+            );
+            await tester.pumpAndSettle();
+            expect(f.native.pausedValues.skip(before), [true, false]);
+          }
+          const hook = LogicalKeyboardKey.headsetHook;
+          const physical = PhysicalKeyboardKey.mediaPlayPause;
+          final beforeHook = f.native.pausedValues.length;
+          await tester.sendKeyDownEvent(hook, physicalKey: physical);
+          await tester.pumpAndSettle();
+          await tester.sendKeyRepeatEvent(hook, physicalKey: physical);
+          await tester.sendKeyUpEvent(hook, physicalKey: physical);
+          await tester.pumpAndSettle();
+          expect(f.native.pausedValues.skip(beforeHook), [true]);
+          await tester.sendKeyEvent(hook, physicalKey: physical);
+          await tester.pumpAndSettle();
+          expect(f.native.pausedValues.skip(beforeHook), [true, false]);
+          await tester.tap(pause);
+          await tester.pumpAndSettle();
+          expect(f.native.pausedValues.skip(beforeHook), [true, false, true]);
+          tester.view.physicalSize = const Size(360, 800);
+          await tester.pumpAndSettle();
+          await tester.tap(resume);
+          await tester.pumpAndSettle();
+          expect(f.native.pausedValues.skip(beforeHook), [
+            true,
+            false,
+            true,
+            false,
+          ]);
+          expect(f.native.loadCalls, 1);
+          f.native.emitState(PlayerState.paused);
+          await tester.pumpAndSettle();
+          final beforeDedicated = f.native.pausedValues.length;
+          await tester.sendKeyEvent(LogicalKeyboardKey.mediaPause);
+          await tester.pumpAndSettle();
+          await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlay);
+          await tester.pumpAndSettle();
+          expect(f.native.loadCalls, 1);
+          expect(f.native.pausedValues.skip(beforeDedicated), [true, false]);
+
+          f.native.emitState(PlayerState.paused);
+          await tester.pumpAndSettle();
+          await tester.pump(timeout);
+          expect(f.native.loadCalls, 1);
+          await tester.tap(resume);
+          await tester.pumpAndSettle();
+          expect(f.native.loadCalls, 2);
+          expect(f.native.pausedValues.skip(beforeDedicated), [true, false]);
+        },
+      );
+      handheldTest('pause during a tune dispatches once, controls=$dvr', (
+        tester,
+      ) async {
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+          blockLoad: true,
+          dvrControlsEnabled: dvr,
+        );
+        addTearDown(f.dispose);
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(412, 915);
+        addTearDown(tester.view.reset);
+        await _pumpHandheldPlayer(tester, f);
+        f.native.emitControlEvents = true;
+        final tune = f.player.tune('channel');
+        await tester.pump();
+        expect(f.native.loadStarted.isCompleted, isTrue);
+        await tester.tap(find.byTooltip('Pause'));
+        await tester.pump();
+        expect(find.byTooltip('Resume'), findsOneWidget);
+        f.native.completeLoad();
+        await tester.pumpAndSettle();
+        expect(await tune, isTrue);
+        expect(f.native.pausedValues, [true]);
+        expect(find.byTooltip('Resume'), findsOneWidget);
+      });
+    }
+
+    for (final state in [
+      PlayerState.loading,
+      PlayerState.ready,
+      PlayerState.ended,
+      PlayerState.playing,
+    ]) {
+      handheldTest('portrait pause presentation after $state', (tester) async {
+        var now = DateTime(2026, 12, 24, 12);
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+          guideClock: () => now,
+          playerClock: () => now,
+          shortPrograms: true,
+          failControls: state == PlayerState.playing,
+        );
+        addTearDown(f.dispose);
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(412, 915);
+        addTearDown(tester.view.reset);
+        await _pumpHandheldPlayer(tester, f);
+        final c = f.player;
+        expect(await c.tune('channel'), isTrue);
+        f.native.emitState(PlayerState.playing);
+        await tester.pump();
+        if (state == PlayerState.ended) {
+          now = now.add(const Duration(minutes: 30));
+        }
+        f.native.emitState(
+          state,
+          at: state == PlayerState.ended ? const Duration(hours: 1) : null,
+        );
+        await tester.pump();
+        await tester.pump();
+        if (state == PlayerState.ended) expect(f.native.loadCalls, 2);
+        c.showOsd();
+        await tester.pump();
+        if (state == PlayerState.playing) {
+          await tester.tap(find.byTooltip('Pause'));
+          await tester.pump();
+          expect(c.notice, isNotNull);
+          expect(find.byTooltip('Pause'), findsOneWidget);
+        }
+        expect(find.byTooltip('Resume'), findsNothing);
+        c.closeOverlay();
+        await tester.pump();
+        expect(find.byTooltip('Resume'), findsNothing);
+        expect(find.byTooltip('Pause'), findsNothing);
+      });
+    }
+
+    Future<_Fixture> immersive(
+      WidgetTester tester, {
+      bool block = false,
+    }) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        blockLoad: block,
+        dvrControlsEnabled: true,
+      );
+      addTearDown(f.dispose);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(915, 412);
+      addTearDown(tester.view.reset);
+      await _pumpHandheldPlayer(tester, f);
+      f.native.emitControlEvents = true;
+      return f;
+    }
+
+    Future<Completer<LineupPlaybackRequest>> rejectPlayingLoad(
+      WidgetTester tester,
+      _Fixture f,
+    ) async {
+      final recovery = Completer<LineupPlaybackRequest>();
+      f.lineup.recover = () => recovery.future;
+      f.lineup.diagnostics.enabled = true;
+      expect(await f.player.tune('channel'), isTrue);
+      f.native.emitState(PlayerState.playing);
+      await tester.pumpAndSettle();
+      f.native.emitState(
+        PlayerState.error,
+        failureCode: 'http_error',
+        httpStatus: 401,
+      );
+      await tester.pump();
+      await tester.pump();
+      return recovery;
+    }
+
+    for (final input in ['Pause', 'K', 'mediaPause', 'failure']) {
+      handheldTest('slow handheld recovery accepts $input once', (
+        tester,
+      ) async {
+        final f = await immersive(tester);
+        final c = f.player;
+        var preparing = false;
+        c.addListener(() {
+          if (c.status.state == PlayerState.loading) preparing = true;
+        });
+        final recovery = await rejectPlayingLoad(tester, f);
+        expect(preparing, isTrue);
+        expect(c.handheldPlaybackAction, HandheldPlaybackAction.pause);
+        f.native.emitState(
+          PlayerState.error,
+          failureCode: 'http_error',
+          httpStatus: 401,
+        );
+        await tester.pump();
+        expect(c.status.state, PlayerState.loading);
+        expect(find.byTooltip('Pause'), findsOneWidget);
+        if (input == 'Pause') {
+          await tester.tap(find.byTooltip('Pause'));
+        } else {
+          await tester.sendKeyEvent(
+            input == 'K'
+                ? LogicalKeyboardKey.keyK
+                : LogicalKeyboardKey.mediaPause,
+          );
+        }
+        await tester.pump();
+        expect(f.native.pausedValues, isEmpty);
+        expect(find.byTooltip('Resume'), findsOneWidget);
+        final fail = input == 'failure';
+        if (fail) {
+          recovery.completeError(const PlayerUnavailable('Rejected'));
+        } else {
+          recovery.complete(f.lineup.playbackFor('program'));
+        }
+        await tester.pumpAndSettle();
+        expect(f.native.pausedValues, isEmpty);
+        expect(f.native.startPausedValues, fail ? [false] : [false, true]);
+        expect(c.canRetry, fail);
+        expect(c.notice, isNull);
+        expect(
+          f.lineup.diagnostics.entries.where(
+            (e) =>
+                e.message == DiagnosticEvent.playbackRequestFailed.message ||
+                e.message == DiagnosticEvent.nativePlaybackFailed.message,
+          ),
+          hasLength(fail ? 1 : 0),
+        );
+      });
+    }
+
+    for (final state in [PlayerState.loading, PlayerState.ready]) {
+      handheldTest('immersive playback disables the toggle at settled $state', (
+        tester,
+      ) async {
+        final f = await immersive(tester);
+        await f.player.tune('channel');
+        f.native.emitState(state);
+        f.player.showOsd();
+        await tester.pump();
+        expect(find.byTooltip('Resume'), findsNothing);
+        expect(find.byTooltip('Pause'), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+        await tester.pump();
+        expect(f.native.pausedValues, isEmpty);
+        f.native.emitState(PlayerState.playing);
+        await tester.pumpAndSettle();
+        f.player.showOsd();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Pause'));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Resume'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlayPause);
+        await tester.pumpAndSettle();
+        expect(f.native.pausedValues, [true, false]);
+      });
+    }
+
+    handheldTest('paused immersive preparation keeps the viewer command', (
+      tester,
+    ) async {
+      final f = await immersive(tester, block: true);
+      final tune = f.player.tune('channel');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byTooltip('Pause'));
+      await tester.pump();
+      expect(find.byTooltip('Resume'), findsOneWidget);
+      f.native.completeLoad();
+      await tester.pumpAndSettle();
+      expect(await tune, isTrue);
+      expect(f.native.pausedValues, [true]);
+    });
+
+    handheldTest('retiring playback cannot resume while waiting for stop', (
+      tester,
+    ) async {
+      final f = await immersive(tester);
+      await f.player.tune('channel');
+      f.native.emitState(PlayerState.paused);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Resume'), findsOneWidget);
+      final gate = f.native.stopGate = Completer<void>();
+      final stopping = f.player.stop();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      gate.complete();
+      await stopping;
+      expect(f.native.pausedValues, isEmpty);
+      expect(f.native.loadCalls, 1);
+    });
+
+    for (final failed in [true, false]) {
+      for (final key in [true, false]) {
+        handheldTest('immersive playback recovery failed=$failed key=$key', (
+          tester,
+        ) async {
+          final f = await immersive(tester);
+          final c = f.player;
+          await c.tune('channel');
+          f.native.emitState(PlayerState.playing);
+          await tester.pumpAndSettle();
+          if (failed) {
+            f.native.emitState(PlayerState.error, failureCode: 'network_error');
+          } else {
+            await c.requestStop();
+          }
+          await tester.pumpAndSettle();
+          if (key) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+          } else {
+            c.showOsd();
+            await tester.pumpAndSettle();
+            expect(find.byTooltip('Resume'), findsNothing);
+            expect(find.byType(Slider), findsNothing);
+            expect(find.byKey(const Key('player-osd-audio')), findsNothing);
+            final action = find.widgetWithText(
+              FilledButton,
+              failed ? 'Retry' : 'Play',
+            );
+            expectHandheldTarget(tester, action, touch: true);
+            await tester.tap(action);
+          }
+          await tester.pumpAndSettle();
+          expect(f.native.loadCalls, 2);
+          expect(f.native.pausedValues, isEmpty);
+        });
+      }
+    }
+
+    Future<_Fixture> recoverySlate(WidgetTester tester, bool failed) async {
+      final f = await immersive(tester);
+      final c = f.player;
+      await c.tune('channel');
+      f.native.emitState(PlayerState.playing);
+      await tester.pumpAndSettle();
+      if (failed) {
+        f.native.emitState(PlayerState.error, failureCode: 'network_error');
+      } else {
+        await c.requestStop();
+      }
+      await tester.pumpAndSettle();
+      return f;
+    }
+
+    Future<void> sendPlayerKey(
+      WidgetTester tester,
+      LogicalKeyboardKey key,
+    ) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    handheldTest('rejected media Pause preserves the outside pause for Play', (
+      tester,
+    ) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        failControls: true,
+      );
+      addTearDown(f.dispose);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(412, 915);
+      addTearDown(tester.view.reset);
+      await _pumpHandheldPlayer(tester, f);
+      final c = f.player;
+      expect(await c.tune('channel'), isTrue);
+      f.native.emitState(PlayerState.playing);
+      f.native.emitState(PlayerState.paused);
+      await tester.pumpAndSettle();
+      expect(c.canPauseHandheld, isTrue);
+      await sendPlayerKey(tester, LogicalKeyboardKey.mediaPause);
+      expect(c.notice, isNotNull);
+      expect(f.native.pausedValues, [true]);
+      expect(c.handheldPaused, isTrue);
+      await sendPlayerKey(tester, LogicalKeyboardKey.mediaPlay);
+      expect(f.native.loadCalls, 2);
+      expect(f.native.pausedValues, [true]);
+      expect(f.native.startPausedValues, [false, false]);
+    });
+
+    for (final failed in [false, true]) {
+      for (final key in [LogicalKeyboardKey.space, LogicalKeyboardKey.enter]) {
+        handheldTest('Sleep sheet activation ${key.debugName} failed=$failed', (
+          tester,
+        ) async {
+          final f = await recoverySlate(tester, failed);
+          final c = f.player;
+          final before = (f.native.transportCommands, f.native.stopCalls);
+          for (final choice in ['Done', '30 minutes']) {
+            await tester.tap(find.text('Sleep'));
+            await tester.pumpAndSettle();
+            final focus = Focus.of(tester.element(find.text(choice)));
+            if (choice != 'Done') focus.requestFocus();
+            await tester.pumpAndSettle();
+            expect(focus.hasPrimaryFocus, isTrue);
+            final generation = c.overlayPresentationGeneration;
+            await sendPlayerKey(tester, key);
+            expect(c.overlayPresentationGeneration, generation);
+            expect(f.native.loadCalls, 1);
+            expect((f.native.transportCommands, f.native.stopCalls), before);
+            expect(c.overlay, PlayerOverlay.osd);
+            expect(c.sleepPickerOpen, isFalse);
+            expect(
+              c.sleepDuration,
+              choice == 'Done' ? null : const Duration(minutes: 30),
+            );
+          }
+        });
+      }
+
+      handheldTest('Sleep sheet arrows stay local failed=$failed', (
+        tester,
+      ) async {
+        final f = await recoverySlate(tester, failed);
+        final before = (f.native.transportCommands, f.native.stopCalls);
+        await tester.tap(find.text('Sleep'));
+        await tester.pumpAndSettle();
+        for (final (key, label) in [
+          (LogicalKeyboardKey.arrowUp, 'Done'),
+          (LogicalKeyboardKey.arrowDown, 'Off'),
+          (LogicalKeyboardKey.arrowDown, '30 minutes'),
+          (LogicalKeyboardKey.arrowUp, 'Off'),
+          (LogicalKeyboardKey.arrowUp, 'Done'),
+        ]) {
+          await sendPlayerKey(tester, key);
+          expect(f.player.overlay, PlayerOverlay.osd);
+          expect(f.player.sleepPickerOpen, isTrue);
+          expect(
+            Focus.of(tester.element(find.text(label))).hasPrimaryFocus,
+            isTrue,
+            reason: label,
+          );
+        }
+        expect(f.native.loadCalls, 1);
+        expect((f.native.transportCommands, f.native.stopCalls), before);
+      });
+    }
+
+    for (final type in [
+      null,
+      PlayerTrackType.subtitle,
+      PlayerTrackType.audio,
+    ]) {
+      handheldTest(
+        'portrait sheet keys stay local for ${type?.name ?? 'Sleep'}',
+        (tester) async {
+          final f = await immersive(tester);
+          tester.view.physicalSize = const Size(412, 915);
+          await f.player.tune('channel');
+          f.native.emitTracks(const [audio, secondAudio, subtitle]);
+          await tester.pumpAndSettle();
+          if (type == null) {
+            f.player.showSleepTimer();
+          } else {
+            f.player.showTracks(type);
+          }
+          await tester.pumpAndSettle();
+          final overlay = f.player.overlay;
+          final before = (f.native.transportCommands, f.native.stopCalls);
+          final done = Focus.of(tester.element(find.text('Done')));
+          expect(done.hasPrimaryFocus, isTrue);
+          await sendPlayerKey(tester, LogicalKeyboardKey.arrowDown);
+          expect(f.player.overlay, overlay);
+          expect(done.hasPrimaryFocus, isFalse);
+          await sendPlayerKey(tester, LogicalKeyboardKey.arrowUp);
+          expect(done.hasPrimaryFocus, isTrue);
+          await sendPlayerKey(tester, LogicalKeyboardKey.space);
+          expect(find.byKey(const Key('handheld-player-sheet')), findsNothing);
+          expect(f.player.overlay, PlayerOverlay.osd);
+          expect(f.native.loadCalls, 1);
+          expect((f.native.transportCommands, f.native.stopCalls), before);
+          expect(f.native.selectedTracks, isEmpty);
+        },
+      );
+    }
+
+    for (final failed in [false, true]) {
+      handheldTest('slate Sleep focus stays in the sheet failed=$failed', (
+        tester,
+      ) async {
+        final f = await recoverySlate(tester, failed);
+        final c = f.player;
+        FocusNode button(String text) =>
+            Focus.of(tester.element(find.text(text)));
+        for (final close in ['Done', '30 minutes', 'Back']) {
+          button('Sleep').requestFocus();
+          await tester.pump();
+          expect(button('Sleep').hasPrimaryFocus, isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(c.sleepPickerOpen, isTrue);
+          expect(button(failed ? 'Retry' : 'Play').canRequestFocus, isFalse);
+          expect(button('Sleep').canRequestFocus, isFalse);
+          expect(button('Done').hasPrimaryFocus, isTrue);
+          if (close == 'Back') {
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          } else {
+            await tester.tap(find.text(close));
+          }
+          await tester.pumpAndSettle();
+          expect(c.sleepPickerOpen, isFalse);
+          expect(button('Sleep').hasPrimaryFocus, isTrue, reason: close);
+          expect(f.native.loadCalls, 1);
+        }
+      });
+    }
+
+    handheldTest('retiring playback rejects seeks and still offers Sleep', (
+      tester,
+    ) async {
+      final f = await immersive(tester);
+      await f.player.tune('channel');
+      f.native.emitState(PlayerState.playing);
+      await tester.pumpAndSettle();
+      await f.player.requestStop();
+      f.player.showOsd();
+      await tester.pumpAndSettle();
+      final before = f.native.transportCommands;
+      for (final key in [
+        LogicalKeyboardKey.keyA,
+        LogicalKeyboardKey.keyC,
+        LogicalKeyboardKey.keyI,
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(f.player.overlay, PlayerOverlay.osd);
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+      await tester.pumpAndSettle();
+      expect(f.native.transportCommands, before);
+      await tester.tap(find.text('Sleep'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sleep timer'), findsOneWidget);
+    });
+
+    handheldTest('mini playback uses the failed tune recovery action', (
+      tester,
+    ) async {
+      final f = await immersive(tester);
+      await f.player.tune('channel');
+      f.native.emitState(PlayerState.error, failureCode: 'network_error');
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LineupTheme.forName(LineupThemeName.emberSteel),
+          builder: (_, child) => DeviceProfileScope(
+            profile: _handheldPlayerProfile,
+            child: LineupCanvas(child: child!),
+          ),
+          home: Scaffold(
+            body: Align(
+              child: HandheldMiniPlayer(
+                controller: f.player,
+                onOpenPlayer: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('handheld-mini-playback')));
+      await tester.pumpAndSettle();
+      expect(f.native.pausedValues, isEmpty);
+      expect(f.native.loadCalls, 2);
+    });
+
+    for (final portrait in [false, true]) {
+      handheldTest('slider cancellation and release portrait=$portrait', (
+        tester,
+      ) async {
+        final f = await immersive(tester);
+        final c = f.player;
+        if (portrait) tester.view.physicalSize = const Size(412, 915);
+        await c.tune('channel');
+        f.native.emitState(PlayerState.playing);
+        await tester.pumpAndSettle();
+        final slider = find.byType(Slider);
+        final timeout = Duration(
+          seconds: f.lineup.settings.osdAutoHideSeconds + 1,
+        );
+        for (final cancel in [true, false]) {
+          c.showOsd();
+          await tester.pumpAndSettle();
+          final before = f.native.transportCommands;
+          final gesture = await tester.startGesture(
+            tester.getTopLeft(slider) + const Offset(5, 20),
+          );
+          await gesture.moveBy(const Offset(95, 0));
+          await tester.pump(timeout);
+          if (!portrait) expect(c.overlay, PlayerOverlay.osd);
+          expect(
+            tester.widget<Slider>(slider).value,
+            isNot(c.position.inMilliseconds),
+          );
+          if (cancel) {
+            await gesture.cancel();
+          } else {
+            await gesture.up();
+          }
+          await tester.pump();
+          expect(f.native.transportCommands - before, cancel ? 0 : 1);
+          if (cancel) {
+            expect(
+              tester.widget<Slider>(slider).value,
+              c.position.inMilliseconds,
+            );
+          }
+          await tester.pump(timeout);
+          expect(c.overlay, PlayerOverlay.none);
+        }
+      });
+    }
+
+    for (final change in [
+      'rollover',
+      'channel',
+      'disable',
+      'part',
+      'recovery',
+      'reflow',
+    ]) {
+      handheldTest('handheld drag ownership through $change', (tester) async {
+        var now = DateTime(2026, 12, 24, 12);
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+          shortPrograms: true,
+          channelCount: 2,
+          dvrControlsEnabled: true,
+          guideClock: () => now,
+          playerClock: () => now,
+        );
+        addTearDown(f.dispose);
+        f.lineup.multipart = change == 'part';
+        if (change == 'reflow') {
+          f.native.capabilities = const PlayerCapabilities(
+            displayMatching: false,
+            fullscreen: PlayerFullscreenMode.systemBars,
+          );
+          await f.player.toggleFullscreen();
+        }
+        final refreshed = Completer<LineupPlaybackRequest>();
+        if (change == 'recovery') f.lineup.recover = () => refreshed.future;
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = change == 'recovery'
+              ? const Size(915, 412)
+              : const Size(412, 915);
+        addTearDown(tester.view.reset);
+        await _pumpHandheldPlayer(tester, f);
+        final c = f.player;
+        expect(await c.tune('channel'), isTrue);
+        f.native.emitState(PlayerState.playing, at: const Duration(minutes: 5));
+        await tester.pumpAndSettle();
+        final slider = find.byType(Slider);
+        double painted() => tester
+            .widget<LinearProgressIndicator>(
+              find.descendant(
+                of: find.byKey(const Key('player-osd-progress-line')),
+                matching: find.byType(LinearProgressIndicator),
+              ),
+            )
+            .value!;
+        final gesture = await tester.startGesture(tester.getCenter(slider));
+        await gesture.moveBy(const Offset(90, 0));
+        await tester.pump();
+        final preview = painted();
+        expect(preview, greaterThan(.5));
+        switch (change) {
+          case 'rollover':
+            now = now.add(const Duration(minutes: 30));
+            f.native.emitState(PlayerState.ended, at: const Duration(hours: 1));
+            await tester.pumpAndSettle();
+            expect(f.native.loadCalls, 2);
+          case 'channel':
+            expect(await c.tune('channel-1'), isTrue);
+            expect(c.currentChannel!.id, 'channel-1');
+          case 'disable':
+            await f.lineup.updateSettings(
+              (s) => s.copyWith(dvrControlsEnabled: false),
+            );
+          case 'recovery':
+            f.native.emitState(
+              PlayerState.error,
+              failureCode: 'http_error',
+              httpStatus: 401,
+            );
+            await tester.pump();
+            expect(tester.widget<Slider>(slider).onChanged, isNull);
+            refreshed.complete(f.lineup.playbackFor('program'));
+            await tester.pump();
+            expect(f.native.loadCalls, 2);
+          case 'reflow':
+            tester.view.physicalSize = const Size(690, 840);
+          case 'part':
+            await c.seekTo(const Duration(minutes: 2));
+            expect(f.native.loadCalls, 2);
+        }
+        if (change == 'channel' || change == 'rollover') {
+          await tester.pumpAndSettle();
+          expect(painted(), 0);
+          expect(tester.widget<Slider>(slider).onChanged, isNull);
+        }
+        f.native.emitState(PlayerState.playing, at: const Duration(minutes: 1));
+        await tester.pumpAndSettle();
+        if (change == 'rollover') {
+          expect(c.watchingProgram!.scheduled.item.id, 'program-next');
+        }
+        final before = f.native.transportCommands;
+        final progress = c.position.inMilliseconds / c.duration.inMilliseconds;
+        expect(painted(), closeTo(progress, .001));
+        if (change == 'disable') {
+          expect(slider, findsNothing);
+          await f.lineup.updateSettings(
+            (s) => s.copyWith(dvrControlsEnabled: true),
+          );
+          await tester.pumpAndSettle();
+        }
+        await gesture.moveBy(const Offset(-20, 0));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(f.native.transportCommands - before, 0);
+        expect(painted(), closeTo(progress, .001));
+        if (change == 'recovery') {
+          await tester.pump(
+            Duration(seconds: f.lineup.settings.osdAutoHideSeconds + 1),
+          );
+          expect(c.overlay, PlayerOverlay.none);
+        }
+      });
+    }
+
+    handheldTest('Now playing and program info hide the channel badge', (
+      tester,
+    ) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        richProgram: true,
+      );
+      addTearDown(f.dispose);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(915, 412);
+      addTearDown(tester.view.reset);
+      await _pumpHandheldPlayer(tester, f);
+      expect(await f.player.tune('channel'), isTrue);
+      f.native.emitState(PlayerState.playing);
+      await tester.pumpAndSettle();
+      final badge = find.byKey(const Key('player-osd-channel-bug'));
+      expect(badge, findsOneWidget);
+      for (final open in [f.player.showNowPlaying, f.player.showProgramInfo]) {
+        open();
+        await tester.pumpAndSettle();
+        expect(badge, findsNothing);
+      }
+      f.player.showOsd();
+      await tester.pumpAndSettle();
+      expect(badge, findsOneWidget);
+    });
+
+    handheldTest('one tap tunes a landscape Mini Guide row', (tester) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        channelCount: 3,
+      );
+      addTearDown(f.dispose);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(915, 412);
+      addTearDown(tester.view.reset);
+      await _pumpHandheldPlayer(tester, f);
+      f.player.showMiniGuide();
+      await tester.pumpAndSettle();
+      final row = find.byKey(const Key('mini-guide-row-channel-1'));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pump();
+      expect(f.native.loadCalls, 1);
+      expect(f.player.currentChannel?.id, 'channel-1');
+    });
 
     for (final size in const [Size(915, 412), Size(800, 360)]) {
       handheldTest('landscape OSD opens Sleep on Android at $size', (
@@ -449,7 +1329,7 @@ void main() {
                 'Minimize to Guide',
               );
               if (size.width == 412 && scale == 1) {
-                expect(find.text('S2 · E6 — Program'), findsOneWidget);
+                expect(find.text('S2 E6 · Program'), findsOneWidget);
               }
               _expectUnbrokenPlayerWords(tester, find.text('CHANNELS'));
               final content = find.byKey(
@@ -698,6 +1578,280 @@ void main() {
       },
     );
 
+    for (final source in ['playing', 'paused', 'recovering', 'authorization']) {
+      handheldTest('failed sleep stop retires $source controls', (
+        tester,
+      ) async {
+        final f = await immersive(tester);
+        final c = f.player;
+        Completer<LineupPlaybackRequest>? pending;
+        if (source == 'recovering') {
+          pending = await rejectPlayingLoad(tester, f);
+        } else {
+          await c.tune('channel');
+          f.native.emitState(PlayerState.playing);
+          await tester.pumpAndSettle();
+          if (source == 'paused') {
+            await c.pause();
+            await tester.pumpAndSettle();
+          }
+        }
+        f.native.failStop = true;
+        if (source == 'authorization') expect(await c.logout(), isFalse);
+        final prior = c.error;
+        final stops = f.native.stopCalls;
+        c.setSleepTimer(const Duration(minutes: 15));
+        await tester.pump(const Duration(minutes: 15));
+        pending?.complete(f.lineup.playbackFor('program'));
+        await tester.pump();
+        expect(f.native.stopCalls, stops + 1);
+        expect(
+          c.error,
+          source == 'authorization' ? prior : 'Playback could not be stopped. Retry or choose another channel.',
+        );
+        expect(c.canSeekHandheld, isFalse);
+        expect(c.watchingProgram, isNull);
+        expect(c.notice, isNull);
+        await tester.pumpAndSettle();
+        expect(find.byType(Slider), findsNothing);
+        expect(find.byTooltip('Pause'), findsNothing);
+        expect(find.byTooltip('Resume'), findsNothing);
+        if (source == 'authorization') {
+          expect(c.handheldPlaybackAction, isNull);
+          expect(await c.tune('channel'), isFalse);
+        } else {
+          f.native.failStop = false;
+          await tester.tap(find.widgetWithText(FilledButton, 'Retry'));
+          await tester.pumpAndSettle();
+          expect(f.native.stopCalls, stops + 2);
+          expect(f.native.loadCalls, 2);
+        }
+      });
+    }
+
+    for (final source in ['failed tune', 'failed stop', 'authorization']) {
+      for (final timer in [false, true]) {
+        handheldTest('later confirmed stop after $source timer=$timer', (
+          tester,
+        ) async {
+          final f = _Fixture(
+            PlayerState.playing,
+            profile: _handheldPlayerProfile,
+            failLoad: source == 'failed tune',
+          );
+          addTearDown(f.dispose);
+          tester.view
+            ..devicePixelRatio = 1
+            ..physicalSize = const Size(412, 915);
+          addTearDown(tester.view.reset);
+          await _pumpHandheldPlayer(tester, f);
+          final c = f.player;
+          expect(await c.tune('channel'), source != 'failed tune');
+          if (source != 'failed tune') {
+            f.native.failStop = true;
+            if (source == 'authorization') {
+              expect(await c.logout(), isFalse);
+            } else {
+              await c.requestStop();
+            }
+            f.native.failStop = false;
+          }
+          final failure = c.error!;
+          expect(c.canRetry, isTrue);
+          if (timer) {
+            c.setSleepTimer(const Duration(minutes: 15));
+            await tester.pump(const Duration(minutes: 15));
+          } else {
+            await c.requestStop();
+          }
+          await tester.pumpAndSettle();
+          if (source == 'authorization') {
+            expect(c.error, failure);
+            expect(c.handheldRecoveryChannel, isNull);
+            expect(await c.tune('channel'), isFalse);
+          } else {
+            expect(c.error, isNull);
+            expect(c.failureCause, isNull);
+            expect(c.failedChannelId, isNull);
+            expect(c.canRetry, isFalse);
+            expect(find.text(failure), findsNothing);
+            expect(find.text('Playback stopped'), findsOneWidget);
+            expect(find.textContaining('Retry'), findsNothing);
+            expect(find.widgetWithText(FilledButton, 'Play'), findsOneWidget);
+          }
+        });
+      }
+    }
+
+    for (final state in [
+      'stop',
+      'timer',
+      'retry',
+      'play',
+      'deleted',
+      'unsupported',
+      'blocked',
+      'failed stop',
+    ]) {
+      handheldTest('portrait recovery for $state', (tester) async {
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+          failStop: state == 'blocked' || state == 'failed stop',
+          channelCount: 2,
+          tracks: const [audio, subtitle],
+        );
+        addTearDown(f.dispose);
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(412, 915);
+        addTearDown(tester.view.reset);
+        await _pumpHandheldPlayer(tester, f);
+        final c = f.player;
+        expect(await c.tune('channel'), isTrue);
+        f.native.emitState(PlayerState.playing);
+        await tester.pump();
+        switch (state) {
+          case 'stop' || 'failed stop':
+            await c.requestStop();
+          case 'timer':
+            c.setSleepTimer(const Duration(minutes: 15));
+            await tester.pump(const Duration(minutes: 15));
+          case 'blocked':
+            expect(await c.logout(), isFalse);
+          case 'unsupported':
+            f.native.emitState(PlayerState.unsupported);
+          default:
+            f.native.emitState(
+              PlayerState.error,
+              failureCode: 'network_error',
+              recoverable: state != 'play',
+            );
+            await tester.pumpAndSettle();
+            if (state == 'deleted') f.lineup.removeFirstChannel();
+        }
+        await tester.pumpAndSettle();
+        expect(find.text('Or choose another channel below.'), findsNothing);
+        expect(find.text('Stopped'), findsNothing);
+        expect(find.text('Playback stopped by timer'), findsNothing);
+        expect(find.byKey(const Key('player-osd-progress-line')), findsNothing);
+        if (['deleted', 'retry', 'play'].contains(state)) {
+          expect(
+            find.text(PlaybackFailureCause.serverUnreachable.message),
+            findsOneWidget,
+          );
+        }
+        for (final icon in [
+          Icons.subtitles_outlined,
+          Icons.audiotrack,
+          Icons.bedtime_outlined,
+        ]) {
+          final button = tester.widget<OutlinedButton>(
+            find.widgetWithIcon(OutlinedButton, icon),
+          );
+          expect(button.enabled, icon == Icons.bedtime_outlined);
+        }
+        final action = switch (state) {
+          'stop' || 'timer' || 'play' => 'Play',
+          'failed stop' || 'retry' => 'Retry',
+          _ => null,
+        };
+        for (final label in ['Play', 'Retry']) {
+          final button = find.widgetWithText(FilledButton, label);
+          expect(button, label == action ? findsOneWidget : findsNothing);
+          if (label == action) {
+            expect(tester.widget<FilledButton>(button).style?.padding, isNull);
+            await tester.ensureVisible(button);
+            await tester.tap(button);
+            await tester.pumpAndSettle();
+          }
+        }
+        if (state == 'blocked') expect(await c.tune('channel'), isFalse);
+        expect(
+          f.native.loadCalls,
+          action == null || state == 'failed stop' ? 1 : 2,
+        );
+      });
+    }
+
+    for (final size in const [
+      Size(360, 800),
+      Size(412, 915),
+      Size(915, 412),
+      Size(800, 360),
+      Size(690, 840),
+      Size(800, 1280),
+      Size(960, 600),
+      Size(1280, 800),
+    ]) {
+      for (final scale in [1.0, 1.3, 2.0]) {
+        handheldTest('failure strip at $size text $scale', (tester) async {
+          final f = _Fixture(
+            PlayerState.playing,
+            profile: _handheldPlayerProfile,
+            channelCount: 2,
+          );
+          addTearDown(f.dispose);
+          tester.view
+            ..devicePixelRatio = 1
+            ..physicalSize = size
+            ..padding = size.height < 500
+                ? const FakeViewPadding(left: 36, right: 36)
+                : const FakeViewPadding(top: 36, bottom: 24);
+          addTearDown(tester.view.reset);
+          await _pumpHandheldPlayer(
+            tester,
+            f,
+            shell: true,
+            scaler: AndroidFontScale(scale),
+          );
+          final c = tester
+              .widget<PlayerView>(find.byType(PlayerView))
+              .controller;
+          expect(await c.tune('channel-1'), isTrue);
+          f.native.emitState(PlayerState.playing);
+          await tester.pumpAndSettle();
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          for (final retry in [true, false]) {
+            f.native.emitState(
+              PlayerState.error,
+              failureCode: 'network_error',
+              recoverable: retry,
+            );
+            await tester.pumpAndSettle();
+            final strip = find.byKey(const Key('handheld-guide-failure'));
+            expect(strip, findsOneWidget);
+            expect(
+              tester.widget<Semantics>(strip).properties.liveRegion,
+              isTrue,
+            );
+            expect(
+              find.descendant(of: strip, matching: find.text('8 · Channel 1')),
+              findsOneWidget,
+            );
+            expect(
+              find.text(PlaybackFailureCause.serverUnreachable.message),
+              findsOneWidget,
+            );
+            final button = find.widgetWithText(
+              FilledButton,
+              retry ? 'Retry' : 'Play',
+            );
+            expectHandheldTarget(tester, button, touch: true);
+            final loads = f.native.loadCalls;
+            await tester.tap(button);
+            await tester.pumpAndSettle();
+            expect(f.native.loadCalls, loads + 1);
+            expect(c.currentChannel?.id, 'channel-1');
+            f.native.emitState(PlayerState.playing);
+            await tester.pumpAndSettle();
+            expect(strip, findsNothing);
+          }
+        });
+      }
+    }
+
     handheldTest(
       'portrait stopped state and minimize use existing recovery paths',
       (tester) async {
@@ -736,6 +1890,520 @@ void main() {
         f.dispose();
       },
     );
+
+    Future<void> sendMultiWindow(WidgetTester tester, bool value) async {
+      const channel = MethodChannel('lineup/platform');
+      final done = Completer<void>();
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(MethodCall('multiWindowChanged', value)),
+        (_) => done.complete(),
+      );
+      await done.future;
+      await tester.pumpAndSettle();
+    }
+
+    Future<(_Fixture, PlayerCoordinator)> mountPlayer(
+      WidgetTester tester,
+      Size size, {
+      bool extras = false,
+      double? text,
+    }) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        dvrControlsEnabled: extras,
+        tracks: const [
+          audio,
+          PlayerTrack(
+            id: 5,
+            type: PlayerTrackType.subtitle,
+            selected: true,
+            title: 'English SDH',
+          ),
+        ],
+      );
+      addTearDown(f.dispose);
+      f.native.capabilities = const PlayerCapabilities(
+        displayMatching: false,
+        fullscreen: PlayerFullscreenMode.systemBars,
+      );
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (_) async => null,
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = size;
+      tester.view.display
+        ..devicePixelRatio = 1
+        ..size = size;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.view.display.reset);
+      if (text != null) {
+        tester.view.padding = switch (size.width) {
+          800 when size.height < 500 => const FakeViewPadding(
+            left: 28,
+            right: 28,
+          ),
+          915 => const FakeViewPadding(left: 36, right: 36),
+          360 => const FakeViewPadding(top: 28, bottom: 24),
+          412 || 690 => const FakeViewPadding(top: 36, bottom: 24),
+          _ => const FakeViewPadding(top: 24, bottom: 24),
+        };
+      }
+      await _pumpHandheldPlayer(
+        tester,
+        f,
+        shell: true,
+        scaler: text == null ? null : AndroidFontScale(text),
+      );
+      final player = tester
+          .widget<PlayerView>(find.byType(PlayerView))
+          .controller;
+      player.showOsd();
+      await tester.pumpAndSettle();
+      return (f, player);
+    }
+
+    for (final size in const [
+      Size(360, 800),
+      Size(412, 915),
+      Size(915, 412),
+      Size(800, 360),
+      Size(690, 840),
+      Size(800, 1280),
+      Size(960, 600),
+      Size(1280, 800),
+    ]) {
+      for (final scale in scales) {
+        for (final extras in [false, true]) {
+          handheldTest('handheld action row $size text=$scale extras=$extras', (
+            tester,
+          ) async {
+            final (f, player) = await mountPlayer(
+              tester,
+              size,
+              extras: extras,
+              text: scale,
+            );
+            f.native.emitTracks(f.native.tracks);
+            final portrait = size.height > size.width;
+            if (portrait) await player.toggleFullscreen();
+            player.showOsd();
+            await tester.pumpAndSettle();
+            expect(
+              find.byTooltip('Exit full screen'),
+              portrait ? findsOneWidget : findsNothing,
+            );
+            expect(
+              find.byTooltip('Previous channel'),
+              extras ? findsOneWidget : findsNothing,
+            );
+            final block = find.byKey(const Key('player-osd-progress-block'));
+            final lane = find.byKey(const Key('player-osd-progress-line'));
+            final timing = find.byKey(const Key('player-osd-timing'));
+            final remaining = find.byKey(const Key('player-osd-remaining'));
+            expect(find.textContaining('1:00:00'), findsWidgets);
+            expect(remaining, findsOneWidget);
+            expect(tester.getSize(lane).width, greaterThanOrEqualTo(120));
+            if (size.width <= 412) {
+              expect(tester.getSize(lane).width, tester.getSize(block).width);
+              expect(
+                tester.getBottomLeft(lane).dy,
+                lessThanOrEqualTo(tester.getTopLeft(timing).dy),
+              );
+              final upcoming = find.byKey(const Key('player-osd-next'));
+              expect(
+                tester.getTopLeft(upcoming).dy,
+                greaterThanOrEqualTo(tester.getBottomLeft(remaining).dy),
+              );
+              if (scale == 2) {
+                expect(
+                  tester.getTopLeft(remaining).dy,
+                  greaterThanOrEqualTo(tester.getBottomLeft(timing).dy),
+                );
+                expect(
+                  tester.getTopLeft(remaining).dx,
+                  tester.getTopLeft(timing).dx,
+                );
+              } else {
+                expect(
+                  tester.getTopLeft(remaining).dx -
+                      tester.getTopRight(timing).dx,
+                  greaterThanOrEqualTo(24 * .9),
+                );
+                expect(
+                  tester.getTopRight(remaining).dy,
+                  tester.getTopLeft(timing).dy,
+                );
+                expect(
+                  tester.getTopRight(remaining).dx,
+                  closeTo(tester.getTopRight(block).dx, .001),
+                );
+              }
+              if (extras) {
+                final slider = find.byType(Slider);
+                expectHandheldTarget(tester, slider, touch: true);
+                final before = f.native.transportCommands;
+                await tester.drag(slider, const Offset(64, 0));
+                await tester.pumpAndSettle();
+                expect(f.native.transportCommands - before, 1);
+              } else {
+                expect(find.byType(Slider), findsNothing);
+              }
+            }
+            final row = find.byKey(const Key('player-osd-standard-actions'));
+            final labels = find.descendant(
+              of: row,
+              matching: find.byType(Text),
+            );
+            final strings = tester
+                .widgetList<Text>(labels)
+                .map((t) => t.data ?? t.textSpan!.toPlainText())
+                .toList();
+            final values = strings.contains('Audio English');
+            expect(
+              strings.contains('Subtitles English SDH'),
+              values,
+              reason: strings.toString(),
+            );
+            final wrap = tester.widget<Wrap>(row);
+            final centers = wrap.children
+                .map((child) => tester.getCenter(find.byWidget(child)).dy)
+                .toList();
+            final wrapped = centers.any((y) => (centers.first - y).abs() > 1);
+            if (wrapped) {
+              expect(values, isFalse, reason: strings.toString());
+            }
+            if (scale == 1 && size.width >= 800) {
+              expect(wrapped, isFalse, reason: strings.toString());
+            }
+            if (scale == 1 && !extras && size.width == 915) {
+              expect(values, isTrue, reason: strings.toString());
+            }
+            if (scale == 2 && size.width <= 915) expect(values, isFalse);
+            for (final value in ['English SDH', 'Audio track: English']) {
+              final tips = tester
+                  .widgetList<Tooltip>(
+                    find.descendant(of: row, matching: find.byType(Tooltip)),
+                  )
+                  .map((tip) => tip.message);
+              expect(tips, contains(contains(value)));
+              expect(find.bySemanticsLabel(RegExp('.*$value.*')), findsWidgets);
+            }
+          });
+        }
+      }
+    }
+
+    handheldTest('stacked timing drops Up next before it forces scrolling', (
+      tester,
+    ) async {
+      final (_, player) = await mountPlayer(
+        tester,
+        const Size(360, 420),
+        text: 2,
+        extras: true,
+      );
+      await player.toggleFullscreen();
+      player.showOsd();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('player-osd-next')), findsNothing);
+      expect(find.byKey(const Key('player-osd-remaining')), findsOneWidget);
+      expect(find.byKey(const Key('player-osd-timing')), findsOneWidget);
+      await tester.ensureVisible(find.byType(Slider));
+      await tester.pumpAndSettle();
+      expectHandheldTarget(tester, find.byType(Slider), touch: true);
+    });
+
+    for (final size in const [Size(915, 412), Size(1280, 800)]) {
+      handheldTest('natural landscape offers no full screen action at $size', (
+        tester,
+      ) async {
+        final (_, player) = await mountPlayer(tester, size);
+        await sendMultiWindow(tester, false);
+        expect(find.byTooltip('Full screen'), findsNothing);
+        for (final key in [LogicalKeyboardKey.keyF, LogicalKeyboardKey.f11]) {
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+          expect(player.handheldFullscreenRequested, isFalse);
+        }
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.byType(PlayerView), findsNothing);
+      });
+    }
+
+    for (final panel in [PlayerOverlay.miniGuide, PlayerOverlay.nowPlaying]) {
+      for (final rotate in [false, true]) {
+        handheldTest(
+          'immersive panel $panel retires on portrait rotate=$rotate',
+          (tester) async {
+            final (f, c) = await mountPlayer(
+              tester,
+              rotate ? const Size(1280, 800) : const Size(800, 1280),
+            );
+            expect(await c.tune('channel'), isTrue);
+            f.native.emitState(PlayerState.playing);
+            await tester.pumpAndSettle();
+            if (!rotate) await c.toggleFullscreen();
+            if (panel == PlayerOverlay.miniGuide) {
+              c.showMiniGuide();
+            } else {
+              c.showNowPlaying();
+            }
+            await tester.pumpAndSettle();
+            expect(c.overlay, panel);
+            final loads = f.native.loadCalls;
+            if (rotate) {
+              tester.view.physicalSize = const Size(800, 1280);
+            } else if (panel == PlayerOverlay.miniGuide) {
+              await tester.sendKeyEvent(LogicalKeyboardKey.f11);
+            } else {
+              await tester.tap(find.byTooltip('Exit full screen'));
+            }
+            await tester.pumpAndSettle();
+            expect(c.handheldFullscreenRequested, isFalse);
+            expect(c.overlay, PlayerOverlay.osd);
+            await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+            await tester.pumpAndSettle();
+            expect(f.native.loadCalls, loads);
+          },
+        );
+      }
+    }
+
+    handheldTest(
+      'portrait key ownership keeps a timed channel entry visible on exit',
+      (tester) async {
+        final (_, c) = await mountPlayer(tester, const Size(360, 800), text: 2);
+        await c.toggleFullscreen();
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.digit7);
+        await tester.pumpAndSettle();
+        final buffer = find.byKey(const Key('channel-number-buffer'));
+        expect(buffer, findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(c.handheldFullscreenRequested, isFalse);
+        expect(buffer, findsOneWidget);
+        c.closeOverlay();
+      },
+    );
+
+    handheldTest('portrait key ownership excludes invisible immersive panels', (
+      tester,
+    ) async {
+      final (_, c) = await mountPlayer(tester, const Size(412, 915));
+      for (final key in [
+        LogicalKeyboardKey.arrowUp,
+        LogicalKeyboardKey.arrowDown,
+        LogicalKeyboardKey.keyI,
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(c.overlay, PlayerOverlay.osd);
+      }
+    });
+
+    handheldTest(
+      'immersive failure exit responds to F11 as well as the button',
+      (tester) async {
+        final (f, c) = await mountPlayer(tester, const Size(800, 1280));
+        await c.toggleFullscreen();
+        f.native.failLoad = true;
+        expect(await c.tune('channel'), isFalse);
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Exit full screen'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.f11);
+        await tester.pumpAndSettle();
+        expect(c.handheldFullscreenRequested, isFalse);
+      },
+    );
+
+    handheldTest(
+      'a directly opened portrait Mini Guide stays visible until Back',
+      (tester) async {
+        final (_, c) = await mountPlayer(tester, const Size(412, 915));
+        c.showMiniGuide();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('mini-guide-row-channel')), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(c.overlay, PlayerOverlay.osd);
+      },
+    );
+
+    for (final failed in [false, true]) {
+      handheldTest('slate More traversal after OSD retirement failed=$failed', (
+        tester,
+      ) async {
+        final (f, c) = await mountPlayer(tester, const Size(915, 412));
+        expect(await c.tune('channel'), isTrue);
+        f.native.emitState(PlayerState.playing);
+        c.showOsd();
+        await tester.pumpAndSettle();
+        final more = find.byKey(const Key('player-app-menu'));
+        expect(more, findsOneWidget);
+        if (failed) {
+          f.native.emitState(PlayerState.error, failureCode: 'network_error');
+        } else {
+          await c.requestStop();
+        }
+        await tester.pumpAndSettle();
+        final sleep = Focus.of(tester.element(find.text('Sleep')));
+        sleep.requestFocus();
+        await tester.pump();
+        expect(sleep.hasPrimaryFocus, isTrue);
+        await sendPlayerKey(tester, LogicalKeyboardKey.tab);
+        final button = Focus.of(tester.element(find.text('More')));
+        expect(button.hasPrimaryFocus, isTrue);
+        await sendPlayerKey(tester, LogicalKeyboardKey.enter);
+        final menu = find.byKey(const Key('immersive-app-menu'));
+        expect(menu, findsOneWidget);
+        await sendPlayerKey(tester, LogicalKeyboardKey.escape);
+        expect(menu, findsNothing);
+        expect(button.hasPrimaryFocus, isTrue);
+        expect(c.showStoppedVideo, isTrue);
+      });
+
+      handheldTest('slate window actions match Sleep failed=$failed', (
+        tester,
+      ) async {
+        final (f, c) = await mountPlayer(tester, const Size(800, 1280));
+        await c.toggleFullscreen();
+        await tester.pumpAndSettle();
+        f.native.failLoad = failed;
+        expect(await c.tune('channel'), !failed);
+        if (!failed) await c.requestStop();
+        await tester.pumpAndSettle();
+        final sleep = find.text('Sleep');
+        for (final label in ['More', 'Exit full screen']) {
+          final text = find.text(label);
+          expect(text, findsOneWidget);
+          expect(
+            DefaultTextStyle.of(tester.element(text)).style,
+            DefaultTextStyle.of(tester.element(sleep)).style,
+          );
+          expect(text.hitTestable(), findsOneWidget);
+        }
+        await tester.tap(find.text('More'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('immersive-app-menu')), findsOneWidget);
+      });
+    }
+
+    handheldTest('immersive menu offers Mini Guide in portrait full screen', (
+      tester,
+    ) async {
+      final (_, player) = await mountPlayer(tester, const Size(800, 1280));
+      await tester.tap(find.byTooltip('Full screen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('player-app-menu')));
+      await tester.pumpAndSettle();
+      final entry = find.descendant(
+        of: find.byKey(const Key('immersive-app-menu')),
+        matching: find.text('Mini Guide'),
+      );
+      expect(entry, findsOneWidget);
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+      expect(player.overlay, PlayerOverlay.miniGuide);
+    });
+
+    for (final size in const [Size(412, 915), Size(800, 1280)]) {
+      handheldTest(
+        'full screen request in rotated $size follows multi-window facts',
+        (tester) async {
+          final (_, player) = await mountPlayer(tester, size);
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+          await tester.pumpAndSettle();
+          expect(player.handheldFullscreenRequested, isTrue);
+          tester.view.physicalSize = size.flipped;
+          await tester.pumpAndSettle();
+          final exit = find.byTooltip('Exit full screen');
+          // No orientation restriction before the first Android fact.
+          expect(exit, findsNothing);
+          await sendMultiWindow(tester, false);
+          expect(exit, size.shortestSide < 600 ? findsOneWidget : findsNothing);
+          if (size.shortestSide < 600) await sendMultiWindow(tester, true);
+          expect(exit, findsNothing);
+          for (final key in [LogicalKeyboardKey.keyF, LogicalKeyboardKey.f11]) {
+            await tester.sendKeyEvent(key);
+            await tester.pumpAndSettle();
+            expect(player.handheldFullscreenRequested, isTrue);
+          }
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(find.byType(PlayerView), findsNothing);
+          expect(player.handheldFullscreenRequested, isFalse);
+        },
+      );
+    }
+
+    for (final size in const [
+      Size(800, 1280),
+      Size(412, 915),
+      Size(690, 840),
+    ]) {
+      handheldTest('requested full screen overrides $size through rotation', (
+        tester,
+      ) async {
+        final (f, c) = await mountPlayer(tester, size);
+        await sendMultiWindow(tester, false);
+        expect(await c.tune('channel'), isTrue);
+        f.native.emitState(PlayerState.playing);
+        await tester.pumpAndSettle();
+        final portrait = find.byKey(const Key('handheld-player-video'));
+        expect(portrait, findsOneWidget);
+        final loads = f.native.loadCalls;
+        await tester.tap(find.byTooltip('Full screen'));
+        f.native.emitFullscreen(true);
+        expect(c.presentedState, PlayerState.playing);
+        await tester.pumpAndSettle();
+        expect(portrait, findsNothing);
+        expect(f.native.pausedValues, isEmpty);
+        expect(
+          tester
+              .widget<HandheldSystemUi>(find.byType(HandheldSystemUi))
+              .fullscreen,
+          isTrue,
+        );
+        c.showOsd();
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('Exit full screen'), findsOneWidget);
+        tester.view.physicalSize = size.flipped;
+        await tester.pumpAndSettle();
+        expect(
+          find.byTooltip('Exit full screen'),
+          size.shortestSide < 600 ? findsOneWidget : findsNothing,
+        );
+        expect(c.handheldFullscreenRequested, isTrue);
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(portrait, findsNothing);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(portrait, findsOneWidget);
+        expect(
+          tester
+              .widget<HandheldSystemUi>(find.byType(HandheldSystemUi))
+              .fullscreen,
+          isFalse,
+        );
+        expect(f.native.loadCalls, loads);
+        await tester.tap(find.byTooltip('Full screen'));
+        await tester.pumpAndSettle();
+        tester.widget<PlayerView>(find.byType(PlayerView)).openGuide();
+        await tester.pumpAndSettle();
+        expect(c.fullscreenControlActive, isFalse);
+      });
+    }
 
     for (final mode in [
       PlayerFullscreenMode.systemBars,
@@ -779,6 +2447,7 @@ void main() {
         await tester.pump();
         player.emitState(PlayerState.playing);
         await tester.pumpAndSettle();
+        await sendMultiWindow(tester, false);
         final view = find.byType(PlayerView);
         final coordinator = tester.widget<PlayerView>(view).controller;
         final canToggle = mode != PlayerFullscreenMode.fixed;
@@ -942,7 +2611,7 @@ void main() {
         expect(find.text('Program 19').hitTestable(), findsOneWidget);
         expect(
           find.textContaining(
-            RegExp(r'^Channel 19 · [0-9]+m left$'),
+            RegExp(r'^Channel 19 · 23h left$'),
             findRichText: true,
           ),
           findsOneWidget,
@@ -994,7 +2663,10 @@ void main() {
     handheldTest(
       'system-bars capability enables the portrait fullscreen action',
       (tester) async {
-        final f = _Fixture(PlayerState.playing);
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+        );
 
         tester.view
           ..devicePixelRatio = 1
@@ -1011,7 +2683,9 @@ void main() {
         await _handheldPlayerTarget(tester, fullscreen, 'Full screen');
         await tester.tap(fullscreen);
         await tester.pumpAndSettle();
-        expect(f.native.fullscreenValues, [true]);
+        expect(f.player.handheldFullscreenRequested, isTrue);
+        f.player.showOsd();
+        await tester.pumpAndSettle();
         expect(find.byTooltip('Exit full screen'), findsOneWidget);
         await tester.pumpWidget(const SizedBox.shrink());
         semantics.dispose();
@@ -11784,6 +13458,7 @@ Future<void> _pumpHandheldPlayer(
   double scale = 1,
   VoidCallback? onGuide,
   bool shell = false,
+  TextScaler? scaler,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -11795,7 +13470,7 @@ Future<void> _pumpHandheldPlayer(
         profile: _handheldPlayerProfile,
         child: MediaQuery(
           data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(scale)),
+              .copyWith(textScaler: scaler ?? TextScaler.linear(scale)),
           child: LineupCanvas(child: child!),
         ),
       ),
@@ -11927,6 +13602,8 @@ class _Fixture {
       guide: guide,
       overlayTimeout: overlayTimeout,
       clock: playerClock,
+      controlsHandheldPresentation: profile.isHandheld,
+      resumeOnInactive: profile.isHandheld,
     );
   }
 
@@ -12094,6 +13771,11 @@ class _Lineup extends LineupController {
     notifyListeners();
   }
 
+  void removeFirstChannel() {
+    fixtureActor.replaceChannels(channels.skip(1).toList());
+    notifyListeners();
+  }
+
   void bumpContentGeneration() {
     _contentGeneration++;
     notifyListeners();
@@ -12106,11 +13788,24 @@ class _Lineup extends LineupController {
     seed: channel.shuffleSeed,
   );
 
+  bool multipart = false;
+  Future<LineupPlaybackRequest> Function()? recover;
+
   @override
   LineupPlaybackRequest playbackFor(String itemId) =>
       LineupPlaybackRequest.parts([
-        LineupPlaybackPart(uri: Uri.parse('lineup-test://$itemId')),
-      ]);
+        if (multipart) ...[
+          LineupPlaybackPart(
+            uri: Uri.parse('lineup-test://$itemId/1'),
+            duration: const Duration(minutes: 30),
+          ),
+          LineupPlaybackPart(
+            uri: Uri.parse('lineup-test://$itemId/2'),
+            duration: const Duration(minutes: 30),
+          ),
+        ] else
+          LineupPlaybackPart(uri: Uri.parse('lineup-test://$itemId')),
+      ], authorizationRecovery: recover);
 }
 
 ChannelItem _fixtureItem(
@@ -12267,7 +13962,7 @@ class _Native implements NativePlayer {
   }
 
   bool failLoad;
-  final bool failStop;
+  bool failStop;
   final bool failControls;
   final bool failTrackSelect;
   final bool blockLoad;
@@ -12279,6 +13974,7 @@ class _Native implements NativePlayer {
   final _events = StreamController<PlayerEvent>.broadcast();
   int transportCommands = 0;
   final pausedValues = <bool>[];
+  final startPausedValues = <bool>[];
   bool emitControlEvents = false;
   int? lastLoadGeneration;
 
@@ -12286,14 +13982,17 @@ class _Native implements NativePlayer {
     PlayerState state, {
     Duration? at,
     String failureCode = 'synthetic',
+    int? httpStatus,
+    bool recoverable = true,
   }) {
     _events.add(
       PlayerEvent(
         status: PlayerStatus(
           state: state,
           message: state.name,
-          recoverable: true,
+          recoverable: recoverable,
           failureCode: state == PlayerState.error ? failureCode : null,
+          httpStatus: httpStatus,
         ),
         position: at ?? position,
         duration: duration,
@@ -12358,6 +14057,7 @@ class _Native implements NativePlayer {
     NativeSessionPlaylist? sessionPlaylist,
   }) async {
     loadCalls++;
+    startPausedValues.add(startPaused);
     lastLoadGeneration = generation;
     if (failLoad) throw const PlayerUnavailable('synthetic load failure');
     if (blockLoad) {
@@ -12456,8 +14156,12 @@ class _Native implements NativePlayer {
 
   @override
   Future<void> setVolume(double volume) async {}
+  int stopCalls = 0;
+  Completer<void>? stopGate;
   @override
   Future<void> stop() async {
+    stopCalls++;
+    if (stopGate != null) await stopGate!.future;
     if (failStop) throw const PlayerUnavailable('Synthetic stop failure.');
   }
 
