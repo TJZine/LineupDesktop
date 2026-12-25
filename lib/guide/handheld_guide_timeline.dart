@@ -5,6 +5,7 @@ class _HandheldGuideTimeline extends StatelessWidget {
     required this.controller,
     required this.clock,
     required this.timelineStart,
+    required this.horizontal,
     required this.onTimelineStartChanged,
     required this.railWidth,
     required this.phone,
@@ -12,6 +13,7 @@ class _HandheldGuideTimeline extends StatelessWidget {
     required this.rulerHeight,
     required this.scroll,
     required this.watchingChannelId,
+    required this.watchingProgram,
     required this.allFailed,
     required this.retryFocus,
     required this.clearSearchFocus,
@@ -23,7 +25,8 @@ class _HandheldGuideTimeline extends StatelessWidget {
 
   final GuideController controller;
   final ValueNotifier<DateTime> clock;
-  final ValueListenable<DateTime?> timelineStart;
+  final DateTime? timelineStart;
+  final ScrollController horizontal;
   final ValueChanged<DateTime?> onTimelineStartChanged;
   final double railWidth;
   final bool phone;
@@ -31,6 +34,7 @@ class _HandheldGuideTimeline extends StatelessWidget {
   final double rulerHeight;
   final ScrollController scroll;
   final String? watchingChannelId;
+  final GuideProgram? watchingProgram;
   final bool allFailed;
   final FocusNode retryFocus;
   final FocusNode clearSearchFocus;
@@ -48,168 +52,253 @@ class _HandheldGuideTimeline extends StatelessWidget {
       final timelineLeft = railWidth + _tileGap;
       final width = math.max(0.0, box.maxWidth - timelineLeft);
       final perMinute = phone ? width * .55 / 30 : width / 75;
-      final start = controller.windowStart;
-      final minutes = _guideMinutes(controller.windowEnd.difference(start));
-      final maximumOffset = math.max(0.0, minutes - (phone ? 30 / .55 : 75));
+      final column = math.min(width, phone ? width * .62 : 260.0);
       final channels = controller.channels;
-      double scrollMinutes(DateTime? anchor) =>
-          _guideMinutes((anchor ?? start).difference(start))
-              .clamp(0.0, maximumOffset);
-
-      return GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        excludeFromSemantics: true,
-        onHorizontalDragUpdate: perMinute == 0
-            ? null
-            : (details) {
-                final offset =
-                    (scrollMinutes(timelineStart.value) -
-                            details.delta.dx / perMinute)
-                        .clamp(0.0, maximumOffset);
-                onTimelineStartChanged(
-                  offset == 0
-                      ? null
-                      : start.add(
-                          Duration(
-                            microseconds:
-                                (offset * Duration.microsecondsPerMinute)
-                                    .round(),
-                          ),
-                        ),
-                );
-              },
-        child: ValueListenableBuilder<DateTime?>(
-          valueListenable: timelineStart,
-          builder: (context, anchor, _) {
-            final geometry = _HandheldTimelineGeometry(
-              start: start,
-              minutes: minutes,
-              scrollMinutes: scrollMinutes(anchor),
-              perMinute: perMinute,
-              width: width,
-            );
-            return ValueListenableBuilder<DateTime>(
-              valueListenable: clock,
-              builder: (context, now, _) => Stack(
+      if (width <= 0) return const SizedBox.shrink();
+      return ValueListenableBuilder<DateTime>(
+        valueListenable: clock,
+        builder: (context, now, _) => _GuideTimeViewport(
+          key: ValueKey(controller.lineupGeneration),
+          now: now,
+          savedTime: timelineStart,
+          onChanged: onTimelineStartChanged,
+          horizontal: horizontal,
+          width: width,
+          column: column,
+          perMinute: perMinute,
+          builder: (geometry) => Stack(
+            children: [
+              Column(
                 children: [
-                  Column(
-                    children: [
-                      MediaQuery.withClampedTextScaling(
-                        maxScaleFactor: 1.3,
-                        child: _HandheldGuideRuler(
-                          geometry: geometry,
-                          timelineLeft: timelineLeft,
-                          height: visibleRulerHeight,
-                        ),
-                      ),
-                      Expanded(
-                        child: channels.isEmpty
-                            ? _GuideNoMatches(
-                                onClearSearch: onClearSearch,
-                                focusNode: clearSearchFocus,
-                              )
-                            : MediaQuery.withClampedTextScaling(
-                                maxScaleFactor: 1.3,
-                                child: ExcludeSemantics(
-                                  excluding: allFailed,
-                                  child: ListView.builder(
-                                    key: const Key('guide-schedule-list'),
-                                    controller: scroll,
-                                    padding: EdgeInsets.zero,
-                                    itemCount: channels.length,
-                                    itemExtent: rowHeight,
-                                    physics: _GuideRowScrollPhysics(
-                                      rowHeight: rowHeight,
-                                    ),
-                                    itemBuilder: (context, index) {
-                                      final channel = channels[index];
-                                      return _HandheldGuideRow(
-                                        controller: controller,
-                                        channel: channel,
-                                        railWidth: railWidth,
-                                        tileGap: _tileGap,
-                                        geometry: geometry,
-                                        now: now,
-                                        tuned: channel.id == watchingChannelId,
-                                        quiet: allFailed,
-                                        onTune: () =>
-                                            unawaited(onTune(channel.id)),
-                                        onProgramTap: (program) =>
-                                            onProgramTap(channel, program),
-                                        onProgramDetails: (program) =>
-                                            onProgramDetails(channel, program),
-                                      );
-                                    },
-                                  ),
-                                ),
-                              ),
-                      ),
-                    ],
-                  ),
-                  if (channels.isNotEmpty && !allFailed)
-                    _HandheldNowLine(
+                  MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: 1.3,
+                    child: _HandheldGuideRuler(
                       geometry: geometry,
                       timelineLeft: timelineLeft,
-                      now: now,
+                      height: visibleRulerHeight,
                     ),
-                  if (allFailed)
-                    Positioned.fill(
-                      top: visibleRulerHeight,
-                      child: ColoredBox(
-                        color: LineupTheme.of(context).deepBackground,
-                        child: Center(
-                          child: SingleChildScrollView(
-                            padding: const EdgeInsets.all(16),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  "Schedules couldn’t load",
-                                  textAlign: TextAlign.center,
-                                  style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  Expanded(
+                    child: channels.isEmpty
+                        ? _GuideNoMatches(
+                            onClearSearch: onClearSearch,
+                            focusNode: clearSearchFocus,
+                          )
+                        : MediaQuery.withClampedTextScaling(
+                            maxScaleFactor: 1.3,
+                            child: ExcludeSemantics(
+                              excluding: allFailed,
+                              child: ListView.builder(
+                                key: const Key('guide-schedule-list'),
+                                controller: scroll,
+                                padding: EdgeInsets.zero,
+                                itemCount: channels.length,
+                                itemExtent: rowHeight,
+                                physics: _GuideRowScrollPhysics(
+                                  rowHeight: rowHeight,
                                 ),
-                                const SizedBox(height: 12),
-                                LineupTouchTarget(
-                                  onPressed: controller.retryFailedRows,
-                                  child: OutlinedButton(
-                                    focusNode: retryFocus,
-                                    onPressed: controller.retryFailedRows,
-                                    child: const Text('Retry'),
-                                  ),
-                                ),
-                              ],
+                                itemBuilder: (context, index) {
+                                  final channel = channels[index];
+                                  return _HandheldGuideRow(
+                                    controller: controller,
+                                    channel: channel,
+                                    railWidth: railWidth,
+                                    tileGap: _tileGap,
+                                    geometry: geometry,
+                                    now: now,
+                                    tuned: channel.id == watchingChannelId,
+                                    quiet: allFailed,
+                                    watchingProgram: watchingProgram,
+                                    onTune: () => unawaited(onTune(channel.id)),
+                                    onProgramTap: (program) =>
+                                        onProgramTap(channel, program),
+                                    onProgramDetails: (program) =>
+                                        onProgramDetails(channel, program),
+                                  );
+                                },
+                              ),
                             ),
                           ),
+                  ),
+                ],
+              ),
+              if (channels.isNotEmpty && !allFailed)
+                _HandheldNowLine(
+                  geometry: geometry,
+                  timelineLeft: timelineLeft,
+                  rulerHeight: visibleRulerHeight,
+                ),
+              if (allFailed)
+                Positioned.fill(
+                  top: visibleRulerHeight,
+                  child: ColoredBox(
+                    color: LineupTheme.of(context).deepBackground,
+                    child: Center(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              "Schedules couldn’t load",
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                            const SizedBox(height: 12),
+                            LineupTouchTarget(
+                              onPressed: controller.retryFailedRows,
+                              child: OutlinedButton(
+                                focusNode: retryFocus,
+                                onPressed: controller.retryFailedRows,
+                                child: const Text('Retry'),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                ],
-              ),
-            );
-          },
+                  ),
+                ),
+            ],
+          ),
         ),
       );
     },
   );
 }
 
-class _HandheldTimelineGeometry {
-  const _HandheldTimelineGeometry({
-    required this.start,
-    required this.minutes,
-    required this.scrollMinutes,
-    required this.perMinute,
+/// Pixel zero is a fixed instant for the life of this viewport. Rolling the
+/// bounds instead of jumping the position keeps an active drag or ballistic
+/// simulation in the same coordinate system. Only absolute times are saved.
+class _GuideTimeViewport extends StatefulWidget {
+  const _GuideTimeViewport({
+    super.key,
+    required this.now,
+    required this.savedTime,
+    required this.onChanged,
+    required this.horizontal,
     required this.width,
+    required this.column,
+    required this.perMinute,
+    required this.builder,
   });
 
-  final DateTime start;
-  final double minutes;
-  final double scrollMinutes;
+  final DateTime now;
+  final DateTime? savedTime;
+  final ValueChanged<DateTime?> onChanged;
+  final ScrollController horizontal;
+  final double width;
+  final double column;
   final double perMinute;
+  final Widget Function(_HandheldTimelineGeometry) builder;
+
+  @override
+  State<_GuideTimeViewport> createState() => _GuideTimeViewportState();
+}
+
+class _GuideTimeViewportState extends State<_GuideTimeViewport> {
+  late final DateTime _origin = widget.now;
+  _HandheldTimelineGeometry? _geometry;
+
+  @override
+  void dispose() {
+    _geometry?.offset.removeListener(_remember);
+    super.dispose();
+  }
+
+  void _remember() {
+    final geometry = _geometry!;
+    widget.onChanged(geometry.atRest ? null : geometry.anchor);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scrollable(
+    key: const Key('handheld-guide-scroll'),
+    controller: widget.horizontal,
+    axisDirection: AxisDirection.right,
+    physics: const ClampingScrollPhysics(),
+    viewportBuilder: (context, offset) => LayoutBuilder(
+      builder: (context, box) {
+        final previous = _geometry;
+        final geometry = _HandheldTimelineGeometry(
+          offset: offset,
+          origin: _origin,
+          now: widget.now,
+          perMinute: widget.perMinute,
+          column: widget.column,
+          width: widget.width,
+        );
+        final saved = previous == null
+            ? widget.savedTime
+            : previous.atRest
+            ? null
+            : previous.anchor;
+        final min = geometry.minimum;
+        final max =
+            min +
+            geometry.column +
+            _guideMinutes(GuideController.portraitHorizon) *
+                geometry.perMinute -
+            geometry.width;
+        offset.applyViewportDimension(geometry.width);
+        final target = saved == null
+            ? min
+            : geometry.pixelsFor(saved).clamp(min, max);
+        if ((offset.pixels - target).abs() > .00001 ||
+            offset.pixels < min ||
+            offset.pixels > max) {
+          offset.correctBy(target - offset.pixels);
+        }
+        if (!offset.applyContentDimensions(min, max)) {
+          offset.applyContentDimensions(min, max);
+        }
+        if (previous?.offset != offset) {
+          previous?.offset.removeListener(_remember);
+          offset.addListener(_remember);
+        }
+        _geometry = geometry;
+        _remember();
+        return widget.builder(geometry);
+      },
+    ),
+  );
+}
+
+class _HandheldTimelineGeometry {
+  const _HandheldTimelineGeometry({
+    required this.offset,
+    required this.origin,
+    required this.now,
+    required this.perMinute,
+    required this.column,
+    required this.width,
+  });
+  final ViewportOffset offset;
+  final DateTime origin;
+  final DateTime now;
+  final double perMinute;
+  final double column;
   final double width;
 
-  double x(DateTime time) =>
-      (_guideMinutes(time.difference(start)) - scrollMinutes) * perMinute;
+  double pixelsFor(DateTime instant) =>
+      _guideMinutes(instant.difference(origin)) * perMinute;
+  double get minimum => pixelsFor(now);
+  double get scroll => offset.pixels - minimum;
+  bool get atRest => scroll <= 0;
+  double get nowEdge => column - scroll;
+
+  DateTime _timeAt(double pixels) => origin.add(
+    Duration(
+      microseconds: (pixels * Duration.microsecondsPerMinute / perMinute)
+          .round(),
+    ),
+  );
+  DateTime get anchor => _timeAt(offset.pixels);
+  DateTime get first => nowEdge >= 0 ? now : _timeAt(offset.pixels - column);
+  DateTime get through => _timeAt(offset.pixels - column + width);
+  double x(DateTime instant) => instant.isAfter(now)
+      ? column + pixelsFor(instant) - offset.pixels
+      : -scroll;
 }
 
 double _guideMinutes(Duration value) =>
@@ -221,104 +310,167 @@ class _HandheldGuideRuler extends StatelessWidget {
     required this.timelineLeft,
     required this.height,
   });
-
   final _HandheldTimelineGeometry geometry;
   final double timelineLeft;
   final double height;
 
   @override
-  Widget build(BuildContext context) {
-    final style = LineupTypography.small.copyWith(
-      color: LineupTheme.of(context).mutedText,
-    );
-    final first = (geometry.scrollMinutes / 30).floor() * 30;
-    return SizedBox(
-      key: const Key('handheld-guide-ruler'),
-      height: height,
-      child: Row(
-        children: [
-          SizedBox(
-            width: timelineLeft,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 20),
-              child: Text(
-                'Today',
-                style: style,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: geometry.offset,
+    builder: (context, _) {
+      final roles = LineupTheme.of(context);
+      final style = LineupTypography.small.copyWith(color: roles.mutedText);
+      final clock = ScheduleWallTime(geometry.now).timeLabel(context);
+      final ticks = <Widget>[];
+      var nextLeft = 0.0;
+      for (
+        var tick = GuideController.halfHourAt(geometry.first)
+            .add(const Duration(minutes: 30));
+        tick.isBefore(geometry.through);
+        tick = tick.add(const Duration(minutes: 30))
+      ) {
+        final left = geometry.x(tick) + 4;
+        if (left < nextLeft) continue;
+        final wall = ScheduleWallTime(tick);
+        var label = wall.timeLabel(context);
+        var right = left + _labelWidth(context, style, label);
+        // Keep one complete time reference. At the right edge, the clock
+        // or a previous tick can already supply the period.
+        if (right > geometry.width && (geometry.atRest || ticks.isNotEmpty)) {
+          label = wall.markerLabel;
+          right = left + _labelWidth(context, style, label);
+        }
+        if (right > geometry.width) continue;
+        ticks.add(
+          Positioned(
+            left: left,
+            top: 0,
+            bottom: 0,
+            child: Center(child: Text(label, style: style)),
           ),
-          Expanded(
-            child: ClipRect(
-              child: Stack(
-                children: [
-                  for (
-                    var minute = first;
-                    minute <= geometry.minutes &&
-                        (minute - geometry.scrollMinutes) * geometry.perMinute <
-                            geometry.width;
-                    minute += 30
-                  )
-                    Positioned(
-                      left:
-                          (minute - geometry.scrollMinutes) *
-                              geometry.perMinute +
-                          2,
-                      top: 0,
-                      bottom: 0,
-                      child: Center(
-                        child: Text(
-                          ScheduleWallTime(
-                            geometry.start.add(Duration(minutes: minute)),
-                          ).timeLabel(context),
-                          style: style,
-                        ),
+        );
+        nextLeft = right + 8;
+      }
+      // When the next half hour is off screen, give the viewer a complete
+      // clock on the wider side of the moving line.
+      if (geometry.atRest) {
+        ticks.add(
+          Positioned(
+            left: 8,
+            width: math.max(0, geometry.column - 14),
+            top: 0,
+            bottom: 0,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  children: [
+                    Text(
+                      'On now',
+                      style: style.copyWith(
+                        color: roles.liveAccent,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                ],
+                    const SizedBox(width: 8),
+                    Text(
+                      clock,
+                      style: style.copyWith(color: roles.secondaryText),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ],
-      ),
-    );
-  }
+        );
+      } else if (ticks.isEmpty) {
+        final before = geometry.nowEdge > geometry.width / 2;
+        ticks.add(
+          Positioned(
+            left: before ? 4 : math.max(0, geometry.nowEdge) + 4,
+            top: 0,
+            bottom: 0,
+            child: Center(
+              child: Text(
+                ScheduleWallTime(geometry.anchor).timeLabel(context),
+                style: style,
+              ),
+            ),
+          ),
+        );
+      }
+      return SizedBox(
+        key: const Key('handheld-guide-ruler'),
+        height: height,
+        child: Row(
+          children: [
+            SizedBox(
+              width: timelineLeft,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Center(
+                  child: HandheldWordText(
+                    ScheduleWallTime(geometry.anchor).relativeDay(geometry.now),
+                    style: style,
+                    maxLines: 1,
+                  ),
+                ),
+              ),
+            ),
+            Expanded(child: Stack(children: ticks)),
+          ],
+        ),
+      );
+    },
+  );
 }
+
+double _labelWidth(BuildContext context, TextStyle style, String label) =>
+    TextMeasure.size(
+      text: label,
+      style: resolvedTextStyle(context, style),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: Directionality.of(context),
+      maxLines: 1,
+    ).width;
 
 class _HandheldNowLine extends StatelessWidget {
   const _HandheldNowLine({
     required this.geometry,
     required this.timelineLeft,
-    required this.now,
+    required this.rulerHeight,
   });
-
   final _HandheldTimelineGeometry geometry;
   final double timelineLeft;
-  final DateTime now;
+  final double rulerHeight;
 
   @override
-  Widget build(BuildContext context) {
-    final x = geometry.x(now);
-    if (x < 0 || x >= geometry.width) return const SizedBox.shrink();
-    return Positioned(
-      left: timelineLeft + x,
-      top: 0,
-      bottom: 0,
-      child: Semantics(
-        label: 'Current time',
-        child: IgnorePointer(
-          child: ColoredBox(
-            color: LineupTheme.of(context).liveAccent,
-            child: SizedBox(
-              key: const Key('guide-now-line'),
-              width: math.min(2, geometry.width - x),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: geometry.offset,
+    builder: (context, _) {
+      final x = geometry.nowEdge;
+      if (x < 0 || x >= geometry.width) return const SizedBox.shrink();
+      return Positioned(
+        left: timelineLeft + x,
+        top: 0,
+        bottom: geometry.atRest ? 0 : null,
+        height: geometry.atRest ? null : rulerHeight,
+        child: Semantics(
+          label: 'Current time',
+          child: IgnorePointer(
+            child: ColoredBox(
+              color: LineupTheme.of(context).liveAccent,
+              child: SizedBox(
+                key: const Key('guide-now-line'),
+                width: math.min(2, geometry.width - x),
+              ),
             ),
           ),
         ),
-      ),
-    );
-  }
+      );
+    },
+  );
 }
 
 class _HandheldGuideRow extends StatelessWidget {
@@ -330,6 +482,7 @@ class _HandheldGuideRow extends StatelessWidget {
     required this.geometry,
     required this.now,
     required this.tuned,
+    required this.watchingProgram,
     required this.quiet,
     required this.onTune,
     required this.onProgramTap,
@@ -344,6 +497,7 @@ class _HandheldGuideRow extends StatelessWidget {
   final DateTime now;
   final bool tuned;
   final bool quiet;
+  final GuideProgram? watchingProgram;
   final VoidCallback onTune;
   final ValueChanged<GuideProgram> onProgramTap;
   final ValueChanged<GuideProgram> onProgramDetails;
@@ -395,33 +549,7 @@ class _HandheldGuideRow extends StatelessWidget {
           Expanded(
             child: switch (row.state) {
               _ when quiet => const SizedBox.shrink(),
-              GuideLoadState.ready => ClipRect(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    for (final program in row.programs)
-                      if (_cardGeometry(program) case final rect?)
-                        Positioned(
-                          left: rect.left,
-                          width: rect.width,
-                          top: 0,
-                          bottom: 0,
-                          child: _HandheldGuideCard(
-                            key: ValueKey(program.id),
-                            controller: controller,
-                            channel: channel,
-                            program: program,
-                            now: now,
-                            tuned: tuned,
-                            visibleFractionStart: rect.visibleFractionStart,
-                            visibleFractionEnd: rect.visibleFractionEnd,
-                            onTap: () => onProgramTap(program),
-                            onDetails: () => onProgramDetails(program),
-                          ),
-                        ),
-                  ],
-                ),
-              ),
+              GuideLoadState.ready => _lane(),
               _ => _rowStatus(
                 context,
                 failed: row.state == GuideLoadState.error,
@@ -433,52 +561,143 @@ class _HandheldGuideRow extends StatelessWidget {
     );
   }
 
-  ({
-    double left,
-    double width,
-    double visibleFractionStart,
-    double visibleFractionEnd,
-  })?
-  _cardGeometry(GuideProgram program) {
-    final start = geometry.x(program.scheduled.start);
-    final end = geometry.x(program.scheduled.end);
-    final origin = -geometry.scrollMinutes * geometry.perMinute;
-    // Each item owns half the space between it and its neighbor. The painted
-    // card has the six-unit gap; clipped targets never overlap their neighbors.
-    final left = math.max(0.0, math.max(origin, start));
-    final right = math.min(geometry.width, end);
-    if (right <= left) return null;
-    final duration = end - start;
-    return (
-      left: left,
-      width: right - left,
-      visibleFractionStart: (left - start) / duration,
-      visibleFractionEnd: (right - start) / duration,
+  // Only positions and clipped ends change during horizontal motion. Reuse
+  // the previous frame's visible cards, releasing them as they leave. Any
+  // row rebuild (clock, lineup, playback or layout) starts with fresh inputs.
+  Widget _lane() {
+    var visible = <GuideProgram, _HandheldGuideCard>{};
+    return ListenableBuilder(
+      listenable: geometry.offset,
+      builder: (context, _) {
+        final previous = visible;
+        visible = {};
+        return _programs(context, previous, visible);
+      },
     );
+  }
+
+  Widget _programs(
+    BuildContext context,
+    Map<GuideProgram, _HandheldGuideCard> previous,
+    Map<GuideProgram, _HandheldGuideCard> visible,
+  ) {
+    final first = geometry.first;
+    final through = geometry.through;
+    final programs = controller.portraitPrograms(
+      channel.id,
+      through,
+      from: first,
+      now: now,
+    );
+    if (programs.isEmpty) return _rowStatus(context, failed: false);
+    var low = 0;
+    var high = programs.length;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      if (programs[mid].scheduled.end.isAfter(first)) {
+        high = mid;
+      } else {
+        low = mid + 1;
+      }
+    }
+    final cards = <Widget>[];
+    for (var i = low; i < programs.length; i++) {
+      final program = programs[i];
+      final start = geometry.x(program.scheduled.start);
+      if (start >= geometry.width) break;
+      final end = geometry.x(program.scheduled.end);
+      final left = math.max(0.0, start);
+      final right = math.min(geometry.width, end);
+      if (right <= left) continue;
+      final old = previous[program];
+      final column = geometry.atRest ? geometry.column : null;
+      final card =
+          old != null &&
+              old.clippedStart == (start < 0) &&
+              old.clippedEnd == (end > geometry.width) &&
+              old.column == column
+          ? old
+          : _HandheldGuideCard(
+              controller: controller,
+              channel: channel,
+              program: program,
+              now: now,
+              tuned: tuned,
+              watching: tuned && watchingProgram?.id == program.id,
+              clippedStart: start < 0,
+              clippedEnd: end > geometry.width,
+              column: column,
+              onTap: () => onProgramTap(program),
+              onDetails: () => onProgramDetails(program),
+            );
+      visible[program] = card;
+      cards.add(
+        Positioned(
+          key: ValueKey(program.id),
+          left: left,
+          width: right - left,
+          top: 0,
+          bottom: 0,
+          child: card,
+        ),
+      );
+    }
+    if (programs.last.scheduled.end.isBefore(through)) {
+      cards.add(
+        Positioned(
+          left: geometry.x(programs.last.scheduled.end),
+          top: 0,
+          bottom: 0,
+          right: 0,
+          child: ColoredBox(
+            color: LineupTheme.of(context).primarySurface,
+            child: const Center(
+              child: HandheldWordText('Loading schedule…', maxLines: 2),
+            ),
+          ),
+        ),
+      );
+    }
+    return Stack(fit: StackFit.expand, children: cards);
   }
 
   Widget _rowStatus(BuildContext context, {required bool failed}) {
     void retry() => controller.retry(channel.id);
     return ColoredBox(
       color: LineupTheme.of(context).primarySurface,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
+      child: Row(
+        children: [
+          SizedBox(
+            width: geometry.column,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: HandheldWordText(
                 failed ? 'Schedule unavailable' : 'Loading schedule…',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+                maxLines: 3,
+                style: LineupTypography.body.copyWith(
+                  fontSize: 15,
+                  height: 1.15,
+                ),
               ),
             ),
-            if (failed)
-              LineupTouchTarget(
-                onPressed: retry,
-                child: TextButton(onPressed: retry, child: const Text('Retry')),
+          ),
+          if (failed)
+            Expanded(
+              child: Center(
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: Size.square(
+                      LineupCanvas.minimumTouchExtentOf(context),
+                    ),
+                    visualDensity: VisualDensity.standard,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                  ),
+                  onPressed: retry,
+                  child: const Text('Retry'),
+                ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -529,20 +748,22 @@ class _HandheldGuideCard extends StatelessWidget {
     required this.program,
     required this.now,
     required this.tuned,
-    required this.visibleFractionStart,
-    required this.visibleFractionEnd,
+    required this.watching,
+    required this.clippedStart,
+    required this.clippedEnd,
+    required this.column,
     required this.onTap,
     required this.onDetails,
-    super.key,
   });
-
   final GuideController controller;
   final Channel channel;
   final GuideProgram program;
   final DateTime now;
   final bool tuned;
-  final double visibleFractionStart;
-  final double visibleFractionEnd;
+  final bool watching;
+  final bool clippedStart;
+  final bool clippedEnd;
+  final double? column;
   final VoidCallback onTap;
   final VoidCallback onDetails;
 
@@ -550,122 +771,151 @@ class _HandheldGuideCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
     final item = program.scheduled.item;
-    final title = programTitle(item);
     final current = program.isCurrentAt(now);
-    final ended = !program.scheduled.end.isAfter(now);
-    final watching = current && tuned;
-    final start = ScheduleWallTime(program.scheduled.start).timeLabel(context);
+    final start = ScheduleWallTime(program.scheduled.start);
     final time = current
         ? remainingLabel(program.scheduled.end.difference(now))
-        : start;
-    final subtitle = watching ? '● Watching · $time' : time;
+        : start.timeLabel(context);
     final state = current
-        ? 'On now, $time. Watch.'
-        : ended
-        ? 'Ended. Details.'
-        : 'Starts $start. Details.';
-    final surface = watching
-        ? roles.selectedSurface
-        : current
-        ? roles.elevatedSurface
+        ? "On now, ${watching ? 'Watching, ' : ''}$time. Watch."
+        : 'Starts $time. Details.';
+    final surface = current
+        ? tuned
+              ? roles.selectedSurface
+              : roles.elevatedSurface
         : roles.primarySurface;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final leftGap = visibleFractionStart == 0
-            ? math.min(3.0, box.maxWidth / 4)
-            : 0.0;
-        final rightGap = visibleFractionEnd == 1
-            ? math.min(3.0, box.maxWidth / 4)
-            : 0.0;
-        final cardWidth = box.maxWidth - leftGap - rightGap;
-        return _HandheldGuideAction(
-          label:
-              '${programSemanticTitle(item)}, channel ${channel.number}. $state',
-          onTap: onTap,
-          onLongPress: onDetails,
-          child: Padding(
-            padding: EdgeInsets.only(left: leftGap, right: rightGap),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
+    return _HandheldGuideAction(
+      label: '${programSemanticTitle(item)}, channel ${channel.number}. $state',
+      onTap: onTap,
+      onLongPress: onDetails,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final left = clippedStart ? 0.0 : math.min(3.0, box.maxWidth / 4);
+          final right = clippedEnd ? 0.0 : math.min(3.0, box.maxWidth / 4);
+          final width = box.maxWidth - left - right;
+          final content = current && column != null
+              ? math.min(column! - left, width)
+              : width;
+          return Padding(
+            padding: EdgeInsets.only(left: left, right: right),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: ColoredBox(
                 color: surface,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(8),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (cardWidth >= 30)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 8, 10, 8),
-                        child: Row(
-                          children: [
-                            if (current &&
-                                cardWidth >= 150 &&
-                                posterPath(item) != null) ...[
-                              AspectRatio(
-                                aspectRatio: 2 / 3,
-                                child: _HandheldProgramPoster(
-                                  controller: controller,
-                                  program: program,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                            ],
-                            Expanded(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: LineupTypography.control.copyWith(
-                                      fontSize: 17,
-                                      color: roles.primaryText,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    subtitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: LineupTypography.body.copyWith(
-                                      fontSize: 15,
-                                      color: roles.secondaryText,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
+                    if (content >= 44)
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        bottom: 0,
+                        width: content,
+                        child: _content(
+                          context,
+                          content,
+                          current,
+                          current || content >= 84 ? time : start.markerLabel,
                         ),
                       ),
                     if (current)
                       Positioned(
-                        bottom: 0,
                         left: 0,
-                        right: 0,
+                        width: content,
+                        bottom: 0,
                         child: LinearProgressIndicator(
                           minHeight: 3,
-                          value:
-                              ((_elapsedFraction(program, now) -
-                                          visibleFractionStart) /
-                                      (visibleFractionEnd -
-                                          visibleFractionStart))
-                                  .clamp(0.0, 1.0),
+                          value: _elapsedFraction(program, now),
                           color: roles.progressFill,
-                          backgroundColor: Colors.transparent,
+                          backgroundColor: roles.primaryText.withValues(
+                            alpha: .12,
+                          ),
                         ),
                       ),
                   ],
                 ),
               ),
             ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _content(
+    BuildContext context,
+    double width,
+    bool current,
+    String time,
+  ) {
+    final roles = LineupTheme.of(context);
+    final item = program.scheduled.item;
+    final compact = width < 84;
+    final poster =
+        current &&
+        width >= 150 &&
+        MediaQuery.textScalerOf(context).scale(10) <= 12.4 &&
+        posterPath(item) != null;
+    final style = LineupTypography.body.copyWith(
+      height: 1.18,
+      fontSize: width < 60 ? 13 : 15,
+      color: roles.secondaryText,
+    );
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: compact ? 3 : 8, vertical: 6),
+      child: Row(
+        children: [
+          if (poster) ...[
+            AspectRatio(
+              aspectRatio: 2 / 3,
+              child: _HandheldProgramPoster(
+                controller: controller,
+                program: program,
+              ),
+            ),
+            const SizedBox(width: 10),
+          ],
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (current || !compact) ...[
+                  HandheldWordText(
+                    programTitle(item),
+                    maxLines: current && width >= 150 ? 2 : 1,
+                    style: LineupTypography.control.copyWith(
+                      height: 1.15,
+                      fontSize: 17,
+                      color: roles.primaryText,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                ],
+                LayoutBuilder(
+                  builder: (context, box) {
+                    final full = '● Watching · $time';
+                    final label = !watching
+                        ? time
+                        : _labelWidth(context, style, full) <= box.maxWidth
+                        ? full
+                        : '● $time';
+                    return FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        label,
+                        style: style,
+                        maxLines: 1,
+                        softWrap: false,
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }

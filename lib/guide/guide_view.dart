@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, ValueListenable, defaultTargetPlatform, setEquals;
+    show TargetPlatform, defaultTargetPlatform, setEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -496,7 +496,9 @@ class _GuideViewState extends State<GuideView>
   final _scheduleKey = GlobalKey(debugLabel: 'Guide schedule');
   final _pictureKey = GlobalKey(debugLabel: 'Guide picture recovery');
   final _searchController = TextEditingController();
-  final _handheldTimelineStart = ValueNotifier<DateTime?>(null);
+  DateTime? _handheldTimelineStart;
+  final _handheldHorizontal = ScrollController(keepScrollOffset: false);
+  late int _timelineGeneration;
   bool _restoredHandheldTimeline = false;
   bool? _lastPortraitComposition;
   late String _observedSearchQuery;
@@ -566,6 +568,7 @@ class _GuideViewState extends State<GuideView>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _lastFocusedChannelId = widget.controller.focusedChannelId;
+    _timelineGeneration = widget.controller.lineupGeneration;
     _presentationClock = ValueNotifier(widget.controller.now);
     _searchController.text = widget.controller.searchQuery;
     _observedSearchQuery = widget.controller.searchQuery;
@@ -613,8 +616,8 @@ class _GuideViewState extends State<GuideView>
           final DateTime? start,
         )
         when identical(controller, widget.controller) &&
-            generation == widget.controller.lineup.contentGeneration) {
-      _handheldTimelineStart.value = start;
+            generation == widget.controller.lineupGeneration) {
+      _handheldTimelineStart = start;
     }
   }
 
@@ -657,7 +660,7 @@ class _GuideViewState extends State<GuideView>
     widget.controller.focus.removeListener(_focusChanged);
     _clockTimer?.cancel();
     _presentationClock.dispose();
-    _handheldTimelineStart.dispose();
+    _handheldHorizontal.dispose();
     _scroll
       ?..removeListener(_scrolled)
       ..dispose();
@@ -822,6 +825,10 @@ class _GuideViewState extends State<GuideView>
     if (widget.controller.channelFilterKey == ChannelFilter.all &&
         _removeChannelFilterFocus.hasFocus) {
       _channelFilterFocus.requestFocus();
+    }
+    if (_timelineGeneration != widget.controller.lineupGeneration) {
+      _timelineGeneration = widget.controller.lineupGeneration;
+      _handheldTimelineStart = null;
     }
     final searchQuery = widget.controller.searchQuery;
     final contentGeneration = widget.controller.lineup.contentGeneration;

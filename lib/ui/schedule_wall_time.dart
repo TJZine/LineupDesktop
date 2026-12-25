@@ -3,6 +3,26 @@ import 'package:material_ui/material_ui.dart';
 extension type ScheduleWallTime._(DateTime _local) {
   ScheduleWallTime(DateTime instant) : this._(instant.toLocal());
 
+  String relativeDay(DateTime now) {
+    final today = now.toLocal();
+    if (DateUtils.isSameDay(today, _local)) return 'Today';
+    if (DateUtils.isSameDay(
+      DateTime(today.year, today.month, today.day + 1),
+      _local,
+    )) {
+      return 'Tomorrow';
+    }
+    return const [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ][_local.weekday - 1];
+  }
+
   bool get isMidnight => _local.hour == 0 && _local.minute == 0;
 
   String get markerLabel {

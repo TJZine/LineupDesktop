@@ -246,16 +246,19 @@ const _handheldTimelineStorageKey = 'handheld-guide-timeline-start';
 
 extension _PortraitGuideLayout on _GuideViewState {
   void _setHandheldTimelineStart(DateTime? start) {
-    if (_handheldTimelineStart.value == start) return;
-    _handheldTimelineStart.value = start;
+    if (_handheldTimelineStart == start) return;
+    _handheldTimelineStart = start;
     PageStorage.maybeOf(context)?.writeState(context, (
       widget.controller,
-      widget.controller.lineup.contentGeneration,
+      widget.controller.lineupGeneration,
       start,
     ), identifier: _handheldTimelineStorageKey);
   }
 
   void _returnToNow() {
+    if (_handheldHorizontal.hasClients) {
+      _handheldHorizontal.jumpTo(_handheldHorizontal.position.minScrollExtent);
+    }
     _setHandheldTimelineStart(null);
     widget.controller.playToNow();
   }
@@ -343,6 +346,8 @@ extension _PortraitGuideLayout on _GuideViewState {
               controller: controller,
               clock: _presentationClock,
               timelineStart: _handheldTimelineStart,
+              horizontal: _handheldHorizontal,
+              watchingProgram: widget.watchingProgram,
               onTimelineStartChanged: _setHandheldTimelineStart,
               railWidth: phone ? 100 : 120,
               phone: phone,
