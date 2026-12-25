@@ -150,6 +150,9 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
             : '${channel.number} · ${channel.name}';
         final title = item == null ? 'Nothing playing' : programTitle(item);
         final compact = constraints.hasTightHeight;
+        // The frame leaves the trailing part of the bleed for Enlarge.
+        final trailing = constraints.maxWidth - constraints.minWidth;
+        final vertical = compact ? 4.0 : 12.0;
         final strip = FutureBuilder<Color?>(
           future: _color,
           builder: (context, tint) {
@@ -169,6 +172,7 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
                   ? Duration.zero
                   : const Duration(milliseconds: 400),
               child: Stack(
+                alignment: Alignment.centerLeft,
                 children: [
                   if (_backdrop != null)
                     Positioned.fill(
@@ -202,12 +206,18 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
                     physics: compact
                         ? null
                         : const NeverScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                    padding: EdgeInsets.fromLTRB(
+                      20,
+                      vertical,
+                      math.max(20, trailing),
+                      vertical,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         HandheldWordText(
                           channelLabel,
+                          maxLines: compact ? 1 : null,
                           style: LineupTypography.small.copyWith(
                             color: roles.secondaryText,
                           ),
@@ -215,6 +225,7 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
                         const SizedBox(height: 4),
                         HandheldWordText(
                           title,
+                          maxLines: compact ? 1 : null,
                           semanticsLabel: item == null
                               ? null
                               : programSemanticTitle(item),
@@ -240,14 +251,12 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
             );
           },
         );
-        return compact
-            ? _HandheldGuideAction(
-                label:
-                    '$channelLabel, ${item == null ? title : programSemanticTitle(item)}. Open full player.',
-                onTap: widget.onOpenPlayer,
-                child: strip,
-              )
-            : strip;
+        return _HandheldGuideAction(
+          label:
+              '$channelLabel, ${item == null ? title : programSemanticTitle(item)}. Open full player.',
+          onTap: widget.onOpenPlayer,
+          child: strip,
+        );
       },
     );
   }

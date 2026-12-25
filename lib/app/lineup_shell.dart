@@ -1643,6 +1643,23 @@ class _LineupShellState extends State<LineupShell> {
             _player.failedChannelId != null
         ? _player.currentChannel
         : null;
+    Widget guidePicture() {
+      Widget surface() => PlayerSurface(
+        controller: _player,
+        onOpenDiagnostics: _openPlayerDiagnostics,
+        showErrors: true,
+      );
+      if (!_portraitComposition) return surface();
+      // Both a picture resize and a taller header can change native bounds
+      // without a player event. Update the mounted surface in either case.
+      return LayoutBuilder(
+        builder: (context, _) {
+          MediaQuery.textScalerOf(context);
+          return surface();
+        },
+      );
+    }
+
     final guideView = GuideView(
       handheldFailureStrip: failedChannel == null
           ? null
@@ -1661,11 +1678,7 @@ class _LineupShellState extends State<LineupShell> {
       pictureInPicture: failedChannel != null
           ? null
           : guideHasPicture
-          ? PlayerSurface(
-              controller: _player,
-              onOpenDiagnostics: _openPlayerDiagnostics,
-              showErrors: true,
-            )
+          ? guidePicture()
           : ListenableBuilder(
               listenable: _guide,
               builder: (context, _) => GuidePlaybackPlaceholder(
