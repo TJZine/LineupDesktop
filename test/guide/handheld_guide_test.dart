@@ -15,6 +15,7 @@ import 'package:lineup_desktop/playback/native_player.dart';
 import 'package:lineup_desktop/plex/plex_models.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
+import 'package:lineup_desktop/ui/handheld_text.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
 
 import '../support/golden_test_support.dart';
@@ -290,6 +291,27 @@ void main() {
       await f.unmount(tester);
     });
   }
+
+  _testGuideWidgets(
+    'Channel names are centered and sources grow the row at large text',
+    (tester) async {
+      _configure(tester, const Size(360, 800), 3, 2);
+      final f = _GuideFixture();
+      await f.mount(tester);
+      final name = find.descendant(
+        of: _tile(0),
+        matching: find.text('Documentary Stories', findRichText: true),
+      );
+      final text = tester.widget<HandheldWordText>(
+        find.descendant(of: _tile(0), matching: find.byType(HandheldWordText)),
+      );
+      expect(text.textAlign, TextAlign.center);
+      expect(text.style!.fontSize, 13.5);
+      expect(text.maxLines, 2);
+      expect(tester.getSize(name).width, lessThanOrEqualTo(88));
+      await f.unmount(tester);
+    },
+  );
 
   _testGuideWidgets(
     'Watching shortens visually only where needed and follows the picture',
@@ -688,7 +710,10 @@ void main() {
       await tester.enterText(find.byKey(_searchKey), 'Family Movies');
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('No matching channels'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('No channels match "Family Movies" in Favorites'),
+        findsOneWidget,
+      );
       expect(find.text('Set up channels'), findsNothing);
       await tester.tap(find.text('Clear search'));
       await tester.pumpAndSettle();

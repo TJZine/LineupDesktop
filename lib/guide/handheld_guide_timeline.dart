@@ -17,6 +17,7 @@ class _HandheldGuideTimeline extends StatelessWidget {
     required this.allFailed,
     required this.retryFocus,
     required this.clearSearchFocus,
+    required this.searchQuery,
     required this.onClearSearch,
     required this.onTune,
     required this.onProgramTap,
@@ -38,6 +39,7 @@ class _HandheldGuideTimeline extends StatelessWidget {
   final bool allFailed;
   final FocusNode retryFocus;
   final FocusNode clearSearchFocus;
+  final String searchQuery;
   final VoidCallback? onClearSearch;
   final Future<void> Function(String) onTune;
   final void Function(Channel, GuideProgram) onProgramTap;
@@ -80,7 +82,9 @@ class _HandheldGuideTimeline extends StatelessWidget {
                   ),
                   Expanded(
                     child: channels.isEmpty
-                        ? _GuideNoMatches(
+                        ? _HandheldGuideNoMatches(
+                            controller: controller,
+                            searchQuery: searchQuery,
                             onClearSearch: onClearSearch,
                             focusNode: clearSearchFocus,
                           )
@@ -519,7 +523,7 @@ class _HandheldGuideRow extends StatelessWidget {
               onTap: onTune,
               color: tuned ? roles.tunedSurface : roles.elevatedSurface,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -532,9 +536,10 @@ class _HandheldGuideRow extends StatelessWidget {
                     ),
                     HandheldWordText(
                       channel.name,
+                      textAlign: TextAlign.center,
                       maxLines: 2,
                       style: LineupTypography.small.copyWith(
-                        fontSize: 12,
+                        fontSize: 13.5,
                         height: 1.15,
                         letterSpacing: 0,
                         color: tuned ? roles.primaryText : roles.secondaryText,

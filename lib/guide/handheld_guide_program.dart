@@ -276,6 +276,7 @@ class _HandheldProgramSheet extends StatelessWidget {
     required this.now,
     required this.poster,
     required this.color,
+    required this.later,
     required this.onWatch,
   });
 
@@ -284,6 +285,7 @@ class _HandheldProgramSheet extends StatelessWidget {
   final DateTime now;
   final Future<Uint8List?> poster;
   final Future<Color?> color;
+  final List<GuideProgram> later;
   final VoidCallback? onWatch;
 
   @override
@@ -422,6 +424,23 @@ class _HandheldProgramSheet extends StatelessWidget {
                       ),
                     ),
                   ],
+                  if (later.isNotEmpty) ...[
+                    const SizedBox(height: 20),
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        'Later on this channel',
+                        style: LineupTypography.control.copyWith(
+                          color: roles.primaryText,
+                        ),
+                      ),
+                    ),
+                    for (final next in later)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: _laterListing(context, next, secondary),
+                      ),
+                  ],
                   const SizedBox(height: 20),
                   if (program.scheduled.start.isAfter(now))
                     Padding(
@@ -459,6 +478,20 @@ class _HandheldProgramSheet extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _laterListing(
+    BuildContext context,
+    GuideProgram next,
+    TextStyle style,
+  ) {
+    final time = ScheduleWallTime(next.scheduled.start).timeLabel(context);
+    final item = next.scheduled.item;
+    return HandheldWordText(
+      '$time  ${programTitle(item)}',
+      semanticsLabel: '$time  ${programSemanticTitle(item)}',
+      style: style,
     );
   }
 }

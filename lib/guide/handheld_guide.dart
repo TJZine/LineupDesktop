@@ -359,6 +359,7 @@ extension _PortraitGuideLayout on _GuideViewState {
               allFailed: _allVisibleFailed,
               retryFocus: _retryFocus,
               clearSearchFocus: _clearResultsSearchFocus,
+              searchQuery: _searchController.text.trim(),
               onClearSearch: _clearSearchAction,
               onTune: widget.onTune,
               onProgramTap: (channel, program) =>
@@ -394,8 +395,11 @@ extension _PortraitGuideLayout on _GuideViewState {
     GuideProgram program,
   ) async {
     final controller = widget.controller;
-    controller.focusProgram(program);
+    controller.focusProgram(program, retainOutsideWindow: true);
     final generation = controller.lineup.contentGeneration;
+    // Reprogramming a channel can keep its ID and content generation. Never
+    // append that replacement schedule to an airing from the original one.
+    final lineupGeneration = controller.lineupGeneration;
     final poster = controller.artworkFor(program);
     final color = _handheldBandColor(controller, program, poster: poster);
     final sheetChanges = Listenable.merge([controller, _presentationClock]);
@@ -435,6 +439,9 @@ extension _PortraitGuideLayout on _GuideViewState {
               now: controller.now,
               poster: poster,
               color: color,
+              later: lineupGeneration == controller.lineupGeneration
+                  ? controller.laterPrograms(program)
+                  : const [],
               onWatch: airingToWatch() == null
                   ? null
                   : () {

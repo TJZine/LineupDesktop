@@ -30,6 +30,7 @@ import 'guide_playback_placeholder.dart';
 import 'resolved_text_style.dart';
 
 part 'handheld_guide.dart';
+part 'handheld_guide_empty.dart';
 part 'handheld_guide_program.dart';
 part 'handheld_guide_timeline.dart';
 
