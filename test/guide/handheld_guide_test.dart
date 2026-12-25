@@ -506,6 +506,97 @@ void main() {
     },
   );
 
+  for (final size in [const Size(360, 800), const Size(412, 915)]) {
+    _testGuideWidgets('A left-edge drag rests after clock changes at $size', (
+      tester,
+    ) async {
+      _configure(tester, size, 3, 1);
+      final fixture = _GuideFixture();
+      final initial = fixture.now;
+      await fixture.mount(tester);
+      final pos = _horizontal(tester);
+      final line = find.byKey(_nowLineKey);
+      final live = _card('Morning Cinema, First episode, channel 1.');
+      final progress = find.descendant(
+        of: live,
+        matching: find.byType(LinearProgressIndicator),
+      );
+      final initialTrack = _windowRect(tester, progress);
+      final initialLine = _windowRect(tester, line);
+      for (final seconds in [30, -30]) {
+        fixture.now = initial.add(Duration(seconds: seconds));
+        await tester.pump(const Duration(seconds: 30));
+        await tester.pumpAndSettle();
+        expect(pos.extentBefore, closeTo(0, .00001));
+        pos.jumpTo(40);
+        await tester.pumpAndSettle();
+        expect(find.text('On now'), findsNothing);
+        final drag = await tester.startGesture(const Offset(40, 250));
+        await drag.moveBy(const Offset(36, 0));
+        await drag.moveBy(Offset(seconds > 0 ? 252 : 108, 0));
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(pos.extentBefore, closeTo(0, .00001));
+        expect(find.text('On now'), findsOneWidget);
+        expect(_windowRect(tester, line), initialLine);
+        expect(_windowRect(tester, progress), initialTrack);
+        final context = tester.element(find.byType(GuideView));
+        final saved = PageStorage.of(context)
+            .readState(context, identifier: 'handheld-guide-timeline-start');
+        expect(saved, (fixture.guide, fixture.guide.scheduleGeneration, null));
+      }
+      await fixture.unmount(tester);
+    });
+  }
+
+  _testGuideWidgets('Without a tick the clock stays beside the moving line', (
+    tester,
+  ) async {
+    _configure(tester, const Size(360, 800), 3, 2);
+    final fixture = _GuideFixture()..now = DateTime(2026, 1, 15, 22, 1);
+    await fixture.mount(tester);
+    final ruler = find.byKey(const Key('handheld-guide-ruler'));
+    final clock = find.descendant(of: ruler, matching: find.text('10:01 PM'));
+    final pos = _horizontal(tester);
+    final perMinute = (400 - 108) * .55 / 30;
+    for (final minutes in [1, 10]) {
+      pos.jumpTo(minutes * perMinute);
+      await tester.pumpAndSettle();
+      expect(find.text('On now'), findsNothing);
+      expect(clock, findsOneWidget);
+      final line = _windowRect(tester, find.byKey(_nowLineKey));
+      final time = _windowRect(tester, clock);
+      final gap = minutes == 1
+          ? line.left - time.right
+          : time.left - line.right;
+      expect(gap, inInclusiveRange(1, 5));
+      expect(
+        tester.widget<Text>(clock).style!.color,
+        LineupTheme.of(tester.element(ruler)).mutedText,
+      );
+    }
+    await fixture.unmount(tester);
+  });
+
+  _testGuideWidgets('Fallback clock at the left edge tells its visible time', (
+    tester,
+  ) async {
+    _configure(tester, const Size(264, 800), 3, 2);
+    final fixture = _GuideFixture()..now = DateTime(2026, 1, 15, 22);
+    await fixture.mount(tester);
+    final width = 264 / .9 - 108;
+    _horizontal(tester).jumpTo(width * .62 + width * .55 / 30);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_nowLineKey), findsNothing);
+    final time = find.descendant(
+      of: find.byKey(const Key('handheld-guide-ruler')),
+      matching: find.text('10:01 PM'),
+    );
+    expect(time, findsOneWidget);
+    expect(_windowRect(tester, time).left, closeTo((108 + 4) * .9, .01));
+    await fixture.unmount(tester);
+  });
+
   _testGuideWidgets('Rolling horizon clamps and crosses midnight', (
     tester,
   ) async {
@@ -517,8 +608,24 @@ void main() {
     expect(pos.extentAfter, closeTo(1440 * perMinute - (400 - 108) * .38, .01));
     pos.jumpTo(40 * perMinute);
     await tester.pumpAndSettle();
-    expect(find.text('Tomorrow'), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
     expect(find.text('On now'), findsNothing);
+    final midnight = (400 - 108) * .62 + 35 * perMinute;
+    for (final offset in [-1, 0, 1]) {
+      pos.jumpTo(midnight + offset);
+      await tester.pumpAndSettle();
+      expect(find.text(offset < 0 ? 'Today' : 'Tomorrow'), findsOneWidget);
+      if (offset == 0) {
+        final tick = find.descendant(
+          of: find.byKey(const Key('handheld-guide-ruler')),
+          matching: find.text('12:00 AM'),
+        );
+        expect(tick, findsOneWidget);
+        expect(_windowRect(tester, tick).left, closeTo((108 + 4) * .9, .01));
+      }
+    }
+    pos.jumpTo(40 * perMinute);
+    await tester.pumpAndSettle();
     fixture.now = fixture.now.add(const Duration(minutes: 40));
     await tester.pump(const Duration(seconds: 30));
     await tester.pumpAndSettle();

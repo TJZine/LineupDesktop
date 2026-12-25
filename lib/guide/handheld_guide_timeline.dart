@@ -246,7 +246,8 @@ class _GuideTimeViewportState extends State<_GuideTimeViewport> {
         final target = saved == null
             ? min
             : geometry.pixelsFor(saved).clamp(min, max);
-        if ((offset.pixels - target).abs() > .00001 ||
+        if ((offset.pixels - target).abs() >
+                _HandheldTimelineGeometry.restTolerance ||
             offset.pixels < min ||
             offset.pixels > max) {
           offset.correctBy(target - offset.pixels);
@@ -282,11 +283,16 @@ class _HandheldTimelineGeometry {
   final double column;
   final double width;
 
+  // Clamping a drag to a rolling, fractional minimum can leave rounding error.
+  // Resolve that once for the ruler, program positions and saved time.
+  static const restTolerance = .00001;
+
   double pixelsFor(DateTime instant) =>
       _guideMinutes(instant.difference(origin)) * perMinute;
   double get minimum => pixelsFor(now);
-  double get scroll => offset.pixels - minimum;
-  bool get atRest => scroll <= 0;
+  bool get atRest => offset.pixels - minimum <= restTolerance;
+  double get _pixels => atRest ? minimum : offset.pixels;
+  double get scroll => _pixels - minimum;
   double get nowEdge => column - scroll;
 
   DateTime _timeAt(double pixels) => origin.add(
@@ -295,12 +301,11 @@ class _HandheldTimelineGeometry {
           .round(),
     ),
   );
-  DateTime get anchor => _timeAt(offset.pixels);
-  DateTime get first => nowEdge >= 0 ? now : _timeAt(offset.pixels - column);
-  DateTime get through => _timeAt(offset.pixels - column + width);
-  double x(DateTime instant) => instant.isAfter(now)
-      ? column + pixelsFor(instant) - offset.pixels
-      : -scroll;
+  DateTime get anchor => _timeAt(_pixels);
+  DateTime get first => nowEdge >= 0 ? now : _timeAt(_pixels - column);
+  DateTime get through => _timeAt(_pixels - column + width);
+  double x(DateTime instant) =>
+      instant.isAfter(now) ? column + pixelsFor(instant) - _pixels : -scroll;
 }
 
 double _guideMinutes(Duration value) =>
@@ -325,12 +330,13 @@ class _HandheldGuideRuler extends StatelessWidget {
       final clock = ScheduleWallTime(geometry.now).timeLabel(context);
       final ticks = <Widget>[];
       var nextLeft = 0.0;
+      final first = geometry.first;
       for (
-        var tick = GuideController.halfHourAt(geometry.first)
-            .add(const Duration(minutes: 30));
+        var tick = GuideController.halfHourAt(first);
         tick.isBefore(geometry.through);
         tick = tick.add(const Duration(minutes: 30))
       ) {
+        if (tick.isBefore(first) || !tick.isAfter(geometry.now)) continue;
         final left = geometry.x(tick) + 4;
         if (left < nextLeft) continue;
         final wall = ScheduleWallTime(tick);
@@ -353,8 +359,6 @@ class _HandheldGuideRuler extends StatelessWidget {
         );
         nextLeft = right + 8;
       }
-      // When the next half hour is off screen, give the viewer a complete
-      // clock on the wider side of the moving line.
       if (geometry.atRest) {
         ticks.add(
           Positioned(
@@ -387,18 +391,20 @@ class _HandheldGuideRuler extends StatelessWidget {
           ),
         );
       } else if (ticks.isEmpty) {
-        final before = geometry.nowEdge > geometry.width / 2;
+        // Align the clock to the wider side of the line. Once the line has
+        // left the screen, the left edge is the visible time reference.
+        final edge = geometry.nowEdge;
+        final before = edge > geometry.width / 2;
+        final label = edge < 0
+            ? ScheduleWallTime(first).timeLabel(context)
+            : clock;
         ticks.add(
           Positioned(
-            left: before ? 4 : math.max(0, geometry.nowEdge) + 4,
+            left: before ? null : math.max(0, edge) + 4,
+            right: before ? geometry.width - edge + 4 : null,
             top: 0,
             bottom: 0,
-            child: Center(
-              child: Text(
-                ScheduleWallTime(geometry.anchor).timeLabel(context),
-                style: style,
-              ),
-            ),
+            child: Center(child: Text(label, style: style)),
           ),
         );
       }
@@ -413,7 +419,7 @@ class _HandheldGuideRuler extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Center(
                   child: HandheldWordText(
-                    ScheduleWallTime(geometry.anchor).relativeDay(geometry.now),
+                    ScheduleWallTime(first).relativeDay(geometry.now),
                     style: style,
                     maxLines: 1,
                   ),
