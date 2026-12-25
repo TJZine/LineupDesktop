@@ -1,7 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/handheld_text.dart';
+
+import '../support/golden_test_support.dart';
+import '../support/handheld_probe.dart';
 
 void main() {
   testWidgets('nonlinear scaling fits only the over-wide word', (tester) async {
@@ -16,6 +20,44 @@ void main() {
     expect(fitted.first.width, closeTo(25, .01));
     expect(fitted.last.right, lessThanOrEqualTo(100.01));
     expect(fitted.first.top, greaterThan(short.first.top));
+  });
+
+  // Linux and Android round font sizes and advances. Fitting to the exact edge
+  // there painted "Documentary" across two lines, though it measured as fitting.
+  testWidgets('a fitted word stays on one line at every width', (tester) async {
+    await tester.runAsync(loadPinnedTestFonts);
+    tester.view.physicalSize = const Size(800, 12000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const text = 'Documentary Stories';
+    final style = LineupTypography.small.copyWith(
+      fontSize: 13.5,
+      height: 1.15,
+      letterSpacing: 0,
+    );
+    // From the smallest size that fits up to the full requested size.
+    final widths = [for (var width = 88.0; width <= 113; width += .125) width];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+          child: Column(
+            children: [
+              for (final width in widths)
+                SizedBox(
+                  width: width,
+                  child: HandheldWordText(text, style: style),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final paragraphs = tester
+        .renderObjectList<RenderParagraph>(find.text(text, findRichText: true))
+        .toList();
+    expect(paragraphs, hasLength(widths.length));
+    expectHandheldWords(paragraphs);
   });
 
   testWidgets('ellipsis keeps floor-sized glyphs and full semantics once', (
