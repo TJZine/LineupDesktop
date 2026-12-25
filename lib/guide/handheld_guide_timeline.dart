@@ -641,13 +641,22 @@ class _HandheldGuideRow extends StatelessWidget {
       final left = math.max(0.0, start);
       final right = math.min(geometry.width, end);
       if (right <= left) continue;
+      // Intersect the painted gaps with the viewport too. The touch
+      // interval still extends to the neighboring card.
+      final insets = EdgeInsets.only(
+        left: (3.0 + math.min(0.0, start)).clamp(0.0, (right - left) / 4),
+        right: (3.0 + math.min(0.0, geometry.width - end)).clamp(
+          0.0,
+          (right - left) / 4,
+        ),
+      );
+      final current = program.isCurrentAt(now);
+      final trackWidth = current
+          ? math.max(0.0, geometry.nowEdge - insets.left)
+          : 0.0;
       final old = previous[program];
-      final column = geometry.atRest ? geometry.column : null;
       final card =
-          old != null &&
-              old.clippedStart == (start < 0) &&
-              old.clippedEnd == (end > geometry.width) &&
-              old.column == column
+          old != null && old.insets == insets && old.trackWidth == trackWidth
           ? old
           : _HandheldGuideCard(
               controller: controller,
@@ -655,10 +664,10 @@ class _HandheldGuideRow extends StatelessWidget {
               program: program,
               now: now,
               tuned: tuned,
-              watching: tuned && watchingProgram?.id == program.id,
-              clippedStart: start < 0,
-              clippedEnd: end > geometry.width,
-              column: column,
+              watching: current && tuned && watchingProgram?.id == program.id,
+              insets: insets,
+              column: geometry.column,
+              trackWidth: trackWidth,
               onTap: () => onProgramTap(program),
               onDetails: () => onProgramDetails(program),
             );
@@ -781,8 +790,8 @@ class _HandheldGuideCard extends StatelessWidget {
     required this.now,
     required this.tuned,
     required this.watching,
-    required this.clippedStart,
-    required this.clippedEnd,
+    required this.insets,
+    required this.trackWidth,
     required this.column,
     required this.onTap,
     required this.onDetails,
@@ -793,9 +802,9 @@ class _HandheldGuideCard extends StatelessWidget {
   final DateTime now;
   final bool tuned;
   final bool watching;
-  final bool clippedStart;
-  final bool clippedEnd;
-  final double? column;
+  final EdgeInsets insets;
+  final double trackWidth;
+  final double column;
   final VoidCallback onTap;
   final VoidCallback onDetails;
 
@@ -822,14 +831,10 @@ class _HandheldGuideCard extends StatelessWidget {
       onLongPress: onDetails,
       child: LayoutBuilder(
         builder: (context, box) {
-          final left = clippedStart ? 0.0 : math.min(3.0, box.maxWidth / 4);
-          final right = clippedEnd ? 0.0 : math.min(3.0, box.maxWidth / 4);
-          final width = box.maxWidth - left - right;
-          final content = current && column != null
-              ? math.min(column! - left, width)
-              : width;
+          final width = box.maxWidth - insets.horizontal;
+          final content = current ? math.min(column, width) : width;
           return Padding(
-            padding: EdgeInsets.only(left: left, right: right),
+            padding: insets,
             child: ClipRRect(
               borderRadius: BorderRadius.circular(8),
               child: ColoredBox(
@@ -843,17 +848,12 @@ class _HandheldGuideCard extends StatelessWidget {
                         top: 0,
                         bottom: 0,
                         width: content,
-                        child: _content(
-                          context,
-                          content,
-                          current,
-                          current || content >= 84 ? time : start.markerLabel,
-                        ),
+                        child: _content(context, content, current, time),
                       ),
-                    if (current)
+                    if (trackWidth > 0)
                       Positioned(
                         left: 0,
-                        width: content,
+                        width: math.min(trackWidth, width),
                         bottom: 0,
                         child: LinearProgressIndicator(
                           minHeight: 3,
@@ -908,46 +908,109 @@ class _HandheldGuideCard extends StatelessWidget {
             const SizedBox(width: 10),
           ],
           Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (current || !compact) ...[
-                  HandheldWordText(
-                    programTitle(item),
-                    maxLines: current && width >= 150 ? 2 : 1,
-                    style: LineupTypography.control.copyWith(
-                      height: 1.15,
-                      fontSize: 17,
-                      color: roles.primaryText,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                ],
-                LayoutBuilder(
-                  builder: (context, box) {
-                    final full = '● Watching · $time';
-                    final label = !watching
-                        ? time
-                        : _labelWidth(context, style, full) <= box.maxWidth
-                        ? full
-                        : '● $time';
-                    return FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        label,
-                        style: style,
-                        maxLines: 1,
-                        softWrap: false,
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final timing = _timing(
+                  context,
+                  box.maxWidth,
+                  style,
+                  time,
+                  current: current,
+                  compact: compact,
+                );
+                return Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (!timing.twoLines && (current || !compact)) ...[
+                      HandheldWordText(
+                        programTitle(item),
+                        maxLines: current && width >= 150 ? 2 : 1,
+                        style: LineupTypography.control.copyWith(
+                          height: 1.15,
+                          fontSize: 17,
+                          color: roles.primaryText,
+                        ),
                       ),
-                    );
-                  },
-                ),
-              ],
+                      const SizedBox(height: 2),
+                    ],
+                    timing.label,
+                  ],
+                );
+              },
             ),
           ),
         ],
       ),
+    );
+  }
+
+  ({Widget label, bool twoLines}) _timing(
+    BuildContext context,
+    double width,
+    TextStyle style,
+    String time, {
+    required bool current,
+    required bool compact,
+  }) {
+    final desired = math.max(
+      12.0,
+      MediaQuery.textScalerOf(context).scale(style.fontSize!),
+    );
+    final resolved = resolvedTextStyle(context, style);
+    double measure(String text, double size) => TextMeasure.size(
+      text: text,
+      style: resolved.copyWith(fontSize: size),
+      textDirection: Directionality.of(context),
+      textScaler: TextScaler.noScaling,
+    ).width;
+
+    ({Widget label, bool twoLines}) render(
+      String text,
+      double size, {
+      bool twoLines = false,
+    }) => (
+      label: Text(
+        text,
+        style: style.copyWith(fontSize: size),
+        textScaler: TextScaler.noScaling,
+        maxLines: twoLines ? 2 : 1,
+        softWrap: false,
+      ),
+      twoLines: twoLines,
+    );
+    // Prefer the original font size. Test the actual twelve-unit face
+    // before dropping information or making room for a second line.
+    if (watching) {
+      final full = '● Watching · $time';
+      if (measure(full, desired) <= width) return render(full, desired);
+    }
+    if (!current) {
+      if (!compact) {
+        if (measure(time, desired) <= width) return render(time, desired);
+        if (measure(time, 12) <= width) return render(time, 12);
+      }
+      final marker = ScheduleWallTime(program.scheduled.start).markerLabel;
+      return render(marker, measure(marker, desired) <= width ? desired : 12);
+    }
+    final duration = durationLabel(program.scheduled.end.difference(now));
+    for (final label in [
+      if (watching) '● $time',
+      time,
+      if (watching) '● $duration',
+      duration,
+    ]) {
+      if (measure(label, desired) <= width) return render(label, desired);
+      if (measure(label, 12) <= width) return render(label, 12);
+    }
+    final split = duration.replaceFirst(' ', '\n');
+    final label = watching && measure('● $split', 12) <= width
+        ? '● $split'
+        : split;
+    return render(
+      label,
+      measure(label, desired) <= width ? desired : 12,
+      twoLines: true,
     );
   }
 }
