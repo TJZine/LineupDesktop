@@ -268,7 +268,10 @@ extension _PortraitGuideLayout on _GuideViewState {
     final channels = controller.channels;
     final phone = LineupCanvas.windowSizeOf(context).shortestSide < 600;
     final rowScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.3);
-    final rowHeight = (phone ? 84 : 80) * rowScale;
+    final sourceHeight = controller.lineup.settings.guideShowChannelSources
+        ? 18
+        : 0;
+    final rowHeight = ((phone ? 84 : 80) + sourceHeight) * rowScale;
     final scroll = _scrollFor(
       rowHeight,
       compositionChanged: compositionChanged,

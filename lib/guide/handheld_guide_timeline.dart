@@ -510,6 +510,15 @@ class _HandheldGuideRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
     final row = controller.row(channel.id);
+    final lineup = controller.lineup;
+    final source = lineup.settings.guideShowChannelSources
+        ? handheldChannelFacts(
+            channel,
+            libraries: lineup.libraries,
+            playlists: lineup.availablePlaylists,
+          ).source
+        : null;
+    final channelLabel = 'Channel ${channel.number}, ${channel.name}.';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -519,7 +528,9 @@ class _HandheldGuideRow extends StatelessWidget {
             width: railWidth,
             child: _HandheldGuideAction(
               key: ValueKey('handheld-guide-channel-${channel.id}'),
-              label: 'Channel ${channel.number}, ${channel.name}. Watch.',
+              label: source == null
+                  ? '$channelLabel Watch.'
+                  : '$channelLabel $source. Watch.',
               onTap: onTune,
               color: tuned ? roles.tunedSurface : roles.elevatedSurface,
               child: Padding(
@@ -545,6 +556,18 @@ class _HandheldGuideRow extends StatelessWidget {
                         color: tuned ? roles.primaryText : roles.secondaryText,
                       ),
                     ),
+                    if (source != null)
+                      HandheldWordText(
+                        source,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        style: LineupTypography.small.copyWith(
+                          fontSize: 12,
+                          height: 1.15,
+                          letterSpacing: 0,
+                          color: roles.mutedText,
+                        ),
+                      ),
                   ],
                 ),
               ),

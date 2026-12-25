@@ -18,6 +18,7 @@ import '../settings/lineup_settings.dart';
 import '../ui/app_theme.dart';
 import '../ui/schedule_wall_time.dart';
 import '../ui/app_ui.dart';
+import '../ui/channel_facts.dart' show handheldChannelFacts;
 import '../ui/channel_identity.dart';
 import '../ui/handheld_management.dart';
 import '../ui/lineup_canvas.dart';

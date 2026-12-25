@@ -309,6 +309,30 @@ void main() {
       expect(text.style!.fontSize, 13.5);
       expect(text.maxLines, 2);
       expect(tester.getSize(name).width, lessThanOrEqualTo(88));
+      final height = tester.getSize(_tile(0)).height;
+      expect(
+        tester.getSemantics(_tile(0)).label,
+        isNot(contains('Cinema library')),
+      );
+      await f.lineup.updateSettings(
+        (s) => s.copyWith(guideShowChannelSources: true),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(_tile(0)).height, closeTo(height + 18 * 1.3, .01));
+      for (final (index, source) in [
+        (0, 'Cinema library'),
+        (1, '3 picked programs'),
+      ]) {
+        expect(tester.getSemantics(_tile(index)).label, contains(source));
+        final texts = tester.widgetList<HandheldWordText>(
+          find.descendant(
+            of: _tile(index),
+            matching: find.byType(HandheldWordText),
+          ),
+        );
+        expect(texts.last.text, source);
+        expect(texts.last.maxLines, 1);
+      }
       await f.unmount(tester);
     },
   );
