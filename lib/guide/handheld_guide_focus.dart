@@ -42,8 +42,8 @@ extension _PortraitGuideKeys on _GuideViewState {
     final index = cell == null
         ? first
         : widget.controller.visibleChannelIndex(cell.action.channel!.id) ?? -1;
-    if (cell != null && !_visibleCell(cell, geometry)) {
-      _grid.requestFocus();
+    if (cell != null && (_allVisibleFailed || !_visibleCell(cell, geometry))) {
+      (_allVisibleFailed ? _retryFocus : _grid).requestFocus();
       return KeyEventResult.handled;
     }
 
@@ -115,17 +115,27 @@ extension _PortraitGuideKeys on _GuideViewState {
     }
     final slot = action.program?.scheduled;
     return slot == null ||
-        (slot.end.isAfter(geometry.first) &&
+        (widget.controller.row(action.channel!.id).state ==
+                GuideLoadState.ready &&
+            slot.end.isAfter(geometry.first) &&
             slot.start.isBefore(geometry.through));
   }
 
   void _checkPortraitFocus() {
     final cell = FocusManager.instance.primaryFocus;
     final geometry = _timeViewport.currentState?._geometry;
-    if (cell is _GuideCellFocus &&
-        geometry != null &&
-        _grid.hasFocus &&
-        !_visibleCell(cell, geometry)) {
+    if (cell is! _GuideCellFocus ||
+        !_grid.hasFocus ||
+        geometry == null ||
+        _scroll?.hasClients != true ||
+        ModalRoute.isCurrentOf(context) == false) {
+      return;
+    }
+    // The viewport still owns its old children here. Move focus before
+    // detachment can restore a previously visited tile from focus history.
+    if (_allVisibleFailed) {
+      _retryFocus.requestFocus();
+    } else if (!_visibleCell(cell, geometry)) {
       _grid.requestFocus();
     }
   }

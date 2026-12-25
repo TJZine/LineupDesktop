@@ -94,39 +94,45 @@ class _HandheldGuideTimeline extends StatelessWidget {
                             maxScaleFactor: 1.3,
                             child: ExcludeSemantics(
                               excluding: allFailed,
-                              child: ListView.builder(
-                                key: const Key('guide-schedule-list'),
-                                controller: scroll,
-                                padding: EdgeInsets.zero,
-                                itemCount: channels.length,
-                                findChildIndexCallback: (key) =>
-                                    key is ValueKey<String>
-                                    ? controller.visibleChannelIndex(key.value)
-                                    : null,
-                                itemExtent: rowHeight,
-                                physics: _GuideRowScrollPhysics(
-                                  rowHeight: rowHeight,
+                              child: ExcludeFocus(
+                                excluding: allFailed,
+                                child: ListView.builder(
+                                  key: const Key('guide-schedule-list'),
+                                  controller: scroll,
+                                  padding: EdgeInsets.zero,
+                                  itemCount: channels.length,
+                                  findChildIndexCallback: (key) =>
+                                      key is ValueKey<String>
+                                      ? controller.visibleChannelIndex(
+                                          key.value,
+                                        )
+                                      : null,
+                                  itemExtent: rowHeight,
+                                  physics: _GuideRowScrollPhysics(
+                                    rowHeight: rowHeight,
+                                  ),
+                                  itemBuilder: (context, index) {
+                                    final channel = channels[index];
+                                    return _HandheldGuideRow(
+                                      key: ValueKey(channel.id),
+                                      controller: controller,
+                                      channel: channel,
+                                      railWidth: railWidth,
+                                      tileGap: _tileGap,
+                                      geometry: geometry,
+                                      now: now,
+                                      tuned: channel.id == watchingChannelId,
+                                      quiet: allFailed,
+                                      watchingProgram: watchingProgram,
+                                      onTune: () =>
+                                          unawaited(onTune(channel.id)),
+                                      onProgramTap: (program) =>
+                                          onProgramTap(channel, program),
+                                      onProgramDetails: (program) =>
+                                          onProgramDetails(channel, program),
+                                    );
+                                  },
                                 ),
-                                itemBuilder: (context, index) {
-                                  final channel = channels[index];
-                                  return _HandheldGuideRow(
-                                    key: ValueKey(channel.id),
-                                    controller: controller,
-                                    channel: channel,
-                                    railWidth: railWidth,
-                                    tileGap: _tileGap,
-                                    geometry: geometry,
-                                    now: now,
-                                    tuned: channel.id == watchingChannelId,
-                                    quiet: allFailed,
-                                    watchingProgram: watchingProgram,
-                                    onTune: () => unawaited(onTune(channel.id)),
-                                    onProgramTap: (program) =>
-                                        onProgramTap(channel, program),
-                                    onProgramDetails: (program) =>
-                                        onProgramDetails(channel, program),
-                                  );
-                                },
                               ),
                             ),
                           ),
@@ -832,14 +838,6 @@ class _HandheldGuideActionState extends State<_HandheldGuideAction> {
   late final _GuideCellFocus? cell = widget.channel == null
       ? null
       : _GuideCellFocus(this);
-
-  @override
-  void deactivate() {
-    if (cell?.hasPrimaryFocus == true) {
-      context.findAncestorStateOfType<_GuideViewState>()?._grid.requestFocus();
-    }
-    super.deactivate();
-  }
 
   @override
   void dispose() {

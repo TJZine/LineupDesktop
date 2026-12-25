@@ -101,6 +101,126 @@ void main() {
     );
   }
 
+  for (final (sheet, replace) in [
+    (false, false),
+    (true, false),
+    (false, true),
+  ]) {
+    _testGuideWidgets(
+      'Lost airing returns to the grid after a tile detour, sheet=$sheet replacement=$replace',
+      (t) async {
+        _configure(t, const Size(412, 915), 3, 1);
+        final f = _GuideFixture();
+        await f.mount(t);
+        final live = find.byKey(ValueKey(f.guide.currentProgram('ch-0')!.id));
+        await press(t, LogicalKeyboardKey.arrowDown);
+        focused(t, live);
+        await press(t, LogicalKeyboardKey.arrowLeft);
+        focused(t, _tile(0));
+        await press(t, LogicalKeyboardKey.arrowRight);
+        focused(t, live);
+        if (sheet) {
+          await t.longPress(live);
+          await t.pumpAndSettle();
+          expect(find.byKey(_sheetKey), findsOneWidget);
+          await press(t, LogicalKeyboardKey.tab);
+          await press(t, LogicalKeyboardKey.tab);
+          expect(
+            find.descendant(
+              of: find.byKey(_sheetKey),
+              matching: find.byElementPredicate(
+                (e) =>
+                    identical(e, FocusManager.instance.primaryFocus?.context),
+              ),
+            ),
+            findsOneWidget,
+          );
+        }
+        final before = FocusManager.instance.primaryFocus;
+        if (replace) {
+          f.lineup.fixtureActor.replaceChannels([
+            f.lineup.channels.first.copyWith(
+              anchor: _origin.add(const Duration(minutes: 1)),
+            ),
+            ...f.lineup.channels.skip(1),
+          ]);
+        } else {
+          f.now = _origin.add(const Duration(minutes: 30));
+          await t.pump(const Duration(seconds: 30));
+        }
+        await t.pumpAndSettle();
+        expect(live, findsNothing);
+        if (sheet) {
+          expect(FocusManager.instance.primaryFocus, same(before));
+          expect(find.byKey(_sheetKey), findsOneWidget);
+          await t.binding.handlePopRoute();
+          await t.pumpAndSettle();
+        }
+        expect(FocusManager.instance.primaryFocus?.debugLabel, 'Guide grid');
+        await press(t, LogicalKeyboardKey.enter);
+        expect(f.tunes, isEmpty);
+        expect(find.byKey(_sheetKey), findsNothing);
+        await f.unmount(t);
+      },
+    );
+  }
+
+  _testGuideWidgets(
+    'Global failure moves tile focus to Retry and Enter retries',
+    (t) async {
+      _configure(t, const Size(360, 800), 3, 1);
+      final f = _GuideFixture(channelCount: 2);
+      for (final channel in f.guide.channels) {
+        f.pending[channel.id] = Completer<ScheduleIndex>();
+      }
+      await f.mount(t);
+      await press(t, LogicalKeyboardKey.arrowRight);
+      focused(t, _tile(0));
+      for (final pending in f.pending.values) {
+        pending.completeError(StateError('offline'));
+      }
+      f.pending.clear();
+      await t.pumpAndSettle();
+      expect(find.text('Retry'), findsOneWidget);
+      final retry = t
+          .widget<OutlinedButton>(find.byType(OutlinedButton))
+          .focusNode!;
+      final moved = retry.hasPrimaryFocus;
+      await press(t, LogicalKeyboardKey.enter);
+      expect(f.tunes, isEmpty);
+      expect(moved, isTrue);
+      expect(find.text('Retry'), findsNothing);
+      expect(f.guide.row('ch-0').state, GuideLoadState.ready);
+      await f.unmount(t);
+    },
+  );
+
+  _testGuideWidgets('Tab skips tiles covered by global failure', (t) async {
+    _configure(t, const Size(360, 800), 3, 1);
+    final f = _GuideFixture(channelCount: 2)..failAll = true;
+    await f.mount(t);
+    final retry = t
+        .widget<OutlinedButton>(find.byType(OutlinedButton))
+        .focusNode!;
+    var reachedRetry = false;
+    for (var i = 0; i < 10; i++) {
+      await press(t, LogicalKeyboardKey.tab);
+      reachedRetry |= retry.hasPrimaryFocus;
+      final primary = FocusManager.instance.primaryFocus;
+      expect(
+        find.descendant(
+          of: find.byKey(_scheduleKey),
+          matching: find.byElementPredicate(
+            (e) => identical(e, primary?.context),
+          ),
+        ),
+        findsNothing,
+      );
+    }
+    expect(reachedRetry, isTrue);
+    await f.unmount(t);
+  });
+
   _testGuideWidgets(
     'Removing the controller selection keeps the portrait row offset',
     (t) async {

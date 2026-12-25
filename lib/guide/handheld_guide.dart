@@ -355,6 +355,7 @@ extension _PortraitGuideLayout on _GuideViewState {
               onTimelineStartChanged: (time) {
                 if (generation == controller.scheduleGeneration) {
                   _setHandheldTimelineStart(time);
+                  _checkPortraitFocus();
                 }
               },
               railWidth: phone ? 100 : 120,
@@ -435,6 +436,7 @@ extension _PortraitGuideLayout on _GuideViewState {
       return airing?.isCurrentAt(now) == true ? airing : null;
     }
 
+    final invoker = FocusManager.instance.primaryFocus;
     Future<Object?>? closingTransition;
     final watch = await showModalBottomSheet<bool>(
       context: context,
@@ -476,7 +478,18 @@ extension _PortraitGuideLayout on _GuideViewState {
       },
     );
     final transition = closingTransition;
-    if (watch != true || transition == null) return;
+    if (watch != true || transition == null) {
+      // Flutter restores the previous control when the invoking card
+      // expires under the sheet. Only restore the grid on our own route.
+      if (mounted &&
+          invoker is _GuideCellFocus &&
+          !invoker.owner.mounted &&
+          _timeViewport.currentState != null &&
+          ModalRoute.isCurrentOf(this.context) == true) {
+        (_allVisibleFailed ? _retryFocus : _grid).requestFocus();
+      }
+      return;
+    }
     // Tuning replaces Guide. The reversing sheet can still rebuild for Android
     // metrics changes and must finish before Guide disposes its clock.
     await transition;
