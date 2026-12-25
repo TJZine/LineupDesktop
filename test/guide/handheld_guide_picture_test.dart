@@ -7,6 +7,7 @@ import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/guide/guide_view.dart';
 import 'package:lineup_desktop/playback/native_player.dart';
 import 'package:lineup_desktop/playback/native_video_surface.dart';
+import 'package:lineup_desktop/playback/player_view.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
@@ -70,6 +71,139 @@ void main() {
           ),
         );
       }
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'A large thumbnail makes room only when the labels would truncate',
+    (tester) async {
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      final shell = _Shell(tester, onOpen: () {});
+      const title = "That '70s Rota";
+      final channel = Channel(
+        id: 'drama',
+        playbackMode: PlaybackMode.sequential,
+        anchor: DateTime.utc(2026, 1, 15),
+        shuffleSeed: 1,
+        number: 2,
+        name: 'Drama',
+        source: const ManualSource([
+          ChannelItem(id: 'show', title: title, duration: Duration(hours: 1)),
+        ]),
+      );
+      tester.view.physicalSize = const Size(360, 800) * 2;
+      await shell.showGuide(channel: channel, tabBarHeight: 78);
+      final original = tester.renderObject(surface);
+      await tester.tap(materialTooltip(shrink));
+      await tester.pump();
+      final progress = find.byKey(const Key('guide-program-progress'));
+      final button = materialTooltip(enlarge);
+      expectHandheldTarget(tester, button, touch: true);
+      expect(
+        tester.getTopRight(progress).dx,
+        lessThanOrEqualTo(tester.getTopLeft(button).dx + .01),
+      );
+      expect(
+        tester.getBottomLeft(progress).dy,
+        lessThanOrEqualTo(tester.getBottomLeft(strip).dy + .01),
+      );
+      for (final label in ['2 · Drama', title]) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: strip,
+            matching: find.text(label, findRichText: true),
+          ),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+      }
+      final thumb = tester.getRect(picture);
+      expect(thumb.width, closeTo(120, .001));
+      expect(thumb.size.aspectRatio, closeTo(16 / 9, .001));
+      expect(thumb.center.dy, closeTo(tester.getCenter(strip).dy, .001));
+      expect(thumb.height, lessThan(tester.getRect(strip).height));
+
+      tester.view.physicalSize = const Size(690, 840) * 2;
+      await tester.pumpAndSettle();
+      expect(tester.renderObject(surface), same(original));
+      expect(button, findsNothing);
+      expect(materialTooltip(shrink), findsNothing);
+      expect(tester.getSize(picture).height, tester.getSize(strip).height);
+      expect(
+        tester.getTopRight(picture).dx,
+        closeTo(tester.getTopLeft(strip).dx, .001),
+      );
+      await shell.leaveGuide();
+    },
+  );
+
+  testWidgets(
+    'Native video follows the large thumbnail through Player rotation and back',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 2
+        ..physicalSize = const Size(360, 800) * 2;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final player = FixturePlayer.preloaded()
+        ..emit(
+          const PlayerStatus(state: PlayerState.playing, message: 'Ready'),
+        );
+      final channel = syntheticGuideChannel();
+      final fixture = UiFixture(
+        player: player,
+        profile: const DeviceProfile(
+          host: TargetPlatform.android,
+          formFactor: FormFactor.handheld,
+        ),
+        scenario: LineupScenario(
+          stage: SetupStage.ready,
+          currentChannelId: channel.id,
+          channels: [channel],
+          settings: const LineupSettings(reduceMotion: true),
+        ),
+      );
+      await tester.pumpWidget(fixture.build());
+      await tester.pumpAndSettle();
+      final native = find.byType(NativeVideoSurface);
+      final loads = player.loads.length;
+      player.videoRects.clear();
+      Future<Rect> checkBounds() async {
+        await tester.pumpAndSettle();
+        expect(native, findsOneWidget);
+        expect(player.videoRects, isNotEmpty);
+        final rect = player.videoRects.last;
+        final displayed = Rect.fromPoints(
+          tester.getTopLeft(native),
+          tester.getBottomRight(native),
+        );
+        expect(
+          Rect.fromLTWH(rect.left, rect.top, rect.width, rect.height),
+          displayed,
+        );
+        expect(
+          player.videoRects.every((rect) => rect.width > 0 && rect.height > 0),
+          isTrue,
+        );
+        expect(player.loads, hasLength(loads));
+        return displayed;
+      }
+
+      await tester.tap(materialTooltip(shrink));
+      final shrunk = await checkBounds();
+      await tester.tap(picture);
+      expect((await checkBounds()).width, greaterThan(shrunk.width));
+      expect(find.byType(PlayerView), findsOneWidget);
+      tester.view.physicalSize = const Size(915, 412) * 2;
+      expect((await checkBounds()).width, greaterThan(360));
+      tester.view.physicalSize = const Size(360, 800) * 2;
+      await checkBounds();
+      await tester.binding.handlePopRoute();
+      expect(await checkBounds(), shrunk);
+      expect(materialTooltip(enlarge), findsOneWidget);
+      expect(shrunk.width, closeTo(120, .001));
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -200,8 +334,12 @@ class _Shell {
   late FixtureController lineup;
   late GuideController guide;
 
-  Future<void> showGuide({bool banner = true}) async {
-    final channel = syntheticGuideChannel();
+  Future<void> showGuide({
+    bool banner = true,
+    Channel? channel,
+    double tabBarHeight = 0,
+  }) async {
+    channel ??= syntheticGuideChannel();
     lineup = FixtureController(
       scenario: LineupScenario(
         stage: SetupStage.ready,
@@ -216,17 +354,20 @@ class _Shell {
           buildChannelSchedule(channel, (channel.source as ManualSource).items),
     );
     await _mount(
-      GuideView(
-        controller: guide,
-        watchingChannelId: channel.id,
-        watchingProgram: await guide.ensureCurrentProgram(channel.id),
-        pictureInPicture: const ColoredBox(
-          key: Key('video-surface'),
-          color: Colors.blue,
+      Padding(
+        padding: EdgeInsets.only(bottom: tabBarHeight),
+        child: GuideView(
+          controller: guide,
+          watchingChannelId: channel.id,
+          watchingProgram: await guide.ensureCurrentProgram(channel.id),
+          pictureInPicture: const ColoredBox(
+            key: Key('video-surface'),
+            color: Colors.blue,
+          ),
+          onOpenPlayer: onOpen,
+          onClose: (_, _) {},
+          onTune: (_) async {},
         ),
-        onOpenPlayer: onOpen,
-        onClose: (_, _) {},
-        onTune: (_) async {},
       ),
     );
   }

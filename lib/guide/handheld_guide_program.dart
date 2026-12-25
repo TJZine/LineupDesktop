@@ -77,15 +77,34 @@ Future<Color?> _handheldBandColor(
 class _HandheldNowStrip extends StatefulWidget {
   const _HandheldNowStrip({
     required this.controller,
+    required this.clock,
     required this.channel,
     required this.program,
     required this.onOpenPlayer,
   });
 
+  final ValueNotifier<DateTime> clock;
   final GuideController controller;
   final Channel? channel;
   final VoidCallback onOpenPlayer;
   final GuideProgram? program;
+
+  static const inset = 20.0;
+  static final titleStyle = LineupTypography.title(24, 90);
+
+  String get channelLabel =>
+      channel == null ? '' : '${channel!.number} · ${channel!.name}';
+  String get title => program == null
+      ? 'Nothing playing'
+      : programTitle(program!.scheduled.item);
+
+  double thumbnailLabelWidth(BuildContext context) {
+    if (MediaQuery.textScalerOf(context).scale(10) <= 12.4) return 0;
+    return math.max(
+      _labelWidth(context, LineupTypography.small, channelLabel),
+      _labelWidth(context, titleStyle, title),
+    );
+  }
 
   @override
   State<_HandheldNowStrip> createState() => _HandheldNowStripState();
@@ -144,12 +163,15 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
               ? null
               : controller.backdropFor(program, width: width, height: height);
         }
-        final channel = widget.channel;
-        final channelLabel = channel == null
-            ? ''
-            : '${channel.number} · ${channel.name}';
-        final title = item == null ? 'Nothing playing' : programTitle(item);
-        final compact = constraints.hasTightHeight;
+        final channelLabel = widget.channelLabel;
+        final title = widget.title;
+        final compact = constraints.hasBoundedHeight;
+        // A variable-height compact strip owns the background above and
+        // below the centered video. Its minimum height is the video height.
+        final reflow = compact && !constraints.hasTightHeight;
+        final leading = reflow
+            ? constraints.minHeight * _guidePictureAspectRatio
+            : 0.0;
         // The frame leaves the trailing part of the bleed for Enlarge.
         final trailing = constraints.maxWidth - constraints.minWidth;
         final vertical = compact ? 4.0 : 12.0;
@@ -207,9 +229,9 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
                         ? null
                         : const NeverScrollableScrollPhysics(),
                     padding: EdgeInsets.fromLTRB(
-                      20,
+                      leading + _HandheldNowStrip.inset,
                       vertical,
-                      math.max(20, trailing),
+                      math.max(_HandheldNowStrip.inset, trailing),
                       vertical,
                     ),
                     child: Column(
@@ -225,22 +247,29 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
                         const SizedBox(height: 4),
                         HandheldWordText(
                           title,
-                          maxLines: compact ? 1 : null,
+                          maxLines: reflow
+                              ? 2
+                              : compact
+                              ? 1
+                              : null,
                           semanticsLabel: item == null
                               ? null
                               : programSemanticTitle(item),
-                          style: LineupTypography.title(
-                            24,
-                            90,
-                          ).copyWith(color: roles.primaryText),
+                          style: _HandheldNowStrip.titleStyle.copyWith(
+                            color: roles.primaryText,
+                          ),
                         ),
                         if (program != null) ...[
                           const SizedBox(height: 8),
-                          LinearProgressIndicator(
-                            key: const Key('guide-program-progress'),
-                            minHeight: 4,
-                            value: _elapsedFraction(program, controller.now),
-                            color: roles.progressFill,
+                          ValueListenableBuilder<DateTime>(
+                            valueListenable: widget.clock,
+                            builder: (context, now, _) =>
+                                LinearProgressIndicator(
+                                  key: const Key('guide-program-progress'),
+                                  minHeight: 4,
+                                  value: _elapsedFraction(program, now),
+                                  color: roles.progressFill,
+                                ),
                           ),
                         ],
                       ],
@@ -251,15 +280,41 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
             );
           },
         );
-        return _HandheldGuideAction(
+        final action = _HandheldGuideAction(
           label:
               '$channelLabel, ${item == null ? title : programSemanticTitle(item)}. Open full player.',
           onTap: widget.onOpenPlayer,
           child: strip,
         );
+        // Keep the subtree mounted between full-width measurement and
+        // compact layout, including pending artwork and keyboard focus.
+        return ClipPath(
+          clipBehavior: reflow ? Clip.hardEdge : Clip.none,
+          clipper: reflow
+              ? _ThumbnailAperture(Size(leading, constraints.minHeight))
+              : null,
+          child: action,
+        );
       },
     );
   }
+}
+
+// Keep ink, artwork and taps out of the transparent native video aperture.
+class _ThumbnailAperture extends CustomClipper<Path> {
+  const _ThumbnailAperture(this.picture);
+
+  final Size picture;
+
+  @override
+  Path getClip(Size size) => Path()
+    ..fillType = PathFillType.evenOdd
+    ..addRect(Offset.zero & size)
+    ..addRect(Offset(0, (size.height - picture.height) / 2) & picture);
+
+  @override
+  bool shouldReclip(_ThumbnailAperture oldClipper) =>
+      picture != oldClipper.picture;
 }
 
 double _elapsedFraction(GuideProgram program, DateTime now) {

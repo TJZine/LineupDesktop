@@ -320,14 +320,12 @@ extension _PortraitGuideLayout on _GuideViewState {
             ),
       strip: picture == null || openPlayer == null
           ? null
-          : ValueListenableBuilder<DateTime>(
-              valueListenable: _presentationClock,
-              builder: (context, _, _) => _HandheldNowStrip(
-                controller: controller,
-                channel: watchingChannel,
-                program: widget.watchingProgram,
-                onOpenPlayer: openPlayer,
-              ),
+          : _HandheldNowStrip(
+              clock: _presentationClock,
+              controller: controller,
+              channel: watchingChannel,
+              program: widget.watchingProgram,
+              onOpenPlayer: openPlayer,
             ),
       schedule: ColoredBox(
         color: LineupTheme.of(context).deepBackground,
@@ -496,7 +494,7 @@ Widget _handheldGuideFrame({
   required double rulerHeight,
   required Widget header,
   required Widget? picture,
-  required Widget? strip,
+  required _HandheldNowStrip? strip,
   required Widget schedule,
 }) => StatefulBuilder(
   builder: (context, update) {
@@ -511,6 +509,7 @@ Widget _handheldGuideFrame({
         showBanner: showBanner,
         shrunk: shrunk,
         buttonExtent: extent,
+        stripLabelWidth: strip?.thumbnailLabelWidth(context) ?? 0,
       ),
       children: [
         header,
@@ -553,6 +552,7 @@ typedef _PictureLayout = ({
   bool showBanner,
   bool shrunk,
   double buttonExtent,
+  double stripLabelWidth,
 });
 
 class _HandheldGuideFrame extends MultiChildRenderObjectWidget {
@@ -644,35 +644,42 @@ class _HandheldGuideFrameRender extends RenderBox
       } else {
         // The two-row threshold selects the thumbnail. Once compact, keep
         // the strip's natural height whenever the window can show the ruler.
-        final compactHeight = math.max(
-          0.0,
-          math.min(
-            stripHeight,
-            math.min(
-              size.height - top - layout.rulerHeight,
-              width / (2 * _guidePictureAspectRatio),
-            ),
-          ),
+        final available = math.max(0.0, size.height - top - layout.rulerHeight);
+        final compactHeight = math.min(
+          stripHeight,
+          math.min(available, width / (2 * _guidePictureAspectRatio)),
         );
-        final pictureWidth = compactHeight * _guidePictureAspectRatio;
-        picture.layout(
-          BoxConstraints.tightFor(width: pictureWidth, height: compactHeight),
-        );
-        // The bleed fills the whole strip. Only the smaller width is
-        // available for text and progress alongside Enlarge.
-        final stripWidth = width - pictureWidth;
+        final ordinaryWidth = compactHeight * _guidePictureAspectRatio;
+        final trailing = math.max(_HandheldNowStrip.inset, extent);
+        final textWidth =
+            width - ordinaryWidth - _HandheldNowStrip.inset - trailing;
+        final reflow =
+            layout.stripLabelWidth > textWidth && available > compactHeight;
+        final pictureWidth = reflow
+            ? math.min(ordinaryWidth, width / 3)
+            : ordinaryWidth;
+        final pictureHeight = pictureWidth / _guidePictureAspectRatio;
+        // When the text needs more room, the strip runs behind the centered
+        // thumbnail and measures its own height above the picture minimum.
+        final stripLeft = reflow ? 0.0 : pictureWidth;
+        final stripWidth = width - stripLeft;
         strip.layout(
           BoxConstraints(
             minWidth: math.max(0, stripWidth - extent),
             maxWidth: stripWidth,
-            minHeight: compactHeight,
-            maxHeight: compactHeight,
+            minHeight: pictureHeight,
+            maxHeight: reflow ? available : pictureHeight,
           ),
+          parentUsesSize: true,
         );
-        _place(picture, 0, top);
-        _place(strip, pictureWidth, top);
-        _place(button, width - extent, top + (compactHeight - extent) / 2);
-        top += compactHeight;
+        final height = strip.size.height;
+        picture.layout(
+          BoxConstraints.tightFor(width: pictureWidth, height: pictureHeight),
+        );
+        _place(picture, 0, top + (height - pictureHeight) / 2);
+        _place(strip, stripLeft, top);
+        _place(button, width - extent, top + (height - extent) / 2);
+        top += height;
       }
     }
     schedule.layout(
