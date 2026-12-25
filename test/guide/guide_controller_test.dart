@@ -79,7 +79,7 @@ void main() {
       }
       expect(guide.debugPortraitProjectionCount, 1);
       expect(loads, 64);
-      final generation = guide.lineupGeneration;
+      final generation = guide.scheduleGeneration;
       final end = now.add(const Duration(days: 1));
       final last = guide
           .portraitPrograms(
@@ -104,9 +104,11 @@ void main() {
       expect(guide.focusedProgram!.id, guide.row(id).programs.first.id);
       guide.setSearchQuery('channel');
       lineup.setSettings(const LineupSettings(guideHours: 2));
-      expect(guide.lineupGeneration, generation);
+      expect(guide.scheduleGeneration, generation);
       lineup.setChannels(lineup.channels.reversed.toList());
-      expect(guide.lineupGeneration, greaterThan(generation));
+      expect(guide.scheduleGeneration, generation);
+      lineup.setChannels(lineup.channels.skip(1).toList());
+      expect(guide.scheduleGeneration, greaterThan(generation));
     },
   );
 
@@ -209,9 +211,9 @@ void main() {
     pending.single.complete(shortSchedule('old'));
     await _settle();
     expect(portrait().first.scheduled.item.id, 'old');
-    final generation = guide.lineupGeneration;
+    final generation = guide.scheduleGeneration;
     lineup.changeContentScope();
-    expect(guide.lineupGeneration, greaterThan(generation));
+    expect(guide.scheduleGeneration, greaterThan(generation));
     expect(portrait(), isEmpty);
     guide.requestViewport(0, 1);
     lineup.setChannels([

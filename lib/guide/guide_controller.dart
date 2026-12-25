@@ -169,7 +169,6 @@ class GuideController extends ChangeNotifier {
   String _searchQuery = '';
   ({String channelId, String? programId})? _preservedFocused;
   int _generation = 0;
-  int _lineupGeneration = 0;
   late int _contentGeneration;
   int _activeLoads = 0;
   int _activeArtworkLoads = 0;
@@ -263,7 +262,6 @@ class GuideController extends ChangeNotifier {
   int get cachedRowCount => _rows.length;
   int get activeLoadCount => _activeLoads;
   int get scheduleGeneration => _generation;
-  int get lineupGeneration => _lineupGeneration;
   double verticalOffsetFor(double rowHeight) =>
       rowHeight.isFinite && rowHeight > 0
       ? _verticalRowPosition * rowHeight
@@ -1442,7 +1440,6 @@ class GuideController extends ChangeNotifier {
       _selected = null;
     }
     if (lineupChanged) {
-      _lineupGeneration++;
       _replaceChannelFilterModel();
       if (!_channelFilterEntries.any(
         (entry) => entry.key == _channelFilterKey,

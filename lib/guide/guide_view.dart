@@ -570,7 +570,7 @@ class _GuideViewState extends State<GuideView>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _lastFocusedChannelId = widget.controller.focusedChannelId;
-    _timelineGeneration = widget.controller.lineupGeneration;
+    _timelineGeneration = widget.controller.scheduleGeneration;
     _presentationClock = ValueNotifier(widget.controller.now);
     _searchController.text = widget.controller.searchQuery;
     _observedSearchQuery = widget.controller.searchQuery;
@@ -618,7 +618,7 @@ class _GuideViewState extends State<GuideView>
           final DateTime? start,
         )
         when identical(controller, widget.controller) &&
-            generation == widget.controller.lineupGeneration) {
+            generation == widget.controller.scheduleGeneration) {
       _handheldTimelineStart = start;
     }
   }
@@ -828,9 +828,16 @@ class _GuideViewState extends State<GuideView>
         _removeChannelFilterFocus.hasFocus) {
       _channelFilterFocus.requestFocus();
     }
-    if (_timelineGeneration != widget.controller.lineupGeneration) {
-      _timelineGeneration = widget.controller.lineupGeneration;
+    if (_timelineGeneration != widget.controller.scheduleGeneration) {
+      _timelineGeneration = widget.controller.scheduleGeneration;
       _handheldTimelineStart = null;
+      // Retire just the horizontal activity. The row list owns independent
+      // scroll state and must stay mounted through a programming change.
+      if (_handheldHorizontal.hasClients) {
+        _handheldHorizontal.jumpTo(
+          _handheldHorizontal.position.minScrollExtent,
+        );
+      }
     }
     final searchQuery = widget.controller.searchQuery;
     final contentGeneration = widget.controller.lineup.contentGeneration;

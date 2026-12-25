@@ -60,7 +60,6 @@ class _HandheldGuideTimeline extends StatelessWidget {
       return ValueListenableBuilder<DateTime>(
         valueListenable: clock,
         builder: (context, now, _) => _GuideTimeViewport(
-          key: ValueKey(controller.lineupGeneration),
           now: now,
           savedTime: timelineStart,
           onChanged: onTimelineStartChanged,
@@ -176,7 +175,6 @@ class _HandheldGuideTimeline extends StatelessWidget {
 /// simulation in the same coordinate system. Only absolute times are saved.
 class _GuideTimeViewport extends StatefulWidget {
   const _GuideTimeViewport({
-    super.key,
     required this.now,
     required this.savedTime,
     required this.onChanged,

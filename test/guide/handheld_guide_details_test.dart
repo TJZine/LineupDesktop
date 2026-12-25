@@ -183,6 +183,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(_laterLabels(tester), hasLength(5));
     final lineup = guide.lineup;
+    final expected = _laterLabels(tester);
+    lineup.fixtureActor.replaceChannels([
+      lineup.channels.first.copyWith(name: 'New name', favorite: false),
+      lineup.channels.last.copyWith(
+        anchor: _origin.add(const Duration(minutes: 5)),
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    expect(_laterLabels(tester), expected);
     lineup.fixtureActor.replaceChannels([
       lineup.channels.first.copyWith(
         anchor: _origin.add(const Duration(minutes: 20)),

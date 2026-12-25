@@ -250,7 +250,7 @@ extension _PortraitGuideLayout on _GuideViewState {
     _handheldTimelineStart = start;
     PageStorage.maybeOf(context)?.writeState(context, (
       widget.controller,
-      widget.controller.lineupGeneration,
+      widget.controller.scheduleGeneration,
       start,
     ), identifier: _handheldTimelineStorageKey);
   }
@@ -265,6 +265,7 @@ extension _PortraitGuideLayout on _GuideViewState {
 
   Widget _buildHandheldGuide(BuildContext context, bool compositionChanged) {
     final controller = widget.controller;
+    final generation = controller.scheduleGeneration;
     final channels = controller.channels;
     final phone = LineupCanvas.windowSizeOf(context).shortestSide < 600;
     final rowScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.3);
@@ -352,7 +353,11 @@ extension _PortraitGuideLayout on _GuideViewState {
               timelineStart: _handheldTimelineStart,
               horizontal: _handheldHorizontal,
               watchingProgram: widget.watchingProgram,
-              onTimelineStartChanged: _setHandheldTimelineStart,
+              onTimelineStartChanged: (time) {
+                if (generation == controller.scheduleGeneration) {
+                  _setHandheldTimelineStart(time);
+                }
+              },
               railWidth: phone ? 100 : 120,
               phone: phone,
               rowHeight: rowHeight,
@@ -402,7 +407,19 @@ extension _PortraitGuideLayout on _GuideViewState {
     final generation = controller.lineup.contentGeneration;
     // Reprogramming a channel can keep its ID and content generation. Never
     // append that replacement schedule to an airing from the original one.
-    final lineupGeneration = controller.lineupGeneration;
+    final revision = channelScheduleRevision(channel, generation);
+    bool sameSchedule() {
+      final current = controller.lineup.channels
+          .where((c) => c.id == channel.id)
+          .firstOrNull;
+      return current != null &&
+          channelScheduleRevision(
+                current,
+                controller.lineup.contentGeneration,
+              ) ==
+              revision;
+    }
+
     final poster = controller.artworkFor(program);
     final color = _handheldBandColor(controller, program, poster: poster);
     final sheetChanges = Listenable.merge([controller, _presentationClock]);
@@ -442,7 +459,7 @@ extension _PortraitGuideLayout on _GuideViewState {
               now: controller.now,
               poster: poster,
               color: color,
-              later: lineupGeneration == controller.lineupGeneration
+              later: sameSchedule()
                   ? controller.laterPrograms(program)
                   : const [],
               onWatch: airingToWatch() == null

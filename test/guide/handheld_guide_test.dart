@@ -71,7 +71,7 @@ void main() {
   setUpAll(loadPinnedTestFonts);
 
   _testGuideWidgets(
-    'Returning from Settings restores the absolute edge until the lineup changes',
+    'Returning from Settings restores the absolute edge through metadata changes',
     (tester) async {
       _configure(tester, const Size(412, 915), 3, 1);
       final f = _GuideFixture();
@@ -97,7 +97,51 @@ void main() {
       await tab('settings');
       await f.lineup.setFavorite('ch-0', false);
       await tab('guide');
+      expect(_horizontal(tester).extentBefore, closeTo(597 * ppm, .01));
+      await f.unmount(tester);
+    },
+  );
+
+  _testGuideWidgets(
+    'Schedule replacement retires a fling before its next frame',
+    (tester) async {
+      _configure(tester, const Size(412, 915), 3, 1);
+      final f = _GuideFixture(channelCount: 32);
+      await tester.pumpWidget(
+        UiFixture(
+          profile: _handheld,
+          controller: f.lineup,
+          guideClock: () => f.now,
+        ).build(),
+      );
+      await tester.pumpAndSettle();
+      ScrollController rows() =>
+          tester.widget<ListView>(find.byKey(_scheduleKey)).controller!;
+      const fifth = 5 * 84.0;
+      rows().jumpTo(fifth);
+      await tester.pumpAndSettle();
+      _horizontal(tester).jumpTo(3500);
+      await tester.pump();
+      await tester.fling(find.byKey(_scheduleKey), const Offset(-120, 0), 2200);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(_horizontal(tester).isScrollingNotifier.value, isTrue);
+      f.lineup.fixtureActor.replaceChannels([
+        f.lineup.channels.first.copyWith(
+          anchor: _origin.add(const Duration(minutes: 10)),
+        ),
+        ...f.lineup.channels.skip(1),
+      ]);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pumpAndSettle();
       expect(_horizontal(tester).extentBefore, 0);
+      expect(rows().offset, fifth);
+      for (final id in ['settings', 'guide']) {
+        await tester.tap(find.byKey(ValueKey('handheld-tab-$id')));
+        await tester.pumpAndSettle();
+      }
+      expect(_horizontal(tester).extentBefore, 0);
+      expect(rows().offset, fifth);
       await f.unmount(tester);
     },
   );
@@ -211,11 +255,17 @@ void main() {
   });
 
   _testGuideWidgets(
-    'Clock and rebuilds preserve drag and fling, a lineup edit resets time',
+    'Clock and favorite changes preserve drag and fling five rows down',
     (tester) async {
       _configure(tester, const Size(412, 915), 3, 1);
-      final f = _GuideFixture()..now = _origin.add(const Duration(minutes: 29));
+      final f = _GuideFixture(channelCount: 32)
+        ..now = _origin.add(const Duration(minutes: 29));
       await f.mount(tester);
+      final rows = tester
+          .widget<ListView>(find.byKey(_scheduleKey))
+          .controller!;
+      rows.jumpTo(5 * 84);
+      await tester.pumpAndSettle();
       final pos = _horizontal(tester);
       final start = _windowRect(tester, find.byKey(_scheduleKey)).center;
       final drag = await tester.startGesture(start);
@@ -236,7 +286,10 @@ void main() {
       }
 
       tick();
+      await f.lineup.setFavorite('ch-0', false);
       await tester.pump();
+      expect(rows.offset, 5 * 84);
+      expect(_horizontal(tester), same(pos));
       expect(pos.pixels, closeTo(held, .001));
       await drag.moveBy(const Offset(-40, 0));
       await tester.pump();
@@ -248,13 +301,14 @@ void main() {
       for (var i = 0; i < 15; i++) {
         final before = pos.pixels;
         if (i == 3) tick();
+        if (i == 5) await f.lineup.setFavorite('ch-0', true);
         await tester.pump(const Duration(milliseconds: 16));
         expect(pos.pixels - before, inExclusiveRange(0, 48));
       }
       await tester.pumpAndSettle();
-      await f.lineup.setFavorite('ch-0', false);
-      await tester.pumpAndSettle();
-      expect(_horizontal(tester).extentBefore, 0);
+      expect(_horizontal(tester), same(pos));
+      expect(rows.offset, 5 * 84);
+      expect(pos.extentBefore, greaterThan(held));
       await f.unmount(tester);
     },
   );
