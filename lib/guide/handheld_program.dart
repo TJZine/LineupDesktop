@@ -109,7 +109,6 @@ class HandheldNowStrip extends StatefulWidget {
     required this.controller,
     this.clock,
     this.actions,
-    this.fallbackTitle = 'Nothing playing',
     this.failure,
 
     required this.channel,
@@ -119,7 +118,6 @@ class HandheldNowStrip extends StatefulWidget {
 
   final ValueNotifier<DateTime>? clock;
   final Widget? actions;
-  final String fallbackTitle;
   final String? failure;
   final GuideController controller;
   final Channel? channel;
@@ -172,8 +170,9 @@ class HandheldNowStrip extends StatefulWidget {
 
   String get channelLabel =>
       channel == null ? '' : '${channel!.number} · ${channel!.name}';
-  String get title =>
-      program == null ? fallbackTitle : programTitle(program!.scheduled.item);
+  String get title => program == null
+      ? 'Nothing playing'
+      : programTitle(program!.scheduled.item);
 
   double thumbnailLabelWidth(BuildContext context) {
     if (MediaQuery.textScalerOf(context).scale(10) <= 12.4) return 0;
