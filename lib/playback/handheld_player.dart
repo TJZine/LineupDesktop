@@ -202,7 +202,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
         side: BorderSide(color: roles.mutedText.withValues(alpha: .35)),
         foregroundColor: roles.primaryText,
       ),
-      onPressed: go,
+      onPressed: controller.canTuneHandheld ? go : null,
       icon: Icon(icon, size: 28),
     );
   }
@@ -252,7 +252,9 @@ class _LastChannelButton extends StatelessWidget {
         foregroundColor: roles.primaryText,
         side: BorderSide(color: roles.mutedText.withValues(alpha: .35)),
       ),
-      onPressed: () => unawaited(controller.tune(channel.id)),
+      onPressed: controller.canTuneHandheld
+          ? () => unawaited(controller.tune(channel.id))
+          : null,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

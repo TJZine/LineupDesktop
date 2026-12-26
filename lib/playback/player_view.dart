@@ -334,6 +334,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       controller.tuning,
       controller.hasPlaybackIntent,
       _isHandheld ? controller.handheldPlaybackAction : null,
+      _isHandheld && controller.canTuneHandheld,
       controller.lineup.settings,
       controller.hasStartedPlayback,
     );
@@ -826,6 +827,11 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
             PlayerAction.fastForward ||
             PlayerAction.rewind:
           if (!controller.canSeekHandheld) return KeyEventResult.handled;
+        case PlayerAction.previousChannel ||
+            PlayerAction.nextChannel ||
+            AppendChannelDigit() ||
+            PlayerAction.commitChannelNumber:
+          if (!controller.canTuneHandheld) return KeyEventResult.handled;
         case PlayerAction.showMiniGuide:
           if (_portrait) return KeyEventResult.handled;
         case PlayerAction.showNowPlaying:
@@ -4643,7 +4649,7 @@ class _ChannelStepLayout {
         dimension: extent,
         child: IconButton(
           tooltip: up ? 'Channel up' : 'Channel down',
-          onPressed: controller.status.state == PlayerState.unsupported
+          onPressed: !controller.canTuneHandheld
               ? null
               : () => unawaited(
                   up ? controller.nextChannel() : controller.previousChannel(),

@@ -447,6 +447,15 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   bool get _retiringPlayback =>
       _nativeStopOperation != null && !_tuning && _activeLoad == null;
 
+  // A new channel may supersede an in-flight tune or pending cleanup.
+  // The transport controls have stricter requirements on the current load.
+  bool get canTuneHandheld =>
+      !_disposed &&
+      !_authorizationPlaybackBlocked &&
+      !_backgroundSuspended &&
+      status.state != PlayerState.unsupported &&
+      _indexedChannels.isNotEmpty;
+
   bool get canSeekHandheld =>
       !_disposed &&
       !_authorizationPlaybackBlocked &&
@@ -1254,7 +1263,12 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         );
       }
       final channelId = lineup.currentChannelId;
-      if (resume && channelId != null) await _tune(channelId);
+      if (resume && channelId != null) {
+        await _tune(channelId);
+      } else if (controlsHandheldPresentation) {
+        // No foreground tune will publish the restored admission state.
+        notifyListeners();
+      }
       return;
     }
     if (_backgroundSuspended) return;

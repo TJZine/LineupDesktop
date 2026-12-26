@@ -46,6 +46,7 @@ import '../support/test_doubles.dart';
 part 'portrait_player_cases.dart';
 part 'handheld_player_channels.dart';
 part 'handheld_native_recovery.dart';
+part 'handheld_tune_admission.dart';
 
 final _fixtureArtwork = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
@@ -393,6 +394,7 @@ void main() {
 
     _handheldChannelTests(handheldTest);
     _handheldNativeRecoveryTests(handheldTest);
+    _handheldTuneAdmissionTests(handheldTest);
 
     for (final dvr in [false, true]) {
       handheldTest(

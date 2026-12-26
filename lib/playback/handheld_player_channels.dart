@@ -166,7 +166,7 @@ bool _canActivatePlayerChannel(
   Channel channel, {
   required bool panel,
 }) {
-  if (controller.status.state == PlayerState.unsupported) return false;
+  if (!controller.canTuneHandheld) return false;
   if (channel.id != controller.currentChannel?.id) return true;
   if (controller.tuning) return false;
   return switch (controller.handheldPlaybackAction) {
