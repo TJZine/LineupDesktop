@@ -1452,9 +1452,11 @@ class PlayerSurface extends StatelessWidget {
     final roles = LineupTheme.of(context);
     if (fullPlayer && controller.showStoppedVideo) {
       if (compactStopped) return _HandheldStoppedVideo(controller: controller);
-      if (!DeviceProfile.of(context).isHandheld &&
-          (hasError || state == PlayerState.error || unsupported) &&
-          controller.overlay == PlayerOverlay.miniGuide) {
+      if (controller.overlay == PlayerOverlay.miniGuide &&
+          (DeviceProfile.of(context).isHandheld ||
+              hasError ||
+              state == PlayerState.error ||
+              unsupported)) {
         return ColoredBox(color: roles.deepBackground);
       }
       return _StoppedSlate(

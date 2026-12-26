@@ -1594,14 +1594,17 @@ void main() {
           );
           final recovery = find.text(failed ? 'Retry' : 'Play');
           final recoveryCenter = tester.getCenter(recovery);
-          final recoveryFocus = Focus.of(tester.element(recovery));
           expect(recoveryCenter.dx, lessThan(915 - 455 * .9));
           for (final close in ['outside', 'Close', 'Escape']) {
+            final recoveryFocus = Focus.of(tester.element(recovery));
+            expect(recoveryFocus.canRequestFocus, isTrue);
             await tester.tap(browse);
             await tester.pumpAndSettle();
             expect(find.text('Full Guide'), findsOneWidget);
-            expect(recoveryFocus.canRequestFocus, isFalse);
-            expect(recovery.hitTestable(), findsNothing);
+            expect(recovery, findsNothing);
+            expect(browse, findsNothing);
+            expect(recoveryFocus.parent, isNull);
+            expect(recoveryFocus.hasFocus, isFalse);
             expect(
               tester.semantics.simulatedAccessibilityTraversal().map(
                 (node) => node.getSemanticsData().label,
