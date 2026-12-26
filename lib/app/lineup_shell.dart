@@ -10,6 +10,7 @@ import '../guide/guide_controller.dart';
 import '../licenses/licenses_view.dart';
 import '../guide/guide_playback_placeholder.dart';
 import '../guide/guide_view.dart';
+import '../guide/handheld_program.dart';
 import '../playback/native_player.dart';
 import '../playback/player_coordinator.dart';
 import '../playback/player_view.dart';
@@ -163,6 +164,9 @@ class _LineupShellState extends State<LineupShell> {
       _player.error,
       _player.failureCause,
       _player.failedChannelId,
+      widget.profile.isHandheld && _player.failedChannelId != null
+          ? _player.handheldPlaybackAction
+          : null,
       _player.canRetry,
       _player.status.state,
       _player.status.message,
@@ -781,7 +785,27 @@ class _LineupShellState extends State<LineupShell> {
     );
   }
 
+  // The first activation may dispose its destination before the next repeat.
+  // Keep ownership through release, including when focus has moved to a menu.
+  final _heldActivations = <PhysicalKeyboardKey>{};
+
   KeyEventResult _handleEarlyKey(KeyEvent event) {
+    if (widget.profile.isHandheld) {
+      final key = event.physicalKey;
+      if (event is KeyRepeatEvent) {
+        if (_heldActivations.contains(key)) return KeyEventResult.handled;
+      } else {
+        _heldActivations.remove(key);
+        if (event is KeyDownEvent &&
+            isHandheldActivationKey(event.logicalKey) &&
+            _shellFocus.hasFocus &&
+            FocusManager.instance.primaryFocus?.context
+                    ?.findAncestorStateOfType<EditableTextState>() ==
+                null) {
+          _heldActivations.add(key);
+        }
+      }
+    }
     // RawTooltip consumes Escape before focused controls receive it. Dismiss the
     // tooltip and deliver this press to the shell's ordinary handlers once.
     // A popup route owns its own focus and keeps Flutter's usual Escape policy.
@@ -1243,7 +1267,6 @@ class _LineupShellState extends State<LineupShell> {
     final menu = _appMenu;
     if (menu == null) return const SizedBox.shrink();
     final anchor = menu.anchor;
-    final portraitPlayer = PlayerView.usesPortraitComposition(context, _player);
     final roles = LineupTheme.of(context);
     final textTheme = Theme.of(context).textTheme;
     final detailStyle = textTheme.bodyMedium?.copyWith(
@@ -1301,17 +1324,6 @@ class _LineupShellState extends State<LineupShell> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (widget.profile.isHandheld &&
-                          _destination == ShellDestination.player &&
-                          !portraitPlayer)
-                        LineupNavigationRow(
-                          selected: false,
-                          onPressed: () {
-                            _closeAppMenu(restoreInvoker: false);
-                            _player.showMiniGuide();
-                          },
-                          child: const Text('Mini Guide'),
-                        ),
                       if (_canShowNowPlaying)
                         _nowPlayingMenuRow(menu.id, detailStyle),
                       _menuDestination(

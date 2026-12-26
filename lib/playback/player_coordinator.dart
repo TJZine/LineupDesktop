@@ -326,6 +326,11 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   int? _terminalNativeFailureTune;
   int? _continuationGeneration;
   bool get _preservePresentation => _continuationGeneration == _tuneGeneration;
+  // Playback progress may update controls under these pickers, but only
+  // viewer actions and terminal outcomes should replace the presentation.
+  bool get _handheldPickerOpen =>
+      controlsHandheldPresentation &&
+      (_overlay == PlayerOverlay.miniGuide || _sleepPickerOpen);
   int _controlGeneration = 0;
   int _playbackIntentRevision = 0;
   // A pause retires pending live-join correction even if Play follows.
@@ -441,6 +446,15 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   // Only a new tune or a replacement can take intent during native cleanup.
   bool get _retiringPlayback =>
       _nativeStopOperation != null && !_tuning && _activeLoad == null;
+
+  // A new channel may supersede an in-flight tune or pending cleanup.
+  // The transport controls have stricter requirements on the current load.
+  bool get canTuneHandheld =>
+      !_disposed &&
+      !_authorizationPlaybackBlocked &&
+      !_backgroundSuspended &&
+      status.state != PlayerState.unsupported &&
+      _indexedChannels.isNotEmpty;
 
   bool get canSeekHandheld =>
       !_disposed &&
@@ -637,6 +651,15 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   String? get _requestedPresentationChannelId =>
       _channelStepTargetId ??
       (_tuning || _error != null ? _retryChannelId : null);
+
+  // The persisted selection may predate this session. Only completed tunes
+  // enter history, and channel metadata is always read from the live lineup.
+  ({String latest, String? previous})? _tuneHistory;
+
+  Channel? get lastChannel {
+    final index = _channelIndexById[_tuneHistory?.previous];
+    return index == null ? null : _indexedChannels[index];
+  }
 
   Channel? get currentChannel {
     final index =
@@ -1088,7 +1111,11 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     } else {
       switch (event.status.state) {
         case PlayerState.loading:
-          if (_preservePresentation || _releaseSeekDrag != null) break;
+          if (_preservePresentation ||
+              _handheldPickerOpen ||
+              _releaseSeekDrag != null) {
+            break;
+          }
           _cancelOverlayTimer();
           if (_overlay == PlayerOverlay.osd) {
             _presentOverlay(PlayerOverlay.none);
@@ -1096,7 +1123,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           break;
         case PlayerState.ready:
         case PlayerState.paused:
-          if (holdTransition) break;
+          if (holdTransition || _handheldPickerOpen) break;
           if (!_preservePresentation &&
               event.status.state != previousState &&
               _overlay != PlayerOverlay.nowPlaying &&
@@ -1128,11 +1155,17 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           final request = _active?.request;
           if (request == null && playback == null) {
             _activeLoad = null;
-            if (!_preservePresentation) {
-              _cancelOverlayTimer();
-              if (_overlay != PlayerOverlay.error) {
-                _presentOverlay(PlayerOverlay.none);
-              }
+            final predecessorStop =
+                event.status.state == PlayerState.stopped &&
+                _tuning &&
+                _nativeStopOperation != null;
+            if (_preservePresentation ||
+                (predecessorStop && _handheldPickerOpen)) {
+              break;
+            }
+            _cancelOverlayTimer();
+            if (_overlay != PlayerOverlay.error) {
+              _presentOverlay(PlayerOverlay.none);
             }
             break;
           }
@@ -1236,7 +1269,12 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         );
       }
       final channelId = lineup.currentChannelId;
-      if (resume && channelId != null) await _tune(channelId);
+      if (resume && channelId != null) {
+        await _tune(channelId);
+      } else if (controlsHandheldPresentation) {
+        // No foreground tune will publish the restored admission state.
+        notifyListeners();
+      }
       return;
     }
     if (_backgroundSuspended) return;
@@ -1319,6 +1357,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     String channelId, {
     GuideProgram? endedProgram,
     bool channelStep = false,
+    bool fromResume = false,
   }) {
     if (_disposed) return Future.value(false);
     if (_authorizationPlaybackBlocked) {
@@ -1355,7 +1394,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     _canRetry = false;
     _error = null;
     _retryChannelId = channelId;
-    if (endedProgram == null) {
+    if (endedProgram == null && !(fromResume && _handheldPickerOpen)) {
       _cancelOverlayTimer();
       _presentOverlay(PlayerOverlay.osd);
     }
@@ -1418,7 +1457,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       final load = _startLoad(media);
       await load.readiness;
       if (resumeOnInactive && _ownsLoad(load)) load.pending = false;
-      if (!_disposed && generation == _tuneGeneration) showOsd();
+      if (!_disposed && generation == _tuneGeneration) {
+        _publishPlaybackControls();
+      }
     } catch (error) {
       if (_disposed || generation != _tuneGeneration) return;
       await _stopQuietly();
@@ -1585,17 +1626,26 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       _canRetry = false;
       _error = null;
       if (endedProgram == null) {
-        showOsd();
+        _publishPlaybackControls();
       } else {
         notifyListeners();
       }
-      return !_disposed &&
+      // The notification above can synchronously supersede this tune.
+      final succeeded =
+          !_disposed &&
           generation == _tuneGeneration &&
           identical(_active, active) &&
           _active?.channel?.id == channelId &&
           lineup.currentChannelId == channelId &&
           !_tuning &&
           _error == null;
+      if (succeeded &&
+          controlsHandheldPresentation &&
+          channelId != _tuneHistory?.latest) {
+        _tuneHistory = (latest: channelId, previous: _tuneHistory?.latest);
+        notifyListeners();
+      }
+      return succeeded;
     } on LineupScopeSuperseded catch (error) {
       return await fail(error);
     } on _PlaybackSuperseded catch (error) {
@@ -2524,7 +2574,8 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final nativeStop = _beginNativeStop(
       force: !forBackground || hasPlaybackIntent,
     );
-    if (_overlay == PlayerOverlay.programInfo) {
+    if (_overlay == PlayerOverlay.programInfo ||
+        (!forBackground && _handheldPickerOpen)) {
       _cancelOverlayTimer();
       _presentOverlay(PlayerOverlay.none);
     }
@@ -2565,7 +2616,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           replaceNowPlaying &&
           _overlay == PlayerOverlay.nowPlaying &&
           _overlayPresentationGeneration == nowPlayingGeneration) {
-        showOsd();
+        _publishPlaybackControls();
       }
     } catch (error) {
       if (_disposed) return;
@@ -2580,11 +2631,18 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
       return;
     }
-    _error = controlsHandheldPresentation && _retryChannelId == null
+    _setStopFailure();
+    _setOverlay(PlayerOverlay.error, timed: false);
+  }
+
+  void _setStopFailure() {
+    _canRetry =
+        _retryChannelId != null &&
+        (!controlsHandheldPresentation ||
+            _channelIndexById.containsKey(_retryChannelId));
+    _error = controlsHandheldPresentation && !_canRetry
         ? 'Playback could not be stopped.'
         : 'Playback could not be stopped. Retry or choose another channel.';
-    _canRetry = _retryChannelId != null;
-    _setOverlay(PlayerOverlay.error, timed: false);
   }
 
   Future<bool> logout() => _transitionAuthorization(lineup.logout);
@@ -2603,6 +2661,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     // Retire every playback entry point synchronously, before stop or UI
     // notifications can reenter. Failed stop keeps this admission fence closed.
     _authorizationTransitionPending = true;
+    _tuneHistory = null;
     _authorizationStopUnconfirmed = true;
     _authorizationTransitionError = null;
     _subtitleCuesSuppressed = true;
@@ -2775,7 +2834,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     if (load != null && _ownsLoad(load)) {
       load.resumePosition = target?.$2 ?? position;
     }
-    showOsd();
+    _publishPlaybackControls();
   }
 
   Future<void> _queueSessionSeek(
@@ -2809,7 +2868,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
             identical(_sessionSeek, seek) &&
             current.tuneGeneration == _tuneGeneration) {
           _sessionSeek = null;
-          showOsd();
+          _publishPlaybackControls();
         }
       } catch (error, stack) {
         seek.completion.completeError(error, stack);
@@ -3007,7 +3066,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       _outsidePaused = false;
       final channelId = _tuning ? _retryChannelId : _active?.channel?.id;
       if (channelId != null) {
-        await _tune(channelId);
+        await _tune(channelId, fromResume: true);
         return;
       }
     }
@@ -3041,7 +3100,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     if (current() && _ownsPlaybackControl(controlGeneration, tuneGeneration)) {
-      if (_overlay != PlayerOverlay.programInfo) showOsd();
+      if (_overlay != PlayerOverlay.programInfo) _publishPlaybackControls();
     }
   }
 
@@ -3062,6 +3121,16 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     _showNotice('Playback controls are temporarily unavailable. Try again.');
   }
 
+  // Owning a completed playback command does not confer ownership of
+  // the viewer's current picker. Still publish the updated player state.
+  void _publishPlaybackControls() {
+    if (_handheldPickerOpen) {
+      notifyListeners();
+    } else {
+      showOsd();
+    }
+  }
+
   void showOsd() {
     _sleepPickerOpen = false;
     _setOverlay(PlayerOverlay.osd);
@@ -3079,11 +3148,13 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
 
   void showMiniGuide() {
     _miniGuideChannelId = currentChannel?.id ?? lineup.channels.firstOrNull?.id;
-    final selected = miniGuideChannelIndex;
-    _miniGuideWindowStart = _indexedChannels.length <= 5 || selected < 0
-        ? 0
-        : (selected - 2 + _indexedChannels.length) % _indexedChannels.length;
-    _requestMiniGuideRows();
+    if (!controlsHandheldPresentation) {
+      final selected = miniGuideChannelIndex;
+      _miniGuideWindowStart = _indexedChannels.length <= 5 || selected < 0
+          ? 0
+          : (selected - 2 + _indexedChannels.length) % _indexedChannels.length;
+      _requestMiniGuideRows();
+    }
     _setOverlay(PlayerOverlay.miniGuide, timed: false);
   }
 
@@ -3139,19 +3210,21 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final raw = (index < 0 ? 0 : index) + offset;
     final next = ((raw % channels.length) + channels.length) % channels.length;
     _miniGuideChannelId = channels[next].id;
-    if (!miniGuideChannels.any(
-      (channel) => channel.id == _miniGuideChannelId,
-    )) {
-      _miniGuideWindowStart = (next - 2 + channels.length) % channels.length;
+    if (!controlsHandheldPresentation) {
+      if (!miniGuideChannels.any(
+        (channel) => channel.id == _miniGuideChannelId,
+      )) {
+        _miniGuideWindowStart = (next - 2 + channels.length) % channels.length;
+      }
+      _requestMiniGuideRows();
     }
-    _requestMiniGuideRows();
     _setOverlay(PlayerOverlay.miniGuide, timed: false);
   }
 
   void focusMiniGuideChannel(String channelId) {
     if (!_channelIndexById.containsKey(channelId)) return;
     _miniGuideChannelId = channelId;
-    _requestMiniGuideRows();
+    if (!controlsHandheldPresentation) _requestMiniGuideRows();
     _setOverlay(PlayerOverlay.miniGuide, timed: false);
   }
 
@@ -3453,12 +3526,15 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     if (activeChannel != null && replacement != null && !activeChannelChanged) {
       _refreshActiveChannel(replacement);
     }
-    if (_contentGeneration != lineup.contentGeneration ||
-        activeChannelChanged) {
+    final contentChanged = _contentGeneration != lineup.contentGeneration;
+    if (contentChanged || activeChannelChanged) {
       // A captured handheld visibility intent belongs to the old content
       // scope, not whichever account/source is published while hidden.
       if (resumeOnInactive) _resumeAfterBackground = false;
-      _contentGeneration = lineup.contentGeneration;
+      if (contentChanged) {
+        _tuneHistory = null;
+        _contentGeneration = lineup.contentGeneration;
+      }
       ++_controlGeneration;
       ++_seekGeneration;
       _queueFullscreenReset();
@@ -3490,13 +3566,18 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         _miniGuideChannelId = _indexedChannels[fallback].id;
       }
     }
-    if (!_authorizationPlaybackBlocked &&
-        currentChannel == null &&
-        !(controlsHandheldPresentation && _failureCause != null) &&
-        lineup.channels.isNotEmpty) {
-      _error = null;
+    if (!_authorizationPlaybackBlocked && currentChannel == null) {
+      if (controlsHandheldPresentation) {
+        // A failed stop outlives the channel. Keep its original target so
+        // the lineup's replacement selection cannot become a recovery action.
+        if (_operationError != null) _setStopFailure();
+      } else if (lineup.channels.isNotEmpty) {
+        _error = null;
+      }
     }
-    if (_overlay == PlayerOverlay.miniGuide) _requestMiniGuideRows();
+    if (_overlay == PlayerOverlay.miniGuide && !controlsHandheldPresentation) {
+      _requestMiniGuideRows();
+    }
     notifyListeners();
   }
 
@@ -3631,6 +3712,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _dispatchNativeStop() {
+    final generation = _tuneGeneration;
     _nativeCleanupRequired = true;
     late final Future<void> operation;
     operation = Future<void>.sync(player.stop)
@@ -3645,8 +3727,16 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           _nativeCleanupRequired = false;
         })
         .whenComplete(() {
-          if (identical(_nativeStopOperation, operation)) {
-            _nativeStopOperation = null;
+          if (!identical(_nativeStopOperation, operation)) return;
+          _nativeStopOperation = null;
+          // A terminal failure paints before cleanup settles. Native Stopped
+          // arrives while recovery is still blocked, or never on rejection.
+          if (controlsHandheldPresentation &&
+              !_disposed &&
+              generation == _tuneGeneration &&
+              generation == _terminalNativeFailureTune &&
+              handheldPlaybackAction != null) {
+            notifyListeners();
           }
         });
     unawaited(operation.catchError((_) {}));
@@ -3741,6 +3831,16 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       for (var index = 0; index < _indexedChannels.length; index++)
         _indexedChannels[index].id: index,
     };
+    if (_tuneHistory case final history?) {
+      final previous = lastChannel?.id;
+      if (_channelIndexById.containsKey(history.latest)) {
+        _tuneHistory = (latest: history.latest, previous: previous);
+      } else {
+        _tuneHistory = previous == null
+            ? null
+            : (latest: previous, previous: null);
+      }
+    }
     _channelByNumber = {
       for (final channel in _indexedChannels) channel.number: channel,
     };

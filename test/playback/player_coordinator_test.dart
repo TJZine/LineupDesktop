@@ -3978,6 +3978,143 @@ void main() {
     }
   }
 
+  group('handheld playback presentation', () {
+    for (final sleep in [false, true]) {
+      final panel = sleep ? 'Sleep' : 'Channels';
+
+      void open(PlayerCoordinator c) {
+        if (sleep) {
+          c.showSleepTimer();
+        } else {
+          c.showMiniGuide();
+          c.moveMiniGuide(1);
+        }
+      }
+
+      void expectOpen(PlayerCoordinator c) {
+        expect(c.sleepPickerOpen, sleep);
+        expect(c.overlay, sleep ? PlayerOverlay.osd : PlayerOverlay.miniGuide);
+        if (!sleep) expect(c.miniGuideChannelId, 'channel-b');
+      }
+
+      for (final pause in [false, true]) {
+        final action = pause ? 'Pause' : 'Resume';
+        test('pending $action preserves $panel', () async {
+          final player = _BlockingEventPlayer();
+          final f = _ContinuationFixture(player: player, isHandheld: true);
+          addTearDown(f.close);
+          final c = f.coordinator;
+          final tune = c.tune('channel-0');
+          await player.firstLoadStarted.future;
+          final first = c.pause();
+          final command = pause ? first : c.play();
+          await pumpEventQueue();
+          expect(player.pauseCalls + player.plays, 0);
+          open(c);
+          expectOpen(c);
+          player.releaseFirstLoad.complete();
+          await first;
+          await command;
+          expect(await tune, isTrue);
+          expect(player.pauseCalls, pause ? 1 : 0);
+          expect(player.plays, pause ? 0 : 1);
+          expectOpen(c);
+        });
+      }
+
+      test('pending seek preserves $panel', () async {
+        final player = _BlockingControlPlayer();
+        final f = _ContinuationFixture(player: player, isHandheld: true);
+        addTearDown(f.close);
+        final c = f.coordinator;
+        expect(await c.tune('channel-0'), isTrue);
+        const target = Duration(seconds: 30);
+        final command = c.seekTo(target);
+        await player.seekStarted.future;
+        open(c);
+        expectOpen(c);
+        player.releaseSeek.complete();
+        await command;
+        expect(player.seeks, [target]);
+        expectOpen(c);
+      });
+    }
+
+    testWidgets('session seek preserves a later Sleep picker', (tester) async {
+      final f = _SessionFixture(android: true);
+      await f.setUp(resumeOnInactive: true, handheldControls: true);
+      f.expectSession();
+      f.expectSession();
+      final c = f.coordinator;
+      final tune = c.tune('one');
+      await f.waitForNativeLoads(tester, 1);
+      await tester.pump(const Duration(seconds: 2));
+      expect(await tune, isTrue);
+      final seek = c.seekTo(const Duration(minutes: 40));
+      c.showSleepTimer();
+      await tester.pump(const Duration(milliseconds: 400));
+      await f.waitForNativeLoads(tester, 2);
+      await tester.pump(const Duration(seconds: 2));
+      await seek;
+      final keptSleep = c.sleepPickerOpen;
+      await f.close(tester);
+      expect(keptSleep, isTrue);
+    });
+
+    test('outside pause rejoin keeps a later Channels choice', () async {
+      final player = _EventPlayer(sync: true);
+      final f = _ContinuationFixture(player: player, isHandheld: true);
+      addTearDown(f.close);
+      final c = f.coordinator;
+      expect(await c.tune('channel-0'), isTrue);
+      player.emitStatus(PlayerState.paused, generation: player.generation);
+      final rejoin = c.play();
+      c.showMiniGuide();
+      await rejoin;
+      expect(player.loads, hasLength(2));
+      expect(c.overlay, PlayerOverlay.miniGuide);
+    });
+
+    test('initial media readiness preserves Sleep', () async {
+      final player = _BlockingEventPlayer();
+      final f = _ContinuationFixture(player: player, isHandheld: true);
+      addTearDown(f.close);
+      final c = f.coordinator;
+      final load = c.loadInitialMedia(Uri.parse('https://media.test/clip'));
+      await player.firstLoadStarted.future;
+      c.showSleepTimer();
+      player.releaseFirstLoad.complete();
+      await load;
+      expect(c.sleepPickerOpen, isTrue);
+    });
+
+    test('a native Stop without a successor dismisses Channels', () async {
+      final f = _ContinuationFixture(isHandheld: true);
+      addTearDown(f.close);
+      final c = f.coordinator;
+      await c.loadInitialMedia(Uri.parse('https://media.test/clip'));
+      c.showMiniGuide();
+      f.player.emitStatus(PlayerState.stopped, generation: f.player.generation);
+      await pumpEventQueue();
+      expect(c.status.state, PlayerState.stopped);
+      expect(c.overlay, PlayerOverlay.none);
+    });
+
+    test(
+      'explicit Stop dismisses Channels even without a native event',
+      () async {
+        final f = _ContinuationFixture(isHandheld: true);
+        addTearDown(f.close);
+        final c = f.coordinator;
+        expect(await c.tune('channel-0'), isTrue);
+        c.showMiniGuide();
+        await c.requestStop();
+        expect(c.status.state, PlayerState.stopped);
+        expect(c.overlay, PlayerOverlay.none);
+      },
+    );
+  });
+
   group('handheld transient pauses', () {
     for (final reject in [false, true]) {
       test(
@@ -8791,6 +8928,174 @@ void main() {
     expect(coordinator.sleepDuration, isNull);
     expect(coordinator.status.state, PlayerState.stopped);
     expect(coordinator.status.message, 'Playback stopped by timer');
+  });
+
+  testWidgets(
+    'handheld sleep stop error survives channel deletion without Retry',
+    (tester) async {
+      final lineup = _TestLineup();
+      final guide = GuideController(
+        lineup: lineup,
+        loadSchedule: (channel) async => _schedule(channel),
+      );
+      final player = _EventPlayer();
+      final coordinator = PlayerCoordinator(
+        player: player,
+        lineup: lineup,
+        guide: guide,
+        controlsHandheldPresentation: true,
+      );
+      addTearDown(player.close);
+      addTearDown(lineup.dispose);
+      addTearDown(guide.dispose);
+      addTearDown(coordinator.dispose);
+
+      expect(await coordinator.tune('channel-b'), isTrue);
+      player.failStop = true;
+      coordinator.setSleepTimer(const Duration(minutes: 1));
+      await tester.pump(const Duration(minutes: 1));
+      expect(coordinator.handheldPlaybackAction, HandheldPlaybackAction.retry);
+
+      lineup.replaceChannels([
+        for (final channel in lineup.channels)
+          if (channel.id != 'channel-b') channel,
+      ]);
+      expect(coordinator.error, 'Playback could not be stopped.');
+      expect(coordinator.overlay, PlayerOverlay.error);
+      expect(coordinator.canRetry, isFalse);
+      expect(coordinator.handheldPlaybackAction, isNull);
+      player.failStop = false;
+      expect(await coordinator.tune('channel-0'), isTrue);
+      expect(coordinator.error, isNull);
+    },
+  );
+
+  group('handheld last channel', () {
+    late DateTime now;
+    late _TestLineup lineup;
+    late _EventPlayer player;
+    late PlayerCoordinator coordinator;
+
+    setUp(() {
+      now = DateTime.now();
+      lineup = _TestLineup(count: 3);
+      final guide = GuideController(
+        lineup: lineup,
+        clock: () => now,
+        loadSchedule: (channel) async => _schedule(channel),
+      );
+      player = _EventPlayer();
+      coordinator = PlayerCoordinator(
+        player: player,
+        lineup: lineup,
+        guide: guide,
+        clock: () => now,
+        suspendInBackground: true,
+        resumeOnInactive: true,
+        controlsHandheldPresentation: true,
+      );
+      addTearDown(player.close);
+      addTearDown(lineup.dispose);
+      addTearDown(guide.dispose);
+      addTearDown(coordinator.dispose);
+    });
+
+    test('uses distinct successful tunes, never restored selection', () async {
+      expect(lineup.currentChannelId, 'channel-0');
+      expect(await coordinator.tune('channel-b'), isTrue);
+      expect(coordinator.lastChannel, isNull);
+      expect(await coordinator.tune('channel-2'), isTrue);
+      expect(coordinator.lastChannel?.id, 'channel-b');
+      expect(await coordinator.tune('channel-2'), isTrue);
+      expect(await coordinator.tune('missing'), isFalse);
+      expect(coordinator.lastChannel?.id, 'channel-b');
+      expect(await coordinator.tune(coordinator.lastChannel!.id), isTrue);
+      expect(coordinator.lastChannel?.id, 'channel-2');
+    });
+
+    test('rollover and background return keep the previous channel', () async {
+      expect(await coordinator.tune('channel-b'), isTrue);
+      expect(await coordinator.tune('channel-2'), isTrue);
+      now = coordinator.currentProgram!.scheduled.end;
+      player.position = player.duration;
+      player.emitStatus(
+        PlayerState.ended,
+        generation: player.loadGenerations.last,
+      );
+      await pumpEventQueue();
+      expect(player.loads, hasLength(3));
+      expect(coordinator.currentProgram?.scheduled.start, now);
+      expect(coordinator.lastChannel?.id, 'channel-b');
+      await coordinator.setApplicationForeground(false);
+      await coordinator.setApplicationForeground(true);
+      expect(player.loads, hasLength(4));
+      expect(coordinator.lastChannel?.id, 'channel-b');
+    });
+
+    test(
+      'a tune superseded during its final notification never enters history',
+      () async {
+        expect(await coordinator.tune('channel-b'), isTrue);
+        Future<bool>? winner;
+        void replace() {
+          if (coordinator.tuning || lineup.currentChannelId != 'channel-0') {
+            return;
+          }
+          coordinator.removeListener(replace);
+          winner = coordinator.tune('channel-2');
+        }
+
+        coordinator.addListener(replace);
+        expect(await coordinator.tune('channel-0'), isFalse);
+        expect(await winner, isTrue);
+        expect(coordinator.lastChannel?.id, 'channel-b');
+      },
+    );
+
+    test(
+      'keeps recipe edits, resolves live metadata and forgets deleted ids',
+      () async {
+        expect(await coordinator.tune('channel-b'), isTrue);
+        expect(await coordinator.tune('channel-2'), isTrue);
+        lineup.replaceChannels([
+          for (final channel in lineup.channels)
+            Channel.fromJson({
+              ...channel.toJson(),
+              if (channel.id == 'channel-2') 'shuffleSeed': 99,
+              if (channel.id == 'channel-b') 'name': 'Renamed',
+            }),
+        ]);
+        expect(coordinator.lastChannel?.name, 'Renamed');
+        final channels = lineup.channels;
+        lineup.replaceChannels([
+          for (final channel in channels)
+            if (channel.id != 'channel-b') channel,
+        ]);
+        lineup.replaceChannels(channels);
+        expect(coordinator.lastChannel, isNull);
+        expect(await coordinator.tune('channel-0'), isTrue);
+        expect(coordinator.lastChannel?.id, 'channel-2');
+      },
+    );
+
+    for (final reason in ['content change', 'blocked authorization']) {
+      test('forgets both ids on $reason', () async {
+        expect(await coordinator.tune('channel-b'), isTrue);
+        expect(await coordinator.tune('channel-2'), isTrue);
+        expect(coordinator.lastChannel?.id, 'channel-b');
+        if (reason == 'content change') {
+          lineup.changeContentScope();
+        } else {
+          player.failStop = true;
+          expect(await coordinator.logout(), isFalse);
+          player.failStop = false;
+          await coordinator.retry();
+        }
+        expect(coordinator.lastChannel, isNull);
+        expect(await coordinator.tune('channel-0'), isTrue);
+        expect(coordinator.lastChannel, isNull);
+      });
+    }
   });
 
   test('removing the active channel stops playback', () async {
@@ -14055,6 +14360,7 @@ class _ContinuationFixture {
       clock: () => now,
       suspendInBackground: isTv || isHandheld,
       resumeOnInactive: isHandheld,
+      controlsHandheldPresentation: isHandheld,
     );
   }
   DateTime now = DateTime(2026, 10, 10, 12);
@@ -15280,6 +15586,7 @@ class _SessionFixture {
   Future<void> setUp({
     TargetPlatform desktopPlatform = TargetPlatform.macOS,
     bool resumeOnInactive = false,
+    bool handheldControls = false,
   }) async {
     debugDefaultTargetPlatformOverride = android
         ? TargetPlatform.android
@@ -15381,6 +15688,7 @@ class _SessionFixture {
       clock: () => now,
       suspendInBackground: suspendInBackground,
       resumeOnInactive: resumeOnInactive,
+      controlsHandheldPresentation: handheldControls,
     );
   }
 

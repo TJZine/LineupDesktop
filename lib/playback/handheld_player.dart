@@ -4,17 +4,19 @@ class _HandheldPortraitPlayer extends StatelessWidget {
   const _HandheldPortraitPlayer({
     required this.controller,
     required this.trackDisplays,
+    required this.controls,
+    required this.onMore,
     required this.surface,
-    required this.miniGuide,
-    required this.scrollStorage,
+    required this.session,
     required this.onMinimize,
   });
 
   final PlayerCoordinator controller;
   final PlayerTrackDisplayCache trackDisplays;
+  final Map<_PlayerControl, FocusNode> controls;
+  final void Function(Channel, GuideProgram) onMore;
   final PlayerSurface surface;
-  final Widget? miniGuide;
-  final PageStorageBucket scrollStorage;
+  final _PortraitSession session;
   final VoidCallback onMinimize;
 
   @override
@@ -26,9 +28,6 @@ class _HandheldPortraitPlayer extends StatelessWidget {
     final action = controller.handheldPlaybackAction;
     final paused = action == HandheldPlaybackAction.resume;
     final label = action?.label;
-    final item = program?.scheduled.item;
-    final now = controller.guide.now;
-    final channels = controller.lineup.channels;
     final stopped = controller.showStoppedVideo;
     final sheet =
         controller.sleepPickerOpen ||
@@ -40,9 +39,9 @@ class _HandheldPortraitPlayer extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         ExcludeSemantics(
-          excluding: sheet || info || miniGuide != null,
+          excluding: sheet || info,
           child: ExcludeFocus(
-            excluding: sheet || info || miniGuide != null,
+            excluding: sheet || info,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -127,125 +126,46 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                     ],
                   ),
                 ),
+                HandheldNowStrip(
+                  key: const Key('handheld-player-strip'),
+                  controller: controller.guide,
+                  channel: channel,
+                  program: program,
+                  actions: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!_largePortraitText(context) &&
+                          controller.lastChannel != null) ...[
+                        _LastChannelButton(controller: controller),
+                        const SizedBox(width: 8),
+                      ],
+                      _step(
+                        context,
+                        'Channel down',
+                        Icons.keyboard_arrow_down_rounded,
+                        controller.previousChannel,
+                      ),
+                      const SizedBox(width: 6),
+                      _step(
+                        context,
+                        'Channel up',
+                        Icons.keyboard_arrow_up_rounded,
+                        controller.nextChannel,
+                      ),
+                    ],
+                  ),
+                ),
                 Expanded(
                   child: ColoredBox(
                     color: roles.deepBackground,
-                    child: PageStorage(
-                      bucket: scrollStorage,
-                      child: ListView.custom(
-                        key: const PageStorageKey('handheld-player-content'),
-                        scrollCacheExtent: const ScrollCacheExtent.pixels(0),
-                        padding: EdgeInsets.fromLTRB(
-                          insets.left,
-                          18,
-                          insets.right,
-                          24 + insets.bottom,
-                        ),
-                        childrenDelegate: _PortraitPlayerRows(
-                          childCount: channels.length + 1,
-                          onLayout: (first, last) {
-                            if (last == 0) return;
-                            // Row zero is the program detail header.
-                            final visible = channels.getRange(
-                              math.max(0, first - 1),
-                              last,
-                            );
-                            WidgetsBinding.instance.addPostFrameCallback((_) {
-                              if (context.mounted &&
-                                  identical(
-                                    channels,
-                                    controller.lineup.channels,
-                                  )) {
-                                controller.guide.requestChannels(visible);
-                              }
-                            });
-                          },
-                          (context, index) {
-                            if (index != 0) {
-                              final row = channels[index - 1];
-                              return _HandheldPlayerChannelRow(
-                                channel: row,
-                                program: controller.guide.currentProgram(
-                                  row.id,
-                                  now,
-                                ),
-                                now: now,
-                                watching:
-                                    controller.watchingChannelId == row.id,
-                                onTune: () =>
-                                    unawaited(controller.tune(row.id)),
-                              );
-                            }
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 20,
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  if (channel != null)
-                                    Text(
-                                      '${channel.number} · ${channel.name}',
-                                      style: LineupTypography.small.copyWith(
-                                        color: roles.secondaryText,
-                                      ),
-                                    ),
-                                  const SizedBox(height: 6),
-                                  HandheldWordText(
-                                    item == null
-                                        ? 'Nothing playing'
-                                        : programTitle(item),
-                                    style: LineupTypography.title(
-                                      30,
-                                      90,
-                                    ).copyWith(color: roles.primaryText),
-                                  ),
-                                  if (item != null)
-                                    _HandheldPlayerEpisodeFacts(item: item),
-                                  if (program != null)
-                                    _HandheldPlayerTiming(
-                                      controller: controller,
-                                      program: program,
-                                      now: now,
-                                    ),
-                                  if (stopped && action != null) ...[
-                                    const SizedBox(height: 16),
-                                    _HandheldRecoveryButton(
-                                      controller: controller,
-                                    ),
-                                  ],
-                                  const SizedBox(height: 16),
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 8,
-                                    children: [
-                                      _trackChip(PlayerTrackType.subtitle),
-                                      _trackChip(PlayerTrackType.audio),
-                                      _chip(
-                                        Icons.bedtime_outlined,
-                                        switch (controller.sleepRemaining) {
-                                          final remaining? =>
-                                            'Sleep · ${durationLabel(remaining)}',
-                                          null => 'Sleep',
-                                        },
-                                        controller.showSleepTimer,
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 26),
-                                  Text(
-                                    'CHANNELS',
-                                    style: LineupTypography.small.copyWith(
-                                      color: roles.mutedText,
-                                      letterSpacing: 1.2,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
+                    child: _PortraitChannelList(
+                      session: session,
+                      controller: controller,
+                      details: _PortraitDetails(
+                        controller: controller,
+                        trackDisplays: trackDisplays,
+                        controls: controls,
+                        onMore: onMore,
                       ),
                     ),
                   ),
@@ -254,7 +174,6 @@ class _HandheldPortraitPlayer extends StatelessWidget {
             ),
           ),
         ),
-        ?miniGuide,
         if (controller.overlay == PlayerOverlay.channelNumber)
           _ChannelNumber(controller: controller),
         if (sheet)
@@ -267,54 +186,25 @@ class _HandheldPortraitPlayer extends StatelessWidget {
     );
   }
 
-  Widget _trackChip(PlayerTrackType type) {
-    final subtitle = type == PlayerTrackType.subtitle;
-    final name = subtitle ? 'Subtitles' : 'Audio';
-    final tracks = controller.tracks;
-    final selected = tracks
-        .where((t) => t.type == type && t.selected)
-        .firstOrNull;
-    final detail = selected == null
-        ? (subtitle ? 'Off' : 'Default')
-        : trackDisplays.forTracks(tracks).displayFor(selected).compactText;
-    return _chip(
-      subtitle ? Icons.subtitles_outlined : Icons.audiotrack,
-      detail == null ? name : '$name · $detail',
-      !controller.showStoppedVideo && tracks.any((track) => track.type == type)
-          ? () {
-              if (controller.overlay != PlayerOverlay.nowPlaying &&
-                  controller.overlay != PlayerOverlay.osd &&
-                  controller.overlay != PlayerOverlay.none) {
-                controller.showOsd();
-              }
-              controller.showTracks(type);
-            }
-          : null,
+  Widget _step(
+    BuildContext context,
+    String label,
+    IconData icon,
+    Future<void> Function() go,
+  ) {
+    final roles = LineupTheme.of(context);
+    return IconButton(
+      tooltip: label,
+      style: IconButton.styleFrom(
+        fixedSize: Size.square(
+          math.max(56, LineupCanvas.minimumTouchExtentOf(context)),
+        ),
+        side: BorderSide(color: roles.mutedText.withValues(alpha: .35)),
+        foregroundColor: roles.primaryText,
+      ),
+      onPressed: controller.canTuneHandheld ? go : null,
+      icon: Icon(icon, size: 28),
     );
-  }
-
-  Widget _chip(IconData icon, String label, VoidCallback? onPressed) =>
-      OutlinedButton.icon(
-        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 54)),
-        onPressed: onPressed,
-        icon: Icon(icon, size: 22),
-        label: Text(label),
-      );
-}
-
-/// Reports the visible range because the portrait list lays out no cache area.
-class _PortraitPlayerRows extends SliverChildBuilderDelegate {
-  _PortraitPlayerRows(
-    super.builder, {
-    required int super.childCount,
-    required this.onLayout,
-  });
-
-  final void Function(int first, int last) onLayout;
-
-  @override
-  void didFinishLayout(int firstIndex, int lastIndex) {
-    onLayout(firstIndex, lastIndex);
   }
 }
 
@@ -342,220 +232,494 @@ class _PortraitVideoAction extends StatelessWidget {
   );
 }
 
-class _HandheldPlayerEpisodeFacts extends StatelessWidget {
-  const _HandheldPlayerEpisodeFacts({required this.item});
+bool _largePortraitText(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(10) >= 13;
 
-  final ChannelItem item;
-
-  @override
-  Widget build(BuildContext context) {
-    final facts = _osdEpisodeFacts(item, handheld: true);
-    if (facts == null) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Text(
-        facts,
-        style: LineupTypography.body.copyWith(
-          color: LineupTheme.of(context).secondaryText,
-        ),
-      ),
-    );
-  }
-}
-
-class _HandheldPlayerTiming extends StatelessWidget {
-  const _HandheldPlayerTiming({
-    required this.controller,
-    required this.program,
-    required this.now,
-  });
-
+class _LastChannelButton extends StatelessWidget {
+  const _LastChannelButton({required this.controller});
   final PlayerCoordinator controller;
-  final GuideProgram program;
-  final DateTime now;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheduled = program.scheduled;
-    final next = controller.nextProgram?.scheduled.item;
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Text(
-        [
-          programTimeRange(context, scheduled.start, scheduled.end),
-          remainingLabel(
-            controller.duration > Duration.zero
-                ? controller.duration - controller.position
-                : scheduled.end.difference(now),
-          ),
-          if (next != null) 'Up next ${programTitle(next)}',
-        ].join(' · '),
-        style: LineupTypography.body.copyWith(
-          fontSize: 16,
-          color: LineupTheme.of(context).mutedText,
-        ),
-      ),
-    );
-  }
-}
-
-class _HandheldPlayerChannelRow extends StatelessWidget {
-  const _HandheldPlayerChannelRow({
-    required this.channel,
-    required this.program,
-    required this.now,
-    required this.watching,
-    required this.onTune,
-  });
-
-  final Channel channel;
-  final GuideProgram? program;
-  final DateTime now;
-  final bool watching;
-  final VoidCallback onTune;
 
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
-    final item = program?.scheduled.item;
-    final numberWidth = math.max(
-      76.0,
-      MediaQuery.textScalerOf(context).scale(44),
-    );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-      child: Material(
-        color: watching ? roles.selectedSurface : roles.elevatedSurface,
-        borderRadius: BorderRadius.circular(8),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: watching ? null : onTune,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 76),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(
-                    width: numberWidth,
-                    color: watching ? roles.tunedSurface : roles.primarySurface,
-                    alignment: Alignment.center,
-                    child: Text(
-                      '${channel.number}',
-                      style: LineupTypography.title(
-                        26,
-                        90,
-                      ).copyWith(color: roles.primaryText),
-                    ),
-                  ),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const SizedBox.shrink(),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item == null
-                                    ? channel.name
-                                    : programTitle(item),
-                                semanticsLabel: item == null
-                                    ? null
-                                    : programSemanticTitle(item),
-                                style: LineupTypography.control.copyWith(
-                                  fontSize: 17,
-                                  color: roles.primaryText,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text.rich(
-                                TextSpan(
-                                  children: [
-                                    if (watching)
-                                      TextSpan(
-                                        text: '● Watching · ',
-                                        style: TextStyle(
-                                          color: roles.liveAccent,
-                                        ),
-                                      ),
-                                    TextSpan(
-                                      text: [
-                                        channel.name,
-                                        if (program case final program?)
-                                          remainingLabel(
-                                            program.scheduled.end.difference(
-                                              now,
-                                            ),
-                                          ),
-                                      ].join(' · '),
-                                    ),
-                                  ],
-                                ),
-                                style: LineupTypography.body.copyWith(
-                                  fontSize: 15,
-                                  color: roles.secondaryText,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (program case final program?)
-                          _HandheldProgramProgress(program: program, now: now)
-                        else
-                          const SizedBox.shrink(),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+    final channel = controller.lastChannel!;
+    final extent = math.max(56.0, LineupCanvas.minimumTouchExtentOf(context));
+    return OutlinedButton(
+      key: const Key('handheld-player-last'),
+      style: OutlinedButton.styleFrom(
+        minimumSize: Size.square(extent),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        foregroundColor: roles.primaryText,
+        side: BorderSide(color: roles.mutedText.withValues(alpha: .35)),
+      ),
+      onPressed: controller.canTuneHandheld
+          ? () => unawaited(controller.tune(channel.id))
+          : null,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.undo_rounded, size: 20),
+          const SizedBox(width: 6),
+          Text(
+            '${channel.number}',
+            semanticsLabel:
+                'Back to channel ${channel.number}, ${channel.name}',
+            style: LineupTypography.control.copyWith(fontSize: 17),
           ),
-        ),
+        ],
       ),
     );
   }
 }
 
-class _HandheldProgramProgress extends StatelessWidget {
-  const _HandheldProgramProgress({required this.program, required this.now});
+class _PortraitDetails extends StatelessWidget {
+  const _PortraitDetails({
+    required this.controller,
+    required this.trackDisplays,
+    required this.controls,
+    required this.onMore,
+  });
 
-  final GuideProgram program;
-  final DateTime now;
+  final PlayerCoordinator controller;
+  final PlayerTrackDisplayCache trackDisplays;
+  final Map<_PlayerControl, FocusNode> controls;
+  final void Function(Channel, GuideProgram) onMore;
 
   @override
   Widget build(BuildContext context) {
-    final scheduled = program.scheduled;
-    final duration = scheduled.end.difference(scheduled.start).inMilliseconds;
-    final elapsed = now.difference(scheduled.start).inMilliseconds;
-    return SizedBox(
-      height: 3,
-      child: FractionallySizedBox(
-        alignment: AlignmentDirectional.centerStart,
-        widthFactor: duration <= 0 ? 0 : (elapsed / duration).clamp(0, 1),
-        child: ColoredBox(color: LineupTheme.of(context).progressFill),
+    final program = controller.watchingProgram ?? controller.currentProgram;
+    final channel = controller.currentChannel;
+    final large = _largePortraitText(context);
+    final showLast = large && controller.lastChannel != null;
+    final roles = LineupTheme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (program != null || showLast)
+            Row(
+              children: [
+                Expanded(
+                  child: program == null
+                      ? const SizedBox.shrink()
+                      : ListenableBuilder(
+                          listenable: controller,
+                          builder: (context, _) {
+                            final remaining =
+                                controller.duration > Duration.zero
+                                ? controller.duration - controller.position
+                                : program.scheduled.end.difference(
+                                    controller.guide.now,
+                                  );
+                            return HandheldWordText(
+                              [
+                                ?_osdEpisodeFacts(
+                                  program.scheduled.item,
+                                  handheld: true,
+                                ),
+                                handheldRemainingLabel(remaining),
+                              ].join(' · '),
+                              style: LineupTypography.body.copyWith(
+                                fontSize: 16,
+                                color: roles.secondaryText,
+                              ),
+                            );
+                          },
+                        ),
+                ),
+                if (showLast) ...[
+                  const SizedBox(width: 8),
+                  _LastChannelButton(controller: controller),
+                ],
+              ],
+            ),
+          if (program != null && channel != null) ...[
+            const SizedBox(height: 8),
+            _PortraitSynopsis(
+              item: program.scheduled.item,
+              onMore: () => onMore(channel, program),
+              focusNode: controls[_PlayerControl.moreInfo]!,
+            ),
+          ],
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, constraints) =>
+                _tiles(context, large, constraints.maxWidth),
+          ),
+          if (controller.nextProgram case final next?) ...[
+            const SizedBox(height: 14),
+            Row(
+              key: const Key('handheld-player-next'),
+              children: [
+                Text(
+                  'Next',
+                  style: LineupTypography.small.copyWith(
+                    fontSize: 15,
+                    color: roles.mutedText,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  ScheduleWallTime(next.scheduled.start).timeLabel(context),
+                  style: LineupTypography.body.copyWith(
+                    fontSize: 16,
+                    color: roles.secondaryText,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    programTitle(next.scheduled.item),
+                    semanticsLabel: programSemanticTitle(next.scheduled.item),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: LineupTypography.body.copyWith(
+                      fontSize: 16,
+                      color: roles.primaryText,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 20),
+          Text(
+            'CHANNELS',
+            style: LineupTypography.small.copyWith(
+              color: roles.mutedText,
+              letterSpacing: 1.2,
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
       ),
+    );
+  }
+
+  static final _valueStyle = LineupTypography.small.copyWith(
+    fontSize: 13,
+    letterSpacing: 0,
+  );
+  static const _tilePadding = EdgeInsets.symmetric(horizontal: 2, vertical: 9);
+  static const _tileGap = 8.0;
+
+  Widget _tiles(BuildContext context, bool large, double width) {
+    final action = controller.handheldPlaybackAction;
+    final state = controller.presentedState;
+    final label =
+        action?.label ?? (controller.showStoppedVideo ? 'Play' : 'Pause');
+    final status = switch (action) {
+      HandheldPlaybackAction.resume => PlayerState.paused,
+      _ when controller.error != null => PlayerState.error,
+      _ when controller.tuning => PlayerState.loading,
+      _
+          when controller.showStoppedVideo &&
+              state != PlayerState.error &&
+              state != PlayerState.unsupported =>
+        PlayerState.stopped,
+      _ => state,
+    };
+    // A narrow tile can need both words of Playback error on separate
+    // lines. Give all four values the same room, even across the two rows.
+    final columns = large ? 2 : 4;
+    final tileWidth = (width - (columns - 1) * _tileGap) / columns;
+    final statusText = _statusLabel(status) ?? 'On air';
+    final valueHeight = TextMeasure.size(
+      text: statusText,
+      style: _valueStyle,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxWidth: math.max(0, tileWidth - _tilePadding.horizontal),
+      maxLines: 2,
+    ).height;
+    final tiles = [
+      _tile(
+        context,
+        valueHeight,
+        _PlayerControl.playback,
+        switch (action) {
+          HandheldPlaybackAction.retry => Icons.replay_rounded,
+          HandheldPlaybackAction.play ||
+          HandheldPlaybackAction.resume => Icons.play_arrow_rounded,
+          _ =>
+            controller.showStoppedVideo
+                ? Icons.play_arrow_rounded
+                : Icons.pause_rounded,
+        },
+        label,
+        statusText,
+        action == null ? null : controller.activateHandheldPlayback,
+        filled:
+            action == HandheldPlaybackAction.play ||
+            action == HandheldPlaybackAction.retry,
+      ),
+      _trackTile(context, valueHeight, PlayerTrackType.subtitle),
+      _trackTile(context, valueHeight, PlayerTrackType.audio),
+      _tile(
+        context,
+        valueHeight,
+        _PlayerControl.sleep,
+        Icons.bedtime_outlined,
+        'Sleep',
+        switch (controller.sleepRemaining) {
+          final remaining? => durationLabel(remaining),
+          null => 'Off',
+        },
+        controller.showSleepTimer,
+      ),
+    ];
+    Widget line(Iterable<Widget> tiles) => Row(
+      children: [
+        for (final (i, tile) in tiles.indexed) ...[
+          if (i > 0) const SizedBox(width: _tileGap),
+          Expanded(child: tile),
+        ],
+      ],
+    );
+    if (!large) return line(tiles);
+    return Column(
+      children: [
+        line(tiles.take(2)),
+        const SizedBox(height: 8),
+        line(tiles.skip(2)),
+      ],
+    );
+  }
+
+  Widget _trackTile(
+    BuildContext context,
+    double valueHeight,
+    PlayerTrackType type,
+  ) {
+    final subtitle = type == PlayerTrackType.subtitle;
+    final tracks = controller.tracks;
+    final selected = tracks
+        .where((t) => t.type == type && t.selected)
+        .firstOrNull;
+    final detail = selected == null
+        ? (subtitle ? 'Off' : 'Default')
+        : trackDisplays.forTracks(tracks).displayFor(selected).compactText ??
+              'On';
+    return _tile(
+      context,
+      valueHeight,
+      _trackControl(type),
+      subtitle ? Icons.subtitles_outlined : Icons.audiotrack,
+      subtitle ? 'Subtitles' : 'Audio',
+      detail,
+      !controller.showStoppedVideo && tracks.any((track) => track.type == type)
+          ? () {
+              if (controller.overlay != PlayerOverlay.nowPlaying &&
+                  controller.overlay != PlayerOverlay.osd &&
+                  controller.overlay != PlayerOverlay.none) {
+                controller.showOsd();
+              }
+              controller.showTracks(type);
+            }
+          : null,
+    );
+  }
+
+  Widget _tile(
+    BuildContext context,
+    double valueHeight,
+    _PlayerControl control,
+    IconData icon,
+    String label,
+    String value,
+    VoidCallback? onPressed, {
+    bool filled = false,
+  }) {
+    final roles = LineupTheme.of(context);
+    final color = filled ? roles.deepBackground : roles.primaryText;
+    final key = Key('handheld-player-${control.name}');
+    final style = TextButton.styleFrom(
+      minimumSize: Size.square(LineupCanvas.minimumTouchExtentOf(context)),
+      backgroundColor: filled ? roles.primaryText : roles.elevatedSurface,
+      disabledBackgroundColor: roles.elevatedSurface,
+      disabledForegroundColor: roles.mutedText,
+      foregroundColor: color,
+      padding: _tilePadding,
+    );
+    final child = Semantics(
+      label: label,
+      value: value,
+      excludeSemantics: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 24),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: LineupTypography.control.copyWith(fontSize: 14),
+          ),
+          SizedBox(
+            height: valueHeight,
+            child: Text(
+              value,
+              maxLines: control == _PlayerControl.playback ? 2 : 1,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+              style: _valueStyle.copyWith(
+                color: filled ? color : roles.secondaryText,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (filled) {
+      return FilledButton(
+        key: key,
+        style: style,
+        focusNode: controls[control],
+        onPressed: onPressed,
+        child: child,
+      );
+    }
+    return TextButton(
+      key: key,
+      style: style,
+      focusNode: controls[control],
+      onPressed: onPressed,
+      child: child,
+    );
+  }
+}
+
+class _PortraitSynopsis extends StatelessWidget {
+  const _PortraitSynopsis({
+    required this.item,
+    required this.onMore,
+    required this.focusNode,
+  });
+  final ChannelItem item;
+  final VoidCallback onMore;
+  final FocusNode focusNode;
+
+  @override
+  Widget build(BuildContext context) {
+    final roles = LineupTheme.of(context);
+    final extent = LineupCanvas.minimumTouchExtentOf(context);
+    final style = LineupTypography.body.copyWith(
+      fontSize: 16,
+      height: 1.35,
+      color: roles.primaryText,
+    );
+    final moreStyle = style.copyWith(
+      color: roles.progressFill,
+      fontWeight: FontWeight.w600,
+    );
+    final more = TextButton(
+      key: const Key('handheld-player-more'),
+      style: TextButton.styleFrom(
+        minimumSize: Size.square(extent),
+        padding: EdgeInsets.zero,
+        alignment: Alignment.centerLeft,
+      ),
+      focusNode: focusNode,
+      onPressed: onMore,
+      child: Text(
+        'More',
+        semanticsLabel: 'More about ${programSemanticTitle(item)}',
+        style: moreStyle,
+      ),
+    );
+    final summary = item.summary?.trim();
+    if (summary == null || summary.isEmpty) return more;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scaler = MediaQuery.textScalerOf(context);
+        final direction = Directionality.of(context);
+        final width = constraints.maxWidth;
+        final buttonWidth = math.max(
+          extent,
+          TextMeasure.size(
+            text: 'More',
+            style: moreStyle,
+            textScaler: scaler,
+            textDirection: direction,
+          ).width,
+        );
+        // Reserve the button only on the second line. The first line can use
+        // the full width, even when More needs a taller touch target.
+        final painter = TextPainter(
+          text: TextSpan(
+            text: summary,
+            style: resolvedTextStyle(context, style),
+          ),
+          textDirection: direction,
+          textScaler: scaler,
+          maxLines: 2,
+        )..layout(maxWidth: math.max(0, width - 1));
+        final end = painter.getLineBoundary(const TextPosition(offset: 0)).end;
+        final lineHeight = painter.preferredLineHeight;
+        painter.dispose();
+        // Keep at least twelve em of room for inline copy. Let
+        // HandheldWordText handle any break inside a single word.
+        final splitsWord = RegExp(r'\S+')
+            .allMatches(summary)
+            .any((word) => word.start < end && end < word.end);
+        if (splitsWord || buttonWidth + scaler.scale(16) * 12 > width) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              HandheldWordText(summary, style: style, maxLines: 2),
+              more,
+            ],
+          );
+        }
+        final first = summary.substring(0, end).trimRight();
+        final second = summary.substring(end).trimLeft();
+        return Stack(
+          alignment: Alignment.bottomLeft,
+          children: [
+            if (second.isNotEmpty)
+              Padding(
+                padding: EdgeInsets.only(bottom: (extent + lineHeight) / 2),
+                child: ExcludeSemantics(
+                  child: Text(
+                    first,
+                    style: style,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    second.isEmpty ? first : second,
+                    style: style,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    semanticsLabel: summary,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                more,
+              ],
+            ),
+          ],
+        );
+      },
     );
   }
 }
 
 class _HandheldRecoveryButton extends StatelessWidget {
-  const _HandheldRecoveryButton({
-    required this.controller,
-    this.compact = false,
-  });
-  final bool compact;
+  const _HandheldRecoveryButton({required this.controller});
+
   final PlayerCoordinator controller;
 
   @override
   Widget build(BuildContext context) => FilledButton(
     style: FilledButton.styleFrom(
-      padding: compact
-          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
-          : null,
       minimumSize: Size.square(
         math.max(56, LineupCanvas.minimumTouchExtentOf(context)),
       ),
@@ -563,58 +727,6 @@ class _HandheldRecoveryButton extends StatelessWidget {
     onPressed: controller.recoverHandheldPlayback,
     child: Text(controller.canRetry ? 'Retry' : 'Play'),
   );
-}
-
-class HandheldGuideFailureStrip extends StatelessWidget {
-  const HandheldGuideFailureStrip({
-    required this.controller,
-    required this.channel,
-    super.key,
-  });
-  final PlayerCoordinator controller;
-  final Channel channel;
-
-  @override
-  Widget build(BuildContext context) {
-    final roles = LineupTheme.of(context);
-    return Semantics(
-      key: const Key('handheld-guide-failure'),
-      liveRegion: true,
-      child: Container(
-        color: roles.primarySurface,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  HandheldWordText(
-                    '${channel.number} · ${channel.name}',
-                    maxLines: 3,
-                    style: LineupTypography.small.copyWith(
-                      color: roles.secondaryText,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  HandheldWordText(
-                    controller.error ?? controller.status.message,
-                    style: LineupTypography.body.copyWith(
-                      color: roles.primaryText,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (controller.handheldRecoveryChannel != null) ...[
-              const SizedBox(width: 12),
-              _HandheldRecoveryButton(controller: controller, compact: true),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _HandheldStoppedVideo extends StatelessWidget {

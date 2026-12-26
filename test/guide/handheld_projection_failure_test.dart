@@ -183,11 +183,17 @@ void main() {
     );
     final window = (guide.windowStart, guide.windowEnd);
     await _browse(tester, 215);
+    await tester.tap(find.text('Program 3'));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(guide.focusedProgram!.scheduled.item.id, 'item-3');
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
     expect(find.text('Retry'), findsNothing);
     final recovered = guide.currentProgram('one')!;
     expect(recovered.scheduled.item.id, 'new');
+    expect(guide.focusedProgram!.scheduled.item.id, 'new');
     tester.view.physicalSize = const Size(1280, 800) * 2;
     await tester.pumpAndSettle();
     expect((guide.windowStart, guide.windowEnd), window);
@@ -278,6 +284,12 @@ void main() {
       RegExp(r'^Program 3, channel 1\. Starts'),
     );
     expect(last, findsOneWidget);
+    await tester.tap(last);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    final inspected = guide.focusedProgram!;
+    expect(inspected.scheduled.item.id, 'item-3');
     final retry = find.text('Retry');
     expect(retry, findsOneWidget);
     expect(find.text('Schedule unavailable'), findsOneWidget);
@@ -305,13 +317,25 @@ void main() {
     expect(last, findsOneWidget);
     expect(find.text('Loading schedule…'), findsOneWidget);
     expect(guide.row('one'), same(desktop));
-    recovered.complete(buildChannelSchedule(guide.channels.single, _items));
+    recovered.complete(
+      buildChannelSchedule(guide.channels.single, [
+        ..._items.take(3),
+        const ChannelItem(
+          id: 'item-3',
+          title: 'Program 3',
+          duration: Duration(hours: 1),
+          summary: 'Refreshed listing',
+        ),
+      ]),
+    );
     await tester.pumpAndSettle();
     expect(last, findsOneWidget);
     expect(
       find.bySemanticsLabel(RegExp(r'^Program 0, channel 1\. Starts')),
       findsOneWidget,
     );
+    expect(guide.focusedProgram!.id, inspected.id);
+    expect(guide.focusedProgram!.scheduled.item.summary, 'Refreshed listing');
     expect(retry, findsNothing);
     expect(find.text('Loading schedule…'), findsNothing);
     expect(
