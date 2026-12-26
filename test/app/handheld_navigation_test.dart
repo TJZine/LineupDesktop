@@ -63,6 +63,86 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  for (final size in const [Size(915, 412), Size(1280, 800)]) {
+    for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
+      for (final toGuide in [false, true]) {
+        navigationTest(
+          'held ${key.debugName} from ${toGuide ? "Full Guide" : "Guide grid"} at $size activates once',
+          (tester) async {
+            tester.view
+              ..devicePixelRatio = 1
+              ..physicalSize = size;
+            addTearDown(tester.view.reset);
+            final lineup = _TwoChannelController();
+            addTearDown(lineup.dispose);
+            final app = UiFixture(
+              profile: _handheld,
+              controller: lineup,
+              guideClock: () => _now,
+            );
+            await tester.pumpWidget(app.build());
+            await tester.pumpAndSettle();
+            final player = find.byType(PlayerView);
+            Future<void> focus(String text) async {
+              final button = Focus.of(tester.element(find.text(text)));
+              button.requestFocus();
+              await tester.pumpAndSettle();
+              expect(button.hasPrimaryFocus, isTrue);
+            }
+
+            Future<void> settle() async {
+              await tester.pump();
+              if (app.player.status.state == PlayerState.loading) {
+                app.player.emit(
+                  const PlayerStatus(
+                    state: PlayerState.playing,
+                    message: 'Playing',
+                  ),
+                );
+              }
+              await tester.pumpAndSettle();
+            }
+
+            if (toGuide) {
+              await tester.sendKeyEvent(key);
+              await settle();
+              tester.widget<PlayerView>(player).controller.showMiniGuide();
+              await settle();
+              await focus('Full Guide');
+            }
+            await tester.sendKeyDownEvent(key);
+            try {
+              await settle();
+              expect(app.player.loads, hasLength(1));
+              if (toGuide) {
+                expect(player, findsNothing);
+              } else {
+                // Move focus while the original grid activation is still held.
+                await focus('Channels');
+              }
+              await tester.sendKeyRepeatEvent(key);
+              await settle();
+              expect(app.player.loads, hasLength(1));
+              if (toGuide) {
+                expect(player, findsNothing);
+              } else {
+                expect(find.text('Full Guide'), findsNothing);
+              }
+            } finally {
+              await tester.sendKeyUpEvent(key);
+            }
+            // A distinct press must still activate the destination control.
+            await tester.sendKeyEvent(key);
+            await settle();
+            expect(player, findsOneWidget);
+            expect(app.player.loads, hasLength(toGuide ? 2 : 1));
+            if (!toGuide) expect(find.text('Full Guide'), findsOneWidget);
+          },
+        );
+      }
+    }
+  }
+
   navigationTest(
     'Guide picture and strip preserve the paused output through rotation',
     (tester) async {

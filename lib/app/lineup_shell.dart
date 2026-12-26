@@ -785,7 +785,27 @@ class _LineupShellState extends State<LineupShell> {
     );
   }
 
+  // The first activation may dispose its destination before the next repeat.
+  // Keep ownership through release, including when focus has moved to a menu.
+  final _heldActivations = <PhysicalKeyboardKey>{};
+
   KeyEventResult _handleEarlyKey(KeyEvent event) {
+    if (widget.profile.isHandheld) {
+      final key = event.physicalKey;
+      if (event is KeyRepeatEvent) {
+        if (_heldActivations.contains(key)) return KeyEventResult.handled;
+      } else {
+        _heldActivations.remove(key);
+        if (event is KeyDownEvent &&
+            isHandheldActivationKey(event.logicalKey) &&
+            _shellFocus.hasFocus &&
+            FocusManager.instance.primaryFocus?.context
+                    ?.findAncestorStateOfType<EditableTextState>() ==
+                null) {
+          _heldActivations.add(key);
+        }
+      }
+    }
     // RawTooltip consumes Escape before focused controls receive it. Dismiss the
     // tooltip and deliver this press to the shell's ordinary handlers once.
     // A popup route owns its own focus and keeps Flutter's usual Escape policy.

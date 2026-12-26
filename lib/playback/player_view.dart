@@ -188,9 +188,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     widget.controller.addListener(_changed);
     HardwareKeyboard.instance.addHandler(_trackKeyboardInput);
-    FocusManager.instance
-      ..addEarlyKeyEventHandler(_guardActivationRepeat)
-      ..addListener(_scheduleFocusRecovery);
+    FocusManager.instance.addListener(_scheduleFocusRecovery);
     for (final entry in _controls.entries) {
       entry.value.addListener(() {
         if (entry.value.hasPrimaryFocus &&
@@ -212,9 +210,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   @override
   void dispose() {
     widget.controller.removeListener(_changed);
-    FocusManager.instance
-      ..removeEarlyKeyEventHandler(_guardActivationRepeat)
-      ..removeListener(_scheduleFocusRecovery);
+    FocusManager.instance.removeListener(_scheduleFocusRecovery);
     WidgetsBinding.instance.removeObserver(this);
     _visibleClockTimer?.cancel();
     HardwareKeyboard.instance.removeHandler(_trackKeyboardInput);
@@ -615,33 +611,6 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         KeyEventResult.ignored;
   }
 
-  static final _activationKeys = {
-    LogicalKeyboardKey.space,
-    LogicalKeyboardKey.enter,
-    LogicalKeyboardKey.numpadEnter,
-    LogicalKeyboardKey.select,
-  };
-  final _activations = <PhysicalKeyboardKey>{};
-
-  // Focus can move to a picker, the Channels cursor or the shell menu on
-  // key down. Suppress that press's repeats before the new focus sees them.
-  KeyEventResult _guardActivationRepeat(KeyEvent event) {
-    final key = event.physicalKey;
-    if (event is KeyRepeatEvent) {
-      return _activations.contains(key)
-          ? KeyEventResult.handled
-          : KeyEventResult.ignored;
-    }
-    _activations.remove(key);
-    if (event is KeyDownEvent &&
-        _activationKeys.contains(event.logicalKey) &&
-        _rootFocus.hasFocus &&
-        _isHandheld) {
-      _activations.add(key);
-    }
-    return KeyEventResult.ignored;
-  }
-
   KeyEventResult _key(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
@@ -653,7 +622,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     // cursor still use Player shortcuts when the root itself has focus.
     if (_isHandheld &&
         !_rootFocus.hasPrimaryFocus &&
-        _activationKeys.contains(event.logicalKey)) {
+        isHandheldActivationKey(event.logicalKey)) {
       return KeyEventResult.ignored;
     }
     final controller = widget.controller;
