@@ -73,6 +73,18 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
                 isFalse,
                 reason: '$title vs $badge',
               );
+              if (title.top < badge.bottom) {
+                expect(badge.width, lessThanOrEqualTo(timing.width / 2 + .01));
+                expect(title.width, greaterThan(timing.width * .44));
+              } else {
+                expect(badge.width, greaterThan(timing.width / 2));
+              }
+              expect(
+                find.bySemanticsLabel(
+                  RegExp('.*Documentary and Discovery Programming.*'),
+                ),
+                findsWidgets,
+              );
               expect(timing.bottom, lessThanOrEqualTo(size.height));
               expect(find.bySemanticsLabel(longTitle), findsWidgets);
               final step = find.byTooltip('Channel up');

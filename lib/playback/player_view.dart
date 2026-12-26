@@ -2186,18 +2186,15 @@ class _Osd extends StatelessWidget {
             if (compactTitle)
               SliverLayoutBuilder(
                 builder: (context, constraints) {
-                  final badge = badgeLayout!.bounds;
                   return SliverToBoxAdapter(
                     child: _HandheldOsdHeading(
                       key: const Key('player-osd-identity'),
+                      badgeLayout: badgeLayout!,
                       available: constraints.viewportMainAxisExtent,
                       padding: EdgeInsets.only(
                         top: topPadding,
                         bottom: bottomInset,
                       ),
-                      belowBadge:
-                          constraints.viewportMainAxisExtent - badge.bottom,
-                      besideBadge: math.max(0, badge.left - leftInset - 8),
                       heading: heading,
                       rest: column([
                         if (facts.isNotEmpty)
@@ -2515,7 +2512,7 @@ class _Osd extends StatelessWidget {
         ? _trackControl(type)
         : (sleepOpen ? _PlayerControl.sleep : null);
     return Stack(
-      fit: StackFit.expand,
+      fit: compactTitle ? StackFit.loose : StackFit.expand,
       children: [
         _PlayerPickerLayout(
           steps: steps,
@@ -2585,7 +2582,7 @@ class _OsdTitle extends StatelessWidget {
 
       if (meetsBadge(2)) {
         lines = 1;
-        if (meetsBadge(1)) width = slot.beside;
+        if (meetsBadge(1)) width = slot.sharedTitleWidth;
       }
     }
     final label = Text(
@@ -4788,6 +4785,7 @@ class _PlayerPickerLayout extends StatelessWidget {
     clipBehavior: waitForAnchor ? Clip.hardEdge : Clip.none,
     child: CustomMultiChildLayout(
       delegate: _PlayerPickerPlacement(
+        handheld: DeviceProfile.of(context).isHandheld,
         steps: steps,
         anchor: anchor,
         timingAnchor: timingAnchor,
@@ -4902,7 +4900,9 @@ enum _PickerSlot { panel, steps, popover }
 
 class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
   final _ChannelStepLayout? steps;
+  final bool handheld;
   _PlayerPickerPlacement({
+    required this.handheld,
     required this.steps,
     required this.anchor,
     required this.timingAnchor,
@@ -4925,11 +4925,11 @@ class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
 
   @override
   void performLayout(Size size) {
-    // With channel steppers the panel's Align still fills the viewport,
+    // The handheld panel’s Align still fills the viewport,
     // but tight constraints would isolate title changes from this layout.
     layoutChild(
       _PickerSlot.panel,
-      steps == null ? BoxConstraints.tight(size) : BoxConstraints.loose(size),
+      handheld ? BoxConstraints.loose(size) : BoxConstraints.tight(size),
     );
     positionChild(_PickerSlot.panel, Offset.zero);
     if (steps case final pair?) {
