@@ -613,7 +613,13 @@ class _HandheldGuideFrameRender extends RenderBox
       final hidden = BoxConstraints.tight(Size.zero);
       strip.layout(measureStrip ? widthOnly : hidden, parentUsesSize: true);
       final stripHeight = strip.size.height;
-      final forced = remaining < (layout.showBanner ? stripHeight : 0);
+      // Keep the pre-existing thumbnail threshold even though the full
+      // banner now has just one title line. A shorter label must not expand
+      // a forced thumbnail into the full picture on the fold.
+      final requiredHeight = layout.showBanner
+          ? math.max(layout.thumbnailHeight, stripHeight)
+          : 0.0;
+      final forced = remaining < requiredHeight;
       final extent = forced ? 0.0 : layout.buttonExtent;
       button.layout(BoxConstraints.tight(Size.square(extent)));
       if (!forced && !layout.shrunk) {

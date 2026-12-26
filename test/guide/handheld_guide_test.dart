@@ -1430,7 +1430,13 @@ void main() {
     final strip = find.byKey(const Key('handheld-guide-now-strip'));
     final schedule = find.byKey(_scheduleKey);
     final originalPicture = tester.element(picture);
-    final threshold = _windowRect(tester, schedule).top + 2 * 80 * .9;
+    final belowPicture = _windowRect(tester, picture).bottom;
+    await tester.tap(materialTooltip('Shrink picture'));
+    await tester.pumpAndSettle();
+    final threshold =
+        belowPicture + _windowRect(tester, strip).height + (32 + 2 * 80) * .9;
+    await tester.tap(materialTooltip('Enlarge picture'));
+    await tester.pumpAndSettle();
     void resize(double height) {
       tester.view.physicalSize = Size(800 * dpr, (height * dpr).ceilToDouble());
     }
