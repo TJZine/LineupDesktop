@@ -122,7 +122,8 @@ void _portraitPlayerCases(
     handheldTest(
       'time stays together in portrait details and More for $label',
       (tester) async {
-        final now = DateTime(2026, 1, 15, 12);
+        final end = DateTime(2026, 1, 16, 0, 15);
+        final now = end.subtract(Duration(minutes: minutes));
         final duration = Duration(minutes: 60 + minutes);
         final f = _Fixture(
           PlayerState.playing,
@@ -144,9 +145,9 @@ void _portraitPlayerCases(
         await f.player.tune('channel');
         f.native.emitState(PlayerState.playing);
         await tester.pumpAndSettle();
-        int lines(Finder parent) {
-          final suffix = RegExp(' · ${label.replaceAll(' ', r'\s')}\$');
-          final line = tester.renderObject<RenderParagraph>(
+        RenderParagraph timing(Finder parent) {
+          final suffix = RegExp('\\s·\\s${label.replaceAll(' ', r'\s')}\$');
+          return tester.renderObject<RenderParagraph>(
             find
                 .descendant(
                   of: parent,
@@ -154,12 +155,17 @@ void _portraitPlayerCases(
                 )
                 .first,
           );
-          final end = line.text.toPlainText().length;
+        }
+
+        int lines(RenderParagraph line, String phrase) {
+          final text = line.text.toPlainText().replaceAll(RegExp(r'\s'), ' ');
+          final start = text.indexOf(phrase);
+          expect(start, isNonNegative, reason: text);
           return line
               .getBoxesForSelection(
                 TextSelection(
-                  baseOffset: end - label.length,
-                  extentOffset: end,
+                  baseOffset: start,
+                  extentOffset: start + phrase.length,
                 ),
               )
               .map((box) => box.bottom)
@@ -167,13 +173,15 @@ void _portraitPlayerCases(
               .length;
         }
 
-        final details = lines(
+        final details = timing(
           find.byKey(const PageStorageKey('handheld-player-content')),
         );
         await tester.tap(control('more'));
         await tester.pumpAndSettle();
-        final sheet = lines(find.byKey(const Key('handheld-program-sheet')));
-        expect((details, sheet), (1, 1));
+        final sheet = timing(find.byKey(const Key('handheld-program-sheet')));
+        expect((lines(details, label), lines(sheet, label)), (1, 1));
+        expect(lines(sheet, '12:15 AM'), 1);
+        expect(lines(sheet, '· $label'), 1);
       },
     );
   }

@@ -581,12 +581,18 @@ class _HandheldProgramSheet extends StatelessWidget {
     final roles = LineupTheme.of(context);
     final item = program.scheduled.item;
     final current = program.isCurrentAt(now);
+    final start = program.scheduled.start;
+    final end = program.scheduled.end;
+    // Allow a break at the dash, keeping each period with its time and
+    // the separator with the duration.
     final range = programTimeRange(
       context,
-      program.scheduled.start,
-      program.scheduled.end,
-    );
-    final duration = program.scheduled.end.difference(program.scheduled.start);
+      start,
+      end,
+    ).replaceAll(' ', '\u00a0');
+    final duration = current
+        ? handheldRemainingLabel(end.difference(now))
+        : durationLabel(end.difference(start));
     final episode = [
       ?guideEpisodeCode(context, item),
       if (item.showTitle != null) item.title,
@@ -679,12 +685,7 @@ class _HandheldProgramSheet extends StatelessWidget {
                               HandheldWordText(episode, style: secondary),
                             ],
                             const SizedBox(height: 6),
-                            Text(
-                              current
-                                  ? '$range · ${handheldRemainingLabel(program.scheduled.end.difference(now))}'
-                                  : '$range · ${durationLabel(duration)}',
-                              style: secondary,
-                            ),
+                            Text('$range ·\u00a0$duration', style: secondary),
                           ],
                         ),
                       ),
