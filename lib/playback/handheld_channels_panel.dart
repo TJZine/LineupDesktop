@@ -131,15 +131,14 @@ class _HandheldChannelsPanelState extends State<_HandheldChannelsPanel> {
     final selection = (index, widget.navigation);
     final previous = _geometry;
     final geometry = (extent: extent, viewport: constraints.maxHeight);
+    final moved = _selection != selection;
     final keepVisible =
         previous != null &&
         previous != geometry &&
         scroll.hasClients &&
         (index + 1) * previous.extent > scroll.offset &&
         index * previous.extent < scroll.offset + previous.viewport;
-    if (_selection != null &&
-        (_selection != selection || keepVisible) &&
-        index >= 0) {
+    if (_selection != null && (moved || keepVisible) && index >= 0) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted ||
             !scroll.hasClients ||
@@ -148,6 +147,9 @@ class _HandheldChannelsPanelState extends State<_HandheldChannelsPanel> {
           return;
         }
         final position = scroll.position;
+        // jumpTo cancels an active drag or fling. Only explicit cursor
+        // movement should take over from a viewer scrolling the list.
+        if (!moved && position.isScrollingNotifier.value) return;
         final top = index * extent;
         final bottom = top + extent;
         if (top < position.pixels) {

@@ -191,6 +191,17 @@ void _handheldChannelTests(
     }
   });
 
+  // Scrollable can replace its position during resize. Read the live offset.
+  double panelOffset(WidgetTester tester) => tester
+      .state<ScrollableState>(
+        find.descendant(
+          of: find.byKey(const Key('handheld-channels-list')),
+          matching: find.byType(Scrollable),
+        ),
+      )
+      .position
+      .pixels;
+
   const compact = Size(960, 600);
   const wide = Size(1280, 800);
   for (final start in [compact, wide]) {
@@ -208,20 +219,14 @@ void _handheldChannelTests(
         f.player.showMiniGuide();
         await tester.pumpAndSettle();
         final list = find.byKey(const Key('handheld-channels-list'));
-        double offset() => tester
-            .state<ScrollableState>(
-              find.descendant(of: list, matching: find.byType(Scrollable)),
-            )
-            .position
-            .pixels;
         await tester.drag(list, const Offset(0, -1200));
         await tester.pumpAndSettle();
-        final before = offset();
+        final before = panelOffset(tester);
         expect(before, greaterThan(1000));
         expect(row('channel'), findsNothing);
         tester.view.physicalSize = start == compact ? wide : compact;
         await tester.pumpAndSettle();
-        expect(offset(), closeTo(before, .01));
+        expect(panelOffset(tester), closeTo(before, .01));
         expect(row('channel'), findsNothing);
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pumpAndSettle();
@@ -229,6 +234,41 @@ void _handheldChannelTests(
       },
     );
   }
+
+  handheldTest('Channels panel resize lets a drag continue past the cursor', (
+    tester,
+  ) async {
+    final f = _Fixture(
+      PlayerState.playing,
+      profile: _handheldPlayerProfile,
+      channelCount: 30,
+    );
+    addTearDown(f.dispose);
+    setWindow(tester, const Size(915, 412));
+    await _pumpHandheldPlayer(tester, f);
+    f.player.showMiniGuide();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.pumpAndSettle();
+    final list = find.byKey(const Key('handheld-channels-list'));
+    final drag = await tester.startGesture(tester.getCenter(list));
+    await drag.moveBy(const Offset(0, -25));
+    await drag.moveBy(const Offset(0, -25));
+    await tester.pump();
+    expect(f.player.miniGuideChannelIndex, 7);
+    expect(
+      tester.getRect(row('channel-7')).overlaps(tester.getRect(list)),
+      isTrue,
+    );
+    tester.view.physicalSize = landscape;
+    await tester.pump();
+    final before = panelOffset(tester);
+    await drag.moveBy(const Offset(0, -80));
+    await tester.pump();
+    expect(panelOffset(tester), greaterThan(before + 40));
+    await drag.up();
+    await tester.pumpAndSettle();
+  });
 
   for (final text in [true, false]) {
     handheldTest(
@@ -283,15 +323,10 @@ void _handheldChannelTests(
         await tester.drag(list, const Offset(0, -580));
         await tester.pumpAndSettle();
         expect(cursor, findsNothing);
-        final position = tester
-            .state<ScrollableState>(
-              find.descendant(of: list, matching: find.byType(Scrollable)),
-            )
-            .position;
-        final before = position.pixels;
+        final before = panelOffset(tester);
         await resize(false);
         expect(cursor, findsNothing);
-        expect(position.pixels, closeTo(before, .01));
+        expect(panelOffset(tester), closeTo(before, .01));
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pumpAndSettle();
         expect(row('channel-36').hitTestable(), findsOneWidget);
