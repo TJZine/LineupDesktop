@@ -1477,12 +1477,13 @@ void main() {
       },
     );
 
-    handheldTest('Channels panel cannot retrigger an in-flight tune', (
+    handheldTest('Channels panel survives completion of a pending tune', (
       tester,
     ) async {
       final f = _Fixture(
         PlayerState.playing,
         profile: _handheldPlayerProfile,
+        channelCount: 30,
         blockLoad: true,
       );
       addTearDown(f.dispose);
@@ -1500,10 +1501,74 @@ void main() {
       await tester.pump();
       expect(f.player.overlay, PlayerOverlay.miniGuide);
       expect(f.native.loadCalls, 1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await tester.pump();
+      await tester.pump();
+      final list = find.byKey(const Key('handheld-channels-list'));
+      final scroll = find.descendant(
+        of: list,
+        matching: find.byType(Scrollable),
+      );
+      double pixels() => tester.state<ScrollableState>(scroll).position.pixels;
+      final offset = pixels();
+      expect(offset, greaterThan(0));
+      void expectBrowsing() {
+        expect(f.player.overlay, PlayerOverlay.miniGuide);
+        expect(f.player.miniGuideChannelIndex, 7);
+        expect(pixels(), offset);
+      }
+
       f.native.completeLoad();
       await tester.pumpAndSettle();
       expect(await tune, isTrue);
+      expectBrowsing();
+      for (final state in [PlayerState.ready, PlayerState.paused]) {
+        f.native.emitState(state);
+        await tester.pumpAndSettle();
+        expectBrowsing();
+      }
+      f.native.emitState(PlayerState.error);
+      await tester.pumpAndSettle();
+      expect(f.player.overlay, PlayerOverlay.error);
+      expect(list, findsNothing);
     });
+
+    for (final size in const [Size(412, 915), Size(915, 412)]) {
+      handheldTest('Sleep survives a pending tune at $size', (tester) async {
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+          blockLoad: true,
+        );
+        addTearDown(f.dispose);
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = size;
+        addTearDown(tester.view.reset);
+        await _pumpHandheldPlayer(tester, f);
+        final tune = f.player.tune('channel');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        final sleep = size.height > size.width
+            ? 'handheld-player-sleep'
+            : 'player-osd-sleep';
+        await tester.tap(find.byKey(Key(sleep)));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(f.player.sleepPickerOpen, isTrue);
+        f.native.completeLoad();
+        await tester.pumpAndSettle();
+        expect(await tune, isTrue);
+        expect(f.player.sleepPickerOpen, isTrue);
+        expect(find.text('Sleep timer', findRichText: true), findsOneWidget);
+        f.native.emitState(PlayerState.loading);
+        await tester.pump();
+        expect(f.player.sleepPickerOpen, isTrue);
+        f.native.emitState(PlayerState.ready);
+        await tester.pumpAndSettle();
+        expect(f.player.sleepPickerOpen, isTrue);
+      });
+    }
 
     for (final failed in [false, true]) {
       handheldTest(

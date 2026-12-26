@@ -326,6 +326,11 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   int? _terminalNativeFailureTune;
   int? _continuationGeneration;
   bool get _preservePresentation => _continuationGeneration == _tuneGeneration;
+  // A manual tune synchronously resets the overlay to OSD. Any browsing
+  // or Sleep picker visible at readiness or commit is a newer viewer choice.
+  bool get _handheldPickerOpen =>
+      controlsHandheldPresentation &&
+      (_overlay == PlayerOverlay.miniGuide || _sleepPickerOpen);
   int _controlGeneration = 0;
   int _playbackIntentRevision = 0;
   // A pause retires pending live-join correction even if Play follows.
@@ -1097,7 +1102,11 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     } else {
       switch (event.status.state) {
         case PlayerState.loading:
-          if (_preservePresentation || _releaseSeekDrag != null) break;
+          if (_preservePresentation ||
+              _handheldPickerOpen ||
+              _releaseSeekDrag != null) {
+            break;
+          }
           _cancelOverlayTimer();
           if (_overlay == PlayerOverlay.osd) {
             _presentOverlay(PlayerOverlay.none);
@@ -1105,7 +1114,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           break;
         case PlayerState.ready:
         case PlayerState.paused:
-          if (holdTransition) break;
+          if (holdTransition || _handheldPickerOpen) break;
           if (!_preservePresentation &&
               event.status.state != previousState &&
               _overlay != PlayerOverlay.nowPlaying &&
@@ -1593,7 +1602,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       _channelStepTargetId = null;
       _canRetry = false;
       _error = null;
-      if (endedProgram == null) {
+      if (endedProgram == null && !_handheldPickerOpen) {
         showOsd();
       } else {
         notifyListeners();
