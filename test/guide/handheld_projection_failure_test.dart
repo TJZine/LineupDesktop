@@ -317,7 +317,17 @@ void main() {
     expect(last, findsOneWidget);
     expect(find.text('Loading schedule…'), findsOneWidget);
     expect(guide.row('one'), same(desktop));
-    recovered.complete(buildChannelSchedule(guide.channels.single, _items));
+    recovered.complete(
+      buildChannelSchedule(guide.channels.single, [
+        ..._items.take(3),
+        const ChannelItem(
+          id: 'item-3',
+          title: 'Program 3',
+          duration: Duration(hours: 1),
+          summary: 'Refreshed listing',
+        ),
+      ]),
+    );
     await tester.pumpAndSettle();
     expect(last, findsOneWidget);
     expect(
@@ -325,6 +335,7 @@ void main() {
       findsOneWidget,
     );
     expect(guide.focusedProgram!.id, inspected.id);
+    expect(guide.focusedProgram!.scheduled.item.summary, 'Refreshed listing');
     expect(retry, findsNothing);
     expect(find.text('Loading schedule…'), findsNothing);
     expect(
