@@ -35,6 +35,55 @@ const _protectedOverwideProfileName =
 
 void main() {
   setUpAll(loadPinnedTestFonts);
+  for (final (window, display, hasHours) in const [
+    (Size(360, 800), Size(360, 800), false),
+    (Size(915, 412), Size(915, 412), false),
+    (Size(360, 800), Size(600, 960), true),
+    (Size(800, 1280), Size(800, 1280), true),
+  ]) {
+    _h4Test('Guide settings for a $window window on a $display display', (
+      tester,
+    ) async {
+      _window(tester, window, 2, 2);
+      tester.view.display.size = display * 2;
+      await _pump(
+        tester,
+        UiFixture(
+          profile: _handheld,
+          scenario: const LineupScenario(stage: SetupStage.ready),
+        ),
+      );
+      await _openSettings(tester);
+      await _tap(
+        tester,
+        find
+            .descendant(
+              of: find.byType(SettingsView),
+              matching: find.text('Guide'),
+            )
+            .first,
+      );
+      expect(
+        find.text('Visible hours'),
+        hasHours ? findsOneWidget : findsNothing,
+      );
+      expect(find.text('Show channel sources'), findsOneWidget);
+      expect(find.text('Show now playing in Guide'), findsOneWidget);
+      for (var index = 0; index < 2; index++) {
+        final toggle = find.byType(Switch).at(index);
+        await tester.ensureVisible(toggle);
+        await tester.pumpAndSettle();
+        final center = tester.getCenter(toggle);
+        final original = tester.widget<Switch>(toggle).value;
+        await tester.tapAt(center + const Offset(0, 23.8));
+        await tester.pumpAndSettle();
+        expect(tester.widget<Switch>(toggle).value, !original);
+        await tester.tapAt(center - const Offset(0, 23.8));
+        await tester.pumpAndSettle();
+        expect(tester.widget<Switch>(toggle).value, original);
+      }
+    });
+  }
   for (final display in const [Size(412, 915), Size(800, 1280)]) {
     _h4Test('browser failure follows QR visibility on $display', (
       tester,

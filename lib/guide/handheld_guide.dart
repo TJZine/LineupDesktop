@@ -246,26 +246,33 @@ const _handheldTimelineStorageKey = 'handheld-guide-timeline-start';
 
 extension _PortraitGuideLayout on _GuideViewState {
   void _setHandheldTimelineStart(DateTime? start) {
-    if (_handheldTimelineStart.value == start) return;
-    _handheldTimelineStart.value = start;
+    if (_handheldTimelineStart == start) return;
+    _handheldTimelineStart = start;
     PageStorage.maybeOf(context)?.writeState(context, (
       widget.controller,
-      widget.controller.lineup.contentGeneration,
+      widget.controller.scheduleGeneration,
       start,
     ), identifier: _handheldTimelineStorageKey);
   }
 
   void _returnToNow() {
+    if (_handheldHorizontal.hasClients) {
+      _handheldHorizontal.jumpTo(_handheldHorizontal.position.minScrollExtent);
+    }
     _setHandheldTimelineStart(null);
     widget.controller.playToNow();
   }
 
   Widget _buildHandheldGuide(BuildContext context, bool compositionChanged) {
     final controller = widget.controller;
+    final generation = controller.scheduleGeneration;
     final channels = controller.channels;
     final phone = LineupCanvas.windowSizeOf(context).shortestSide < 600;
     final rowScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.3);
-    final rowHeight = (phone ? 84 : 80) * rowScale;
+    final sourceHeight = controller.lineup.settings.guideShowChannelSources
+        ? 18
+        : 0;
+    final rowHeight = ((phone ? 84 : 80) + sourceHeight) * rowScale;
     final scroll = _scrollFor(
       rowHeight,
       compositionChanged: compositionChanged,
@@ -277,7 +284,8 @@ extension _PortraitGuideLayout on _GuideViewState {
     final openPlayer = widget.onOpenPlayer;
     final filter = controller.selectedChannelFilter;
     final rulerHeight = 32 * rowScale;
-    return _HandheldGuideFrame(
+    return _handheldGuideFrame(
+      showBanner: controller.lineup.settings.nowWatchingBanner,
       reservedScheduleHeight: rulerHeight + 2 * rowHeight,
       rulerHeight: rulerHeight,
       header: ColoredBox(
@@ -312,14 +320,12 @@ extension _PortraitGuideLayout on _GuideViewState {
             ),
       strip: picture == null || openPlayer == null
           ? null
-          : ValueListenableBuilder<DateTime>(
-              valueListenable: _presentationClock,
-              builder: (context, _, _) => _HandheldNowStrip(
-                controller: controller,
-                channel: watchingChannel,
-                program: widget.watchingProgram,
-                onOpenPlayer: openPlayer,
-              ),
+          : _HandheldNowStrip(
+              clock: _presentationClock,
+              controller: controller,
+              channel: watchingChannel,
+              program: widget.watchingProgram,
+              onOpenPlayer: openPlayer,
             ),
       schedule: ColoredBox(
         color: LineupTheme.of(context).deepBackground,
@@ -340,10 +346,18 @@ extension _PortraitGuideLayout on _GuideViewState {
                       controller.row(channel.id).state == GuideLoadState.error,
                 );
             return _HandheldGuideTimeline(
+              viewportKey: _timeViewport,
               controller: controller,
               clock: _presentationClock,
               timelineStart: _handheldTimelineStart,
-              onTimelineStartChanged: _setHandheldTimelineStart,
+              horizontal: _handheldHorizontal,
+              watchingProgram: widget.watchingProgram,
+              onTimelineStartChanged: (time) {
+                if (generation == controller.scheduleGeneration) {
+                  _setHandheldTimelineStart(time);
+                  _checkPortraitFocus();
+                }
+              },
               railWidth: phone ? 100 : 120,
               phone: phone,
               rowHeight: rowHeight,
@@ -353,6 +367,7 @@ extension _PortraitGuideLayout on _GuideViewState {
               allFailed: _allVisibleFailed,
               retryFocus: _retryFocus,
               clearSearchFocus: _clearResultsSearchFocus,
+              searchQuery: _searchController.text.trim(),
               onClearSearch: _clearSearchAction,
               onTune: widget.onTune,
               onProgramTap: (channel, program) =>
@@ -388,8 +403,23 @@ extension _PortraitGuideLayout on _GuideViewState {
     GuideProgram program,
   ) async {
     final controller = widget.controller;
-    controller.focusProgram(program);
+    controller.focusProgram(program, retainOutsideWindow: true);
     final generation = controller.lineup.contentGeneration;
+    // Reprogramming a channel can keep its ID and content generation. Never
+    // append that replacement schedule to an airing from the original one.
+    final revision = channelScheduleRevision(channel, generation);
+    bool sameSchedule() {
+      final current = controller.lineup.channels
+          .where((c) => c.id == channel.id)
+          .firstOrNull;
+      return current != null &&
+          channelScheduleRevision(
+                current,
+                controller.lineup.contentGeneration,
+              ) ==
+              revision;
+    }
+
     final poster = controller.artworkFor(program);
     final color = _handheldBandColor(controller, program, poster: poster);
     final sheetChanges = Listenable.merge([controller, _presentationClock]);
@@ -406,6 +436,7 @@ extension _PortraitGuideLayout on _GuideViewState {
       return airing?.isCurrentAt(now) == true ? airing : null;
     }
 
+    final invoker = FocusManager.instance.primaryFocus;
     Future<Object?>? closingTransition;
     final watch = await showModalBottomSheet<bool>(
       context: context,
@@ -429,6 +460,9 @@ extension _PortraitGuideLayout on _GuideViewState {
               now: controller.now,
               poster: poster,
               color: color,
+              later: sameSchedule()
+                  ? controller.laterPrograms(program)
+                  : const [],
               onWatch: airingToWatch() == null
                   ? null
                   : () {
@@ -444,7 +478,18 @@ extension _PortraitGuideLayout on _GuideViewState {
       },
     );
     final transition = closingTransition;
-    if (watch != true || transition == null) return;
+    if (watch != true || transition == null) {
+      // Flutter restores the previous control when the invoking card
+      // expires under the sheet. Only restore the grid on our own route.
+      if (mounted &&
+          invoker is _GuideCellFocus &&
+          !invoker.owner.mounted &&
+          _timeViewport.currentState != null &&
+          ModalRoute.isCurrentOf(this.context) == true) {
+        (_allVisibleFailed ? _retryFocus : _grid).requestFocus();
+      }
+      return;
+    }
     // Tuning replaces Guide. The reversing sheet can still rebuild for Android
     // metrics changes and must finish before Guide disposes its clock.
     await transition;
@@ -455,31 +500,90 @@ extension _PortraitGuideLayout on _GuideViewState {
   }
 }
 
-// Measure the real header and full-width strip before allocating the picture.
-// The picture stays the same render child when its rectangle changes.
-class _HandheldGuideFrame extends MultiChildRenderObjectWidget {
-  _HandheldGuideFrame({
-    required this.reservedScheduleHeight,
-    required this.rulerHeight,
-    required Widget header,
-    required Widget? picture,
-    required Widget? strip,
-    required Widget schedule,
-  }) : super(children: [header, ?picture, ?strip, schedule]);
+// The route owns this viewing choice for the session, independent of Guide
+// mounts and lineup generations. Only the frame needs to rebuild on a tap.
+Widget _handheldGuideFrame({
+  required bool showBanner,
+  required double reservedScheduleHeight,
+  required double rulerHeight,
+  required Widget header,
+  required Widget? picture,
+  required _HandheldNowStrip? strip,
+  required Widget schedule,
+}) => StatefulBuilder(
+  builder: (context, update) {
+    const storageKey = 'handheld-guide-picture-shrunk';
+    final storage = PageStorage.maybeOf(context);
+    final shrunk = storage?.readState(context, identifier: storageKey) == true;
+    final extent = math.max(56.0, LineupCanvas.minimumTouchExtentOf(context));
+    return _HandheldGuideFrame(
+      layout: (
+        reservedScheduleHeight: reservedScheduleHeight,
+        rulerHeight: rulerHeight,
+        showBanner: showBanner,
+        shrunk: shrunk,
+        buttonExtent: extent,
+        stripLabelWidth: strip?.thumbnailLabelWidth(context) ?? 0,
+      ),
+      children: [
+        header,
+        if (picture != null && strip != null) ...[
+          picture,
+          // A zero-sized slot builds no controls, even for keyboard focus
+          // or semantics. Both slots reflect this layout pass immediately.
+          LayoutBuilder(
+            builder: (_, box) =>
+                box.maxHeight == 0 ? const SizedBox.shrink() : strip,
+          ),
+          LayoutBuilder(
+            builder: (_, box) => box.maxWidth == 0
+                ? const SizedBox.shrink()
+                : _HandheldGuideIcon(
+                    extent: extent,
+                    label: shrunk ? 'Enlarge picture' : 'Shrink picture',
+                    icon: shrunk
+                        ? Icons.open_in_full_rounded
+                        : Icons.close_fullscreen_rounded,
+                    onPressed: () => update(() {
+                      storage?.writeState(
+                        context,
+                        !shrunk,
+                        identifier: storageKey,
+                      );
+                    }),
+                  ),
+          ),
+        ],
+        schedule,
+      ],
+    );
+  },
+);
 
-  final double reservedScheduleHeight;
-  final double rulerHeight;
+typedef _PictureLayout = ({
+  double reservedScheduleHeight,
+  double rulerHeight,
+  bool showBanner,
+  bool shrunk,
+  double buttonExtent,
+  double stripLabelWidth,
+});
+
+class _HandheldGuideFrame extends MultiChildRenderObjectWidget {
+  const _HandheldGuideFrame({required this.layout, required super.children});
+
+  final _PictureLayout layout;
 
   @override
   _HandheldGuideFrameRender createRenderObject(BuildContext context) =>
-      _HandheldGuideFrameRender(reservedScheduleHeight, rulerHeight);
+      _HandheldGuideFrameRender(layout);
 
   @override
   void updateRenderObject(
     BuildContext context,
     _HandheldGuideFrameRender renderObject,
   ) {
-    renderObject.update(reservedScheduleHeight, rulerHeight);
+    renderObject.update(layout);
   }
 }
 
@@ -492,18 +596,13 @@ class _HandheldGuideFrameRender extends RenderBox
           RenderBox,
           _HandheldGuideFrameParentData
         > {
-  _HandheldGuideFrameRender(this._reservedScheduleHeight, this._rulerHeight);
+  _HandheldGuideFrameRender(this._pictureLayout);
 
-  double _reservedScheduleHeight;
-  double _rulerHeight;
+  _PictureLayout _pictureLayout;
 
-  void update(double reservedScheduleHeight, double rulerHeight) {
-    if (_reservedScheduleHeight == reservedScheduleHeight &&
-        _rulerHeight == rulerHeight) {
-      return;
-    }
-    _reservedScheduleHeight = reservedScheduleHeight;
-    _rulerHeight = rulerHeight;
+  void update(_PictureLayout layout) {
+    if (_pictureLayout == layout) return;
+    _pictureLayout = layout;
     markNeedsLayout();
   }
 
@@ -532,46 +631,69 @@ class _HandheldGuideFrameRender extends RenderBox
     _place(header, 0, 0);
     var top = header.size.height;
     if (childAfter(header) != schedule) {
+      // Measure the real header and strip before allocating the picture.
+      // The picture stays the same render child as its rectangle changes.
+      final layout = _pictureLayout;
       final picture = childAfter(header)!;
       final strip = childAfter(picture)!;
-      strip.layout(widthOnly, parentUsesSize: true);
+      final button = childAfter(strip)!;
       final fullHeight = width / _guidePictureAspectRatio;
+      final remaining =
+          size.height - top - layout.reservedScheduleHeight - fullHeight;
+      final measureStrip = layout.showBanner || layout.shrunk || remaining < 0;
+      final hidden = BoxConstraints.tight(Size.zero);
+      strip.layout(measureStrip ? widthOnly : hidden, parentUsesSize: true);
       final stripHeight = strip.size.height;
-      final heightForStripAndPicture =
-          size.height - top - _reservedScheduleHeight;
-      if (heightForStripAndPicture >= fullHeight + stripHeight) {
+      final forced = remaining < (layout.showBanner ? stripHeight : 0);
+      final extent = forced ? 0.0 : layout.buttonExtent;
+      button.layout(BoxConstraints.tight(Size.square(extent)));
+      if (!forced && !layout.shrunk) {
         picture.layout(
           BoxConstraints.tightFor(width: width, height: fullHeight),
         );
         _place(picture, 0, top);
         _place(strip, 0, top + fullHeight);
+        _place(button, width - extent - 4, top + 4);
         top += fullHeight + stripHeight;
       } else {
         // The two-row threshold selects the thumbnail. Once compact, keep
         // the strip's natural height whenever the window can show the ruler.
-        final compactHeight = math.max(
-          0.0,
-          math.min(
-            stripHeight,
-            math.min(
-              size.height - top - _rulerHeight,
-              width / (2 * _guidePictureAspectRatio),
-            ),
-          ),
+        final available = math.max(0.0, size.height - top - layout.rulerHeight);
+        final compactHeight = math.min(
+          stripHeight,
+          math.min(available, width / (2 * _guidePictureAspectRatio)),
         );
-        final pictureWidth = compactHeight * _guidePictureAspectRatio;
-        picture.layout(
-          BoxConstraints.tightFor(width: pictureWidth, height: compactHeight),
-        );
+        final ordinaryWidth = compactHeight * _guidePictureAspectRatio;
+        final trailing = math.max(_HandheldNowStrip.inset, extent);
+        final textWidth =
+            width - ordinaryWidth - _HandheldNowStrip.inset - trailing;
+        final reflow =
+            layout.stripLabelWidth > textWidth && available > compactHeight;
+        final pictureWidth = reflow
+            ? math.min(ordinaryWidth, width / 3)
+            : ordinaryWidth;
+        final pictureHeight = pictureWidth / _guidePictureAspectRatio;
+        // When the text needs more room, the strip runs behind the centered
+        // thumbnail and measures its own height above the picture minimum.
+        final stripLeft = reflow ? 0.0 : pictureWidth;
+        final stripWidth = width - stripLeft;
         strip.layout(
-          BoxConstraints.tightFor(
-            width: width - pictureWidth,
-            height: compactHeight,
+          BoxConstraints(
+            minWidth: math.max(0, stripWidth - extent),
+            maxWidth: stripWidth,
+            minHeight: pictureHeight,
+            maxHeight: reflow ? available : pictureHeight,
           ),
+          parentUsesSize: true,
         );
-        _place(picture, 0, top);
-        _place(strip, pictureWidth, top);
-        top += compactHeight;
+        final height = strip.size.height;
+        picture.layout(
+          BoxConstraints.tightFor(width: pictureWidth, height: pictureHeight),
+        );
+        _place(picture, 0, top + (height - pictureHeight) / 2);
+        _place(strip, stripLeft, top);
+        _place(button, width - extent, top + (height - extent) / 2);
+        top += height;
       }
     }
     schedule.layout(

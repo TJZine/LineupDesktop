@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, ValueListenable, defaultTargetPlatform, setEquals;
+    show TargetPlatform, defaultTargetPlatform, setEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -18,6 +18,7 @@ import '../settings/lineup_settings.dart';
 import '../ui/app_theme.dart';
 import '../ui/schedule_wall_time.dart';
 import '../ui/app_ui.dart';
+import '../ui/channel_facts.dart' show handheldChannelFacts;
 import '../ui/channel_identity.dart';
 import '../ui/handheld_management.dart';
 import '../ui/lineup_canvas.dart';
@@ -30,6 +31,8 @@ import 'guide_playback_placeholder.dart';
 import 'resolved_text_style.dart';
 
 part 'handheld_guide.dart';
+part 'handheld_guide_empty.dart';
+part 'handheld_guide_focus.dart';
 part 'handheld_guide_program.dart';
 part 'handheld_guide_timeline.dart';
 
@@ -496,7 +499,10 @@ class _GuideViewState extends State<GuideView>
   final _scheduleKey = GlobalKey(debugLabel: 'Guide schedule');
   final _pictureKey = GlobalKey(debugLabel: 'Guide picture recovery');
   final _searchController = TextEditingController();
-  final _handheldTimelineStart = ValueNotifier<DateTime?>(null);
+  final _timeViewport = GlobalKey<_GuideTimeViewportState>();
+  DateTime? _handheldTimelineStart;
+  final _handheldHorizontal = ScrollController(keepScrollOffset: false);
+  late int _timelineGeneration;
   bool _restoredHandheldTimeline = false;
   bool? _lastPortraitComposition;
   late String _observedSearchQuery;
@@ -566,6 +572,7 @@ class _GuideViewState extends State<GuideView>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _lastFocusedChannelId = widget.controller.focusedChannelId;
+    _timelineGeneration = widget.controller.scheduleGeneration;
     _presentationClock = ValueNotifier(widget.controller.now);
     _searchController.text = widget.controller.searchQuery;
     _observedSearchQuery = widget.controller.searchQuery;
@@ -613,8 +620,8 @@ class _GuideViewState extends State<GuideView>
           final DateTime? start,
         )
         when identical(controller, widget.controller) &&
-            generation == widget.controller.lineup.contentGeneration) {
-      _handheldTimelineStart.value = start;
+            generation == widget.controller.scheduleGeneration) {
+      _handheldTimelineStart = start;
     }
   }
 
@@ -657,7 +664,7 @@ class _GuideViewState extends State<GuideView>
     widget.controller.focus.removeListener(_focusChanged);
     _clockTimer?.cancel();
     _presentationClock.dispose();
-    _handheldTimelineStart.dispose();
+    _handheldHorizontal.dispose();
     _scroll
       ?..removeListener(_scrolled)
       ..dispose();
@@ -823,6 +830,17 @@ class _GuideViewState extends State<GuideView>
         _removeChannelFilterFocus.hasFocus) {
       _channelFilterFocus.requestFocus();
     }
+    if (_timelineGeneration != widget.controller.scheduleGeneration) {
+      _timelineGeneration = widget.controller.scheduleGeneration;
+      _handheldTimelineStart = null;
+      // Retire just the horizontal activity. The row list owns independent
+      // scroll state and must stay mounted through a programming change.
+      if (_handheldHorizontal.hasClients) {
+        _handheldHorizontal.jumpTo(
+          _handheldHorizontal.position.minScrollExtent,
+        );
+      }
+    }
     final searchQuery = widget.controller.searchQuery;
     final contentGeneration = widget.controller.lineup.contentGeneration;
     final externalSearchChange =
@@ -855,6 +873,12 @@ class _GuideViewState extends State<GuideView>
     final revealFocus = focusedChannelId != _lastFocusedChannelId;
     _lastFocusedChannelId = focusedChannelId;
     if (!revealFocus) return;
+    // Reconciliation publishes the replacement selection before _changed
+    // receives the new schedule. Portrait navigation reveals its own rows.
+    if (_timeViewport.currentState != null &&
+        _timelineGeneration != widget.controller.scheduleGeneration) {
+      return;
+    }
     if (_revealScheduled) return;
     _revealScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -894,6 +918,7 @@ class _GuideViewState extends State<GuideView>
   }
 
   void _scrolled() {
+    if (mounted && _timeViewport.currentState != null) _checkPortraitFocus();
     if (mounted) setState(() {});
     _scheduleViewportRequest();
   }
@@ -1021,6 +1046,9 @@ class _GuideViewState extends State<GuideView>
         (_clearResultsSearchFocus.hasPrimaryFocus || node.hasPrimaryFocus)) {
       _searchFocus.requestFocus();
       return KeyEventResult.handled;
+    }
+    if (_timeViewport.currentState != null) {
+      return _portraitKey(event, commandModified);
     }
     if (!node.hasPrimaryFocus) return KeyEventResult.ignored;
     return _gridKey(node, event);

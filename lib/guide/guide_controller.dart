@@ -136,7 +136,7 @@ class GuideController extends ChangeNotifier {
   final Duration scheduleLoadTimeout;
   final Duration currentProgramWaitTimeout;
   final LinkedHashMap<String, GuideRowData> _rows = LinkedHashMap();
-  final LinkedHashMap<String, ScheduleIndex> _schedules = LinkedHashMap();
+  final LinkedHashMap<String, _GuideSchedule> _schedules = LinkedHashMap();
   final LinkedHashMap<String, _ArtworkRequest> _artwork = LinkedHashMap();
   final Set<String> _failedChannelIds = {};
   final Set<String> _retryingChannelIds = {};
@@ -266,6 +266,7 @@ class GuideController extends ChangeNotifier {
       rowHeight.isFinite && rowHeight > 0
       ? _verticalRowPosition * rowHeight
       : 0;
+  int? visibleChannelIndex(String channelId) => _visibleIndexById[channelId];
   int get focusedChannelIndex =>
       _visibleIndexById[_focusedChannelId] ??
       (_visibleChannels.isEmpty ? -1 : 0);
@@ -305,9 +306,191 @@ class GuideController extends ChangeNotifier {
         : null;
   }
 
+  static const portraitHorizon = Duration(hours: 24);
+  static const _portraitReadAhead = Duration(hours: 1);
+  static const _portraitMargin = Duration(minutes: 5);
+
+  static DateTime halfHourAt(DateTime instant) =>
+      _floorHalfHour(instant.toLocal());
+
+  int _portraitProjectionCount = 0;
+  @visibleForTesting
+  int get debugPortraitProjectionCount => _portraitProjectionCount;
+
+  /// The portrait viewport owns its horizon independently of the desktop
+  /// window. Search this sorted view for the visible cards; it can include
+  /// programs on either side and grows in place as the viewer scrolls.
+  List<GuideProgram> portraitPrograms(
+    String channelId,
+    DateTime through, {
+    DateTime? from,
+    DateTime? now,
+  }) {
+    final entry = _schedules[channelId];
+    final channel = _channelById[channelId];
+    if (_disposed || entry == null || channel == null) return const [];
+    final live = now ?? _clock();
+    final horizon = live.add(portraitHorizon);
+    final left = from == null || from.isBefore(live) ? live : from;
+    // Projection failures belong to this index and only its missing suffix.
+    // Don't reattempt that suffix on every pixel of a drag.
+    final failure = entry.portraitFailure;
+    final limit = failure != null && failure.isBefore(horizon)
+        ? failure
+        : horizon;
+    final right = through.isAfter(limit) ? limit : through;
+    if (!left.isBefore(right)) return const [];
+
+    final programs = entry.portrait;
+    final seek =
+        programs.isEmpty ||
+        left.isBefore(programs.first.scheduled.start) ||
+        left.isAfter(programs.last.scheduled.end);
+    final end = seek ? null : programs.last.scheduled.end;
+    final margin = entry.prefetch ? _portraitMargin : Duration.zero;
+    if (end != null &&
+        (!end.isBefore(limit) || !end.isBefore(right.add(margin)))) {
+      return entry.view;
+    }
+
+    ScheduleWindowResult? window;
+    if (entry.prefetch) {
+      final ahead = right.add(_portraitReadAhead);
+      final target = ahead.isAfter(limit) ? limit : ahead;
+      final behind = left.subtract(margin);
+      final start = end ?? (behind.isBefore(live) ? live : behind);
+      ScheduleWindowResult project(DateTime start) {
+        _portraitProjectionCount++;
+        return scheduleWindowResult(start, target, channel.anchor, entry.index);
+      }
+
+      try {
+        window = project(start);
+        if (window.truncated && !window.lastProjectedEnd!.isAfter(left)) {
+          window = project(left);
+        }
+      } on ScheduleBuildException {
+        entry.prefetch = false;
+        window = null;
+      }
+    }
+
+    final additions = window?.programs ?? <ScheduledProgram>[];
+    var truncated = window?.truncated ?? false;
+    if (window == null) {
+      // Retry just the uncovered visible range. Resolve one airing at a
+      // time so even a partially valid result keeps its usable prefix.
+      var cursor = end ?? left;
+      if (!cursor.isBefore(right)) return entry.view;
+      _portraitProjectionCount++;
+      try {
+        while (cursor.isBefore(right) &&
+            additions.length < scheduleWindowLimit) {
+          final airing = programAt(cursor, channel.anchor, entry.index);
+          additions.add(airing);
+          cursor = airing.end;
+        }
+        truncated = cursor.isBefore(right);
+      } on ScheduleBuildException {
+        entry.portraitFailure = cursor;
+        if (additions.isEmpty) return seek ? const [] : entry.view;
+      }
+    }
+
+    // Commit a seek only after the new interval has yielded usable cards.
+    if (seek) programs.clear();
+    while (programs.isNotEmpty && !programs.first.scheduled.end.isAfter(live)) {
+      programs.removeFirst();
+    }
+    for (final scheduled in additions) {
+      programs.add(GuideProgram(channelId: channelId, scheduled: scheduled));
+    }
+    if (truncated && programs.last.scheduled.end.isBefore(right)) {
+      _scheduleProjectionNotification();
+    }
+    return entry.view;
+  }
+
+  bool portraitFailedAt(String channelId, DateTime instant) {
+    final entry = _schedules[channelId];
+    if (entry == null || entry.retryingPortrait) return false;
+    final boundary = entry.portraitFailure;
+    return boundary != null && !instant.isBefore(boundary);
+  }
+
+  void retryPortrait(String channelId) {
+    final entry = _schedules[channelId];
+    final channel = _channelById[channelId];
+    if (_disposed ||
+        channel == null ||
+        entry == null ||
+        entry.portraitFailure == null ||
+        entry.retryingPortrait) {
+      return;
+    }
+    entry.retryingPortrait = true;
+    if (_explicitQueuedIds.add(channelId)) _pendingExplicit.addFirst(channel);
+    _pump();
+    notifyListeners();
+  }
+
+  Future<void> _reloadPortrait(Channel channel, _GuideSchedule entry) async {
+    try {
+      final schedule = await _loadScheduleWithTimeout(channel);
+      if (_disposed || !identical(_schedules[channel.id], entry)) return;
+      // A deterministic failure needs a fresh index to recover. Validate
+      // the missing boundary before replacing the usable cached index.
+      programAt(entry.portraitFailure!, channel.anchor, schedule);
+      final row = _projectWindow(channel, schedule);
+      _putSchedule(channel.id, _GuideSchedule(schedule));
+      _putRow(channel.id, row);
+      _updateFocusAndSelection(channel.id);
+    } catch (_) {
+      // Keep the old index, desktop row and visible cards on a failed retry.
+    } finally {
+      entry.retryingPortrait = false;
+      _activeLoads--;
+      if (!_disposed) {
+        _pump();
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Resolve successors from the inspected airing, even beyond both Guide
+  /// windows. An evicted index uses the normal, generation-checked load queue.
+  List<GuideProgram> laterPrograms(GuideProgram program) {
+    final id = program.channelId;
+    final channel = _channelById[id];
+    if (_disposed || channel == null) return const [];
+    final schedule = _schedules[id]?.index;
+    if (schedule == null) {
+      final generation = _generation;
+      scheduleMicrotask(() {
+        if (generation == _generation && !_schedules.containsKey(id)) {
+          _request(channel, prioritize: true);
+        }
+      });
+      return const [];
+    }
+    final result = <GuideProgram>[];
+    var start = program.scheduled.end;
+    try {
+      for (var i = 0; i < 5; i++) {
+        final scheduled = programAt(start, channel.anchor, schedule);
+        result.add(GuideProgram(channelId: id, scheduled: scheduled));
+        start = scheduled.end;
+      }
+    } on ScheduleBuildException {
+      // The next airing may exceed the representable date range. The earlier
+      // entries and the currently visible schedule remain usable.
+    }
+    return result;
+  }
+
   GuideProgram? currentProgram(String channelId, [DateTime? at]) {
     final now = at ?? _clock();
-    final schedule = _schedules[channelId];
+    final schedule = _schedules[channelId]?.index;
     final channel = _channelById[channelId];
     if (schedule != null && channel != null) {
       try {
@@ -325,7 +508,7 @@ class GuideController extends ChangeNotifier {
 
   GuideProgram? nextProgram(String channelId, [DateTime? at]) {
     final current = currentProgram(channelId, at);
-    final schedule = _schedules[channelId];
+    final schedule = _schedules[channelId]?.index;
     final channel = _channelById[channelId];
     if (current == null || schedule == null || channel == null) return null;
     try {
@@ -719,11 +902,11 @@ class GuideController extends ChangeNotifier {
     _pump();
   }
 
-  void focusProgram(GuideProgram program) {
+  void focusProgram(GuideProgram program, {bool retainOutsideWindow = false}) {
     _focusedChannelId = program.channelId;
     _focusedProgramId = program.id;
     _focusTime = _programFocusTime(program);
-    _retainInspection();
+    _retainInspection(retainOutsideWindow ? program : null);
     _publishCursor();
   }
 
@@ -872,10 +1055,10 @@ class GuideController extends ChangeNotifier {
     }
   }
 
-  void _retainInspection() {
+  void _retainInspection([GuideProgram? program]) {
     _pendingProgramFocus = null;
     _inspectionActive = true;
-    _inspectedProgram = focusedProgram;
+    _inspectedProgram = program ?? focusedProgram;
   }
 
   void moveWindow(int halfHours) {
@@ -997,7 +1180,7 @@ class GuideController extends ChangeNotifier {
     final cachedSchedule = _schedules[channel.id];
     if (cachedSchedule != null) {
       _putSchedule(channel.id, cachedSchedule);
-      _putRow(channel.id, _projectedRow(channel, cachedSchedule));
+      _putRow(channel.id, _projectedRow(channel, cachedSchedule.index));
       _updateFocusAndSelection(channel.id);
       notifyListeners();
       return;
@@ -1043,6 +1226,11 @@ class GuideController extends ChangeNotifier {
       }
       final generation = _generation;
       _activeLoads++;
+      final entry = _schedules[channel.id];
+      if (entry != null && entry.retryingPortrait) {
+        unawaited(_reloadPortrait(channel, entry));
+        continue;
+      }
       _loadingGenerationByChannel[channel.id] = generation;
       _putRow(
         channel.id,
@@ -1055,7 +1243,7 @@ class GuideController extends ChangeNotifier {
       final cachedSchedule = _schedules.remove(channel.id);
       final loading = cachedSchedule == null
           ? _loadScheduleWithTimeout(channel)
-          : Future<ScheduleIndex>.value(cachedSchedule);
+          : Future<ScheduleIndex>.value(cachedSchedule.index);
       if (cachedSchedule != null) _schedules[channel.id] = cachedSchedule;
       unawaited(_loadRow(channel, generation, loading));
     }
@@ -1076,7 +1264,7 @@ class GuideController extends ChangeNotifier {
       _loadingGenerationByChannel.remove(channel.id);
       _failedChannelIds.remove(channel.id);
       _retryingChannelIds.remove(channel.id);
-      _putSchedule(channel.id, schedule);
+      _putSchedule(channel.id, _GuideSchedule(schedule));
       _putRow(channel.id, _projectedRow(channel, schedule));
       _updateFocusAndSelection(channel.id);
     } catch (error) {
@@ -1151,7 +1339,7 @@ class GuideController extends ChangeNotifier {
     }
   }
 
-  void _putSchedule(String id, ScheduleIndex value) {
+  void _putSchedule(String id, _GuideSchedule value) {
     _schedules.remove(id);
     _schedules[id] = value;
     while (_schedules.length > maximumCachedRows) {
@@ -1201,9 +1389,10 @@ class GuideController extends ChangeNotifier {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  GuideRowData _projectedRow(Channel channel, ScheduleIndex schedule) {
-    try {
-      return GuideRowData(
+  // A retry must be able to validate the current window without evicting
+  // the working index or publishing a failed row.
+  GuideRowData _projectWindow(Channel channel, ScheduleIndex schedule) =>
+      GuideRowData(
         state: GuideLoadState.ready,
         programs:
             scheduleWindow(_windowStart, windowEnd, channel.anchor, schedule)
@@ -1213,6 +1402,10 @@ class GuideController extends ChangeNotifier {
                 )
                 .toList(growable: false),
       );
+
+  GuideRowData _projectedRow(Channel channel, ScheduleIndex schedule) {
+    try {
+      return _projectWindow(channel, schedule);
     } on ScheduleBuildException catch (error) {
       _failProjection(channel.id, error, scheduleNotification: false);
       return GuideRowData(state: GuideLoadState.error, error: error);
@@ -1259,7 +1452,7 @@ class GuideController extends ChangeNotifier {
     for (final entry in _schedules.entries.toList(growable: false)) {
       final channel = _channelById[entry.key];
       if (channel != null) {
-        _rows[entry.key] = _projectedRow(channel, entry.value);
+        _rows[entry.key] = _projectedRow(channel, entry.value.index);
       }
     }
     while (_rows.length > maximumCachedRows) {
@@ -1487,6 +1680,20 @@ class GuideController extends ChangeNotifier {
     _selection.dispose();
     super.dispose();
   }
+}
+
+// The projection shares the index's lifetime, including eviction, retry and
+// generation changes. ListQueue provides constant-time indexing through the
+// unmodifiable view and retires expired airings without copying the horizon.
+class _GuideSchedule {
+  _GuideSchedule(this.index);
+
+  final ScheduleIndex index;
+  bool prefetch = true;
+  DateTime? portraitFailure;
+  bool retryingPortrait = false;
+  late final portrait = ListQueue<GuideProgram>();
+  late final view = UnmodifiableListView(portrait);
 }
 
 class _GuideLoadDeadline {

@@ -166,7 +166,10 @@ class _StudioStationState extends State<_StudioStation> {
                     ),
                     SizedBox(height: 12),
                     Text(
-                      _rhythmLabel(_session.playbackMode, _session.blockSize),
+                      channelRhythmLabel(
+                        _session.playbackMode,
+                        _session.blockSize,
+                      ),
                       style: _studioBodyStyle(context),
                     ),
                   ] else

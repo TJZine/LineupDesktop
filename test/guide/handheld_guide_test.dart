@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,7 @@ import 'package:lineup_desktop/playback/native_player.dart';
 import 'package:lineup_desktop/plex/plex_models.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
+import 'package:lineup_desktop/ui/handheld_text.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
 
 import '../support/golden_test_support.dart';
@@ -68,6 +70,984 @@ const _programs = [
 
 void main() {
   setUpAll(loadPinnedTestFonts);
+  Future<void> press(WidgetTester t, LogicalKeyboardKey key) async {
+    await t.sendKeyEvent(key);
+    await t.pumpAndSettle();
+  }
+
+  void focused(WidgetTester t, Finder target, {bool large = false}) {
+    expect(target.hitTestable(), findsOneWidget);
+    final focus = FocusManager.instance.primaryFocus!;
+    expect(
+      find.descendant(
+        of: target,
+        matching: find.byElementPredicate((e) => identical(e, focus.context)),
+      ),
+      findsOneWidget,
+    );
+    final roles = LineupTheme.of(t.element(target));
+    final frames = t.widgetList<DecoratedBox>(
+      find.descendant(of: target, matching: find.byType(DecoratedBox)),
+    );
+    expect(
+      frames.any(
+        (box) =>
+            box.position == DecorationPosition.foreground &&
+            box.decoration is BoxDecoration &&
+            (box.decoration as BoxDecoration).border ==
+                Border.all(color: roles.focusBorder, width: large ? 5 : 3),
+      ),
+      isTrue,
+    );
+  }
+
+  for (final (sheet, replace) in [
+    (false, false),
+    (true, false),
+    (false, true),
+  ]) {
+    _testGuideWidgets(
+      'Lost airing returns to the grid after a tile detour, sheet=$sheet replacement=$replace',
+      (t) async {
+        _configure(t, const Size(412, 915), 3, 1);
+        final f = _GuideFixture();
+        await f.mount(t);
+        final live = find.byKey(ValueKey(f.guide.currentProgram('ch-0')!.id));
+        await press(t, LogicalKeyboardKey.arrowDown);
+        focused(t, live);
+        await press(t, LogicalKeyboardKey.arrowLeft);
+        focused(t, _tile(0));
+        await press(t, LogicalKeyboardKey.arrowRight);
+        focused(t, live);
+        if (sheet) {
+          await t.longPress(live);
+          await t.pumpAndSettle();
+          expect(find.byKey(_sheetKey), findsOneWidget);
+          await press(t, LogicalKeyboardKey.tab);
+          await press(t, LogicalKeyboardKey.tab);
+          expect(
+            find.descendant(
+              of: find.byKey(_sheetKey),
+              matching: find.byElementPredicate(
+                (e) =>
+                    identical(e, FocusManager.instance.primaryFocus?.context),
+              ),
+            ),
+            findsOneWidget,
+          );
+        }
+        final before = FocusManager.instance.primaryFocus;
+        if (replace) {
+          f.lineup.fixtureActor.replaceChannels([
+            f.lineup.channels.first.copyWith(
+              anchor: _origin.add(const Duration(minutes: 1)),
+            ),
+            ...f.lineup.channels.skip(1),
+          ]);
+        } else {
+          f.now = _origin.add(const Duration(minutes: 30));
+          await t.pump(const Duration(seconds: 30));
+        }
+        await t.pumpAndSettle();
+        expect(live, findsNothing);
+        if (sheet) {
+          expect(FocusManager.instance.primaryFocus, same(before));
+          expect(find.byKey(_sheetKey), findsOneWidget);
+          await t.binding.handlePopRoute();
+          await t.pumpAndSettle();
+        }
+        expect(FocusManager.instance.primaryFocus?.debugLabel, 'Guide grid');
+        await press(t, LogicalKeyboardKey.enter);
+        expect(f.tunes, isEmpty);
+        expect(find.byKey(_sheetKey), findsNothing);
+        await f.unmount(t);
+      },
+    );
+  }
+
+  _testGuideWidgets(
+    'Global failure moves tile focus to Retry and Enter retries',
+    (t) async {
+      _configure(t, const Size(360, 800), 3, 1);
+      final f = _GuideFixture(channelCount: 2);
+      for (final channel in f.guide.channels) {
+        f.pending[channel.id] = Completer<ScheduleIndex>();
+      }
+      await f.mount(t);
+      await press(t, LogicalKeyboardKey.arrowRight);
+      focused(t, _tile(0));
+      for (final pending in f.pending.values) {
+        pending.completeError(StateError('offline'));
+      }
+      f.pending.clear();
+      await t.pumpAndSettle();
+      expect(find.text('Retry'), findsOneWidget);
+      final retry = t
+          .widget<OutlinedButton>(find.byType(OutlinedButton))
+          .focusNode!;
+      final moved = retry.hasPrimaryFocus;
+      await press(t, LogicalKeyboardKey.enter);
+      expect(f.tunes, isEmpty);
+      expect(moved, isTrue);
+      expect(find.text('Retry'), findsNothing);
+      expect(f.guide.row('ch-0').state, GuideLoadState.ready);
+      await f.unmount(t);
+    },
+  );
+
+  _testGuideWidgets('Tab skips tiles covered by global failure', (t) async {
+    _configure(t, const Size(360, 800), 3, 1);
+    final f = _GuideFixture(channelCount: 2)..failAll = true;
+    await f.mount(t);
+    final retry = t
+        .widget<OutlinedButton>(find.byType(OutlinedButton))
+        .focusNode!;
+    var reachedRetry = false;
+    for (var i = 0; i < 10; i++) {
+      await press(t, LogicalKeyboardKey.tab);
+      reachedRetry |= retry.hasPrimaryFocus;
+      final primary = FocusManager.instance.primaryFocus;
+      expect(
+        find.descendant(
+          of: find.byKey(_scheduleKey),
+          matching: find.byElementPredicate(
+            (e) => identical(e, primary?.context),
+          ),
+        ),
+        findsNothing,
+      );
+    }
+    expect(reachedRetry, isTrue);
+    await f.unmount(t);
+  });
+
+  _testGuideWidgets(
+    'Removing the controller selection keeps the portrait row offset',
+    (t) async {
+      _configure(t, const Size(412, 915), 3, 1);
+      final f = _GuideFixture(channelCount: 32);
+      await f.mount(t);
+      final rows = t.widget<ListView>(find.byKey(_scheduleKey)).controller!;
+      rows.jumpTo(5 * 84);
+      _horizontal(t).jumpTo(3500);
+      await t.pumpAndSettle();
+      expect(f.guide.focusedChannelId, 'ch-0');
+      f.lineup.fixtureActor.replaceChannels(f.lineup.channels.skip(1).toList());
+      await t.pumpAndSettle();
+      expect(f.guide.focusedChannelId, 'ch-1');
+      expect(rows.offset, 5 * 84);
+      expect(_horizontal(t).extentBefore, 0);
+      await press(t, LogicalKeyboardKey.arrowDown);
+      focused(t, find.byKey(ValueKey(f.guide.currentProgram('ch-6')!.id)));
+      await press(t, LogicalKeyboardKey.arrowUp);
+      expect(rows.offset, 4 * 84);
+      focused(t, find.byKey(ValueKey(f.guide.currentProgram('ch-5')!.id)));
+      f.lineup.fixtureActor.replaceChannels(
+        f.lineup.channels.skip(1).take(12).toList(),
+      );
+      await t.pumpAndSettle();
+      expect(rows.position.maxScrollExtent, inExclusiveRange(0, 4 * 84));
+      // Guide scrolling ends at the last whole-row offset.
+      expect(rows.offset, (rows.position.maxScrollExtent ~/ 84) * 84);
+      await f.unmount(t);
+    },
+  );
+
+  for (final large in [false, true]) {
+    _testGuideWidgets(
+      'Portrait keys require visible focus before activating, large=$large',
+      (t) async {
+        _configure(t, const Size(360, 800), 3, 1);
+        final f = _GuideFixture();
+        await f.mount(t, large: large);
+        for (final key in [
+          LogicalKeyboardKey.enter,
+          LogicalKeyboardKey.select,
+          LogicalKeyboardKey.space,
+        ]) {
+          await press(t, key);
+          expect(f.tunes, isEmpty);
+        }
+        await press(t, LogicalKeyboardKey.arrowDown);
+        final card = find.byKey(ValueKey(f.guide.currentProgram('ch-0')!.id));
+        focused(t, card, large: large);
+        await press(t, LogicalKeyboardKey.select);
+        expect(f.tunes, ['ch-0']);
+        await press(t, LogicalKeyboardKey.arrowLeft);
+        focused(t, _tile(0), large: large);
+        await press(t, LogicalKeyboardKey.arrowDown);
+        focused(t, _tile(1), large: large);
+        await press(t, LogicalKeyboardKey.space);
+        expect(f.tunes, ['ch-0', 'ch-1']);
+        await press(t, LogicalKeyboardKey.arrowRight);
+        focused(
+          t,
+          find.byKey(ValueKey(f.guide.currentProgram('ch-1')!.id)),
+          large: large,
+        );
+        await f.unmount(t);
+      },
+    );
+  }
+  _testGuideWidgets(
+    'Portrait keys traverse short and long airings beyond the desktop window',
+    (t) async {
+      _configure(t, const Size(412, 915), 3, 1);
+      final f = _GuideFixture(
+        channelCount: 32,
+        programs: const [
+          ChannelItem(
+            id: 'long',
+            title: 'Long',
+            duration: Duration(minutes: 110),
+          ),
+          ChannelItem(
+            id: 'short',
+            title: 'Short',
+            duration: Duration(minutes: 5),
+          ),
+          ChannelItem(
+            id: 'next',
+            title: 'Next',
+            duration: Duration(minutes: 5),
+          ),
+        ],
+      )..now = _origin;
+      await f.mount(t);
+
+      final vertical = t.widget<ListView>(find.byKey(_scheduleKey)).controller!;
+      final ppm = (412 / .9 - 108) * .55 / 30;
+      _horizontal(t).jumpTo(624 * ppm);
+      await t.pumpAndSettle();
+      Finder at(int minutes, [int row = 0]) => find.byKey(
+        ValueKey(
+          f.guide
+              .currentProgram(
+                'ch-$row',
+                _origin.add(Duration(minutes: minutes)),
+              )!
+              .id,
+        ),
+      );
+      await press(t, LogicalKeyboardKey.arrowRight);
+      focused(t, at(590));
+      await press(t, LogicalKeyboardKey.arrowRight);
+      focused(t, at(595));
+      await press(t, LogicalKeyboardKey.arrowRight);
+      focused(t, at(600));
+      await press(t, LogicalKeyboardKey.enter);
+      expect(find.byKey(_sheetKey), findsOneWidget);
+      expect(
+        f.guide.focusedProgram!.scheduled.start.toLocal(),
+        _origin.add(const Duration(hours: 10)),
+      );
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      focused(t, at(600));
+      await press(t, LogicalKeyboardKey.arrowRight);
+      focused(t, at(710));
+      expect(
+        _horizontal(t).pixels,
+        closeTo(715 * ppm - (412 / .9 - 108) * .38, .01),
+      );
+      for (var i = 1; i <= 14; i++) {
+        await press(t, LogicalKeyboardKey.arrowDown);
+        focused(t, at(710, i));
+      }
+      expect(vertical.offset, greaterThan(0));
+      await press(t, LogicalKeyboardKey.arrowUp);
+      focused(t, at(710, 13));
+      await press(t, LogicalKeyboardKey.arrowLeft);
+      focused(t, at(600, 13));
+      final before = vertical.offset;
+      await press(t, LogicalKeyboardKey.pageDown);
+      expect(vertical.offset, greaterThan(before + 5 * 84));
+      await press(t, LogicalKeyboardKey.pageUp);
+      expect(vertical.offset, closeTo(before, .01));
+      for (final key in [
+        LogicalKeyboardKey.home,
+        LogicalKeyboardKey.keyP,
+        LogicalKeyboardKey.mediaPlay,
+      ]) {
+        _horizontal(t).jumpTo(600 * ppm);
+        await t.pumpAndSettle();
+        await press(t, key);
+        expect(_horizontal(t).extentBefore, 0);
+      }
+      expect(f.tunes, isEmpty);
+      await f.unmount(t);
+    },
+  );
+  _testGuideWidgets(
+    'Portrait keys retain the airing until it expires or leaves the viewport',
+    (t) async {
+      _configure(t, const Size(412, 915), 3, 1);
+      final f = _GuideFixture(channelCount: 32);
+      await f.mount(t);
+
+      final live = find.byKey(ValueKey(f.guide.currentProgram('ch-0')!.id));
+      await press(t, LogicalKeyboardKey.arrowLeft);
+      focused(t, live);
+      _horizontal(t).jumpTo(60);
+      f.now = f.now.add(const Duration(minutes: 1));
+      await t.pump(const Duration(seconds: 30));
+      await f.lineup.setFavorite('ch-0', false);
+      await t.pumpAndSettle();
+      focused(t, live);
+      final before = f.lineup.channels;
+      f.lineup.fixtureActor.replaceChannels([
+        before[1].copyWith(number: 1),
+        before[0].copyWith(number: 2, name: 'Renamed'),
+        ...before.skip(2),
+      ]);
+      await t.pumpAndSettle();
+      expect(f.guide.channels[1].id, 'ch-0');
+      focused(t, live);
+      f.now = _origin.add(const Duration(minutes: 30));
+      await t.pump(const Duration(seconds: 30));
+      await t.pumpAndSettle();
+      expect(live, findsNothing);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'Guide grid');
+      await press(t, LogicalKeyboardKey.arrowUp);
+      _horizontal(t).jumpTo(3000);
+      await t.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'Guide grid');
+      await press(t, LogicalKeyboardKey.enter);
+      expect(find.byKey(_sheetKey), findsNothing);
+      _horizontal(t).jumpTo(0);
+      await t.pumpAndSettle();
+      await press(t, LogicalKeyboardKey.arrowRight);
+      t.widget<ListView>(find.byKey(_scheduleKey)).controller!.jumpTo(84 * 2);
+      await t.pumpAndSettle();
+      await press(t, LogicalKeyboardKey.enter);
+      expect(f.tunes, isEmpty);
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'Guide grid');
+      await f.unmount(t);
+    },
+  );
+
+  _testGuideWidgets(
+    'Returning from Settings restores the absolute edge through metadata changes',
+    (tester) async {
+      _configure(tester, const Size(412, 915), 3, 1);
+      final f = _GuideFixture();
+      final app = UiFixture(
+        profile: _handheld,
+        controller: f.lineup,
+        guideClock: () => f.now,
+      );
+      await tester.pumpWidget(app.build());
+      await tester.pumpAndSettle();
+      Future<void> tab(String id) async {
+        await tester.tap(find.byKey(ValueKey('handheld-tab-$id')));
+        await tester.pumpAndSettle();
+      }
+
+      final ppm = (412 / .9 - 108) * .55 / 30;
+      _horizontal(tester).jumpTo(600 * ppm);
+      await tester.pumpAndSettle();
+      await tab('settings');
+      f.now = f.now.add(const Duration(minutes: 3));
+      await tab('guide');
+      expect(_horizontal(tester).extentBefore, closeTo(597 * ppm, .01));
+      await tab('settings');
+      await f.lineup.setFavorite('ch-0', false);
+      await tab('guide');
+      expect(_horizontal(tester).extentBefore, closeTo(597 * ppm, .01));
+      await f.unmount(tester);
+    },
+  );
+
+  _testGuideWidgets(
+    'Schedule replacement retires a fling before its next frame',
+    (tester) async {
+      _configure(tester, const Size(412, 915), 3, 1);
+      final f = _GuideFixture(channelCount: 32);
+      await tester.pumpWidget(
+        UiFixture(
+          profile: _handheld,
+          controller: f.lineup,
+          guideClock: () => f.now,
+        ).build(),
+      );
+      await tester.pumpAndSettle();
+      ScrollController rows() =>
+          tester.widget<ListView>(find.byKey(_scheduleKey)).controller!;
+      const fifth = 5 * 84.0;
+      rows().jumpTo(fifth);
+      await tester.pumpAndSettle();
+      _horizontal(tester).jumpTo(3500);
+      await tester.pump();
+      await tester.fling(find.byKey(_scheduleKey), const Offset(-120, 0), 2200);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(_horizontal(tester).isScrollingNotifier.value, isTrue);
+      f.lineup.fixtureActor.replaceChannels([
+        f.lineup.channels.first.copyWith(
+          anchor: _origin.add(const Duration(minutes: 10)),
+        ),
+        ...f.lineup.channels.skip(1),
+      ]);
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pumpAndSettle();
+      expect(_horizontal(tester).extentBefore, 0);
+      expect(rows().offset, fifth);
+      for (final id in ['settings', 'guide']) {
+        await tester.tap(find.byKey(ValueKey('handheld-tab-$id')));
+        await tester.pumpAndSettle();
+      }
+      expect(_horizontal(tester).extentBefore, 0);
+      expect(rows().offset, fifth);
+      await f.unmount(tester);
+    },
+  );
+
+  _testGuideWidgets(
+    'Resting ruler retains the next half hour when its period would fall offscreen',
+    (tester) async {
+      _configure(tester, const Size(412, 915), 3, 1);
+      final f = _GuideFixture()..now = DateTime(2026, 1, 15, 22, 17);
+      await f.mount(tester);
+      final marker = find.descendant(
+        of: find.byKey(const Key('handheld-guide-ruler')),
+        matching: find.text('10:30'),
+      );
+      expect(marker, findsOneWidget);
+      expect(_windowRect(tester, marker).right, lessThanOrEqualTo(412));
+      await f.unmount(tester);
+    },
+  );
+
+  _testGuideWidgets('Cached fling work stays bounded near both ends of a day', (
+    tester,
+  ) async {
+    _configure(tester, const Size(412, 915), 3, 1);
+    final f = _GuideFixture(
+      channelCount: 12,
+      programs: const [
+        ChannelItem(id: 'short', title: 'News', duration: Duration(minutes: 7)),
+      ],
+    );
+    await f.mount(tester);
+    final pos = _horizontal(tester);
+    final id = f.guide.currentProgram('ch-0')!.id;
+    final cardType = tester
+        .widget<Positioned>(find.byKey(ValueKey(id)))
+        .child
+        .runtimeType;
+    final previous = debugOnRebuildDirtyWidget;
+    var builds = 0;
+    debugOnRebuildDirtyWidget = (element, builtOnce) {
+      if (element.widget.runtimeType == cardType) builds++;
+      previous?.call(element, builtOnce);
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = previous);
+    for (final hour in [1, 22]) {
+      // Prime every row, including the ListView cache, from the live edge.
+      for (final channel in f.guide.channels) {
+        f.guide.portraitPrograms(
+          channel.id,
+          f.now.add(Duration(hours: hour + 2)),
+        );
+      }
+      pos.jumpTo(hour * 60 * (412 / .9 - 108) * .55 / 30);
+      await tester.pumpAndSettle();
+      final count = f.guide.debugPortraitProjectionCount;
+      await tester.fling(find.byKey(_scheduleKey), const Offset(-100, 0), 1500);
+      await tester.pump();
+      final frames = <int>[];
+      for (var i = 0; i < 10; i++) {
+        builds = 0;
+        final x = pos.pixels;
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(pos.pixels, greaterThan(x));
+        frames.add(builds);
+      }
+      debugPrint('Guide hour $hour card builds: $frames');
+      expect(f.guide.debugPortraitProjectionCount, count);
+      expect(frames.reduce((a, b) => a + b), greaterThan(0));
+      expect(frames, everyElement(lessThanOrEqualTo(12 * 5)));
+      await tester.pumpAndSettle();
+    }
+    await f.unmount(tester);
+  });
+
+  _testGuideWidgets(
+    'Scrolled traversal is row-major and both endpoints expose only the way back',
+    (tester) async {
+      _configure(tester, const Size(360, 800), 3, 2);
+      final f = _GuideFixture()..now = _origin.add(const Duration(minutes: 29));
+      await f.mount(tester);
+      final pos = _horizontal(tester);
+      Iterable<SemanticsNode> nodes(SemanticsAction action) => find.semantics
+          .byPredicate((node) => node.getSemanticsData().hasAction(action))
+          .evaluate();
+      expect(nodes(SemanticsAction.scrollLeft), hasLength(1));
+      expect(nodes(SemanticsAction.scrollRight), isEmpty);
+      pos.jumpTo(60 * (400 - 108) * .55 / 30);
+      await tester.pumpAndSettle();
+      final labels = tester.semantics
+          .simulatedAccessibilityTraversal()
+          .where(
+            (node) =>
+                node.label.contains(' Starts ') &&
+                node.getSemanticsData().hasAction(SemanticsAction.tap),
+          )
+          .map((node) => node.label)
+          .take(6)
+          .toList();
+      expect(labels, [
+        for (final channel in [1, 2]) ...[
+          startsWith(
+            'Documentary and Discovery, channel $channel. Starts 9:30 AM',
+          ),
+          startsWith('Midday Cinema, channel $channel. Starts 10:00 AM'),
+          startsWith(
+            'Morning Cinema, First episode, channel $channel. Starts 10:30 AM',
+          ),
+        ],
+      ]);
+      pos.jumpTo(pos.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(nodes(SemanticsAction.scrollLeft), isEmpty);
+      final back = nodes(SemanticsAction.scrollRight).single;
+      back.owner!.performAction(back.id, SemanticsAction.scrollRight);
+      await tester.pumpAndSettle();
+      expect(pos.extentAfter, greaterThan(0));
+      await f.unmount(tester);
+    },
+  );
+
+  _testGuideWidgets('Scroll actions and individual cards remain ordered', (
+    tester,
+  ) async {
+    _configure(tester, const Size(360, 800), 3, 2);
+    final f = _GuideFixture()..now = _origin.add(const Duration(minutes: 29));
+    await f.mount(tester, picture: true);
+    final first = _card('Morning Cinema, First episode, channel 1.');
+    final second = _card('Documentary and Discovery, channel 1.');
+    expect(tester.getSemantics(first).label, contains('Watching, 1m left'));
+    final labels = tester.semantics
+        .simulatedAccessibilityTraversal()
+        .map((node) => node.label)
+        .toList();
+    expect(
+      labels.indexOf(tester.getSemantics(first).label),
+      inInclusiveRange(
+        0,
+        labels.indexOf(tester.getSemantics(second).label) - 1,
+      ),
+    );
+    for (final action in [
+      SemanticsAction.scrollLeft,
+      SemanticsAction.scrollRight,
+    ]) {
+      final nodes = find.semantics
+          .byPredicate((node) => node.getSemanticsData().hasAction(action))
+          .evaluate();
+      expect(nodes, isNotEmpty);
+      nodes.first.owner!.performAction(nodes.first.id, action);
+      await tester.pumpAndSettle();
+      expect(
+        _horizontal(tester).extentBefore > 0,
+        action == SemanticsAction.scrollLeft,
+      );
+    }
+    await f.unmount(tester);
+  });
+
+  _testGuideWidgets(
+    'Clock and favorite changes preserve drag and fling five rows down',
+    (tester) async {
+      _configure(tester, const Size(412, 915), 3, 1);
+      final f = _GuideFixture(channelCount: 32)
+        ..now = _origin.add(const Duration(minutes: 29));
+      await f.mount(tester);
+      final rows = tester
+          .widget<ListView>(find.byKey(_scheduleKey))
+          .controller!;
+      rows.jumpTo(5 * 84);
+      await tester.pumpAndSettle();
+      final pos = _horizontal(tester);
+      final start = _windowRect(tester, find.byKey(_scheduleKey)).center;
+      final drag = await tester.startGesture(start);
+      await drag.moveBy(const Offset(-90, 0));
+      await tester.pump();
+      await drag.moveBy(const Offset(-90, 0));
+      await tester.pump();
+      final held = pos.pixels;
+      expect(held, greaterThan(0));
+      void tick() {
+        f.now = f.now.add(const Duration(minutes: 1));
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      }
+
+      tick();
+      await f.lineup.setFavorite('ch-0', false);
+      await tester.pump();
+      expect(rows.offset, 5 * 84);
+      expect(_horizontal(tester), same(pos));
+      expect(pos.pixels, closeTo(held, .001));
+      await drag.moveBy(const Offset(-40, 0));
+      await tester.pump();
+      expect(pos.pixels, greaterThan(held));
+      await drag.up();
+      await tester.pumpAndSettle();
+      await tester.flingFrom(start, const Offset(-120, 0), 2200);
+      await tester.pump();
+      for (var i = 0; i < 15; i++) {
+        final before = pos.pixels;
+        if (i == 3) tick();
+        if (i == 5) await f.lineup.setFavorite('ch-0', true);
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(pos.pixels - before, inExclusiveRange(0, 48));
+      }
+      await tester.pumpAndSettle();
+      expect(_horizontal(tester), same(pos));
+      expect(rows.offset, 5 * 84);
+      expect(pos.extentBefore, greaterThan(held));
+      await f.unmount(tester);
+    },
+  );
+
+  for (final (transition, label) in [
+    (DateTime.utc(2026, 3, 8, 7), '3:00 AM'),
+    (DateTime.utc(2026, 11, 1, 6), '1:00 AM'),
+  ]) {
+    _testGuideWidgets('Absolute scroll crosses Eastern DST at $transition', (
+      tester,
+    ) async {
+      if (transition.toLocal().hour != (label == '3:00 AM' ? 3 : 1)) {
+        markTestSkipped('Requires America/New_York');
+        return;
+      }
+      _configure(tester, const Size(800, 1280), 2, 1);
+      final f = _GuideFixture()
+        ..now = transition.subtract(const Duration(hours: 10));
+      await f.mount(tester);
+      final pos = _horizontal(tester);
+      final scale = (800 / .9 - 128) / 75;
+      pos.jumpTo(580 * scale);
+      await tester.pumpAndSettle();
+      final ruler = find.byKey(const Key('handheld-guide-ruler'));
+      Finder tick(String label) =>
+          find.descendant(of: ruler, matching: find.text(label));
+      expect(tick('1:30 AM'), findsOneWidget);
+      expect(tick(label), findsOneWidget);
+      expect(
+        _windowRect(tester, tick(label)).left -
+            _windowRect(tester, tick('1:30 AM')).left,
+        closeTo(30 * scale * .9, .01),
+      );
+      await f.unmount(tester);
+    });
+  }
+
+  _testGuideWidgets(
+    'Channel names are centered and sources grow the row at large text',
+    (tester) async {
+      _configure(tester, const Size(360, 800), 3, 2);
+      final f = _GuideFixture();
+      await f.mount(tester);
+      final name = find.descendant(
+        of: _tile(0),
+        matching: find.text('Documentary Stories', findRichText: true),
+      );
+      final text = tester.widget<HandheldWordText>(
+        find.descendant(of: _tile(0), matching: find.byType(HandheldWordText)),
+      );
+      expect(text.textAlign, TextAlign.center);
+      expect(text.style!.fontSize, 13.5);
+      expect(text.maxLines, 2);
+      expect(tester.getSize(name).width, lessThanOrEqualTo(88));
+      final height = tester.getSize(_tile(0)).height;
+      expect(
+        tester.getSemantics(_tile(0)).label,
+        isNot(contains('Cinema library')),
+      );
+      await f.lineup.updateSettings(
+        (s) => s.copyWith(guideShowChannelSources: true),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getSize(_tile(0)).height, closeTo(height + 18 * 1.3, .01));
+      for (final (index, source) in [
+        (0, 'Cinema library'),
+        (1, '3 picked programs'),
+      ]) {
+        expect(tester.getSemantics(_tile(index)).label, contains(source));
+        final texts = tester.widgetList<HandheldWordText>(
+          find.descendant(
+            of: _tile(index),
+            matching: find.byType(HandheldWordText),
+          ),
+        );
+        expect(texts.last.text, source);
+        expect(texts.last.maxLines, 1);
+      }
+      await f.unmount(tester);
+    },
+  );
+
+  _testGuideWidgets(
+    'Watching shortens visually only where needed and follows the picture',
+    (tester) async {
+      _configure(tester, const Size(360, 800), 3, 2);
+      final f = _GuideFixture();
+      await f.mount(tester, picture: true);
+      final current = _card('Morning Cinema, First episode, channel 1.');
+      expect(
+        tester.getSemantics(current).label,
+        contains('Watching, 17m left'),
+      );
+      expect(find.text('● 17m left'), findsOneWidget);
+      tester.view.physicalSize = const Size(800, 1280) * 3;
+      tester.platformDispatcher.textScaleFactorTestValue = 1;
+      await tester.pumpAndSettle();
+      expect(find.text('● Watching · 17m left'), findsOneWidget);
+      f.now = _origin.add(const Duration(minutes: 35));
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      final replacement = _card('Documentary and Discovery, channel 1.');
+      expect(
+        tester.getSemantics(replacement).label,
+        contains('On now, 25m left. Watch.'),
+      );
+      expect(find.textContaining('●'), findsNothing);
+      expect(
+        find.descendant(of: replacement, matching: find.text('25m left')),
+        findsOneWidget,
+      );
+      await f.unmount(tester);
+    },
+  );
+
+  for (final width in [360.0, 412.0]) {
+    for (final scale in [1.0, 1.3, 2.0]) {
+      _testGuideWidgets('On now holds the title at $width and $scale', (
+        tester,
+      ) async {
+        _configure(tester, Size(width, width == 360 ? 800 : 915), 3, scale);
+        final fixture = _GuideFixture(
+          programs: [
+            for (final minutes in [7, 11, 22, 46, 104, 163])
+              ChannelItem(
+                id: '$minutes',
+                title: 'Film $minutes',
+                duration: Duration(minutes: minutes),
+              ),
+          ],
+        )..now = _origin;
+        await fixture.mount(tester, picture: true);
+        for (final minutes in [7, 11, 22, 46, 104, 163]) {
+          final card = _card('Film $minutes, channel 1.');
+          final title = find.descendant(
+            of: card,
+            matching: find.text('Film $minutes', findRichText: true),
+          );
+          expect(title, findsOneWidget);
+          expect(
+            _windowRect(tester, title).right,
+            lessThanOrEqualTo(
+              _windowRect(tester, find.byKey(_nowLineKey)).left,
+            ),
+          );
+          expect(
+            tester.getSemantics(card).label.contains('Watching'),
+            minutes == 7,
+          );
+          fixture.now = fixture.now.add(Duration(minutes: minutes));
+          await tester.pump(const Duration(seconds: 30));
+          await tester.pumpAndSettle();
+        }
+        await fixture.unmount(tester);
+      });
+    }
+  }
+
+  _testGuideWidgets(
+    'Horizontal fling locks, preserves absolute time and stops on tap',
+    (tester) async {
+      _configure(tester, const Size(412, 915), 3, 1);
+      final fixture = _GuideFixture(channelCount: 32);
+      await fixture.mount(tester);
+      final position = _horizontal(tester);
+      final list = tester
+          .widget<ListView>(find.byKey(_scheduleKey))
+          .controller!;
+      final start = _windowRect(tester, find.byKey(_scheduleKey)).center;
+      await tester.dragFrom(start, const Offset(-20, -240));
+      await tester.pumpAndSettle();
+      expect(list.offset, greaterThan(0));
+      expect(position.pixels, 0);
+      final vertical = list.offset;
+      await tester.flingFrom(start, const Offset(-120, -8), 1800);
+      await tester.pump();
+      final before = position.pixels;
+      await tester.pump(const Duration(milliseconds: 32));
+      expect(position.pixels, greaterThan(before));
+      expect(list.offset, vertical);
+      await tester.tapAt(start);
+      await tester.pumpAndSettle();
+      expect(fixture.tunes, isEmpty);
+      expect(find.byKey(_sheetKey), findsNothing);
+      final stopped = position.pixels;
+      fixture.now = fixture.now.add(const Duration(minutes: 1));
+      await tester.pump(const Duration(seconds: 30));
+      expect(position.pixels, closeTo(stopped, .01));
+      expect(position.minScrollExtent, greaterThan(0));
+      await tester.tap(find.byKey(const Key('handheld-guide-now')));
+      await tester.pumpAndSettle();
+      expect(position.extentBefore, 0);
+      expect(list.offset, vertical);
+      await fixture.unmount(tester);
+    },
+  );
+
+  for (final size in [const Size(360, 800), const Size(412, 915)]) {
+    _testGuideWidgets('A left-edge drag rests after clock changes at $size', (
+      tester,
+    ) async {
+      _configure(tester, size, 3, 1);
+      final fixture = _GuideFixture();
+      final initial = fixture.now;
+      await fixture.mount(tester);
+      final pos = _horizontal(tester);
+      final line = find.byKey(_nowLineKey);
+      final live = _card('Morning Cinema, First episode, channel 1.');
+      final progress = find.descendant(
+        of: live,
+        matching: find.byType(LinearProgressIndicator),
+      );
+      final initialTrack = _windowRect(tester, progress);
+      final initialLine = _windowRect(tester, line);
+      for (final seconds in [30, -30]) {
+        fixture.now = initial.add(Duration(seconds: seconds));
+        await tester.pump(const Duration(seconds: 30));
+        await tester.pumpAndSettle();
+        expect(pos.extentBefore, closeTo(0, .00001));
+        pos.jumpTo(40);
+        await tester.pumpAndSettle();
+        expect(find.text('On now'), findsNothing);
+        final drag = await tester.startGesture(const Offset(40, 250));
+        await drag.moveBy(const Offset(36, 0));
+        await drag.moveBy(Offset(seconds > 0 ? 252 : 108, 0));
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(pos.extentBefore, closeTo(0, .00001));
+        expect(find.text('On now'), findsOneWidget);
+        expect(_windowRect(tester, line), initialLine);
+        expect(_windowRect(tester, progress), initialTrack);
+        final context = tester.element(find.byType(GuideView));
+        final saved = PageStorage.of(context)
+            .readState(context, identifier: 'handheld-guide-timeline-start');
+        expect(saved, (fixture.guide, fixture.guide.scheduleGeneration, null));
+      }
+      await fixture.unmount(tester);
+    });
+  }
+
+  _testGuideWidgets('Without a tick the clock stays beside the moving line', (
+    tester,
+  ) async {
+    _configure(tester, const Size(360, 800), 3, 2);
+    final fixture = _GuideFixture()..now = DateTime(2026, 1, 15, 22, 1);
+    await fixture.mount(tester);
+    final ruler = find.byKey(const Key('handheld-guide-ruler'));
+    final clock = find.descendant(of: ruler, matching: find.text('10:01 PM'));
+    final pos = _horizontal(tester);
+    final perMinute = (400 - 108) * .55 / 30;
+    for (final minutes in [1, 10]) {
+      pos.jumpTo(minutes * perMinute);
+      await tester.pumpAndSettle();
+      expect(find.text('On now'), findsNothing);
+      expect(clock, findsOneWidget);
+      final line = _windowRect(tester, find.byKey(_nowLineKey));
+      final time = _windowRect(tester, clock);
+      final gap = minutes == 1
+          ? line.left - time.right
+          : time.left - line.right;
+      expect(gap, inInclusiveRange(1, 5));
+      expect(
+        tester.widget<Text>(clock).style!.color,
+        LineupTheme.of(tester.element(ruler)).mutedText,
+      );
+    }
+    await fixture.unmount(tester);
+  });
+
+  _testGuideWidgets('Fallback clock at the left edge tells its visible time', (
+    tester,
+  ) async {
+    _configure(tester, const Size(264, 800), 3, 2);
+    final fixture = _GuideFixture()..now = DateTime(2026, 1, 15, 22);
+    await fixture.mount(tester);
+    final width = 264 / .9 - 108;
+    _horizontal(tester).jumpTo(width * .62 + width * .55 / 30);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_nowLineKey), findsNothing);
+    final time = find.descendant(
+      of: find.byKey(const Key('handheld-guide-ruler')),
+      matching: find.text('10:01 PM'),
+    );
+    expect(time, findsOneWidget);
+    expect(_windowRect(tester, time).left, closeTo((108 + 4) * .9, .01));
+    await fixture.unmount(tester);
+  });
+
+  _testGuideWidgets('Rolling horizon clamps and crosses midnight', (
+    tester,
+  ) async {
+    _configure(tester, const Size(360, 800), 3, 1);
+    final fixture = _GuideFixture()..now = DateTime(2026, 1, 15, 23, 25);
+    await fixture.mount(tester);
+    final pos = _horizontal(tester);
+    final perMinute = (400 - 108) * .55 / 30;
+    expect(pos.extentAfter, closeTo(1440 * perMinute - (400 - 108) * .38, .01));
+    pos.jumpTo(40 * perMinute);
+    await tester.pumpAndSettle();
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('On now'), findsNothing);
+    final midnight = (400 - 108) * .62 + 35 * perMinute;
+    for (final offset in [-1, 0, 1]) {
+      pos.jumpTo(midnight + offset);
+      await tester.pumpAndSettle();
+      expect(find.text(offset < 0 ? 'Today' : 'Tomorrow'), findsOneWidget);
+      if (offset == 0) {
+        final tick = find.descendant(
+          of: find.byKey(const Key('handheld-guide-ruler')),
+          matching: find.text('12:00 AM'),
+        );
+        expect(tick, findsOneWidget);
+        expect(_windowRect(tester, tick).left, closeTo((108 + 4) * .9, .01));
+      }
+    }
+    pos.jumpTo(40 * perMinute);
+    await tester.pumpAndSettle();
+    fixture.now = fixture.now.add(const Duration(minutes: 40));
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('On now'), findsOneWidget);
+    for (final direction in [1, -1]) {
+      pos.jumpTo(
+        direction == 1 ? pos.maxScrollExtent - 5 : pos.minScrollExtent + 5,
+      );
+      await tester.pump();
+      await tester.fling(
+        find.byKey(_scheduleKey),
+        Offset(-100.0 * direction, 0),
+        1500,
+      );
+      await tester.pumpAndSettle();
+      expect(direction == 1 ? pos.extentAfter : pos.extentBefore, 0);
+    }
+    await fixture.unmount(tester);
+  });
 
   for (final size in [
     const Size(960, 600),
@@ -115,7 +1095,8 @@ void main() {
         'Handheld Guide reaches controls at $size @$dpr text $text',
         (tester) async {
           _configure(tester, size, dpr, text);
-          final fixture = _GuideFixture();
+          final fixture = _GuideFixture()
+            ..now = _origin.add(const Duration(minutes: 25));
           await fixture.mount(tester, picture: true);
           expect(tester.takeException(), isNull);
 
@@ -145,7 +1126,7 @@ void main() {
             (tile, 'Channel 1, Documentary Stories. Watch.'),
             (
               onNow,
-              'Morning Cinema, First episode, channel 1. On now, 17m left. Watch.',
+              'Morning Cinema, First episode, channel 1. On now, Watching, 5m left. Watch.',
             ),
             (
               later,
@@ -185,13 +1166,15 @@ void main() {
           }
           expectHandheldWords([
             tester.renderObject<RenderParagraph>(
-              find.descendant(
-                of: find.byKey(_sheetKey),
-                matching: find.text(
-                  'Documentary and Discovery',
-                  findRichText: true,
-                ),
-              ),
+              find
+                  .descendant(
+                    of: find.byKey(_sheetKey),
+                    matching: find.text(
+                      'Documentary and Discovery',
+                      findRichText: true,
+                    ),
+                  )
+                  .first,
             ),
           ]);
           await tester.ensureVisible(find.byKey(_watchKey));
@@ -316,7 +1299,10 @@ void main() {
       await tester.enterText(find.byKey(_searchKey), 'Family Movies');
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('No matching channels'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('No channels match "Family Movies" in Favorites'),
+        findsOneWidget,
+      );
       expect(find.text('Set up channels'), findsNothing);
       await tester.tap(find.text('Clear search'));
       await tester.pumpAndSettle();
@@ -507,8 +1493,11 @@ void main() {
     final second = _card('Second short, channel 1.');
     final firstRect = _windowRect(tester, first);
     final secondRect = _windowRect(tester, second);
-    expect(firstRect.width, closeTo((360 - 108 * .9) * .55 * 5 / 30, .01));
-    expect(firstRect.width, lessThan(48));
+    expect(
+      firstRect.width,
+      closeTo((360 - 108 * .9) * (.62 + .55 * 5 / 30), .01),
+    );
+    expect(secondRect.width, lessThan(48));
     expect(firstRect.right, closeTo(secondRect.left, .01));
     for (final card in [first, second]) {
       final node = tester.getSemantics(card);
@@ -529,7 +1518,7 @@ void main() {
         of: find.byKey(_sheetKey),
         matching: find.text('Second short', findRichText: true),
       ),
-      findsOneWidget,
+      findsNWidgets(2),
     );
     expect(fixture.tunes, ['ch-0']);
     await fixture.unmount(tester);
@@ -658,6 +1647,36 @@ void main() {
     expect(find.text('Schedule unavailable'), findsOneWidget);
     expect(find.text('Loading schedule…'), findsOneWidget);
     expect(find.text("Schedules couldn’t load"), findsNothing);
+    for (final offset in [0.0, 48.0]) {
+      _horizontal(tester).jumpTo(offset);
+      await tester.pumpAndSettle();
+      final marker = _windowRect(tester, find.byKey(_nowLineKey));
+      final retry = find.ancestor(
+        of: find.text('Retry'),
+        matching: find.byType(TextButton),
+      );
+      expectHandheldTarget(tester, retry, touch: true);
+      expect(marker.overlaps(_windowRect(tester, retry)), isFalse);
+      for (final label in [
+        'Schedule unavailable',
+        'Loading schedule…',
+        'Retry',
+      ]) {
+        expect(
+          marker.overlaps(_windowRect(tester, find.text(label))),
+          isFalse,
+          reason: label,
+        );
+      }
+      if (offset > 0) {
+        expect(
+          marker.bottom,
+          lessThanOrEqualTo(
+            _windowRect(tester, find.byKey(_scheduleKey)).top + .01,
+          ),
+        );
+      }
+    }
     fixture.failed.clear();
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
@@ -675,13 +1694,13 @@ void main() {
     await fixture.mount(tester);
     final first = _windowRect(tester, find.byKey(_nowLineKey)).left;
     final schedule = _windowRect(tester, find.byKey(_scheduleKey));
-    expect(first, closeTo((100 + 8) * .9, .01));
+    expect(first, closeTo(108 * .9 + (schedule.width - 108 * .9) * .62, .01));
     fixture.now = _origin.add(const Duration(minutes: 15));
     await tester.pump(const Duration(seconds: 30));
     await tester.pumpAndSettle();
     expect(
       _windowRect(tester, find.byKey(_nowLineKey)).left,
-      closeTo(first + (schedule.right - first) * .55 / 2, .01),
+      closeTo(first, .01),
     );
     await fixture.unmount(tester);
   });
@@ -700,6 +1719,9 @@ void _testGuideWidgets(String description, WidgetTesterCallback callback) {
   });
 }
 
+ScrollPosition _horizontal(WidgetTester tester) => tester
+    .state<ScrollableState>(find.byKey(const Key('handheld-guide-scroll')))
+    .position;
 Finder _tile(int index) =>
     find.byKey(ValueKey('handheld-guide-channel-ch-$index'));
 Finder _card(String title) =>
@@ -854,12 +1876,16 @@ class _GuideFixture {
   Future<void> mount(
     WidgetTester tester, {
     bool picture = false,
+    bool large = false,
     double tabBarHeight = 0,
   }) async {
     final watching = picture ? await guide.ensureCurrentProgram('ch-0') : null;
     await tester.pumpWidget(
       MaterialApp(
-        theme: LineupTheme.forName(LineupThemeName.emberSteel),
+        theme: LineupTheme.forName(
+          LineupThemeName.emberSteel,
+          largeFocusIndicators: large,
+        ),
         builder: (_, child) => DeviceProfileScope(
           profile: _handheld,
           child: LineupCanvas(child: child!),

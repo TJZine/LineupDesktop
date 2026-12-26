@@ -18,6 +18,222 @@ import 'package:lineup_desktop/settings/lineup_settings.dart';
 import '../support/test_doubles.dart';
 
 void main() {
+  ScheduleIndex shortSchedule(String id, {int seconds = 420}) => buildSchedule(
+    [
+      ChannelItem(
+        id: id,
+        title: id,
+        duration: Duration(seconds: seconds),
+      ),
+    ],
+    mode: PlaybackMode.sequential,
+    seed: 0,
+  );
+
+  test(
+    'portrait projects only requested rows and reuses them across rollover',
+    () async {
+      final lineup = _TestLineup(_channels(64));
+      addTearDown(lineup.dispose);
+      var now = DateTime(2026, 8, 13, 12, 29);
+      var loads = 0;
+      final guide = GuideController(
+        lineup: lineup,
+        clock: () => now,
+        loadSchedule: (channel) async {
+          loads++;
+          return shortSchedule(channel.id);
+        },
+      )..requestChannels(lineup.channels);
+      addTearDown(guide.dispose);
+      await _settle();
+      expect(loads, 64);
+      expect(guide.debugPortraitProjectionCount, 0);
+      final id = lineup.channels.first.id;
+      final start = guide.windowStart;
+      final desktop = guide.row(id);
+      final right = now.add(const Duration(minutes: 50));
+      final programs = guide.portraitPrograms(id, right);
+      expect(programs.first.isCurrentAt(now), isTrue);
+      expect(programs.last.scheduled.end.isAfter(right), isTrue);
+      expect(programs.length, lessThan(25));
+      expect(guide.debugPortraitProjectionCount, 1);
+      expect(guide.windowStart, start);
+      expect(guide.windowEnd, start.add(Duration(hours: guide.guideHours)));
+      expect(guide.row(id), same(desktop));
+      now = now.add(const Duration(minutes: 1));
+      guide.refreshForPresentation();
+      expect(guide.windowStart, start.add(const Duration(minutes: 30)));
+      expect(guide.row(id), isNot(same(desktop)));
+      for (var frame = 0; frame < 100; frame++) {
+        final through = right.add(Duration(seconds: frame * 15));
+        expect(
+          guide
+              .portraitPrograms(id, through)
+              .last
+              .scheduled
+              .end
+              .isBefore(through),
+          isFalse,
+        );
+      }
+      expect(guide.debugPortraitProjectionCount, 1);
+      expect(loads, 64);
+      final generation = guide.scheduleGeneration;
+      final end = now.add(const Duration(days: 1));
+      final last = guide
+          .portraitPrograms(
+            id,
+            end,
+            from: end.subtract(const Duration(hours: 1)),
+          )
+          .last;
+      expect(last.scheduled.start.isBefore(end), isTrue);
+      expect(last.scheduled.end.isBefore(end), isFalse);
+      guide.focusProgram(last, retainOutsideWindow: true);
+      expect(guide.focusedProgram, same(last));
+      expect(guide.selectedProgramId, isNull);
+      guide.moveWindow(1);
+      expect(guide.windowStart, start.add(const Duration(hours: 1)));
+      expect(guide.focusedProgram, same(last));
+      expect(
+        guide.portraitPrograms(id, right).any((p) => p.isCurrentAt(now)),
+        isTrue,
+      );
+      guide.moveHorizontal(1);
+      expect(guide.focusedProgram!.id, guide.row(id).programs.first.id);
+      guide.setSearchQuery('channel');
+      lineup.setSettings(const LineupSettings(guideHours: 2));
+      expect(guide.scheduleGeneration, generation);
+      lineup.setChannels(lineup.channels.reversed.toList());
+      expect(guide.scheduleGeneration, generation);
+      lineup.setChannels(lineup.channels.skip(1).toList());
+      expect(guide.scheduleGeneration, greaterThan(generation));
+    },
+  );
+
+  testWidgets('portrait resumes a truncated projection at its exact boundary', (
+    tester,
+  ) async {
+    final lineup = _TestLineup(_channels(1));
+    addTearDown(lineup.dispose);
+    final channel = lineup.channels.single;
+    final now = channel.anchor;
+    final guide = GuideController(
+      lineup: lineup,
+      clock: () => now,
+      loadSchedule: (_) async => shortSchedule('short', seconds: 2),
+    )..requestViewport(0, 1);
+    addTearDown(guide.dispose);
+    await tester.pump();
+    var notifications = 0;
+    guide.addListener(() => notifications++);
+    final through = now.add(const Duration(hours: 1));
+    final first = guide.portraitPrograms(channel.id, through);
+    expect(first, hasLength(1000));
+    final last = first.last;
+    expect(last.scheduled.end.isBefore(through), isTrue);
+    await tester.pump();
+    expect(notifications, 1);
+    final extended = guide.portraitPrograms(channel.id, through);
+    expect(extended[999], same(last));
+    expect(extended[1000].scheduled.start, last.scheduled.end);
+    expect(extended.last.scheduled.end.isBefore(through), isFalse);
+    await tester.pump();
+    expect(notifications, 1);
+    expect(guide.debugPortraitProjectionCount, 2);
+    final horizon = now.add(const Duration(hours: 24));
+    final tail = guide.portraitPrograms(
+      channel.id,
+      horizon,
+      from: horizon.subtract(const Duration(minutes: 5)),
+    );
+    expect(tail.last.scheduled.end.isAtSameMomentAs(horizon), isTrue);
+  });
+
+  test(
+    'portrait drops evicted projections and sheet reacquires the index once',
+    () async {
+      final lineup = _TestLineup(_channels(2));
+      addTearDown(lineup.dispose);
+      final channel = lineup.channels.first;
+      final now = channel.anchor;
+      var loads = 0;
+      final guide = GuideController(
+        lineup: lineup,
+        clock: () => now,
+        maximumCachedRows: 1,
+        loadSchedule: (_) async => shortSchedule('load-${++loads}'),
+      )..requestChannels([channel]);
+      addTearDown(guide.dispose);
+      await _settle();
+      final end = now.add(const Duration(hours: 24));
+      List<GuideProgram> portrait() => guide.portraitPrograms(channel.id, end);
+      final inspected = portrait().last;
+      expect(inspected.scheduled.item.id, 'load-1');
+      final later = guide.laterPrograms(inspected);
+      expect(later, hasLength(5));
+      expect(later.first.scheduled.start, inspected.scheduled.end);
+      for (var i = 1; i < later.length; i++) {
+        expect(later[i].scheduled.start, later[i - 1].scheduled.end);
+      }
+      expect(portrait().last, same(inspected));
+      guide.requestChannels([lineup.channels.last]);
+      await _settle();
+      expect(portrait(), isEmpty);
+      expect(guide.laterPrograms(inspected), isEmpty);
+      expect(guide.laterPrograms(inspected), isEmpty);
+      await _settle();
+      expect(loads, 3);
+      expect(guide.laterPrograms(inspected).first.scheduled.item.id, 'load-3');
+      expect(portrait().first.scheduled.item.id, 'load-3');
+    },
+  );
+
+  test('portrait profile change, same-id edit, stale load and retry never restore old rows', () async {
+    final lineup = _TestLineup(_channels(1));
+    addTearDown(lineup.dispose);
+    final channel = lineup.channels.first;
+    final now = channel.anchor;
+    final pending = <Completer<ScheduleIndex>>[];
+    final guide = GuideController(
+      lineup: lineup,
+      clock: () => now,
+      loadSchedule: (_) {
+        final result = Completer<ScheduleIndex>();
+        pending.add(result);
+        return result.future;
+      },
+    )..requestViewport(0, 1);
+    addTearDown(guide.dispose);
+    List<GuideProgram> portrait() =>
+        guide.portraitPrograms(channel.id, now.add(const Duration(hours: 1)));
+    pending.single.complete(shortSchedule('old'));
+    await _settle();
+    expect(portrait().first.scheduled.item.id, 'old');
+    final generation = guide.scheduleGeneration;
+    lineup.changeContentScope();
+    expect(guide.scheduleGeneration, greaterThan(generation));
+    expect(portrait(), isEmpty);
+    guide.requestViewport(0, 1);
+    lineup.setChannels([
+      Channel.fromJson({...channel.toJson(), 'shuffleSeed': 42}),
+    ]);
+    guide.requestViewport(0, 1);
+    pending[1].complete(shortSchedule('stale'));
+    await _settle();
+    expect(portrait(), isEmpty);
+    pending[2].completeError(StateError('failed'));
+    await _settle();
+    expect(guide.row(channel.id).state, GuideLoadState.error);
+    expect(portrait(), isEmpty);
+    await guide.retry(channel.id);
+    expect(portrait(), isEmpty);
+    pending.last.complete(shortSchedule('fresh'));
+    await _settle();
+    expect(portrait().first.scheduled.item.id, 'fresh');
+  });
+
   GuideProgram castProgram(String id) {
     final start = DateTime.utc(2026);
     return GuideProgram(

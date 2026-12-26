@@ -77,15 +77,34 @@ Future<Color?> _handheldBandColor(
 class _HandheldNowStrip extends StatefulWidget {
   const _HandheldNowStrip({
     required this.controller,
+    required this.clock,
     required this.channel,
     required this.program,
     required this.onOpenPlayer,
   });
 
+  final ValueNotifier<DateTime> clock;
   final GuideController controller;
   final Channel? channel;
   final VoidCallback onOpenPlayer;
   final GuideProgram? program;
+
+  static const inset = 20.0;
+  static final titleStyle = LineupTypography.title(24, 90);
+
+  String get channelLabel =>
+      channel == null ? '' : '${channel!.number} · ${channel!.name}';
+  String get title => program == null
+      ? 'Nothing playing'
+      : programTitle(program!.scheduled.item);
+
+  double thumbnailLabelWidth(BuildContext context) {
+    if (MediaQuery.textScalerOf(context).scale(10) <= 12.4) return 0;
+    return math.max(
+      _labelWidth(context, LineupTypography.small, channelLabel),
+      _labelWidth(context, titleStyle, title),
+    );
+  }
 
   @override
   State<_HandheldNowStrip> createState() => _HandheldNowStripState();
@@ -144,12 +163,18 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
               ? null
               : controller.backdropFor(program, width: width, height: height);
         }
-        final channel = widget.channel;
-        final channelLabel = channel == null
-            ? ''
-            : '${channel.number} · ${channel.name}';
-        final title = item == null ? 'Nothing playing' : programTitle(item);
-        final compact = constraints.hasTightHeight;
+        final channelLabel = widget.channelLabel;
+        final title = widget.title;
+        final compact = constraints.hasBoundedHeight;
+        // A variable-height compact strip owns the background above and
+        // below the centered video. Its minimum height is the video height.
+        final reflow = compact && !constraints.hasTightHeight;
+        final leading = reflow
+            ? constraints.minHeight * _guidePictureAspectRatio
+            : 0.0;
+        // The frame leaves the trailing part of the bleed for Enlarge.
+        final trailing = constraints.maxWidth - constraints.minWidth;
+        final vertical = compact ? 4.0 : 12.0;
         final strip = FutureBuilder<Color?>(
           future: _color,
           builder: (context, tint) {
@@ -169,6 +194,7 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
                   ? Duration.zero
                   : const Duration(milliseconds: 400),
               child: Stack(
+                alignment: Alignment.centerLeft,
                 children: [
                   if (_backdrop != null)
                     Positioned.fill(
@@ -202,12 +228,18 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
                     physics: compact
                         ? null
                         : const NeverScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                    padding: EdgeInsets.fromLTRB(
+                      leading + _HandheldNowStrip.inset,
+                      vertical,
+                      math.max(_HandheldNowStrip.inset, trailing),
+                      vertical,
+                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         HandheldWordText(
                           channelLabel,
+                          maxLines: compact ? 1 : null,
                           style: LineupTypography.small.copyWith(
                             color: roles.secondaryText,
                           ),
@@ -215,21 +247,29 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
                         const SizedBox(height: 4),
                         HandheldWordText(
                           title,
+                          maxLines: reflow
+                              ? 2
+                              : compact
+                              ? 1
+                              : null,
                           semanticsLabel: item == null
                               ? null
                               : programSemanticTitle(item),
-                          style: LineupTypography.title(
-                            24,
-                            90,
-                          ).copyWith(color: roles.primaryText),
+                          style: _HandheldNowStrip.titleStyle.copyWith(
+                            color: roles.primaryText,
+                          ),
                         ),
                         if (program != null) ...[
                           const SizedBox(height: 8),
-                          LinearProgressIndicator(
-                            key: const Key('guide-program-progress'),
-                            minHeight: 4,
-                            value: _elapsedFraction(program, controller.now),
-                            color: roles.progressFill,
+                          ValueListenableBuilder<DateTime>(
+                            valueListenable: widget.clock,
+                            builder: (context, now, _) =>
+                                LinearProgressIndicator(
+                                  key: const Key('guide-program-progress'),
+                                  minHeight: 4,
+                                  value: _elapsedFraction(program, now),
+                                  color: roles.progressFill,
+                                ),
                           ),
                         ],
                       ],
@@ -240,17 +280,41 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
             );
           },
         );
-        return compact
-            ? _HandheldGuideAction(
-                label:
-                    '$channelLabel, ${item == null ? title : programSemanticTitle(item)}. Open full player.',
-                onTap: widget.onOpenPlayer,
-                child: strip,
-              )
-            : strip;
+        final action = _HandheldGuideAction(
+          label:
+              '$channelLabel, ${item == null ? title : programSemanticTitle(item)}. Open full player.',
+          onTap: widget.onOpenPlayer,
+          child: strip,
+        );
+        // Keep the subtree mounted between full-width measurement and
+        // compact layout, including pending artwork and keyboard focus.
+        return ClipPath(
+          clipBehavior: reflow ? Clip.hardEdge : Clip.none,
+          clipper: reflow
+              ? _ThumbnailAperture(Size(leading, constraints.minHeight))
+              : null,
+          child: action,
+        );
       },
     );
   }
+}
+
+// Keep ink, artwork and taps out of the transparent native video aperture.
+class _ThumbnailAperture extends CustomClipper<Path> {
+  const _ThumbnailAperture(this.picture);
+
+  final Size picture;
+
+  @override
+  Path getClip(Size size) => Path()
+    ..fillType = PathFillType.evenOdd
+    ..addRect(Offset.zero & size)
+    ..addRect(Offset(0, (size.height - picture.height) / 2) & picture);
+
+  @override
+  bool shouldReclip(_ThumbnailAperture oldClipper) =>
+      picture != oldClipper.picture;
 }
 
 double _elapsedFraction(GuideProgram program, DateTime now) {
@@ -267,6 +331,7 @@ class _HandheldProgramSheet extends StatelessWidget {
     required this.now,
     required this.poster,
     required this.color,
+    required this.later,
     required this.onWatch,
   });
 
@@ -275,6 +340,7 @@ class _HandheldProgramSheet extends StatelessWidget {
   final DateTime now;
   final Future<Uint8List?> poster;
   final Future<Color?> color;
+  final List<GuideProgram> later;
   final VoidCallback? onWatch;
 
   @override
@@ -413,6 +479,19 @@ class _HandheldProgramSheet extends StatelessWidget {
                       ),
                     ),
                   ],
+                  if (later.isNotEmpty) ...[
+                    const SizedBox(height: 20),
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        'Later on this channel',
+                        style: LineupTypography.control.copyWith(
+                          color: roles.primaryText,
+                        ),
+                      ),
+                    ),
+                    _laterListings(secondary),
+                  ],
                   const SizedBox(height: 20),
                   if (program.scheduled.start.isAfter(now))
                     Padding(
@@ -452,4 +531,61 @@ class _HandheldProgramSheet extends StatelessWidget {
       ),
     );
   }
+
+  Widget _laterListings(TextStyle style) => LayoutBuilder(
+    builder: (context, box) {
+      const gap = 12.0;
+      final times = [
+        for (final entry in later)
+          ScheduleWallTime(entry.scheduled.start).timeLabel(context),
+      ];
+      final timeWidth = times
+          .map((time) => _labelWidth(context, style, time))
+          .reduce(math.max)
+          .ceilToDouble();
+      final titleWidth = box.maxWidth - timeWidth - gap;
+      // Reflow the entire list before a column would force a title word to
+      // shrink. Keep continuation lines under their own title in either mode.
+      final stacked = later.any(
+        (entry) =>
+            programTitle(entry.scheduled.item)
+                .split(RegExp(r'\s+'))
+                .any((word) => _labelWidth(context, style, word) > titleWidth),
+      );
+
+      Widget listing(int index) {
+        final item = later[index].scheduled.item;
+        final time = Text(times[index], style: style, maxLines: 1);
+        final title = HandheldWordText(programTitle(item), style: style);
+        return Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Semantics(
+            container: true,
+            excludeSemantics: true,
+            label: '${times[index]}  ${programSemanticTitle(item)}',
+            child: stacked
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [time, title],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(width: timeWidth, child: time),
+                      const SizedBox(width: gap),
+                      Expanded(child: title),
+                    ],
+                  ),
+          ),
+        );
+      }
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var index = 0; index < later.length; index++) listing(index),
+        ],
+      );
+    },
+  );
 }
