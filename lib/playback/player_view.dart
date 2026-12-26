@@ -33,6 +33,7 @@ import 'player_key_resolver.dart';
 import 'player_track_label.dart';
 
 part 'handheld_player.dart';
+part 'handheld_osd_layout.dart';
 part 'handheld_player_channels.dart';
 part 'handheld_channels_panel.dart';
 
@@ -1119,6 +1120,9 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     final showChannelTag =
         !channelTagSuppressed &&
         (bottomPanel || controller.channelTagWindowActive);
+    final badgeLayout = _isHandheld && _handheldComposition
+        ? _HandheldBadgeLayout(insets)
+        : null;
     final portrait = _portrait;
     final surface = PlayerSurface(
       key: _isHandheld ? _handheldSurfaceKey : null,
@@ -1260,177 +1264,171 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                         focused && _keyboardInput && !_isTv,
                       );
                     },
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        AnimatedSwitcher(
-                          duration: transitionDuration,
-                          reverseDuration: transitionDuration,
-                          layoutBuilder: (currentChild, previousChildren) =>
-                              Stack(
-                                alignment: Alignment.center,
-                                children: [
-                                  for (final child in previousChildren)
-                                    if (overlay != PlayerOverlay.programInfo)
-                                      IgnorePointer(
-                                        child: ExcludeFocus(
-                                          child: ExcludeSemantics(
-                                            // Dispose tooltip overlays with their retiring
-                                            // semantics origin, before further label updates.
-                                            child: TooltipVisibility(
-                                              visible: false,
-                                              child: child,
-                                            ),
+                    child: _overlayWithBadge(
+                      insets,
+                      badgeLayout,
+                      overlay: AnimatedSwitcher(
+                        duration: transitionDuration,
+                        reverseDuration: transitionDuration,
+                        layoutBuilder: (currentChild, previousChildren) =>
+                            Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                for (final child in previousChildren)
+                                  if (overlay != PlayerOverlay.programInfo)
+                                    IgnorePointer(
+                                      child: ExcludeFocus(
+                                        child: ExcludeSemantics(
+                                          // Dispose tooltip overlays with their retiring
+                                          // semantics origin, before further label updates.
+                                          child: TooltipVisibility(
+                                            visible: false,
+                                            child: child,
                                           ),
                                         ),
                                       ),
-                                  ?currentChild,
-                                ],
-                              ),
-                          transitionBuilder: (child, animation) {
-                            final fade = CurvedAnimation(
-                              parent: animation,
-                              curve: Curves.easeOut,
-                              reverseCurve: Curves.easeIn,
-                            );
-                            final transitioned = FadeTransition(
-                              opacity: fade,
-                              child: child,
-                            );
-                            final childOverlay =
-                                (child.key as ValueKey<(PlayerOverlay, int)>)
-                                    .value
-                                    .$1;
-                            if ((_isHandheld &&
-                                    childOverlay == PlayerOverlay.miniGuide) ||
-                                childOverlay == PlayerOverlay.audioTracks ||
-                                childOverlay == PlayerOverlay.subtitleTracks ||
-                                childOverlay == PlayerOverlay.programInfo) {
-                              return SlideTransition(
-                                position: Tween(
-                                  begin: const Offset(1, 0),
-                                  end: Offset.zero,
-                                ).animate(fade),
-                                child: transitioned,
-                              );
-                            }
-                            if (childOverlay == PlayerOverlay.miniGuide) {
-                              return SlideTransition(
-                                position: Tween(
-                                  begin: const Offset(0, -1),
-                                  end: Offset.zero,
-                                ).animate(fade),
-                                child: transitioned,
-                              );
-                            }
-                            if (childOverlay != PlayerOverlay.osd) {
-                              return transitioned;
-                            }
-                            return SubtitlePanelAnimationRepaint(
-                              avoidance: _subtitleAvoidance,
-                              animation: fade,
-                              child: SlideTransition(
-                                position: Tween(
-                                  begin: const Offset(0, 1),
-                                  end: Offset.zero,
-                                ).animate(fade),
-                                child: transitioned,
-                              ),
-                            );
-                          },
-                          child: _OverlayTextTheme(
-                            key: presentationKey,
-                            child: switch (overlay) {
-                              _ when stopped && controller.sleepPickerOpen =>
-                                _HandheldPlayerPicker(
-                                  restoreSleepFocus: _restoreSleepFocus,
-                                  controller: controller,
-                                  trackDisplays: _trackDisplays,
-                                ),
-                              _ when showsBottomPanel => _Osd(
-                                trackDisplays: _trackDisplays,
-                                detailsExpanded:
-                                    overlay == PlayerOverlay.nowPlaying ||
-                                    (trackPopover != null &&
-                                        _trackOrigin ==
-                                            PlayerOverlay.nowPlaying),
-                                trackPopover: trackPopover,
-                                controller: controller,
-                                subtitleAvoidance: _subtitleAvoidance,
-                                subtitleLayerKey: _subtitleLayerKey,
-                                openMenu: widget.openMenu,
-                                openGuide: widget.openGuide,
-                                menuFocus: _menuFocus,
-                                sleepFocus: _sleepFocus,
-                                pickerAnchors: _pickerAnchors,
-                                restoreSleepFocus: _restoreSleepFocus,
-                                controls: _controls,
-                              ),
-                              PlayerOverlay.programInfo =>
-                                infoProgram == null
-                                    ? const SizedBox.shrink()
-                                    : _NowPlayingInfo(
-                                        controller: controller,
-                                        program: infoProgram,
-                                      ),
-                              PlayerOverlay.miniGuide when _isHandheld =>
-                                _HandheldChannelsPanel(
-                                  navigation: _channelNavigation,
-                                  controller: controller,
-                                  openGuide: _openFullGuide,
-                                ),
-                              PlayerOverlay.miniGuide => _MiniGuide(
-                                controller: controller,
-                                active: _appActive,
-                                openGuide: widget.openGuide,
-                              ),
-                              PlayerOverlay.audioTracks => _Tracks(
-                                trackDisplays: _trackDisplays,
-                                controller: controller,
-                                type: PlayerTrackType.audio,
-                              ),
-                              PlayerOverlay.subtitleTracks => _Tracks(
-                                trackDisplays: _trackDisplays,
-                                controller: controller,
-                                type: PlayerTrackType.subtitle,
-                              ),
-                              PlayerOverlay.channelNumber => _ChannelNumber(
-                                controller: controller,
-                              ),
-                              PlayerOverlay.error => const SizedBox.shrink(),
-                              PlayerOverlay.none ||
-                              PlayerOverlay.fullGuide ||
-                              PlayerOverlay.osd ||
-                              PlayerOverlay.nowPlaying =>
-                                const SizedBox.shrink(),
-                            },
-                          ),
-                        ),
-                        Positioned(
-                          top: insets.top,
-                          right: insets.right,
-                          child: _AnimatedChannelBug(
-                            visible: showChannelTag,
-                            suppressed: channelTagSuppressed,
-                            interactive: !_isHandheld && desktop && bottomPanel,
-                            duration: _overlayTransitionDuration,
-                            child: channel == null
-                                ? const SizedBox.shrink()
-                                : _OverlayTextTheme(
-                                    child: _ChannelBug(
-                                      key: const Key('player-osd-channel-bug'),
-                                      channel: channel,
-                                      controller: controller,
-                                      interactive:
-                                          !_isHandheld &&
-                                          desktop &&
-                                          bottomPanel &&
-                                          showChannelTag,
                                     ),
-                                  ),
-                          ),
+                                ?currentChild,
+                              ],
+                            ),
+                        transitionBuilder: (child, animation) {
+                          final fade = CurvedAnimation(
+                            parent: animation,
+                            curve: Curves.easeOut,
+                            reverseCurve: Curves.easeIn,
+                          );
+                          final transitioned = FadeTransition(
+                            opacity: fade,
+                            child: child,
+                          );
+                          final childOverlay =
+                              (child.key as ValueKey<(PlayerOverlay, int)>)
+                                  .value
+                                  .$1;
+                          if ((_isHandheld &&
+                                  childOverlay == PlayerOverlay.miniGuide) ||
+                              childOverlay == PlayerOverlay.audioTracks ||
+                              childOverlay == PlayerOverlay.subtitleTracks ||
+                              childOverlay == PlayerOverlay.programInfo) {
+                            return SlideTransition(
+                              position: Tween(
+                                begin: const Offset(1, 0),
+                                end: Offset.zero,
+                              ).animate(fade),
+                              child: transitioned,
+                            );
+                          }
+                          if (childOverlay == PlayerOverlay.miniGuide) {
+                            return SlideTransition(
+                              position: Tween(
+                                begin: const Offset(0, -1),
+                                end: Offset.zero,
+                              ).animate(fade),
+                              child: transitioned,
+                            );
+                          }
+                          if (childOverlay != PlayerOverlay.osd) {
+                            return transitioned;
+                          }
+                          return SubtitlePanelAnimationRepaint(
+                            avoidance: _subtitleAvoidance,
+                            animation: fade,
+                            child: SlideTransition(
+                              position: Tween(
+                                begin: const Offset(0, 1),
+                                end: Offset.zero,
+                              ).animate(fade),
+                              child: transitioned,
+                            ),
+                          );
+                        },
+                        child: _OverlayTextTheme(
+                          key: presentationKey,
+                          child: switch (overlay) {
+                            _ when stopped && controller.sleepPickerOpen =>
+                              _HandheldPlayerPicker(
+                                restoreSleepFocus: _restoreSleepFocus,
+                                controller: controller,
+                                trackDisplays: _trackDisplays,
+                              ),
+                            _ when showsBottomPanel => _Osd(
+                              badgeLayout: badgeLayout,
+                              trackDisplays: _trackDisplays,
+                              detailsExpanded:
+                                  overlay == PlayerOverlay.nowPlaying ||
+                                  (trackPopover != null &&
+                                      _trackOrigin == PlayerOverlay.nowPlaying),
+                              trackPopover: trackPopover,
+                              controller: controller,
+                              subtitleAvoidance: _subtitleAvoidance,
+                              subtitleLayerKey: _subtitleLayerKey,
+                              openMenu: widget.openMenu,
+                              openGuide: widget.openGuide,
+                              menuFocus: _menuFocus,
+                              sleepFocus: _sleepFocus,
+                              pickerAnchors: _pickerAnchors,
+                              restoreSleepFocus: _restoreSleepFocus,
+                              controls: _controls,
+                            ),
+                            PlayerOverlay.programInfo =>
+                              infoProgram == null
+                                  ? const SizedBox.shrink()
+                                  : _NowPlayingInfo(
+                                      controller: controller,
+                                      program: infoProgram,
+                                    ),
+                            PlayerOverlay.miniGuide when _isHandheld =>
+                              _HandheldChannelsPanel(
+                                navigation: _channelNavigation,
+                                controller: controller,
+                                openGuide: _openFullGuide,
+                              ),
+                            PlayerOverlay.miniGuide => _MiniGuide(
+                              controller: controller,
+                              active: _appActive,
+                              openGuide: widget.openGuide,
+                            ),
+                            PlayerOverlay.audioTracks => _Tracks(
+                              trackDisplays: _trackDisplays,
+                              controller: controller,
+                              type: PlayerTrackType.audio,
+                            ),
+                            PlayerOverlay.subtitleTracks => _Tracks(
+                              trackDisplays: _trackDisplays,
+                              controller: controller,
+                              type: PlayerTrackType.subtitle,
+                            ),
+                            PlayerOverlay.channelNumber => _ChannelNumber(
+                              controller: controller,
+                            ),
+                            PlayerOverlay.error => const SizedBox.shrink(),
+                            PlayerOverlay.none ||
+                            PlayerOverlay.fullGuide ||
+                            PlayerOverlay.osd ||
+                            PlayerOverlay.nowPlaying => const SizedBox.shrink(),
+                          },
                         ),
-                      ],
+                      ),
+                      badge: _AnimatedChannelBug(
+                        visible: showChannelTag,
+                        suppressed: channelTagSuppressed,
+                        interactive: !_isHandheld && desktop && bottomPanel,
+                        duration: _overlayTransitionDuration,
+                        child: channel == null
+                            ? const SizedBox.shrink()
+                            : _OverlayTextTheme(
+                                child: _ChannelBug(
+                                  key: const Key('player-osd-channel-bug'),
+                                  channel: channel,
+                                  controller: controller,
+                                  interactive:
+                                      !_isHandheld &&
+                                      desktop &&
+                                      bottomPanel &&
+                                      showChannelTag,
+                                ),
+                              ),
+                      ),
                     ),
                   ),
                 ],
@@ -1767,6 +1765,7 @@ List<Widget> _windowActions(
 
 class _Osd extends StatelessWidget {
   const _Osd({
+    required this.badgeLayout,
     required this.trackDisplays,
     required this.controller,
     required this.menuFocus,
@@ -1781,6 +1780,7 @@ class _Osd extends StatelessWidget {
     this.trackPopover,
     this.detailsExpanded = false,
   });
+  final _HandheldBadgeLayout? badgeLayout;
   final bool detailsExpanded;
   final PlayerTrackDisplayCache trackDisplays;
   final PlayerCoordinator controller;
@@ -2065,53 +2065,79 @@ class _Osd extends StatelessWidget {
       return _PickerAnchor(handle: handle, child: child);
     }
 
-    final programIdentity = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
+    final compactTitle =
+        badgeLayout != null &&
+        !horizontal &&
+        size.width > size.height &&
+        !detailsExpanded &&
+        channel != null;
+    final preferLogo =
+        controller.lineup.settings.preferClearLogos &&
+        program != null &&
+        logoPath != null;
+    final logo = preferLogo
+        ? controller.guide.artworkFor(program, GuideArtworkKind.clearLogo)
+        : null;
+    Widget titleArtwork([_HeadingConstraints? space]) {
+      final fallback = _OsdTitle(title: primaryTitle, space: space);
+      if (logo == null || program == null) return fallback;
+      var maximum = Size((size.width >= 1920 ? 520 : 360), 168);
+      if (space != null) {
+        // Bound the decode once, even if the actual raster arrives later.
+        final height = math.min(maximum.height, space.room);
+        maximum = Size(
+          height > space.below
+              ? math.min(maximum.width, space.beside)
+              : maximum.width,
+          height,
+        );
+      }
+      return _PlayerArtwork(
+        key: ValueKey((
+          program.id,
+          controller.lineup.contentGeneration,
+          logoPath,
+        )),
+        imageKey: const Key('player-osd-logo'),
+        semanticLabel: primaryTitle,
+        future: logo,
+        fit: BoxFit.contain,
+        fallback: fallback,
+        clearLogo: true,
+        logoMaximumSize: maximum,
+        logoMinimumVisibleSize: Size(96, (size.height >= 900 ? 28 : 24)),
+      );
+    }
+
+    final heading = avoidSteps(
+      compactTitle
+          ? LayoutBuilder(
+              builder: (_, constraints) =>
+                  titleArtwork(constraints as _HeadingConstraints),
+            )
+          : titleArtwork(),
+    );
+    final facts = <Widget>[
+      if (statusFacts.isNotEmpty) ...[
+        SizedBox(height: 8),
         avoidSteps(
-          controller.lineup.settings.preferClearLogos &&
-                  program != null &&
-                  logoPath != null
-              ? _PlayerArtwork(
-                  key: ValueKey((
-                    program.id,
-                    controller.lineup.contentGeneration,
-                    logoPath,
-                  )),
-                  imageKey: const Key('player-osd-logo'),
-                  semanticLabel: primaryTitle,
-                  future: controller.guide.artworkFor(
-                    program,
-                    GuideArtworkKind.clearLogo,
-                  ),
-                  fit: BoxFit.contain,
-                  fallback: _OsdTitle(title: primaryTitle),
-                  clearLogo: true,
-                  logoMaximumSize: Size((size.width >= 1920 ? 520 : 360), 168),
-                  logoMinimumVisibleSize: Size(
-                    96,
-                    (size.height >= 900 ? 28 : 24),
-                  ),
-                )
-              : _OsdTitle(title: primaryTitle),
-        ),
-        if (statusFacts.isNotEmpty) ...[
-          SizedBox(height: 8),
-          avoidSteps(
-            Text(
-              statusFacts.join(' · '),
-              key: const Key('player-osd-status'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: roles.secondaryText,
-                fontSize: 26,
-                fontWeight: FontWeight.w400,
-              ),
+          Text(
+            statusFacts.join(' · '),
+            key: const Key('player-osd-status'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: roles.secondaryText,
+              fontSize: 26,
+              fontWeight: FontWeight.w400,
             ),
           ),
-        ],
+        ),
       ],
+    ];
+    final programIdentity = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [heading, ...facts],
     );
     void openProgramDetails() {
       controller.closeSleepPicker();
@@ -2159,6 +2185,11 @@ class _Osd extends StatelessWidget {
       ),
     );
 
+    final double topPadding = detailsExpanded
+        ? expandedTopPadding
+        : horizontal
+        ? (size.height >= 900 ? 44 : 20)
+        : (size.height >= 720 ? 56 : 40);
     Widget panelContent(List<Widget> children) {
       Column column(List<Widget> items) => Column(
         mainAxisSize: MainAxisSize.min,
@@ -2175,7 +2206,42 @@ class _Osd extends StatelessWidget {
         child: CustomScrollView(
           shrinkWrap: true,
           slivers: [
-            SliverToBoxAdapter(child: column(children)),
+            if (compactTitle)
+              SliverLayoutBuilder(
+                builder: (context, constraints) {
+                  // A timing lane on a single row has the same height with
+                  // or without the seek gesture.
+                  final timingHeight = math.max(
+                    48.0,
+                    LineupCanvas.minimumTouchExtentOf(context),
+                  );
+                  final badge = badgeLayout!.bounds;
+                  return SliverToBoxAdapter(
+                    child: _HandheldOsdHeading(
+                      key: const Key('player-osd-identity'),
+                      available:
+                          constraints.viewportMainAxisExtent - timingHeight,
+                      belowBadge:
+                          constraints.viewportMainAxisExtent +
+                          topPadding -
+                          badge.bottom -
+                          timingHeight,
+                      besideBadge: math.max(0, badge.left - leftInset - 8),
+                      heading: heading,
+                      rest: column([
+                        if (facts.isNotEmpty)
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: facts,
+                          ),
+                        ...children,
+                      ]),
+                    ),
+                  );
+                },
+              )
+            else
+              SliverToBoxAdapter(child: column(children)),
             SliverLayoutBuilder(
               builder: (_, constraints) => SliverToBoxAdapter(
                 child: progress(
@@ -2381,11 +2447,7 @@ class _Osd extends StatelessWidget {
                   width: double.infinity,
                   padding: EdgeInsets.fromLTRB(
                     leftInset,
-                    detailsExpanded
-                        ? expandedTopPadding
-                        : horizontal
-                        ? (size.height >= 900 ? 44 : 20)
-                        : (size.height >= 720 ? 56 : 40),
+                    topPadding,
                     rightInset,
                     bottomInset,
                   ),
@@ -2442,12 +2504,13 @@ class _Osd extends StatelessWidget {
                             ],
                           )
                         else ...[
-                          KeyedSubtree(
-                            key: horizontal
-                                ? const Key('player-osd-horizontal-layout')
-                                : null,
-                            child: identity,
-                          ),
+                          if (!compactTitle)
+                            KeyedSubtree(
+                              key: horizontal
+                                  ? const Key('player-osd-horizontal-layout')
+                                  : null,
+                              child: identity,
+                            ),
                           SizedBox(height: 6),
                           Align(
                             alignment: Alignment.centerRight,
@@ -2519,26 +2582,56 @@ class _Osd extends StatelessWidget {
 }
 
 class _OsdTitle extends StatelessWidget {
-  const _OsdTitle({required this.title});
+  const _OsdTitle({required this.title, this.space});
 
   final String title;
+  final _HeadingConstraints? space;
 
   @override
   Widget build(BuildContext context) {
+    final style = LineupTypography.osdTitle.copyWith(
+      color: LineupTheme.of(context).primaryText,
+      shadows: _overlayTextShadow,
+    );
+    int lines = 2;
+    double? width;
+    if (space case final slot?) {
+      final measuredStyle = resolvedTextStyle(context, style);
+      bool meetsBadge(int count) {
+        final size = TextMeasure.size(
+          text: title,
+          style: measuredStyle,
+          maxWidth: slot.maxWidth,
+          maxLines: count,
+          ellipsis: '…',
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        );
+        return size.height > slot.below && size.width > slot.beside;
+      }
+
+      if (meetsBadge(2)) {
+        lines = 1;
+        if (meetsBadge(1)) width = slot.beside;
+      }
+    }
+    final label = Text(
+      title,
+      key: const Key('player-osd-title'),
+      maxLines: lines,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
     return Semantics(
       container: true,
       label: title,
       excludeSemantics: true,
-      child: Text(
-        title,
-        key: const Key('player-osd-title'),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: LineupTypography.osdTitle.copyWith(
-          color: LineupTheme.of(context).primaryText,
-          shadows: _overlayTextShadow,
-        ),
-      ),
+      child: width == null
+          ? label
+          : ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: width),
+              child: label,
+            ),
     );
   }
 }

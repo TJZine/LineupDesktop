@@ -44,6 +44,7 @@ import '../support/handheld_probe.dart';
 import '../support/test_doubles.dart';
 
 part 'portrait_player_cases.dart';
+part 'handheld_osd_fit.dart';
 part 'handheld_player_channels.dart';
 part 'handheld_native_recovery.dart';
 part 'handheld_tune_admission.dart';
@@ -391,6 +392,7 @@ void main() {
     }
 
     _portraitPlayerCases(handheldTest);
+    _osdFitCases(handheldTest);
 
     _handheldChannelTests(handheldTest);
     _handheldNativeRecoveryTests(handheldTest);
