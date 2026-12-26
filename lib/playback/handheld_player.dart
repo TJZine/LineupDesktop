@@ -7,7 +7,6 @@ class _HandheldPortraitPlayer extends StatelessWidget {
     required this.controls,
     required this.onMore,
     required this.surface,
-    required this.miniGuide,
     required this.session,
     required this.onMinimize,
   });
@@ -17,7 +16,6 @@ class _HandheldPortraitPlayer extends StatelessWidget {
   final Map<_PlayerControl, FocusNode> controls;
   final void Function(Channel, GuideProgram) onMore;
   final PlayerSurface surface;
-  final Widget? miniGuide;
   final _PortraitSession session;
   final VoidCallback onMinimize;
 
@@ -41,9 +39,9 @@ class _HandheldPortraitPlayer extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         ExcludeSemantics(
-          excluding: sheet || info || miniGuide != null,
+          excluding: sheet || info,
           child: ExcludeFocus(
-            excluding: sheet || info || miniGuide != null,
+            excluding: sheet || info,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -176,7 +174,6 @@ class _HandheldPortraitPlayer extends StatelessWidget {
             ),
           ),
         ),
-        ?miniGuide,
         if (controller.overlay == PlayerOverlay.channelNumber)
           _ChannelNumber(controller: controller),
         if (sheet)

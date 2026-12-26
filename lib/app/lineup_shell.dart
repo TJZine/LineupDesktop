@@ -1244,7 +1244,6 @@ class _LineupShellState extends State<LineupShell> {
     final menu = _appMenu;
     if (menu == null) return const SizedBox.shrink();
     final anchor = menu.anchor;
-    final portraitPlayer = PlayerView.usesPortraitComposition(context, _player);
     final roles = LineupTheme.of(context);
     final textTheme = Theme.of(context).textTheme;
     final detailStyle = textTheme.bodyMedium?.copyWith(
@@ -1302,17 +1301,6 @@ class _LineupShellState extends State<LineupShell> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (widget.profile.isHandheld &&
-                          _destination == ShellDestination.player &&
-                          !portraitPlayer)
-                        LineupNavigationRow(
-                          selected: false,
-                          onPressed: () {
-                            _closeAppMenu(restoreInvoker: false);
-                            _player.showMiniGuide();
-                          },
-                          child: const Text('Mini Guide'),
-                        ),
                       if (_canShowNowPlaying)
                         _nowPlayingMenuRow(menu.id, detailStyle),
                       _menuDestination(

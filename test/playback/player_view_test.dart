@@ -1258,7 +1258,261 @@ void main() {
       expect(badge, findsOneWidget);
     });
 
-    handheldTest('one tap tunes a landscape Mini Guide row', (tester) async {
+    handheldTest('Channels panel browses the lineup and wraps only on keys', (
+      tester,
+    ) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        channelCount: 40,
+      );
+      addTearDown(f.dispose);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(915, 412);
+      addTearDown(tester.view.reset);
+      var openedGuide = false;
+      await _pumpHandheldPlayer(tester, f, onGuide: () => openedGuide = true);
+      final player = f.player;
+      expect(await player.tune('channel-12'), isTrue);
+      f.native.emitState(PlayerState.playing);
+      player.showMiniGuide();
+      await tester.pumpAndSettle();
+      final list = find.byKey(const Key('handheld-channels-list'));
+      Finder row(int index) => find.byKey(
+        ValueKey('handheld-channel-${f.lineup.channels[index].id}'),
+      );
+      expect(row(0), findsNothing);
+      expect(row(39), findsNothing);
+      expect(
+        tester.getTopLeft(row(11)).dy,
+        closeTo(tester.getTopLeft(list).dy, 4),
+      );
+      expect(row(12).hitTestable(), findsOneWidget);
+      expect(f.guide.currentProgram('channel-11', f.guide.now), isNotNull);
+      expect(f.guide.currentProgram('channel-10', f.guide.now), isNull);
+      expect(f.guide.currentProgram('channel-39', f.guide.now), isNull);
+      await tester.drag(list, const Offset(0, -500));
+      await tester.pumpAndSettle();
+      expect(row(12), findsNothing);
+      expect(player.miniGuideChannelIndex, 12);
+      await tester.pump(const Duration(seconds: 20));
+      expect(player.overlay, PlayerOverlay.miniGuide);
+      Future<void> move(LogicalKeyboardKey key, int index) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(player.miniGuideChannelIndex, index);
+        expect(row(index).hitTestable(), findsOneWidget);
+        expect(
+          tester.getRect(list).contains(tester.getCenter(row(index))),
+          isTrue,
+        );
+      }
+
+      await move(LogicalKeyboardKey.pageUp, 5);
+      await move(LogicalKeyboardKey.pageUp, 38);
+      await move(LogicalKeyboardKey.arrowDown, 39);
+      await tester.drag(list, const Offset(0, -250));
+      await tester.pumpAndSettle();
+      expect(row(39).hitTestable(), findsOneWidget);
+      expect(f.guide.currentProgram('channel-39', f.guide.now), isNotNull);
+      await move(LogicalKeyboardKey.arrowDown, 0);
+      await move(LogicalKeyboardKey.arrowUp, 39);
+      Focus.of(tester.element(find.text('Full Guide'))).requestFocus();
+      await tester.pump();
+      await move(LogicalKeyboardKey.pageDown, 6);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(player.currentChannel?.id, 'channel-6');
+      expect(f.native.loadCalls, 2);
+      expect(player.overlay, isNot(PlayerOverlay.miniGuide));
+      player.showMiniGuide();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(
+        LogicalKeyboardKey.goBack,
+        physicalKey: PhysicalKeyboardKey.escape,
+      );
+      await tester.pumpAndSettle();
+      expect(player.overlay, PlayerOverlay.osd);
+      player.showMiniGuide();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Full Guide'));
+      await tester.pumpAndSettle();
+      expect(openedGuide, isTrue);
+      expect(player.overlay, PlayerOverlay.fullGuide);
+    });
+
+    for (final extras in [false, true]) {
+      handheldTest(
+        'Channels panel tuned row closes or resumes once, extras=$extras',
+        (tester) async {
+          final f = _Fixture(
+            PlayerState.playing,
+            profile: _handheldPlayerProfile,
+            dvrControlsEnabled: extras,
+          );
+          addTearDown(f.dispose);
+          tester.view
+            ..devicePixelRatio = 1
+            ..physicalSize = const Size(800, 360);
+          addTearDown(tester.view.reset);
+          await _pumpHandheldPlayer(tester, f);
+          f.native.emitControlEvents = true;
+          final c = f.player;
+          expect(await c.tune('channel'), isTrue);
+          f.native.emitState(PlayerState.playing);
+          c.showMiniGuide();
+          await tester.pumpAndSettle();
+          final row = find.byKey(const ValueKey('handheld-channel-channel'));
+          await tester.tap(row);
+          await tester.pumpAndSettle();
+          expect(c.overlay, PlayerOverlay.none);
+          expect(f.native.loadCalls, 1);
+          expect(f.native.pausedValues, isEmpty);
+          await c.pause();
+          await tester.pumpAndSettle();
+          c.showMiniGuide();
+          await tester.pumpAndSettle();
+          final node = tester.getSemantics(row);
+          node.owner!.performAction(node.id, SemanticsAction.tap);
+          await tester.pumpAndSettle();
+          expect(c.overlay, isNot(PlayerOverlay.miniGuide));
+          expect(f.native.loadCalls, 1);
+          expect(f.native.pausedValues, [true, false]);
+          f.native.emitState(PlayerState.paused);
+          await tester.pumpAndSettle();
+          c.showMiniGuide();
+          await tester.pumpAndSettle();
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(f.native.loadCalls, 2);
+          expect(f.native.pausedValues, [true, false]);
+        },
+      );
+    }
+
+    handheldTest(
+      'Channels panel reveals the selection after a full-page wrap',
+      (tester) async {
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+          channelCount: 7,
+        );
+        addTearDown(f.dispose);
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(800, 360);
+        addTearDown(tester.view.reset);
+        await _pumpHandheldPlayer(tester, f);
+        f.player.showMiniGuide();
+        await tester.pumpAndSettle();
+        final list = find.byKey(const Key('handheld-channels-list'));
+        final first = find.byKey(const ValueKey('handheld-channel-channel'));
+        await tester.drag(list, const Offset(0, -500));
+        await tester.pumpAndSettle();
+        expect(first, findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+        await tester.pumpAndSettle();
+        expect(first.hitTestable(), findsOneWidget);
+      },
+    );
+
+    handheldTest('Channels panel cannot retrigger an in-flight tune', (
+      tester,
+    ) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        blockLoad: true,
+      );
+      addTearDown(f.dispose);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(915, 412);
+      addTearDown(tester.view.reset);
+      await _pumpHandheldPlayer(tester, f);
+      final tune = f.player.tune('channel');
+      await tester.pump();
+      f.player.showMiniGuide();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(f.player.overlay, PlayerOverlay.miniGuide);
+      expect(f.native.loadCalls, 1);
+      f.native.completeLoad();
+      await tester.pumpAndSettle();
+      expect(await tune, isTrue);
+    });
+
+    for (final failed in [false, true]) {
+      handheldTest(
+        'Channels panel shields and restores slate, failed=$failed',
+        (tester) async {
+          final f = _Fixture(
+            PlayerState.playing,
+            profile: _handheldPlayerProfile,
+            failLoad: failed,
+          );
+          addTearDown(f.dispose);
+          tester.view
+            ..devicePixelRatio = 1
+            ..physicalSize = const Size(915, 412);
+          addTearDown(tester.view.reset);
+          await _pumpHandheldPlayer(tester, f);
+          final c = f.player;
+          expect(await c.tune('channel'), !failed);
+          if (!failed) await c.requestStop();
+          await tester.pumpAndSettle();
+          final browse = find.text(
+            failed ? 'Choose another channel' : 'Browse channels',
+          );
+          final recovery = find.text(failed ? 'Retry' : 'Play');
+          final recoveryCenter = tester.getCenter(recovery);
+          final recoveryFocus = Focus.of(tester.element(recovery));
+          expect(recoveryCenter.dx, lessThan(915 - 455 * .9));
+          for (final close in ['outside', 'Close', 'Escape']) {
+            await tester.tap(browse);
+            await tester.pumpAndSettle();
+            expect(find.text('Full Guide'), findsOneWidget);
+            expect(recoveryFocus.canRequestFocus, isFalse);
+            expect(recovery.hitTestable(), findsNothing);
+            expect(
+              tester.semantics.simulatedAccessibilityTraversal().map(
+                (node) => node.getSemanticsData().label,
+              ),
+              isNot(contains(failed ? 'Retry' : 'Play')),
+            );
+            switch (close) {
+              case 'outside':
+                await tester.tapAt(recoveryCenter);
+              case 'Close':
+                await tester.tap(find.byTooltip('Close'));
+              case 'Escape':
+                await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+            }
+            await tester.pumpAndSettle();
+            expect(c.overlay, PlayerOverlay.none);
+            expect(recovery.hitTestable(), findsOneWidget);
+            expect(f.native.loadCalls, 1);
+          }
+          await tester.tap(browse);
+          await tester.pumpAndSettle();
+          f.native.failLoad = false;
+          await tester.tap(
+            find.byKey(const ValueKey('handheld-channel-channel')),
+          );
+          await tester.pumpAndSettle();
+          expect(f.native.loadCalls, 2);
+          expect(c.overlay, isNot(PlayerOverlay.miniGuide));
+        },
+      );
+    }
+
+    handheldTest('Channels panel tunes another row with one tap', (
+      tester,
+    ) async {
       final f = _Fixture(
         PlayerState.playing,
         profile: _handheldPlayerProfile,
@@ -1272,7 +1526,7 @@ void main() {
       await _pumpHandheldPlayer(tester, f);
       f.player.showMiniGuide();
       await tester.pumpAndSettle();
-      final row = find.byKey(const Key('mini-guide-row-channel-1'));
+      final row = find.byKey(const ValueKey('handheld-channel-channel-1'));
       await tester.ensureVisible(row);
       await tester.pumpAndSettle();
       await tester.tap(row);
@@ -1504,7 +1758,7 @@ void main() {
                 of: menu,
                 matching: find.text('Mini Guide'),
               );
-              expect(entry, findsOneWidget);
+              expect(entry, findsNothing);
               expect(
                 find.descendant(of: menu, matching: find.text('Player')),
                 findsNothing,
@@ -1518,23 +1772,28 @@ void main() {
                 matching: find.text('Guide'),
               );
               expect(
-                tester.getTopLeft(entry).dy,
-                lessThan(tester.getTopLeft(nowPlayingEntry).dy),
-              );
-              expect(
                 tester.getTopLeft(nowPlayingEntry).dy,
                 lessThan(tester.getTopLeft(guideEntry).dy),
               );
-              await tester.tap(entry);
+              await tester.sendKeyEvent(LogicalKeyboardKey.escape);
               await tester.pumpAndSettle();
               expect(menu, findsNothing);
-              expect(find.text('Mini Guide'), findsOneWidget);
+              player.showMiniGuide();
+              await tester.pumpAndSettle();
+              expect(find.text('Mini Guide'), findsNothing);
               expect(find.textContaining('Enter Tune'), findsNothing);
-              final next = find.byTooltip('Next channel').last;
-              await _handheldPlayerTarget(tester, next, 'Next channel');
+              await _handheldPlayerTarget(
+                tester,
+                find.widgetWithText(TextButton, 'Full Guide'),
+                'Full Guide',
+              );
+              await _handheldPlayerTarget(
+                tester,
+                find.byTooltip('Close'),
+                'Close',
+              );
               final selected = player.miniGuideChannelId;
-              await tester.ensureVisible(next);
-              await tester.tap(next);
+              await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
               await tester.pumpAndSettle();
               expect(player.miniGuideChannelId, isNot(selected));
             }
@@ -2339,18 +2598,18 @@ void main() {
       },
     );
 
-    handheldTest(
-      'a directly opened portrait Mini Guide stays visible until Back',
-      (tester) async {
-        final (_, c) = await mountPlayer(tester, const Size(412, 915));
-        c.showMiniGuide();
-        await tester.pumpAndSettle();
-        expect(find.byKey(const Key('mini-guide-row-channel')), findsOneWidget);
-        await tester.binding.handlePopRoute();
-        await tester.pumpAndSettle();
-        expect(c.overlay, PlayerOverlay.osd);
-      },
-    );
+    handheldTest('Channels panel cannot remain active in portrait', (
+      tester,
+    ) async {
+      final (_, c) = await mountPlayer(tester, const Size(412, 915));
+      c.showMiniGuide();
+      await tester.pumpAndSettle();
+      expect(find.text('Full Guide'), findsNothing);
+      expect(c.overlay, PlayerOverlay.osd);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(c.overlay, PlayerOverlay.osd);
+    });
 
     for (final failed in [false, true]) {
       handheldTest('slate More traversal after OSD retirement failed=$failed', (
@@ -2411,7 +2670,7 @@ void main() {
       });
     }
 
-    handheldTest('immersive menu offers Mini Guide in portrait full screen', (
+    handheldTest('immersive menu omits Mini Guide in portrait full screen', (
       tester,
     ) async {
       final (_, player) = await mountPlayer(tester, const Size(800, 1280));
@@ -2423,10 +2682,16 @@ void main() {
         of: find.byKey(const Key('immersive-app-menu')),
         matching: find.text('Mini Guide'),
       );
-      expect(entry, findsOneWidget);
-      await tester.tap(entry);
+      expect(entry, findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pumpAndSettle();
       expect(player.overlay, PlayerOverlay.miniGuide);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(player.overlay, PlayerOverlay.osd);
+      expect(player.handheldFullscreenRequested, isTrue);
     });
 
     for (final size in const [Size(412, 915), Size(800, 1280)]) {

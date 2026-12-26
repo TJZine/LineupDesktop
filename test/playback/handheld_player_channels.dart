@@ -14,57 +14,72 @@ void _handheldChannelTests(
     addTearDown(tester.view.reset);
   }
 
-  handheldTest('channel list skips playback position updates', (tester) async {
-    final f = _Fixture(
-      PlayerState.playing,
-      profile: _handheldPlayerProfile,
-      channelCount: 20,
-      richProgram: true,
-    );
-    addTearDown(f.dispose);
-    setWindow(tester, portrait);
-    expect(await f.player.tune('channel-1'), isTrue);
-    f.native.emitState(PlayerState.playing);
-    await _pumpHandheldPlayer(tester, f);
-    await tester.drag(content, const Offset(0, -380));
-    await tester.pumpAndSettle();
-    final rowType = tester
-        .widget(
-          find
-              .byWidgetPredicate(
-                (widget) => switch (widget.key) {
-                  ValueKey<String>(:final value) => value.startsWith(
-                    'handheld-channel-',
-                  ),
-                  _ => false,
-                },
-              )
-              .first,
-        )
-        .runtimeType;
-    final previous = debugOnRebuildDirtyWidget;
-    int builds = 0;
-    debugOnRebuildDirtyWidget = (element, builtOnce) {
-      if (element.widget.runtimeType == rowType) builds++;
-      previous?.call(element, builtOnce);
-    };
-    addTearDown(() => debugOnRebuildDirtyWidget = previous);
-    await tester.drag(content, const Offset(0, -120));
-    await tester.pumpAndSettle();
-    expect(builds, greaterThan(0));
-    builds = 0;
-    final focus = FocusManager.instance.primaryFocus;
-    final loads = f.lineup.artworkRequests.length;
-    for (int i = 1; i <= 8; i++) {
-      final position = Duration(minutes: 10, milliseconds: 250 * i);
-      f.native.emitState(PlayerState.playing, at: position);
-      await tester.pump(const Duration(milliseconds: 250));
-      expect(f.player.position, position);
-    }
-    expect(builds, 0);
-    expect(f.lineup.artworkRequests, hasLength(loads));
-    expect(FocusManager.instance.primaryFocus, same(focus));
-  });
+  for (final panel in [false, true]) {
+    handheldTest('channel list skips playback position updates panel=$panel', (
+      tester,
+    ) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        channelCount: 20,
+        richProgram: true,
+      );
+      addTearDown(f.dispose);
+      setWindow(tester, panel ? landscape : portrait);
+      expect(await f.player.tune('channel-1'), isTrue);
+      f.native.emitState(PlayerState.playing);
+      await _pumpHandheldPlayer(tester, f);
+      if (panel) {
+        f.player.showMiniGuide();
+      } else {
+        await tester.drag(content, const Offset(0, -380));
+      }
+      await tester.pumpAndSettle();
+      final rowType = tester
+          .widget(
+            find
+                .byWidgetPredicate(
+                  (widget) => switch (widget.key) {
+                    ValueKey<String>(:final value) => value.startsWith(
+                      'handheld-channel-',
+                    ),
+                    _ => false,
+                  },
+                )
+                .first,
+          )
+          .runtimeType;
+      final previous = debugOnRebuildDirtyWidget;
+      int builds = 0;
+      debugOnRebuildDirtyWidget = (element, builtOnce) {
+        if (element.widget.runtimeType == rowType) builds++;
+        previous?.call(element, builtOnce);
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = previous);
+      final list = panel
+          ? find.byKey(const Key('handheld-channels-list'))
+          : content;
+      await tester.drag(list, const Offset(0, -120));
+      await tester.pumpAndSettle();
+      expect(builds, greaterThan(0));
+      builds = 0;
+      if (panel) {
+        Focus.of(tester.element(find.text('Full Guide'))).requestFocus();
+        await tester.pump();
+      }
+      final focus = FocusManager.instance.primaryFocus;
+      final loads = f.lineup.artworkRequests.length;
+      for (int i = 1; i <= 8; i++) {
+        final position = Duration(minutes: 10, milliseconds: 250 * i);
+        f.native.emitState(PlayerState.playing, at: position);
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(f.player.position, position);
+      }
+      expect(builds, 0);
+      expect(f.lineup.artworkRequests, hasLength(loads));
+      expect(FocusManager.instance.primaryFocus, same(focus));
+    });
+  }
 
   handheldTest(
     'channel list remembers landscape entry, updates the lineup and resets on re-entry',

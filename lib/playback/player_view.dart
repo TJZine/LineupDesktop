@@ -33,6 +33,7 @@ import 'player_track_label.dart';
 
 part 'handheld_player.dart';
 part 'handheld_player_channels.dart';
+part 'handheld_channels_panel.dart';
 
 bool _normalPortraitPlayer(BuildContext context) {
   final window = LineupCanvas.windowSizeOf(context);
@@ -118,7 +119,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   final _subtitleLayerKey = GlobalKey();
   final _overlayFocus = FocusNode(debugLabel: 'Player overlay controls');
   final _handheldSurfaceKey = GlobalKey();
-  int? _immersiveMiniGuideGeneration;
+  int _channelNavigation = 0;
   late final _PortraitSession _portraitSession;
   late PlayerOverlay _renderedOverlay;
   late int _bottomPanelGeneration;
@@ -628,6 +629,12 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
           : KeyEventResult.ignored;
     }
     final controller = widget.controller;
+    if (_isHandheld &&
+        controller.overlay == PlayerOverlay.miniGuide &&
+        event.logicalKey == LogicalKeyboardKey.goBack) {
+      if (event is KeyDownEvent) controller.showOsd();
+      return KeyEventResult.handled;
+    }
     var tvOsdAtBottom = false;
     if (_isTv &&
         {
@@ -758,6 +765,16 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     );
   }
 
+  void _moveMiniGuide(int offset) {
+    // Keyboard navigation transfers activation from the panel header to the
+    // virtual cursor, even when Page up/down wraps back to the same row.
+    if (_isHandheld) {
+      _rootFocus.requestFocus();
+      _channelNavigation++;
+    }
+    widget.controller.moveMiniGuide(offset);
+  }
+
   KeyEventResult _executeKey(PlayerCommand command) {
     final controller = widget.controller;
     if (command == PlayerAction.toggleFullscreen &&
@@ -864,19 +881,30 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       case PlayerAction.commitChannelNumber:
         unawaited(controller.commitChannelNumber());
       case PlayerAction.miniGuideUp:
-        controller.moveMiniGuide(-1);
+        _moveMiniGuide(-1);
       case PlayerAction.miniGuideDown:
-        controller.moveMiniGuide(1);
+        _moveMiniGuide(1);
       case PlayerAction.miniGuidePageUp:
-        controller.moveMiniGuide(-7);
+        _moveMiniGuide(-7);
       case PlayerAction.miniGuidePageDown:
-        controller.moveMiniGuide(7);
+        _moveMiniGuide(7);
       case PlayerAction.previousChannel:
         unawaited(controller.previousChannel());
       case PlayerAction.nextChannel:
         unawaited(controller.nextChannel());
       case PlayerAction.tuneMiniGuide:
-        unawaited(controller.tuneMiniGuideSelection());
+        if (_isHandheld) {
+          final index = controller.miniGuideChannelIndex;
+          if (index >= 0) {
+            _activatePlayerChannel(
+              controller,
+              controller.lineup.channels[index],
+              panel: true,
+            );
+          }
+        } else {
+          unawaited(controller.tuneMiniGuideSelection());
+        }
       case PlayerAction.showOsd:
         controller.showOsd();
         if (_isTv) _focusTvAction(first: true);
@@ -1088,18 +1116,11 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       subtitleLayerKey: _subtitleLayerKey,
       onClose: _openFullGuide,
     );
-    if (!portrait && _isHandheld) {
-      _immersiveMiniGuideGeneration = overlay == PlayerOverlay.miniGuide
-          ? presentationGeneration
-          : null;
-    }
     if (portrait) {
       // Either rotation or clearing a full screen request can remove the
       // immersive panel. Its invisible selection must not keep owning keys.
-      final retiringMiniGuide =
-          overlay == PlayerOverlay.miniGuide &&
-          _immersiveMiniGuideGeneration == presentationGeneration;
-      if (retiringMiniGuide || overlay == PlayerOverlay.nowPlaying) {
+      if (overlay == PlayerOverlay.miniGuide ||
+          overlay == PlayerOverlay.nowPlaying) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted &&
               _portrait &&
@@ -1124,14 +1145,6 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                 controller: controller,
                 trackDisplays: _trackDisplays,
                 surface: surface,
-                miniGuide:
-                    overlay == PlayerOverlay.miniGuide && !retiringMiniGuide
-                    ? _MiniGuide(
-                        controller: controller,
-                        active: _appActive,
-                        openGuide: widget.openGuide,
-                      )
-                    : null,
                 controls: _controls,
                 onMore: _openPortraitProgram,
                 session: _portraitSession,
@@ -1142,6 +1155,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         ),
       );
     }
+    final channelsOpen = _isHandheld && overlay == PlayerOverlay.miniGuide;
     final transitionDuration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : _overlayTransitionDuration;
@@ -1163,6 +1177,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
             onHover: (_) => _trackPointerInput(),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: channelsOpen,
               onTap: () {
                 if (controller.overlay == PlayerOverlay.miniGuide) {
                   controller.closeOverlay();
@@ -1181,8 +1196,21 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  surface,
-                  if (overlay != PlayerOverlay.channelNumber &&
+                  if (_isHandheld)
+                    IgnorePointer(
+                      ignoring: channelsOpen,
+                      child: ExcludeFocus(
+                        excluding: channelsOpen,
+                        child: ExcludeSemantics(
+                          excluding: channelsOpen,
+                          child: surface,
+                        ),
+                      ),
+                    )
+                  else
+                    surface,
+                  if (!channelsOpen &&
+                      overlay != PlayerOverlay.channelNumber &&
                       overlay != PlayerOverlay.programInfo &&
                       (controller.notice != null ||
                           controller.busyLabel != null))
@@ -1241,7 +1269,9 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                                 (child.key as ValueKey<(PlayerOverlay, int)>)
                                     .value
                                     .$1;
-                            if (childOverlay == PlayerOverlay.audioTracks ||
+                            if ((_isHandheld &&
+                                    childOverlay == PlayerOverlay.miniGuide) ||
+                                childOverlay == PlayerOverlay.audioTracks ||
                                 childOverlay == PlayerOverlay.subtitleTracks ||
                                 childOverlay == PlayerOverlay.programInfo) {
                               return SlideTransition(
@@ -1311,6 +1341,12 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                                         controller: controller,
                                         program: infoProgram,
                                       ),
+                              PlayerOverlay.miniGuide when _isHandheld =>
+                                _HandheldChannelsPanel(
+                                  navigation: _channelNavigation,
+                                  controller: controller,
+                                  openGuide: _openFullGuide,
+                                ),
                               PlayerOverlay.miniGuide => _MiniGuide(
                                 controller: controller,
                                 active: _appActive,
@@ -1413,7 +1449,8 @@ class PlayerSurface extends StatelessWidget {
     final roles = LineupTheme.of(context);
     if (fullPlayer && controller.showStoppedVideo) {
       if (compactStopped) return _HandheldStoppedVideo(controller: controller);
-      if ((hasError || state == PlayerState.error || unsupported) &&
+      if (!DeviceProfile.of(context).isHandheld &&
+          (hasError || state == PlayerState.error || unsupported) &&
           controller.overlay == PlayerOverlay.miniGuide) {
         return ColoredBox(color: roles.deepBackground);
       }
@@ -3832,7 +3869,6 @@ class _MiniGuideState extends State<_MiniGuide> {
     final controller = widget.controller;
     final channels = controller.miniGuideChannels;
     final roles = LineupTheme.of(context);
-    final touchExtent = LineupCanvas.minimumTouchExtentOf(context);
     final size = MediaQuery.sizeOf(context);
     final isTv = DeviceProfile.of(context).isTv;
     final horizontal =
@@ -3963,13 +3999,6 @@ class _MiniGuideState extends State<_MiniGuide> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     TextButton(
-                                      style: touchExtent == 0
-                                          ? null
-                                          : TextButton.styleFrom(
-                                              minimumSize: Size.square(
-                                                touchExtent,
-                                              ),
-                                            ),
                                       onPressed: () {
                                         controller.showFullGuide();
                                         widget.openGuide();
@@ -3992,13 +4021,6 @@ class _MiniGuideState extends State<_MiniGuide> {
                                       ),
                                     ),
                                     TextButton(
-                                      style: touchExtent == 0
-                                          ? null
-                                          : TextButton.styleFrom(
-                                              minimumSize: Size.square(
-                                                touchExtent,
-                                              ),
-                                            ),
                                       onPressed: controller.closeOverlay,
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
@@ -4092,9 +4114,9 @@ class _MiniGuideState extends State<_MiniGuide> {
                                   children: [
                                     IconButton(
                                       tooltip: 'Previous channel',
-                                      constraints: BoxConstraints(
-                                        minWidth: math.max(44, touchExtent),
-                                        minHeight: math.max(44, touchExtent),
+                                      constraints: const BoxConstraints(
+                                        minWidth: 44,
+                                        minHeight: 44,
                                       ),
                                       padding: EdgeInsets.zero,
                                       onPressed: () =>
@@ -4107,9 +4129,9 @@ class _MiniGuideState extends State<_MiniGuide> {
                                     ),
                                     IconButton(
                                       tooltip: 'Next channel',
-                                      constraints: BoxConstraints(
-                                        minWidth: math.max(44, touchExtent),
-                                        minHeight: math.max(44, touchExtent),
+                                      constraints: const BoxConstraints(
+                                        minWidth: 44,
+                                        minHeight: 44,
                                       ),
                                       padding: EdgeInsets.zero,
                                       onPressed: () =>
@@ -4359,7 +4381,6 @@ class _MiniGuideRow extends StatelessWidget {
                   _miniGuideSupportText(nextSupport!),
                 if (tuned) 'Now watching',
               ].join('. ');
-              final handheld = DeviceProfile.of(context).isHandheld;
               void focus() => controller.focusMiniGuideChannel(channel.id);
               void activate() {
                 focus();
@@ -4385,9 +4406,8 @@ class _MiniGuideRow extends StatelessWidget {
                   child: Material(
                     color: Colors.transparent,
                     child: InkWell(
-                      onTap: handheld && canTune ? activate : focus,
-                      onLongPress: handheld ? focus : null,
-                      onDoubleTap: !handheld && canTune ? activate : null,
+                      onTap: focus,
+                      onDoubleTap: canTune ? activate : null,
                       child: rowHeight == null
                           ? Padding(
                               padding: EdgeInsets.symmetric(

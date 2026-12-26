@@ -3105,11 +3105,13 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
 
   void showMiniGuide() {
     _miniGuideChannelId = currentChannel?.id ?? lineup.channels.firstOrNull?.id;
-    final selected = miniGuideChannelIndex;
-    _miniGuideWindowStart = _indexedChannels.length <= 5 || selected < 0
-        ? 0
-        : (selected - 2 + _indexedChannels.length) % _indexedChannels.length;
-    _requestMiniGuideRows();
+    if (!controlsHandheldPresentation) {
+      final selected = miniGuideChannelIndex;
+      _miniGuideWindowStart = _indexedChannels.length <= 5 || selected < 0
+          ? 0
+          : (selected - 2 + _indexedChannels.length) % _indexedChannels.length;
+      _requestMiniGuideRows();
+    }
     _setOverlay(PlayerOverlay.miniGuide, timed: false);
   }
 
@@ -3165,19 +3167,21 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final raw = (index < 0 ? 0 : index) + offset;
     final next = ((raw % channels.length) + channels.length) % channels.length;
     _miniGuideChannelId = channels[next].id;
-    if (!miniGuideChannels.any(
-      (channel) => channel.id == _miniGuideChannelId,
-    )) {
-      _miniGuideWindowStart = (next - 2 + channels.length) % channels.length;
+    if (!controlsHandheldPresentation) {
+      if (!miniGuideChannels.any(
+        (channel) => channel.id == _miniGuideChannelId,
+      )) {
+        _miniGuideWindowStart = (next - 2 + channels.length) % channels.length;
+      }
+      _requestMiniGuideRows();
     }
-    _requestMiniGuideRows();
     _setOverlay(PlayerOverlay.miniGuide, timed: false);
   }
 
   void focusMiniGuideChannel(String channelId) {
     if (!_channelIndexById.containsKey(channelId)) return;
     _miniGuideChannelId = channelId;
-    _requestMiniGuideRows();
+    if (!controlsHandheldPresentation) _requestMiniGuideRows();
     _setOverlay(PlayerOverlay.miniGuide, timed: false);
   }
 
@@ -3528,7 +3532,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         _error = null;
       }
     }
-    if (_overlay == PlayerOverlay.miniGuide) _requestMiniGuideRows();
+    if (_overlay == PlayerOverlay.miniGuide && !controlsHandheldPresentation) {
+      _requestMiniGuideRows();
+    }
     notifyListeners();
   }
 
