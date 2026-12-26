@@ -18,6 +18,7 @@ class _HandheldChannelsPanel extends StatefulWidget {
 class _HandheldChannelsPanelState extends State<_HandheldChannelsPanel> {
   ScrollController? _scroll;
   (int, int)? _selection;
+  ({double extent, double viewport})? _geometry;
 
   @override
   void dispose() {
@@ -128,9 +129,24 @@ class _HandheldChannelsPanelState extends State<_HandheldChannelsPanel> {
     // The keyboard cursor wraps. A swipe can browse freely without changing
     // that cursor or being pulled back by schedule and clock updates.
     final selection = (index, widget.navigation);
-    if (_selection != null && _selection != selection && index >= 0) {
+    final previous = _geometry;
+    final geometry = (extent: extent, viewport: constraints.maxHeight);
+    final keepVisible =
+        previous != null &&
+        previous != geometry &&
+        scroll.hasClients &&
+        (index + 1) * previous.extent > scroll.offset &&
+        index * previous.extent < scroll.offset + previous.viewport;
+    if (_selection != null &&
+        (_selection != selection || keepVisible) &&
+        index >= 0) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !scroll.hasClients || _selection != selection) return;
+        if (!mounted ||
+            !scroll.hasClients ||
+            _selection != selection ||
+            _geometry != geometry) {
+          return;
+        }
         final position = scroll.position;
         final top = index * extent;
         final bottom = top + extent;
@@ -142,6 +158,7 @@ class _HandheldChannelsPanelState extends State<_HandheldChannelsPanel> {
       });
     }
     _selection = selection;
+    _geometry = geometry;
     return CustomScrollView(
       key: const Key('handheld-channels-list'),
       controller: scroll,

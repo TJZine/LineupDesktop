@@ -8,7 +8,7 @@ class _PortraitSession {
   final String? id;
   final int? number;
   double offset = 0;
-  double? detailsHeight;
+  ({double details, double row})? layout;
 
   List<Channel> order(List<Channel> source) {
     final anchor = number;
@@ -54,6 +54,7 @@ class _PortraitChannelListState extends State<_PortraitChannelList> {
   Widget build(BuildContext context) {
     final insets = LineupCanvas.contentInsets(context);
     final controller = widget.controller;
+    final rowExtent = _HandheldPlayerChannelRow.extent(context, panel: false);
     return CustomScrollView(
       key: const PageStorageKey('handheld-player-content'),
       controller: _scroll,
@@ -61,6 +62,7 @@ class _PortraitChannelListState extends State<_PortraitChannelList> {
       slivers: [
         _PlayerDetailsSliver(
           session: widget.session,
+          rowExtent: rowExtent,
           child: Padding(
             padding: EdgeInsets.fromLTRB(insets.left, 18, insets.right, 0),
             child: widget.details,
@@ -76,7 +78,7 @@ class _PortraitChannelListState extends State<_PortraitChannelList> {
           sliver: _playerChannelRows(
             controller: controller,
             channels: widget.session.order(controller.lineup.channels),
-            extent: _HandheldPlayerChannelRow.extent(context, panel: false),
+            extent: rowExtent,
             panel: false,
           ),
         ),
@@ -86,32 +88,57 @@ class _PortraitChannelListState extends State<_PortraitChannelList> {
 }
 
 class _PlayerDetailsSliver extends SingleChildRenderObjectWidget {
-  const _PlayerDetailsSliver({required this.session, required super.child});
+  const _PlayerDetailsSliver({
+    required this.session,
+    required this.rowExtent,
+    required super.child,
+  });
 
   final _PortraitSession session;
+  final double rowExtent;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderPlayerDetails(session);
+      _RenderPlayerDetails(session, rowExtent);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderPlayerDetails renderObject,
+  ) {
+    renderObject.rowExtent = rowExtent;
+  }
 }
 
 class _RenderPlayerDetails extends RenderSliverToBoxAdapter {
-  _RenderPlayerDetails(this.session);
+  _RenderPlayerDetails(this.session, this._rowExtent);
 
   final _PortraitSession session;
+  double _rowExtent;
+  set rowExtent(double value) {
+    if (_rowExtent == value) return;
+    _rowExtent = value;
+    markNeedsLayout();
+  }
 
   @override
   void performLayout() {
     super.performLayout();
-    final before = session.detailsHeight;
-    final after = geometry!.scrollExtent;
-    session.detailsHeight = after;
-    // Keep the viewport anchored to the list as soon as the details have
-    // scrolled away. Correct during layout so no displaced frame is painted.
-    if (before != null &&
-        before != after &&
-        constraints.scrollOffset >= before) {
-      geometry = SliverGeometry(scrollOffsetCorrection: after - before);
+    final before = session.layout;
+    final after = (details: geometry!.scrollExtent, row: _rowExtent);
+    session.layout = after;
+    final offset = constraints.scrollOffset;
+    if (before == null || before == after || offset < before.details) return;
+    // Preserve the first visible row and its clipped leading edge across
+    // both details reflow and row resizing, before painting a displaced frame.
+    final intoList = offset - before.details;
+    final first = (intoList / before.row).floor();
+    final clipped = intoList - first * before.row;
+    // When the new row is shorter than the clipped portion, keep it visible.
+    final nextClip = clipped < after.row ? clipped : after.row - 1;
+    final correction = after.details + first * after.row + nextClip - offset;
+    if (correction != 0) {
+      geometry = SliverGeometry(scrollOffsetCorrection: correction);
     }
   }
 }

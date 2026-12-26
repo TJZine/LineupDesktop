@@ -155,6 +155,111 @@ void _handheldChannelTests(
     });
   }
 
+  handheldTest('channel list keeps its first visible row through text resize', (
+    tester,
+  ) async {
+    final f = _Fixture(
+      PlayerState.playing,
+      profile: _handheldPlayerProfile,
+      channelCount: 100,
+    );
+    addTearDown(f.dispose);
+    setWindow(tester, portrait);
+    await _pumpHandheldPlayer(tester, f);
+    final position = tester
+        .state<ScrollableState>(
+          find.descendant(of: content, matching: find.byType(Scrollable)),
+        )
+        .position;
+    position.jumpTo(3251);
+    await tester.pumpAndSettle();
+    final first = f.lineup.channels
+        .map((channel) => row(channel.id))
+        .firstWhere(
+          (finder) =>
+              finder.evaluate().isNotEmpty &&
+              tester.getRect(finder).overlaps(tester.getRect(content)),
+        );
+    double offset() =>
+        tester.getTopLeft(first).dy - tester.getTopLeft(content).dy;
+    final before = offset();
+    expect(before, isNegative);
+    for (final scale in [2.0, 1.0]) {
+      await _pumpHandheldPlayer(tester, f, scaler: AndroidFontScale(scale));
+      expect(first, findsOneWidget);
+      expect(offset(), closeTo(before, .01));
+    }
+  });
+
+  for (final text in [true, false]) {
+    handheldTest(
+      'Channels panel keeps cursor visible unless scrolled away on resize text=$text',
+      (tester) async {
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+          channelCount: 100,
+        );
+        addTearDown(f.dispose);
+        setWindow(tester, const Size(915, 412));
+        await _pumpHandheldPlayer(tester, f);
+        f.player.showMiniGuide();
+        await tester.pumpAndSettle();
+        final list = find.byKey(const Key('handheld-channels-list'));
+        final cursor = row('channel-35');
+        for (var i = 0; i < 5; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+          await tester.pumpAndSettle();
+        }
+        void expectVisible() {
+          expect(cursor, findsOneWidget);
+          expect(
+            tester.getTopLeft(cursor).dy,
+            greaterThanOrEqualTo(tester.getTopLeft(list).dy - .01),
+          );
+          expect(
+            tester.getBottomLeft(cursor).dy,
+            lessThanOrEqualTo(tester.getBottomLeft(list).dy + .01),
+          );
+        }
+
+        Future<void> resize(bool changed) async {
+          if (text) {
+            await _pumpHandheldPlayer(
+              tester,
+              f,
+              scaler: AndroidFontScale(changed ? 2 : 1),
+            );
+          } else {
+            tester.view.physicalSize = changed
+                ? landscape
+                : const Size(915, 412);
+            await tester.pumpAndSettle();
+          }
+        }
+
+        expectVisible();
+        await resize(true);
+        expectVisible();
+        await tester.drag(list, const Offset(0, -580));
+        await tester.pumpAndSettle();
+        expect(cursor, findsNothing);
+        final position = tester
+            .state<ScrollableState>(
+              find.descendant(of: list, matching: find.byType(Scrollable)),
+            )
+            .position;
+        final before = position.pixels;
+        await resize(false);
+        expect(cursor, findsNothing);
+        expect(position.pixels, closeTo(before, .01));
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(row('channel-36').hitTestable(), findsOneWidget);
+      },
+    );
+  }
+
   handheldTest(
     'channel list remembers landscape entry, updates the lineup and resets on re-entry',
     (tester) async {
