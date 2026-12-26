@@ -458,69 +458,74 @@ Widget _handheldGuideFrame({
   required VoidCallback? onOpenPlayer,
   required Widget schedule,
 }) => StatefulBuilder(
-  builder: (context, update) {
-    const storageKey = 'handheld-guide-picture-shrunk';
-    final storage = PageStorage.maybeOf(context);
-    final shrunk = storage?.readState(context, identifier: storageKey) == true;
-    final extent = math.max(56.0, LineupCanvas.minimumTouchExtentOf(context));
-    return _HandheldGuideFrame(
-      layout: (
-        reservedScheduleHeight: reservedScheduleHeight,
-        rulerHeight: rulerHeight,
-        showBanner: showBanner,
-        shrunk: shrunk,
-        buttonExtent: extent,
-        stripLabelWidth: strip?.thumbnailLabelWidth(context) ?? 0,
-      ),
-      children: [
-        header,
-        if (picture != null && strip != null) ...[
-          picture,
-          // A zero-sized slot builds no controls, even for keyboard focus
-          // or semantics. Both slots reflect this layout pass immediately.
-          LayoutBuilder(
-            builder: (_, box) {
-              if (box.maxHeight == 0) return const SizedBox.shrink();
-              final reflow = box.hasBoundedHeight && !box.hasTightHeight;
-              final leading = HandheldNowStrip.thumbnailLeading(box);
-              final item = strip.program?.scheduled.item;
-              return ClipPath(
-                clipBehavior: reflow ? Clip.hardEdge : Clip.none,
-                clipper: reflow
-                    ? _ThumbnailAperture(Size(leading, box.minHeight))
-                    : null,
-                child: _HandheldGuideAction(
-                  label:
-                      '${strip.channelLabel}, ${item == null ? strip.title : programSemanticTitle(item)}. Open full player.',
-                  onTap: onOpenPlayer!,
-                  child: strip,
-                ),
-              );
-            },
-          ),
-          LayoutBuilder(
-            builder: (_, box) => box.maxWidth == 0
-                ? const SizedBox.shrink()
-                : _HandheldGuideIcon(
-                    extent: extent,
-                    label: shrunk ? 'Enlarge picture' : 'Shrink picture',
-                    icon: shrunk
-                        ? Icons.open_in_full_rounded
-                        : Icons.close_fullscreen_rounded,
-                    onPressed: () => update(() {
-                      storage?.writeState(
-                        context,
-                        !shrunk,
-                        identifier: storageKey,
-                      );
-                    }),
+  builder: (context, update) => LayoutBuilder(
+    builder: (context, constraints) {
+      const storageKey = 'handheld-guide-picture-shrunk';
+      final storage = PageStorage.maybeOf(context);
+      final shrunk =
+          storage?.readState(context, identifier: storageKey) == true;
+      final extent = math.max(56.0, LineupCanvas.minimumTouchExtentOf(context));
+      return _HandheldGuideFrame(
+        layout: (
+          reservedScheduleHeight: reservedScheduleHeight,
+          rulerHeight: rulerHeight,
+          showBanner: showBanner,
+          shrunk: shrunk,
+          buttonExtent: extent,
+          stripLabelWidth: strip?.thumbnailLabelWidth(context) ?? 0,
+          thumbnailHeight:
+              strip?.thumbnailHeight(context, constraints.maxWidth) ?? 0,
+        ),
+        children: [
+          header,
+          if (picture != null && strip != null) ...[
+            picture,
+            // A zero-sized slot builds no controls, even for keyboard focus
+            // or semantics. Both slots reflect this layout pass immediately.
+            LayoutBuilder(
+              builder: (_, box) {
+                if (box.maxHeight == 0) return const SizedBox.shrink();
+                final reflow = box.hasBoundedHeight && !box.hasTightHeight;
+                final leading = HandheldNowStrip.thumbnailLeading(box);
+                final item = strip.program?.scheduled.item;
+                return ClipPath(
+                  clipBehavior: reflow ? Clip.hardEdge : Clip.none,
+                  clipper: reflow
+                      ? _ThumbnailAperture(Size(leading, box.minHeight))
+                      : null,
+                  child: _HandheldGuideAction(
+                    label:
+                        '${strip.channelLabel}, ${item == null ? strip.title : programSemanticTitle(item)}. Open full player.',
+                    onTap: onOpenPlayer!,
+                    child: strip,
                   ),
-          ),
+                );
+              },
+            ),
+            LayoutBuilder(
+              builder: (_, box) => box.maxWidth == 0
+                  ? const SizedBox.shrink()
+                  : _HandheldGuideIcon(
+                      extent: extent,
+                      label: shrunk ? 'Enlarge picture' : 'Shrink picture',
+                      icon: shrunk
+                          ? Icons.open_in_full_rounded
+                          : Icons.close_fullscreen_rounded,
+                      onPressed: () => update(() {
+                        storage?.writeState(
+                          context,
+                          !shrunk,
+                          identifier: storageKey,
+                        );
+                      }),
+                    ),
+            ),
+          ],
+          schedule,
         ],
-        schedule,
-      ],
-    );
-  },
+      );
+    },
+  ),
 );
 
 typedef _PictureLayout = ({
@@ -530,6 +535,7 @@ typedef _PictureLayout = ({
   bool shrunk,
   double buttonExtent,
   double stripLabelWidth,
+  double thumbnailHeight,
 });
 
 class _HandheldGuideFrame extends MultiChildRenderObjectWidget {
@@ -623,7 +629,7 @@ class _HandheldGuideFrameRender extends RenderBox
         // the strip's natural height whenever the window can show the ruler.
         final available = math.max(0.0, size.height - top - layout.rulerHeight);
         final compactHeight = math.min(
-          stripHeight,
+          layout.thumbnailHeight,
           math.min(available, width / (2 * _guidePictureAspectRatio)),
         );
         final ordinaryWidth = compactHeight * _guidePictureAspectRatio;

@@ -106,13 +106,20 @@ Future<Color?> _handheldBandColor(
 class HandheldNowStrip extends StatefulWidget {
   const HandheldNowStrip({
     required this.controller,
-    required this.clock,
+    this.clock,
+    this.actions,
+    this.fallbackTitle = 'Nothing playing',
+    this.failure,
+
     required this.channel,
     required this.program,
     super.key,
   });
 
-  final ValueNotifier<DateTime> clock;
+  final ValueNotifier<DateTime>? clock;
+  final Widget? actions;
+  final String fallbackTitle;
+  final String? failure;
   final GuideController controller;
   final Channel? channel;
   static double thumbnailLeading(BoxConstraints box) =>
@@ -120,19 +127,58 @@ class HandheldNowStrip extends StatefulWidget {
   final GuideProgram? program;
 
   static const inset = 20.0;
-  static final titleStyle = LineupTypography.title(24, 90);
+  static final thumbnailStyle = LineupTypography.title(24, 90);
+  static final channelStyle = LineupTypography.small.copyWith(
+    fontSize: 15,
+    height: 1.2,
+  );
+  static final titleStyle = LineupTypography.title(26, 90, height: 1.1);
+
+  // The Player centers its labels in the same height the Guide reserves
+  // for both labels and the progress line.
+  static double heightOf(BuildContext context) {
+    double line(TextStyle style) => measureIdentityText(
+      context,
+      TextMeasure.size,
+      'Ag',
+      style,
+      double.infinity,
+      lines: 1,
+    ).height;
+    return math.max(
+      math.max(64, LineupCanvas.minimumTouchExtentOf(context)),
+      line(channelStyle) + line(titleStyle) + 28,
+    );
+  }
+
+  // The thumbnail follows the original 14/24 typography, measured at
+  // full width before the picture takes its share. Its height is independent
+  // of the fixed one-line strip and the Player controls.
+  double thumbnailHeight(BuildContext context, double width) {
+    double height(String text, TextStyle style) => measureIdentityText(
+      context,
+      TextMeasure.size,
+      text,
+      style,
+      math.max(0, width - 2 * inset),
+    ).height;
+    return 24 +
+        height(channelLabel, LineupTypography.small) +
+        4 +
+        height(title, thumbnailStyle) +
+        (program == null ? 0 : 12);
+  }
 
   String get channelLabel =>
       channel == null ? '' : '${channel!.number} · ${channel!.name}';
-  String get title => program == null
-      ? 'Nothing playing'
-      : programTitle(program!.scheduled.item);
+  String get title =>
+      program == null ? fallbackTitle : programTitle(program!.scheduled.item);
 
   double thumbnailLabelWidth(BuildContext context) {
     if (MediaQuery.textScalerOf(context).scale(10) <= 12.4) return 0;
     return math.max(
       guideLabelWidth(context, LineupTypography.small, channelLabel),
-      guideLabelWidth(context, titleStyle, title),
+      guideLabelWidth(context, thumbnailStyle, title),
     );
   }
 
@@ -193,16 +239,57 @@ class _HandheldNowStripState extends State<HandheldNowStrip> {
               ? null
               : controller.backdropFor(program, width: width, height: height);
         }
-        final channelLabel = widget.channelLabel;
-        final title = widget.title;
-        final compact = constraints.hasBoundedHeight;
-        // A variable-height compact strip owns the background above and
-        // below the centered video. Its minimum height is the video height.
+        final compact = widget.clock != null && constraints.hasBoundedHeight;
         final reflow = compact && !constraints.hasTightHeight;
-        final leading = HandheldNowStrip.thumbnailLeading(constraints);
-        // The frame leaves the trailing part of the bleed for Enlarge.
         final trailing = constraints.maxWidth - constraints.minWidth;
-        final vertical = compact ? 4.0 : 12.0;
+        final failure = widget.failure;
+        final actions = widget.actions;
+        final labels = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            HandheldWordText(
+              widget.channelLabel,
+              maxLines: failure == null ? 1 : 3,
+              style:
+                  (compact
+                          ? LineupTypography.small
+                          : HandheldNowStrip.channelStyle)
+                      .copyWith(color: roles.secondaryText),
+            ),
+            if (compact || failure != null) const SizedBox(height: 4),
+            if (failure != null)
+              HandheldWordText(
+                failure,
+                style: LineupTypography.body.copyWith(color: roles.primaryText),
+              )
+            else
+              HandheldWordText(
+                widget.title,
+                maxLines: reflow ? 2 : 1,
+                semanticsLabel: item == null
+                    ? null
+                    : programSemanticTitle(item),
+                style:
+                    (compact
+                            ? HandheldNowStrip.thumbnailStyle
+                            : HandheldNowStrip.titleStyle)
+                        .copyWith(color: roles.primaryText),
+              ),
+            if (program != null && widget.clock != null) ...[
+              const SizedBox(height: 8),
+              ValueListenableBuilder<DateTime>(
+                valueListenable: widget.clock!,
+                builder: (context, now, _) => LinearProgressIndicator(
+                  key: const Key('guide-program-progress'),
+                  minHeight: 4,
+                  value: guideElapsedFraction(program, now),
+                  color: roles.progressFill,
+                ),
+              ),
+            ],
+          ],
+        );
         return FutureBuilder<Color?>(
           future: _color,
           builder: (context, tint) {
@@ -216,7 +303,9 @@ class _HandheldNowStripState extends State<HandheldNowStrip> {
                   )
                 : roles.primarySurface;
             return AnimatedContainer(
-              key: const Key('handheld-guide-now-strip'),
+              key: widget.clock == null
+                  ? null
+                  : const Key('handheld-guide-now-strip'),
               color: fill,
               duration: settings.reduceMotion
                   ? Duration.zero
@@ -252,57 +341,44 @@ class _HandheldNowStripState extends State<HandheldNowStrip> {
                               ),
                       ),
                     ),
-                  SingleChildScrollView(
-                    physics: compact
-                        ? null
-                        : const NeverScrollableScrollPhysics(),
-                    padding: EdgeInsets.fromLTRB(
-                      leading + HandheldNowStrip.inset,
-                      vertical,
-                      math.max(HandheldNowStrip.inset, trailing),
-                      vertical,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        HandheldWordText(
-                          channelLabel,
-                          maxLines: compact ? 1 : null,
-                          style: LineupTypography.small.copyWith(
-                            color: roles.secondaryText,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        HandheldWordText(
-                          title,
-                          maxLines: reflow
-                              ? 2
-                              : compact
-                              ? 1
-                              : null,
-                          semanticsLabel: item == null
-                              ? null
-                              : programSemanticTitle(item),
-                          style: HandheldNowStrip.titleStyle.copyWith(
-                            color: roles.primaryText,
-                          ),
-                        ),
-                        if (program != null) ...[
-                          const SizedBox(height: 8),
-                          ValueListenableBuilder<DateTime>(
-                            valueListenable: widget.clock,
-                            builder: (context, now, _) =>
-                                LinearProgressIndicator(
-                                  key: const Key('guide-program-progress'),
-                                  minHeight: 4,
-                                  value: guideElapsedFraction(program, now),
-                                  color: roles.progressFill,
-                                ),
-                          ),
+                  if (compact)
+                    SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(
+                        HandheldNowStrip.thumbnailLeading(constraints) +
+                            HandheldNowStrip.inset,
+                        4,
+                        math.max(HandheldNowStrip.inset, trailing),
+                        4,
+                      ),
+                      child: labels,
+                    )
+                  else
+                    Container(
+                      height: failure == null
+                          ? HandheldNowStrip.heightOf(context)
+                          : null,
+                      width: double.infinity,
+                      padding: failure == null
+                          ? EdgeInsets.only(
+                              left: HandheldNowStrip.inset,
+                              right: actions == null
+                                  ? HandheldNowStrip.inset
+                                  : 10,
+                            )
+                          : const EdgeInsets.symmetric(
+                              horizontal: HandheldNowStrip.inset,
+                              vertical: 12,
+                            ),
+                      child: Row(
+                        children: [
+                          Expanded(child: labels),
+                          if (actions != null) ...[
+                            SizedBox(width: failure == null ? 8 : 12),
+                            actions,
+                          ],
                         ],
-                      ],
+                      ),
                     ),
-                  ),
                 ],
               ),
             );
@@ -670,39 +746,17 @@ class HandheldGuideFailureStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final roles = LineupTheme.of(context);
     return Semantics(
       key: const Key('handheld-guide-failure'),
       liveRegion: true,
-      child: Container(
-        color: roles.primarySurface,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  HandheldWordText(
-                    '${channel.number} · ${channel.name}',
-                    maxLines: 3,
-                    style: LineupTypography.small.copyWith(
-                      color: roles.secondaryText,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  HandheldWordText(
-                    controller.error ?? controller.status.message,
-                    style: LineupTypography.body.copyWith(
-                      color: roles.primaryText,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (controller.handheldRecoveryChannel != null) ...[
-              const SizedBox(width: 12),
-              FilledButton(
+      child: HandheldNowStrip(
+        controller: controller.guide,
+        channel: channel,
+        program: null,
+        failure: controller.error ?? controller.status.message,
+        actions: controller.handheldRecoveryChannel == null
+            ? null
+            : FilledButton(
                 style: FilledButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
@@ -715,9 +769,6 @@ class HandheldGuideFailureStrip extends StatelessWidget {
                 onPressed: controller.recoverHandheldPlayback,
                 child: Text(controller.canRetry ? 'Retry' : 'Play'),
               ),
-            ],
-          ],
-        ),
       ),
     );
   }

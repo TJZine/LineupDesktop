@@ -1476,7 +1476,11 @@ void main() {
       await fixture.mount(tester, picture: true, tabBarHeight: 78);
       final strip = find.byKey(const Key('handheld-guide-now-strip'));
       final picture = find.byKey(const Key('guide-picture-in-picture'));
+      await tester.tap(materialTooltip('Shrink picture'));
+      await tester.pumpAndSettle();
       final naturalHeight = _windowRect(tester, strip).height;
+      await tester.tap(materialTooltip('Enlarge picture'));
+      await tester.pumpAndSettle();
       tester.view.physicalSize = const Size(800, 360) * 3;
       await tester.pumpAndSettle();
       expect(_windowRect(tester, picture).height, closeTo(naturalHeight, .01));
