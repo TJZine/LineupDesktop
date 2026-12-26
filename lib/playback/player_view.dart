@@ -2060,7 +2060,7 @@ class _Osd extends StatelessWidget {
         : null;
     Widget avoidSteps(Widget child) {
       if (steps == null) return child;
-      final handle = _PickerAnchorHandle(watchSize: true);
+      final handle = _PickerAnchorHandle();
       steps.obstacles.add(handle);
       return _PickerAnchor(handle: handle, child: child);
     }
@@ -4737,8 +4737,6 @@ class _PlayerPickerLayout extends StatelessWidget {
 }
 
 class _PickerAnchorHandle extends ChangeNotifier {
-  _PickerAnchorHandle({this.watchSize = false});
-  final bool watchSize;
   _RenderPickerAnchor? _attachedBox;
   bool _waitingForAttachment = false;
 
@@ -4748,10 +4746,6 @@ class _PickerAnchorHandle extends ChangeNotifier {
     if (box == null || !_waitingForAttachment) return;
 
     _waitingForAttachment = false;
-    refreshAfterLayout(box);
-  }
-
-  void refreshAfterLayout(_RenderPickerAnchor box) {
     // LayoutBuilder can mount the replacement after the picker delegate has
     // already run. Invalidate its fallback placement once layout finishes.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -4815,11 +4809,6 @@ class _RenderPickerAnchor extends RenderProxyBox {
   @override
   void performLayout() {
     super.performLayout();
-    // A decoded logo can replace its text fallback below a tight layout
-    // boundary, without laying out the picker again. Recheck clearance.
-    if (_handle.watchSize && laidOutSize != size && !laidOutSize.isEmpty) {
-      _handle.refreshAfterLayout(this);
-    }
     laidOutSize = size;
   }
 }
@@ -4851,7 +4840,12 @@ class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
 
   @override
   void performLayout(Size size) {
-    layoutChild(_PickerSlot.panel, BoxConstraints.tight(size));
+    // With channel steppers the panel's Align still fills the viewport,
+    // but tight constraints would isolate title changes from this layout.
+    layoutChild(
+      _PickerSlot.panel,
+      steps == null ? BoxConstraints.tight(size) : BoxConstraints.loose(size),
+    );
     positionChild(_PickerSlot.panel, Offset.zero);
     if (steps case final pair?) {
       final bounds = pair.bounds(size);

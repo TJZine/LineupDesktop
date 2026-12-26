@@ -2457,6 +2457,7 @@ void main() {
       WidgetTester tester,
       Size size, {
       bool extras = false,
+      bool delayedLogo = false,
       int channelCount = 1,
       double? text,
     }) async {
@@ -2464,6 +2465,8 @@ void main() {
         PlayerState.playing,
         profile: _handheldPlayerProfile,
         dvrControlsEnabled: extras,
+        blockArtwork: delayedLogo,
+        richProgram: delayedLogo,
         channelCount: channelCount,
         tracks: const [
           audio,
@@ -2521,6 +2524,57 @@ void main() {
       await tester.pumpAndSettle();
       return (f, player);
     }
+
+    handheldTest(
+      'a late handheld logo never covers channel buttons, even on first paint',
+      (tester) async {
+        final (f, c) = await mountPlayer(
+          tester,
+          const Size(360, 800),
+          text: 2,
+          extras: true,
+          delayedLogo: true,
+        );
+        expect(await c.tune('channel'), isTrue);
+        f.native.emitState(PlayerState.playing);
+        await c.toggleFullscreen();
+        c.showOsd();
+        await tester.pumpAndSettle();
+        final logo = find.byKey(const Key('player-osd-logo'));
+        final steps = find.byTooltip('Channel down');
+        expect(find.byKey(const Key('player-osd-title')), findsOneWidget);
+        expect(steps.hitTestable(), findsOneWidget);
+        final before = _drawnRect(tester, steps);
+        final recorder = ui.PictureRecorder();
+        Canvas(recorder).drawColor(const Color(0xff227755), BlendMode.src);
+        final picture = recorder.endRecording();
+        final image = picture.toImageSync(160, 90);
+        final bytes = await tester.runAsync(
+          () => image.toByteData(format: ui.ImageByteFormat.png),
+        );
+        image.dispose();
+        picture.dispose();
+        f.lineup.artworkCompletions[Uri.parse('/library/metadata/test/logo')]!
+            .complete(bytes!.buffer.asUint8List());
+        final elapsed = Stopwatch()..start();
+        while (logo.evaluate().isEmpty &&
+            elapsed.elapsed < const Duration(seconds: 5)) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 15)),
+          );
+          await tester.pump();
+        }
+        expect(logo, findsOneWidget);
+        // Verify this raster actually needs the space occupied by the pair.
+        expect(_drawnRect(tester, logo).overlaps(before), isTrue);
+        // No pumpAndSettle here: the first decoded frame must be safe.
+        for (var frame = 0; frame < 3; frame++) {
+          expect(steps, findsNothing, reason: 'logo frame $frame');
+          expect(find.byTooltip('Channel up'), findsNothing);
+          await tester.pump();
+        }
+      },
+    );
 
     for (final key in [LogicalKeyboardKey.space, LogicalKeyboardKey.enter]) {
       for (final (state, labels) in const [
