@@ -2182,6 +2182,7 @@ class _Osd extends StatelessWidget {
         detailsExpanded: detailsExpanded,
         part: _OsdProgressPart.timing,
         availableHeight: height,
+        compactLandscape: compactTitle,
       ),
     );
 
@@ -2209,23 +2210,17 @@ class _Osd extends StatelessWidget {
             if (compactTitle)
               SliverLayoutBuilder(
                 builder: (context, constraints) {
-                  // A timing lane on a single row has the same height with
-                  // or without the seek gesture.
-                  final timingHeight = math.max(
-                    48.0,
-                    LineupCanvas.minimumTouchExtentOf(context),
-                  );
                   final badge = badgeLayout!.bounds;
                   return SliverToBoxAdapter(
                     child: _HandheldOsdHeading(
                       key: const Key('player-osd-identity'),
-                      available:
-                          constraints.viewportMainAxisExtent - timingHeight,
+                      available: constraints.viewportMainAxisExtent,
+                      padding: EdgeInsets.only(
+                        top: topPadding,
+                        bottom: bottomInset,
+                      ),
                       belowBadge:
-                          constraints.viewportMainAxisExtent +
-                          topPadding -
-                          badge.bottom -
-                          timingHeight,
+                          constraints.viewportMainAxisExtent - badge.bottom,
                       besideBadge: math.max(0, badge.left - leftInset - 8),
                       heading: heading,
                       rest: column([
@@ -2235,6 +2230,7 @@ class _Osd extends StatelessWidget {
                             children: facts,
                           ),
                         ...children,
+                        progress(double.infinity),
                       ]),
                     ),
                   );
@@ -2242,14 +2238,15 @@ class _Osd extends StatelessWidget {
               )
             else
               SliverToBoxAdapter(child: column(children)),
-            SliverLayoutBuilder(
-              builder: (_, constraints) => SliverToBoxAdapter(
-                child: progress(
-                  constraints.viewportMainAxisExtent -
-                      constraints.precedingScrollExtent,
+            if (!compactTitle)
+              SliverLayoutBuilder(
+                builder: (_, constraints) => SliverToBoxAdapter(
+                  child: progress(
+                    constraints.viewportMainAxisExtent -
+                        constraints.precedingScrollExtent,
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       );
@@ -2447,9 +2444,9 @@ class _Osd extends StatelessWidget {
                   width: double.infinity,
                   padding: EdgeInsets.fromLTRB(
                     leftInset,
-                    topPadding,
+                    compactTitle ? 0 : topPadding,
                     rightInset,
-                    bottomInset,
+                    compactTitle ? 0 : bottomInset,
                   ),
                   child: _consumeOverlayPadding(
                     context,
@@ -2644,8 +2641,10 @@ class _OsdProgress extends StatelessWidget {
     required this.detailsExpanded,
     required this.part,
     this.availableHeight = double.infinity,
+    this.compactLandscape = false,
   });
   final double availableHeight;
+  final bool compactLandscape;
   final PlayerCoordinator controller;
   final bool detailsExpanded;
   final _OsdProgressPart part;
@@ -2763,6 +2762,13 @@ class _OsdProgress extends StatelessWidget {
         if (laneWidth >= 120) return standard();
 
         final separate = left != null && labelWidth + 24 > width;
+        // Keep the full-width seek target. In compact landscape a long
+        // duration can force stacking even with room for all three labels.
+        final shareLabels =
+            compactLandscape &&
+            next != null &&
+            !separate &&
+            width - labelWidth >= 120 + 40;
         final labelsHeight = separate
             ? timeSize.height + leftSize.height
             : math.max(timeSize.height, leftSize.height);
@@ -2776,7 +2782,16 @@ class _OsdProgress extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             lane,
-            if (left == null || separate) ...[
+            if (shareLabels)
+              Row(
+                children: [
+                  timing,
+                  if (left != null) ...[const SizedBox(width: 20), left],
+                  const SizedBox(width: 20),
+                  Expanded(child: upcoming(next, TextAlign.end)),
+                ],
+              )
+            else if (left == null || separate) ...[
               timing,
               ?left,
             ] else
@@ -2784,7 +2799,8 @@ class _OsdProgress extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [timing, left],
               ),
-            if (next != null &&
+            if (!shareLabels &&
+                next != null &&
                 laneHeight + labelsHeight + timeSize.height <= availableHeight)
               upcoming(next, TextAlign.start),
           ],

@@ -51,18 +51,21 @@ class _HandheldOsdHeading extends MultiChildRenderObjectWidget {
     required Widget heading,
     required Widget rest,
     required this.available,
+    required this.padding,
     required this.belowBadge,
     required this.besideBadge,
   }) : super(children: [heading, rest]);
   final double available;
+  final EdgeInsets padding;
   final double belowBadge;
   final double besideBadge;
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderOsdHeading(available, belowBadge, besideBadge);
+      _RenderOsdHeading(available, padding, belowBadge, besideBadge);
   @override
   void updateRenderObject(BuildContext context, _RenderOsdHeading box) {
     box.available = available;
+    box.padding = padding;
     box.belowBadge = belowBadge;
     box.besideBadge = besideBadge;
     box.markNeedsLayout();
@@ -75,8 +78,14 @@ class _RenderOsdHeading extends RenderBox
     with
         ContainerRenderObjectMixin<RenderBox, _HeadingData>,
         RenderBoxContainerDefaultsMixin<RenderBox, _HeadingData> {
-  _RenderOsdHeading(this.available, this.belowBadge, this.besideBadge);
+  _RenderOsdHeading(
+    this.available,
+    this.padding,
+    this.belowBadge,
+    this.besideBadge,
+  );
   double available;
+  EdgeInsets padding;
   double belowBadge;
   double besideBadge;
   @override
@@ -90,17 +99,25 @@ class _RenderOsdHeading extends RenderBox
     final rest = lastChild!;
     rest.layout(constraints, parentUsesSize: true);
     final width = constraints.maxWidth;
-    // The wrapped controls decide the height available to the heading.
-    // A logo must also leave the whole timing lane visible.
-    final room = math.max(0.0, available - rest.size.height);
-    final below = belowBadge - rest.size.height;
+    // Measure the actual controls and timing together. The seek lane and
+    // labels can wrap independently of the actions above them.
+    final free = available - rest.size.height;
+    final room = math.max(0.0, free - padding.vertical);
+    final below = belowBadge - rest.size.height - padding.bottom;
     heading.layout(
       _HeadingConstraints(width, room, below, besideBadge),
       parentUsesSize: true,
     );
-    (rest.parentData! as _HeadingData).offset = Offset(0, heading.size.height);
+    // Let the outer padding give way before scrolling any timing offscreen.
+    final spare = (free - heading.size.height).clamp(0.0, padding.vertical);
+    final top = padding.top * spare / padding.vertical;
+    (heading.parentData! as _HeadingData).offset = Offset(0, top);
+    (rest.parentData! as _HeadingData).offset = Offset(
+      0,
+      top + heading.size.height,
+    );
     size = constraints.constrain(
-      Size(width, heading.size.height + rest.size.height),
+      Size(width, spare + heading.size.height + rest.size.height),
     );
   }
 
