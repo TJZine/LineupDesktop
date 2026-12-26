@@ -251,6 +251,14 @@ void _handheldChannelTests(
       final tuned = row('channel');
       await tester.ensureVisible(tuned);
       await tester.pumpAndSettle();
+      expect(
+        tester
+            .getSemantics(tuned)
+            .getSemanticsData()
+            .flagsCollection
+            .isSelected,
+        Tristate.isTrue,
+      );
       await tester.tap(tuned);
       await tester.pumpAndSettle();
       expect(f.native.loadCalls, 2);

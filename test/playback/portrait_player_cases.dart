@@ -70,6 +70,28 @@ void _portraitPlayerCases(
       await step(up, 'channel-1');
     });
 
+    handheldTest('portrait failure tile keeps the whole error at $scale', (
+      tester,
+    ) async {
+      final f = _Fixture(PlayerState.playing, profile: _handheldPlayerProfile);
+      await show(tester, f, scale: scale);
+      await f.player.tune('channel');
+      f.native.emitState(PlayerState.error, failureCode: 'network_error');
+      await tester.pumpAndSettle();
+      final value = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: control('playback'),
+          matching: find.text('Playback error'),
+        ),
+      );
+      expect(value.didExceedMaxLines, isFalse);
+      expectHandheldWords([value]);
+      final size = tester.getSize(control('playback'));
+      for (final name in ['subtitles', 'audio', 'sleep']) {
+        expect(tester.getSize(control(name)), size);
+      }
+    });
+
     handheldTest('portrait short window keeps the list usable at $scale', (
       tester,
     ) async {

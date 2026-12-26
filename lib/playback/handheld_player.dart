@@ -341,7 +341,10 @@ class _PortraitDetails extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 12),
-          _tiles(context, large),
+          LayoutBuilder(
+            builder: (context, constraints) =>
+                _tiles(context, large, constraints.maxWidth),
+          ),
           if (controller.nextProgram case final next?) ...[
             const SizedBox(height: 14),
             Row(
@@ -392,7 +395,14 @@ class _PortraitDetails extends StatelessWidget {
     );
   }
 
-  Widget _tiles(BuildContext context, bool large) {
+  static final _valueStyle = LineupTypography.small.copyWith(
+    fontSize: 13,
+    letterSpacing: 0,
+  );
+  static const _tilePadding = EdgeInsets.symmetric(horizontal: 2, vertical: 9);
+  static const _tileGap = 8.0;
+
+  Widget _tiles(BuildContext context, bool large, double width) {
     final action = controller.handheldPlaybackAction;
     final state = controller.presentedState;
     final label =
@@ -408,9 +418,23 @@ class _PortraitDetails extends StatelessWidget {
         PlayerState.stopped,
       _ => state,
     };
+    // A narrow tile can need both words of Playback error on separate
+    // lines. Give all four values the same room, even across the two rows.
+    final columns = large ? 2 : 4;
+    final tileWidth = (width - (columns - 1) * _tileGap) / columns;
+    final statusText = _statusLabel(status) ?? 'On air';
+    final valueHeight = TextMeasure.size(
+      text: statusText,
+      style: _valueStyle,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxWidth: math.max(0, tileWidth - _tilePadding.horizontal),
+      maxLines: 2,
+    ).height;
     final tiles = [
       _tile(
         context,
+        valueHeight,
         _PlayerControl.playback,
         switch (action) {
           HandheldPlaybackAction.retry => Icons.replay_rounded,
@@ -422,16 +446,17 @@ class _PortraitDetails extends StatelessWidget {
                 : Icons.pause_rounded,
         },
         label,
-        _statusLabel(status) ?? 'On air',
+        statusText,
         action == null ? null : controller.activateHandheldPlayback,
         filled:
             action == HandheldPlaybackAction.play ||
             action == HandheldPlaybackAction.retry,
       ),
-      _trackTile(context, PlayerTrackType.subtitle),
-      _trackTile(context, PlayerTrackType.audio),
+      _trackTile(context, valueHeight, PlayerTrackType.subtitle),
+      _trackTile(context, valueHeight, PlayerTrackType.audio),
       _tile(
         context,
+        valueHeight,
         _PlayerControl.sleep,
         Icons.bedtime_outlined,
         'Sleep',
@@ -445,7 +470,7 @@ class _PortraitDetails extends StatelessWidget {
     Widget line(Iterable<Widget> tiles) => Row(
       children: [
         for (final (i, tile) in tiles.indexed) ...[
-          if (i > 0) const SizedBox(width: 8),
+          if (i > 0) const SizedBox(width: _tileGap),
           Expanded(child: tile),
         ],
       ],
@@ -460,7 +485,11 @@ class _PortraitDetails extends StatelessWidget {
     );
   }
 
-  Widget _trackTile(BuildContext context, PlayerTrackType type) {
+  Widget _trackTile(
+    BuildContext context,
+    double valueHeight,
+    PlayerTrackType type,
+  ) {
     final subtitle = type == PlayerTrackType.subtitle;
     final tracks = controller.tracks;
     final selected = tracks
@@ -472,6 +501,7 @@ class _PortraitDetails extends StatelessWidget {
               'On';
     return _tile(
       context,
+      valueHeight,
       _trackControl(type),
       subtitle ? Icons.subtitles_outlined : Icons.audiotrack,
       subtitle ? 'Subtitles' : 'Audio',
@@ -491,6 +521,7 @@ class _PortraitDetails extends StatelessWidget {
 
   Widget _tile(
     BuildContext context,
+    double valueHeight,
     _PlayerControl control,
     IconData icon,
     String label,
@@ -507,7 +538,7 @@ class _PortraitDetails extends StatelessWidget {
       disabledBackgroundColor: roles.elevatedSurface,
       disabledForegroundColor: roles.mutedText,
       foregroundColor: color,
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 9),
+      padding: _tilePadding,
     );
     final child = Semantics(
       label: label,
@@ -524,14 +555,16 @@ class _PortraitDetails extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: LineupTypography.control.copyWith(fontSize: 14),
           ),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: LineupTypography.small.copyWith(
-              fontSize: 13,
-              letterSpacing: 0,
-              color: filled ? color : roles.secondaryText,
+          SizedBox(
+            height: valueHeight,
+            child: Text(
+              value,
+              maxLines: control == _PlayerControl.playback ? 2 : 1,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+              style: _valueStyle.copyWith(
+                color: filled ? color : roles.secondaryText,
+              ),
             ),
           ),
         ],
