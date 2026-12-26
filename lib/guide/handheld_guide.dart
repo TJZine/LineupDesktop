@@ -418,7 +418,7 @@ extension _PortraitGuideLayout on _GuideViewState {
     }
 
     final invoker = FocusManager.instance.primaryFocus;
-    final watch = await showHandheldGuideProgram(
+    final watch = await showHandheldProgram(
       context,
       controller,
       channel,

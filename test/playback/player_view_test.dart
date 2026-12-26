@@ -42,6 +42,8 @@ import '../support/golden_test_support.dart';
 import '../support/handheld_probe.dart';
 import '../support/test_doubles.dart';
 
+part 'portrait_player_cases.dart';
+
 final _fixtureArtwork = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
 );
@@ -384,6 +386,8 @@ void main() {
       });
     }
 
+    _portraitPlayerCases(handheldTest);
+
     for (final dvr in [false, true]) {
       handheldTest(
         'viewer and outside pauses, media keys and drag, controls=$dvr',
@@ -437,8 +441,20 @@ void main() {
           expect(c.guide.currentProgram('channel')!.id, isNot(watched.id));
           expect(c.watchingProgram, same(watched));
           await tester.pumpAndSettle();
-          expect(find.text('Program'), findsOneWidget);
-          expect(find.text('Replacement Program'), findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byKey(const Key('handheld-player-strip')),
+              matching: find.text('Program', findRichText: true),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(
+              of: find.byKey(const PageStorageKey('handheld-player-content')),
+              matching: find.text('Replacement Program', findRichText: true),
+            ),
+            findsWidgets,
+          );
           expect(resume, findsOneWidget);
           final beforeDrag = f.native.transportCommands;
           final progress = find.byType(Slider);
@@ -1329,13 +1345,16 @@ void main() {
                 'Minimize to Guide',
               );
               if (size.width == 412 && scale == 1) {
-                expect(find.text('S2 E6 · Program'), findsOneWidget);
+                expect(
+                  find.textContaining('S2 E6 · Program · ', findRichText: true),
+                  findsOneWidget,
+                );
               }
               _expectUnbrokenPlayerWords(tester, find.text('CHANNELS'));
               final content = find.byKey(
                 const PageStorageKey('handheld-player-content'),
               );
-              final sleep = find.widgetWithText(OutlinedButton, 'Sleep');
+              final sleep = find.byKey(const Key('handheld-player-sleep'));
               await tester.ensureVisible(sleep);
               await tester.pumpAndSettle();
               await _handheldPlayerTarget(tester, sleep, 'Sleep');
@@ -1352,9 +1371,10 @@ void main() {
               await tester.pumpAndSettle();
               expect(player.sleepDuration, const Duration(minutes: 30));
               expect(sheet, findsNothing);
-              final audioChip = find.widgetWithText(
-                OutlinedButton,
-                'Audio · English',
+              final audioChip = find.byKey(const Key('handheld-player-audio'));
+              expect(
+                find.descendant(of: audioChip, matching: find.text('English')),
+                findsOneWidget,
               );
               await tester.ensureVisible(audioChip);
               await tester.pumpAndSettle();
@@ -1578,6 +1598,79 @@ void main() {
       },
     );
 
+    for (final scope in ['content', 'authorization']) {
+      handheldTest(
+        'More follows the opened airing and closes on $scope changes',
+        (tester) async {
+          tester.view
+            ..devicePixelRatio = 1
+            ..physicalSize = const Size(360, 800);
+          addTearDown(tester.view.reset);
+          final f = _Fixture(
+            PlayerState.playing,
+            profile: _handheldPlayerProfile,
+            channelCount: 2,
+            failStop: scope == 'authorization',
+          );
+          final pending = Completer<List<PlexCastMember>?>();
+          f.lineup.castHandler = (_) => pending.future;
+          await _pumpHandheldPlayer(
+            tester,
+            f,
+            scaler: const AndroidFontScale(2),
+          );
+          final other = await f.guide.ensureCurrentProgram('channel-1');
+          f.guide.focusProgram(other!);
+          final selected = f.guide.selectedProgramId;
+          final focus = f.guide.focusedProgramId;
+          await tester.tap(find.byKey(const Key('handheld-player-more')));
+          await tester.pumpAndSettle();
+          final sheet = find.byKey(const Key('handheld-program-sheet'));
+          Finder inside(String text) =>
+              find.descendant(of: sheet, matching: find.text(text));
+          expect(sheet, findsOneWidget);
+          expect(inside('7 · Channel'), findsOneWidget);
+          expect(find.byKey(const Key('handheld-program-watch')), findsNothing);
+          expect(inside('Close'), findsOneWidget);
+          expect(inside('Later on this channel'), findsOneWidget);
+          expect(inside('Cast'), findsNothing);
+          expect(f.guide.selectedProgramId, selected);
+          expect(f.guide.focusedProgramId, focus);
+          expect(f.lineup.castRequests, ['program']);
+          tester.view.physicalSize = const Size(800, 360);
+          await tester.pumpAndSettle();
+          await f.lineup.setCurrentChannel('channel-1');
+          await tester.pumpAndSettle();
+          pending.complete(const [
+            PlexCastMember(name: 'Guest', role: 'Agent'),
+          ]);
+          await tester.pumpAndSettle();
+          expect(inside('7 · Channel'), findsOneWidget);
+          expect(inside('Cast'), findsOneWidget);
+          expect(inside('Guest'), findsOneWidget);
+          expect(inside('Agent'), findsOneWidget);
+          expect(
+            f.lineup.castRequests.where((item) => item == 'program'),
+            hasLength(1),
+          );
+          f.lineup.removeFirstChannel();
+          await tester.pumpAndSettle();
+          expect(inside('7 · Channel'), findsOneWidget);
+          expect(inside('Later on this channel'), findsNothing);
+          if (scope == 'content') {
+            f.lineup.bumpContentGeneration();
+          } else {
+            expect(await f.player.logout(), isFalse);
+          }
+          await tester.pumpAndSettle();
+          expect(sheet, findsNothing);
+          expect(find.byType(PlayerView), findsOneWidget);
+          await tester.pumpWidget(const SizedBox.shrink());
+          f.dispose();
+        },
+      );
+    }
+
     for (final source in ['playing', 'paused', 'recovering', 'authorization']) {
       handheldTest('failed sleep stop retires $source controls', (
         tester,
@@ -1732,7 +1825,10 @@ void main() {
         }
         await tester.pumpAndSettle();
         expect(find.text('Or choose another channel below.'), findsNothing);
-        expect(find.text('Stopped'), findsNothing);
+        expect(
+          find.text('Stopped'),
+          ['stop', 'timer'].contains(state) ? findsOneWidget : findsNothing,
+        );
         expect(find.text('Playback stopped by timer'), findsNothing);
         expect(find.byKey(const Key('player-osd-progress-line')), findsNothing);
         if (['deleted', 'retry', 'play'].contains(state)) {
@@ -1746,8 +1842,8 @@ void main() {
           Icons.audiotrack,
           Icons.bedtime_outlined,
         ]) {
-          final button = tester.widget<OutlinedButton>(
-            find.widgetWithIcon(OutlinedButton, icon),
+          final button = tester.widget<TextButton>(
+            find.widgetWithIcon(TextButton, icon),
           );
           expect(button.enabled, icon == Icons.bedtime_outlined);
         }
@@ -1760,7 +1856,10 @@ void main() {
           final button = find.widgetWithText(FilledButton, label);
           expect(button, label == action ? findsOneWidget : findsNothing);
           if (label == action) {
-            expect(tester.widget<FilledButton>(button).style?.padding, isNull);
+            expect(
+              tester.widget(button).key,
+              const Key('handheld-player-playback'),
+            );
             await tester.ensureVisible(button);
             await tester.tap(button);
             await tester.pumpAndSettle();
@@ -2529,9 +2628,23 @@ void main() {
       addTearDown(tester.view.reset);
       expect(await f.player.tune('channel'), isTrue);
       await _pumpHandheldPlayer(tester, f, scale: 2);
-      _expectUnbrokenPlayerWords(
-        tester,
-        find.text(title, findRichText: true).first,
+      final stripTitle = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.byKey(const Key('handheld-player-strip')),
+          matching: find.text(title, findRichText: true),
+        ),
+      );
+      expect(stripTitle.maxLines, 1);
+      expect(stripTitle.overflow, TextOverflow.ellipsis);
+      // The second word can be hidden now. The first must stay on one line.
+      expect(
+        stripTitle
+            .getBoxesForSelection(
+              const TextSelection(baseOffset: 0, extentOffset: 12),
+            )
+            .map((box) => box.bottom)
+            .toSet(),
+        hasLength(1),
       );
       await tester.pumpWidget(const SizedBox.shrink());
       f.dispose();
@@ -2564,7 +2677,7 @@ void main() {
           (node) =>
               !node.isInvisible &&
               !node.isMergedIntoParent &&
-              node.label.contains('CHANNELS') &&
+              node.label.contains('7 · Channel') &&
               node.label.contains(overwide),
         );
         expect(titleNodes, findsOne);
@@ -2641,7 +2754,10 @@ void main() {
         f.native.emitState(PlayerState.paused);
         await _pumpHandheldPlayer(tester, f);
         expect(
-          find.textContaining('Up next Replacement Program'),
+          find.descendant(
+            of: find.byKey(const Key('handheld-player-next')),
+            matching: find.text('Replacement Program'),
+          ),
           findsOneWidget,
         );
         now = now.add(const Duration(minutes: 31));
@@ -2652,7 +2768,10 @@ void main() {
         );
         expect(f.player.currentProgram?.scheduled.item.title, 'Program');
         expect(
-          find.textContaining('Up next Replacement Program'),
+          find.descendant(
+            of: find.byKey(const Key('handheld-player-next')),
+            matching: find.text('Replacement Program'),
+          ),
           findsOneWidget,
         );
         await tester.pumpWidget(const SizedBox.shrink());

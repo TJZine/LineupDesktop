@@ -14,6 +14,7 @@ import '../channels/channel.dart';
 import '../channels/channel_artwork.dart';
 import '../ui/media_badges.dart';
 import '../guide/guide_controller.dart';
+import '../guide/handheld_program.dart';
 import '../guide/focused_ticker.dart';
 import '../settings/lineup_settings.dart';
 import '../ui/app_theme.dart';
@@ -140,6 +141,8 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   PlayerOverlay? _trackOrigin;
   bool _trackPopoverOpen = false;
   _PlayerControl? _trackInvoker;
+  _PlayerControl? _portraitPicker;
+
   bool get _isTv => DeviceProfile.of(context).isTv;
   bool get _isHandheld => DeviceProfile.of(context).isHandheld;
 
@@ -380,7 +383,19 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         );
       }
     }
-    if (enteringTracks && _handheldComposition && _keyboardInput) {
+    if (_portrait && widget.controller.sleepPickerOpen) {
+      _portraitPicker = _PlayerControl.sleep;
+    } else if (_portrait && nextTrackType != null) {
+      _portraitPicker = _trackControl(nextTrackType);
+    } else if (nextTrackType == null && !widget.controller.sleepPickerOpen) {
+      if (_portraitPicker case final control?) {
+        _restorePortraitFocus(control);
+      }
+    }
+    if (enteringTracks &&
+        !_portrait &&
+        _handheldComposition &&
+        _keyboardInput) {
       for (final entry in _controls.entries) {
         if (entry.value.hasPrimaryFocus) {
           _trackInvoker = entry.key;
@@ -589,6 +604,20 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     }
     if (navigationShortcutDestination(event.logicalKey) != null) {
       return KeyEventResult.ignored;
+    }
+    // A focused portrait button owns activation, including Space. The
+    // unfocused picture still uses Player shortcuts.
+    if (_portrait &&
+        !_rootFocus.hasPrimaryFocus &&
+        {
+          LogicalKeyboardKey.space,
+          LogicalKeyboardKey.enter,
+          LogicalKeyboardKey.numpadEnter,
+          LogicalKeyboardKey.select,
+        }.contains(event.logicalKey)) {
+      return event is KeyRepeatEvent
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
     }
     final controller = widget.controller;
     var tvOsdAtBottom = false;
@@ -906,7 +935,38 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  Future<void> _openPortraitProgram(
+    Channel channel,
+    GuideProgram program,
+  ) async {
+    await showHandheldPlayerProgram(
+      context,
+      widget.controller,
+      channel,
+      program,
+    );
+    if (mounted) _restorePortraitFocus(_PlayerControl.moreInfo);
+  }
+
+  void _restorePortraitFocus(_PlayerControl control) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          widget.controller.sleepPickerOpen ||
+          _trackOverlayType(widget.controller.overlay) != null) {
+        return;
+      }
+      if (_portraitPicker == control) _portraitPicker = null;
+      if (!_canOwnFocus) return;
+      final node = _controls[control]!;
+      (_portrait && _isLiveControl(node) ? node : _rootFocus).requestFocus();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   void _restoreSleepFocus() {
+    // A picker opened in portrait still has its own restoration callback
+    // after rotation. The immersive Sleep action did not open that picker.
+    if (_portrait || _portraitPicker == _PlayerControl.sleep) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         if (_isHandheld && _isLiveControl(_slateSleepFocus)) {
@@ -1064,6 +1124,8 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                         openGuide: widget.openGuide,
                       )
                     : null,
+                controls: _controls,
+                onMore: _openPortraitProgram,
                 scrollStorage: _portraitScrollStorage,
                 onMinimize: _openFullGuide,
               ),

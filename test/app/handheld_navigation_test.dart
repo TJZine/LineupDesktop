@@ -63,6 +63,95 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  navigationTest(
+    'Guide picture and strip preserve the paused output through rotation',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(412, 915);
+      addTearDown(tester.view.reset);
+      final lineup = _TwoChannelController();
+      addTearDown(lineup.dispose);
+      final app = UiFixture(
+        profile: _handheld,
+        controller: lineup,
+        guideClock: () => _now,
+      );
+      final player = app.player;
+      await tester.pumpWidget(app.build());
+      await tester.pumpAndSettle();
+      final live = find.bySemanticsLabel(RegExp(r'^Program A, channel 1'));
+      await tester.tap(live);
+      await tester.pump();
+      final c = tester.widget<PlayerView>(find.byType(PlayerView)).controller;
+      player.emit(
+        const PlayerStatus(state: PlayerState.playing, message: 'Playing'),
+      );
+      await tester.pumpAndSettle();
+      await c.pause();
+      player.emit(
+        const PlayerStatus(state: PlayerState.paused, message: 'Paused'),
+      );
+      final cues = SubtitleCues([
+        SubtitleCue(
+          align: 2,
+          lines: [
+            [const SubtitleSegment(text: 'Caption')],
+          ],
+        ),
+      ]);
+      player.emitSubtitleCues(cues);
+      await tester.pumpAndSettle();
+      final plays = player.plays;
+      player.videoRects.clear();
+      Future<void> check() async {
+        await tester.pumpAndSettle();
+        expect(find.byType(NativeVideoSurface), findsOneWidget);
+        expect(player.loads, hasLength(1));
+        expect(player.stops, 0);
+        expect(player.plays, plays);
+        expect(c.handheldPaused, isTrue);
+        expect(player.subtitleCues.value, same(cues));
+        expect(player.videoRects, isNotEmpty);
+        expect(
+          player.videoRects.every(
+            (r) => r.width > 0 && r.height > 0 && r.showSubtitles,
+          ),
+          isTrue,
+        );
+      }
+
+      for (final key in [
+        'guide-picture-in-picture',
+        'handheld-guide-now-strip',
+      ]) {
+        await tester.binding.handlePopRoute();
+        await check();
+        final native = find.byType(NativeVideoSurface);
+        final size = tester.getSize(native);
+        final stripHeight = tester
+            .getSize(find.byKey(const Key('handheld-guide-now-strip')))
+            .height;
+        await tester.tap(find.byKey(Key(key)));
+        await check();
+        expect(tester.getSize(native), size);
+        expect(
+          tester.getSize(find.byKey(const Key('handheld-player-strip'))).height,
+          stripHeight,
+        );
+        tester.view.physicalSize = const Size(915, 412);
+        await check();
+        tester.view.physicalSize = const Size(412, 915);
+        await check();
+      }
+      await tester.binding.handlePopRoute();
+      await check();
+      await tester.tap(live);
+      await tester.pump();
+      expect(player.loads, hasLength(2));
+    },
+  );
+
   for (final (fromGuide, action) in [
     (false, 'Retry'),
     (false, 'Play'),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -396,14 +397,57 @@ double guideElapsedFraction(GuideProgram program, DateTime now) {
   return duration <= 0 ? 0 : (elapsed / duration).clamp(0.0, 1.0);
 }
 
-Future<bool> showHandheldGuideProgram(
+// Only Guide supplies a Watch policy. Player opens an independent inspection,
+// without selecting or focusing anything in Guide.
+Future<void> showHandheldPlayerProgram(
+  BuildContext context,
+  PlayerCoordinator player,
+  Channel channel,
+  GuideProgram program,
+) async {
+  final generation = player.lineup.contentGeneration;
+  final updates = ValueNotifier<DateTime?>(player.guide.now);
+  var expired = false;
+  void checkScope() {
+    if (expired ||
+        (!player.authorizationTransitionPending &&
+            player.lineup.contentGeneration == generation)) {
+      return;
+    }
+    expired = true;
+    updates.value = null;
+  }
+
+  final scope = Listenable.merge([player.lineup, player])
+    ..addListener(checkScope);
+  final timer = Timer.periodic(
+    const Duration(seconds: 30),
+    (_) => updates.value = player.guide.now,
+  );
+  try {
+    await showHandheldProgram(
+      context,
+      player.guide,
+      channel,
+      program,
+      clock: updates,
+      active: () => !expired,
+    );
+  } finally {
+    timer.cancel();
+    scope.removeListener(checkScope);
+    updates.dispose();
+  }
+}
+
+Future<bool> showHandheldProgram(
   BuildContext context,
   GuideController controller,
   Channel channel,
   GuideProgram program, {
   required Listenable clock,
   required bool Function() active,
-  required bool Function() canWatch,
+  bool Function()? canWatch,
 }) async {
   final generation = controller.lineup.contentGeneration;
   // Reprogramming a channel can keep its ID and content generation. Never
@@ -430,34 +474,45 @@ Future<bool> showHandheldGuideProgram(
     backgroundColor: Colors.transparent,
     constraints: const BoxConstraints(maxWidth: 640),
     builder: (context) {
-      if (!active()) {
-        return const SizedBox.shrink();
-      }
+      final route = ModalRoute.of(context);
+      if (canWatch == null) closingTransition = route?.completed;
       return ConstrainedBox(
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * .9,
         ),
         child: ListenableBuilder(
           listenable: sheetChanges,
-          builder: (context, _) => _HandheldProgramSheet(
-            channel: channel,
-            program: program,
-            now: controller.now,
-            poster: poster,
-            color: color,
-            later: sameSchedule()
-                ? controller.laterPrograms(program)
-                : const [],
-            onWatch: !canWatch()
-                ? null
-                : () {
-                    if (!canWatch()) return;
-                    final route = ModalRoute.of(context);
-                    if (route == null || !route.isCurrent) return;
-                    closingTransition = route.completed;
-                    Navigator.of(context).pop(true);
-                  },
-          ),
+          builder: (context, _) {
+            if (!active()) {
+              // The sheet can be covered by another route. Retire only this
+              // inspection, even if authorization changed before first paint.
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (route != null && route.isActive) {
+                  route.navigator?.removeRoute(route);
+                }
+              });
+              return const SizedBox.shrink();
+            }
+            return _HandheldProgramSheet(
+              cast: canWatch == null ? controller.castFor(program).cast : null,
+              channel: channel,
+              program: program,
+              now: controller.now,
+              poster: poster,
+              color: color,
+              later: sameSchedule()
+                  ? controller.laterPrograms(program)
+                  : const [],
+              onWatch: canWatch == null || !canWatch()
+                  ? null
+                  : () {
+                      if (!canWatch()) return;
+                      if (route == null || !route.isCurrent) return;
+                      closingTransition = route.completed;
+                      Navigator.of(context).pop(true);
+                    },
+            );
+          },
         ),
       );
     },
@@ -465,9 +520,8 @@ Future<bool> showHandheldGuideProgram(
 
   // Tuning replaces Guide. The reversing sheet can still rebuild for Android
   // metrics changes and must finish before Guide disposes its clock.
-  if (watch != true || closingTransition == null) return false;
-  await closingTransition;
-  return true;
+  if (closingTransition != null) await closingTransition;
+  return watch == true;
 }
 
 class _HandheldProgramSheet extends StatelessWidget {
@@ -478,6 +532,7 @@ class _HandheldProgramSheet extends StatelessWidget {
     required this.poster,
     required this.color,
     required this.later,
+    required this.cast,
     required this.onWatch,
   });
 
@@ -487,6 +542,7 @@ class _HandheldProgramSheet extends StatelessWidget {
   final Future<Uint8List?> poster;
   final Future<Color?> color;
   final List<GuideProgram> later;
+  final List<ChannelCastMember>? cast;
   final VoidCallback? onWatch;
 
   @override
@@ -625,6 +681,29 @@ class _HandheldProgramSheet extends StatelessWidget {
                       ),
                     ),
                   ],
+                  if (cast case final members? when members.isNotEmpty) ...[
+                    const SizedBox(height: 20),
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        'Cast',
+                        style: LineupTypography.control.copyWith(
+                          color: roles.primaryText,
+                        ),
+                      ),
+                    ),
+                    for (final member in members) ...[
+                      const SizedBox(height: 10),
+                      HandheldWordText(
+                        member.name,
+                        style: LineupTypography.body.copyWith(
+                          color: roles.primaryText,
+                        ),
+                      ),
+                      if (member.role case final role?)
+                        HandheldWordText(role, style: secondary),
+                    ],
+                  ],
                   if (later.isNotEmpty) ...[
                     const SizedBox(height: 20),
                     Semantics(
@@ -639,7 +718,7 @@ class _HandheldProgramSheet extends StatelessWidget {
                     _laterListings(secondary),
                   ],
                   const SizedBox(height: 20),
-                  if (program.scheduled.start.isAfter(now))
+                  if (cast == null && program.scheduled.start.isAfter(now))
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
                       child: HandheldWordText(
@@ -652,16 +731,19 @@ class _HandheldProgramSheet extends StatelessWidget {
                     ),
                   Row(
                     children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          key: const Key('handheld-program-watch'),
-                          style: buttonStyle,
-                          onPressed: onWatch,
-                          icon: const Icon(Icons.play_arrow_rounded),
-                          label: Text('Watch channel ${channel.number}'),
+                      if (cast == null) ...[
+                        Expanded(
+                          child: FilledButton.icon(
+                            key: const Key('handheld-program-watch'),
+                            style: buttonStyle,
+                            onPressed: onWatch,
+                            icon: const Icon(Icons.play_arrow_rounded),
+                            label: Text('Watch channel ${channel.number}'),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
+                        const SizedBox(width: 12),
+                      ] else
+                        const Spacer(),
                       OutlinedButton(
                         style: buttonStyle,
                         onPressed: close,
