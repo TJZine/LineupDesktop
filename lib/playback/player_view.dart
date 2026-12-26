@@ -618,14 +618,19 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     if (navigationShortcutDestination(event.logicalKey) != null) {
       return KeyEventResult.ignored;
     }
-    // Focused controls own activation. The picture and virtual Channels
-    // cursor still use Player shortcuts when the root itself has focus.
+    final controller = widget.controller;
+    // Confirm the number even when a button still has focus. Otherwise
+    // delegate only to an enabled action so Space still works on the slider.
     if (_isHandheld &&
+        controller.overlay != PlayerOverlay.channelNumber &&
         !_rootFocus.hasPrimaryFocus &&
         isHandheldActivationKey(event.logicalKey)) {
-      return KeyEventResult.ignored;
+      final focused = FocusManager.instance.primaryFocus?.context;
+      if (focused != null &&
+          Actions.handler(focused, const ActivateIntent()) != null) {
+        return KeyEventResult.ignored;
+      }
     }
-    final controller = widget.controller;
     if (_isHandheld &&
         controller.overlay == PlayerOverlay.miniGuide &&
         event.logicalKey == LogicalKeyboardKey.goBack) {

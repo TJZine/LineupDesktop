@@ -2578,6 +2578,83 @@ void main() {
       },
     );
 
+    for (final key in [
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.numpadEnter,
+      LogicalKeyboardKey.select,
+    ]) {
+      handheldTest(
+        'channel number takes priority over Play for ${key.debugName}',
+        (tester) async {
+          final (f, c) = await mountPlayer(
+            tester,
+            const Size(915, 412),
+            channelCount: 2,
+          );
+          expect(await c.tune('channel'), isTrue);
+          await c.requestStop();
+          c.closeOverlay();
+          await tester.pumpAndSettle();
+          final play = Focus.of(tester.element(find.text('Play')));
+          play.requestFocus();
+          await tester.pumpAndSettle();
+          expect(play.hasPrimaryFocus, isTrue);
+
+          final loads = f.native.loadCalls;
+          await tester.sendKeyEvent(LogicalKeyboardKey.digit8);
+          await tester.pump();
+          expect(c.overlay, PlayerOverlay.channelNumber);
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+          expect(c.currentChannel?.id, 'channel-1');
+          expect(f.native.loadCalls, loads + 1);
+          // The numeric timeout must not tune again.
+          await tester.pump(const Duration(seconds: 3));
+          expect(f.native.loadCalls, loads + 1);
+        },
+      );
+    }
+
+    handheldTest(
+      'focused seek slider adjusts with arrows and leaves Space to Player',
+      (tester) async {
+        final (f, c) = await mountPlayer(
+          tester,
+          const Size(915, 412),
+          extras: true,
+        );
+        expect(await c.tune('channel'), isTrue);
+        f.native.emitState(PlayerState.playing);
+        await tester.pumpAndSettle();
+        final slider = tester
+            .widget<FocusableActionDetector>(
+              find.descendant(
+                of: find.byType(Slider),
+                matching: find.byType(FocusableActionDetector),
+              ),
+            )
+            .focusNode!;
+        slider.requestFocus();
+        await tester.pumpAndSettle();
+        final commands = f.native.transportCommands;
+        for (final key in [
+          LogicalKeyboardKey.arrowRight,
+          LogicalKeyboardKey.arrowLeft,
+        ]) {
+          expect(slider.hasPrimaryFocus, isTrue);
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+        }
+        expect(f.native.transportCommands, commands + 2);
+        expect(f.native.pausedValues, isEmpty);
+        expect(slider.hasPrimaryFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(f.native.pausedValues, [true]);
+        expect(f.native.transportCommands, commands + 3);
+      },
+    );
+
     for (final key in [LogicalKeyboardKey.space, LogicalKeyboardKey.enter]) {
       for (final (state, labels) in const [
         (
