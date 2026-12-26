@@ -2422,12 +2422,14 @@ void main() {
       WidgetTester tester,
       Size size, {
       bool extras = false,
+      int channelCount = 1,
       double? text,
     }) async {
       final f = _Fixture(
         PlayerState.playing,
         profile: _handheldPlayerProfile,
         dvrControlsEnabled: extras,
+        channelCount: channelCount,
         tracks: const [
           audio,
           PlayerTrack(
@@ -2483,6 +2485,103 @@ void main() {
       player.showOsd();
       await tester.pumpAndSettle();
       return (f, player);
+    }
+
+    for (final key in [LogicalKeyboardKey.space, LogicalKeyboardKey.enter]) {
+      for (final (state, labels) in const [
+        (
+          PlayerState.playing,
+          [
+            'Channels',
+            'Channel down',
+            'Channel up',
+            'Subtitles',
+            'Audio',
+            'Sleep',
+            'More',
+          ],
+        ),
+        (PlayerState.stopped, ['Browse channels', 'Sleep', 'More']),
+        (PlayerState.error, ['Choose another channel', 'Sleep', 'More']),
+      ]) {
+        for (final label in labels) {
+          handheldTest(
+            'focused landscape $label owns ${key.debugName} at ${state.name}',
+            (tester) async {
+              final (f, c) = await mountPlayer(
+                tester,
+                const Size(915, 412),
+                channelCount: 3,
+              );
+              expect(await c.tune('channel-1'), isTrue);
+              f.native.emitState(PlayerState.playing);
+              f.native.emitTracks(f.native.tracks);
+              await tester.pumpAndSettle();
+              if (state == PlayerState.stopped) {
+                await c.requestStop();
+                c.closeOverlay();
+              } else if (state == PlayerState.error) {
+                f.native.emitState(
+                  PlayerState.error,
+                  failureCode: 'network_error',
+                );
+              }
+              await tester.pumpAndSettle();
+              final target = switch (label) {
+                'Channel down' => find.byIcon(Icons.keyboard_arrow_down),
+                'Channel up' => find.byIcon(Icons.keyboard_arrow_up),
+                _ => find.textContaining(label, findRichText: true).first,
+              };
+              final button = Focus.of(tester.element(target));
+              button.requestFocus();
+              await tester.pumpAndSettle();
+              expect(button.hasPrimaryFocus, isTrue);
+              final loads = f.native.loadCalls;
+              final transport = f.native.transportCommands;
+              final stops = f.native.stopCalls;
+              final stepped = label == 'Channel down' || label == 'Channel up';
+              void checkAction() {
+                expect(f.native.transportCommands, transport);
+                expect(f.native.stopCalls, stops + (stepped ? 1 : 0));
+                expect(f.native.loadCalls, loads + (stepped ? 1 : 0));
+                expect(f.native.selectedTracks, isEmpty);
+                switch (label) {
+                  case 'Channels' ||
+                      'Browse channels' ||
+                      'Choose another channel':
+                    expect(c.overlay, PlayerOverlay.miniGuide);
+                  case 'Channel up':
+                    expect(c.currentChannel?.id, 'channel-2');
+                  case 'Channel down':
+                    expect(c.currentChannel?.id, 'channel');
+                  case 'Subtitles':
+                    expect(c.overlay, PlayerOverlay.subtitleTracks);
+                  case 'Audio':
+                    expect(c.overlay, PlayerOverlay.audioTracks);
+                  case 'Sleep':
+                    expect(c.sleepPickerOpen, isTrue);
+                  case 'More':
+                    expect(
+                      find.byKey(const Key('immersive-app-menu')),
+                      findsOneWidget,
+                    );
+                }
+              }
+
+              await tester.sendKeyDownEvent(key);
+              try {
+                await tester.pumpAndSettle();
+                checkAction();
+                await tester.sendKeyRepeatEvent(key);
+              } finally {
+                await tester.sendKeyUpEvent(key);
+              }
+              await tester.pumpAndSettle();
+              checkAction();
+            },
+          );
+        }
+      }
     }
 
     for (final size in const [
