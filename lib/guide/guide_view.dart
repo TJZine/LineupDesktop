@@ -788,6 +788,7 @@ class _GuideViewState extends State<GuideView>
           );
         }
         existing.jumpTo(offset);
+        if (_timeViewport.currentState != null) _checkPortraitFocus();
         _scheduleViewportRequest();
       });
     }

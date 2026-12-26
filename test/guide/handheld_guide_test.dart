@@ -222,6 +222,27 @@ void main() {
   });
 
   _testGuideWidgets(
+    'Shrinking text keeps keyboard focus on the first scrolled row',
+    (t) async {
+      _configure(t, const Size(412, 915), 3, 2);
+      final f = _GuideFixture(channelCount: 32);
+      await f.mount(t);
+      final list = t.widget<ListView>(find.byKey(_scheduleKey));
+      list.controller!.jumpTo(6 * list.itemExtent!);
+      await t.pumpAndSettle();
+      await press(t, LogicalKeyboardKey.arrowDown);
+      final live = find.byKey(ValueKey(f.guide.currentProgram('ch-6')!.id));
+      focused(t, live);
+      t.platformDispatcher.textScaleFactorTestValue = 1;
+      await t.pumpAndSettle();
+      focused(t, live);
+      await press(t, LogicalKeyboardKey.enter);
+      expect(f.tunes, ['ch-6']);
+      await f.unmount(t);
+    },
+  );
+
+  _testGuideWidgets(
     'Removing the controller selection keeps the portrait row offset',
     (t) async {
       _configure(t, const Size(412, 915), 3, 1);
