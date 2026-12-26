@@ -646,11 +646,14 @@ class _PortraitSynopsis extends StatelessWidget {
         // Reserve the button only on the second line. The first line can use
         // the full width, even when More needs a taller touch target.
         final painter = TextPainter(
-          text: TextSpan(text: summary, style: style),
+          text: TextSpan(
+            text: summary,
+            style: resolvedTextStyle(context, style),
+          ),
           textDirection: direction,
           textScaler: scaler,
           maxLines: 2,
-        )..layout(maxWidth: width);
+        )..layout(maxWidth: math.max(0, width - 1));
         final end = painter.getLineBoundary(const TextPosition(offset: 0)).end;
         final lineHeight = painter.preferredLineHeight;
         painter.dispose();

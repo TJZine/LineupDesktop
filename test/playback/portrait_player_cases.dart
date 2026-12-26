@@ -149,6 +149,39 @@ void _portraitPlayerCases(
     await tester.pumpAndSettle();
   });
 
+  handheldTest('portrait synopsis uses ellipsis only at the end of its preview', (
+    tester,
+  ) async {
+    const summary =
+        'The team argues about the new rota while the generator slowly fails, and somebody has to drive out in the rain to fetch the part that nobody ordered.';
+    final f = _Fixture(
+      PlayerState.playing,
+      profile: _handheldPlayerProfile,
+      richItemOverride: _fixtureItem(
+        0,
+        rich: true,
+        duration: const Duration(hours: 1),
+        summary: summary,
+      ),
+    );
+    await show(tester, f, scale: 2, size: const Size(412, 915));
+    await f.player.tune('channel');
+    await tester.pumpAndSettle();
+    for (final width in [412.0, 425.0, 446.0, 500.0]) {
+      tester.view.physicalSize = Size(width, 915);
+      await tester.pumpAndSettle();
+      final first = tester.renderObject<RenderParagraph>(
+        find.textContaining('The team argues', findRichText: true),
+      );
+      expect(first.maxLines, 1);
+      expect(
+        first.didExceedMaxLines,
+        isFalse,
+        reason: 'First line at $width dp',
+      );
+    }
+  });
+
   handheldTest('portrait synopsis never divides an overlong word around More', (
     tester,
   ) async {

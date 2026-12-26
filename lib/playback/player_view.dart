@@ -15,6 +15,7 @@ import '../channels/channel_artwork.dart';
 import '../ui/media_badges.dart';
 import '../guide/guide_controller.dart';
 import '../guide/handheld_program.dart';
+import '../guide/resolved_text_style.dart';
 import '../guide/focused_ticker.dart';
 import '../settings/lineup_settings.dart';
 import '../ui/app_theme.dart';
