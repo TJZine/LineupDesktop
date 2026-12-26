@@ -2027,7 +2027,7 @@ class _Osd extends StatelessWidget {
         : null;
     Widget avoidSteps(Widget child) {
       if (steps == null) return child;
-      final handle = _PickerAnchorHandle();
+      final handle = _PickerAnchorHandle(watchSize: true);
       steps.obstacles.add(handle);
       return _PickerAnchor(handle: handle, child: child);
     }
@@ -4704,6 +4704,8 @@ class _PlayerPickerLayout extends StatelessWidget {
 }
 
 class _PickerAnchorHandle extends ChangeNotifier {
+  _PickerAnchorHandle({this.watchSize = false});
+  final bool watchSize;
   _RenderPickerAnchor? _attachedBox;
   bool _waitingForAttachment = false;
 
@@ -4713,6 +4715,10 @@ class _PickerAnchorHandle extends ChangeNotifier {
     if (box == null || !_waitingForAttachment) return;
 
     _waitingForAttachment = false;
+    refreshAfterLayout(box);
+  }
+
+  void refreshAfterLayout(_RenderPickerAnchor box) {
     // LayoutBuilder can mount the replacement after the picker delegate has
     // already run. Invalidate its fallback placement once layout finishes.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -4776,6 +4782,11 @@ class _RenderPickerAnchor extends RenderProxyBox {
   @override
   void performLayout() {
     super.performLayout();
+    // A decoded logo can replace its text fallback below a tight layout
+    // boundary, without laying out the picker again. Recheck clearance.
+    if (_handle.watchSize && laidOutSize != size && !laidOutSize.isEmpty) {
+      _handle.refreshAfterLayout(this);
+    }
     laidOutSize = size;
   }
 }
@@ -4792,7 +4803,9 @@ class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
     required this.insets,
     required this.preferredWidth,
   }) : super(
-         relayout: anchor == null
+         relayout: steps != null
+             ? Listenable.merge(steps.obstacles)
+             : anchor == null
              ? null
              : Listenable.merge([anchor, timingAnchor]),
        );
