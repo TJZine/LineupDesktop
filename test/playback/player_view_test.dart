@@ -1928,6 +1928,22 @@ void main() {
       },
     );
 
+    handheldTest('Removing an open More sheet releases its timer', (
+      tester,
+    ) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(360, 800);
+      addTearDown(tester.view.reset);
+      final f = _Fixture(PlayerState.playing, profile: _handheldPlayerProfile);
+      await _pumpHandheldPlayer(tester, f);
+      await tester.tap(find.byKey(const Key('handheld-player-more')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('handheld-program-sheet')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      f.dispose();
+    });
+
     for (final scope in ['content', 'authorization']) {
       handheldTest(
         'More follows the opened airing and closes on $scope changes',

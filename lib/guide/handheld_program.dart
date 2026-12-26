@@ -405,38 +405,61 @@ Future<void> showHandheldPlayerProgram(
   Channel channel,
   GuideProgram program,
 ) async {
-  final generation = player.lineup.contentGeneration;
-  final updates = ValueNotifier<DateTime?>(player.guide.now);
-  var expired = false;
-  void checkScope() {
-    if (expired ||
-        (!player.authorizationTransitionPending &&
-            player.lineup.contentGeneration == generation)) {
-      return;
+  final clock = _PlayerSheetClock(player);
+  await showHandheldProgram(
+    context,
+    player.guide,
+    channel,
+    program,
+    clock: clock,
+    active: () => !clock.expired,
+  );
+}
+
+// A Navigator can be disposed with the sheet still open. Its pop future is
+// not a lifecycle signal. Follow the mounted ListenableBuilder instead.
+class _PlayerSheetClock extends ChangeNotifier {
+  _PlayerSheetClock(this.player) : generation = player.lineup.contentGeneration;
+
+  final PlayerCoordinator player;
+  final int generation;
+  Timer? _clock;
+  bool expired = false;
+
+  bool get _scopeChanged =>
+      player.authorizationTransitionPending ||
+      player.authorizationTransitionError != null ||
+      player.lineup.contentGeneration != generation;
+
+  void _checkScope() {
+    if (!expired && _scopeChanged) {
+      expired = true;
+      notifyListeners();
     }
-    expired = true;
-    updates.value = null;
   }
 
-  final scope = Listenable.merge([player.lineup, player])
-    ..addListener(checkScope);
-  final timer = Timer.periodic(
-    const Duration(seconds: 30),
-    (_) => updates.value = player.guide.now,
-  );
-  try {
-    await showHandheldProgram(
-      context,
-      player.guide,
-      channel,
-      program,
-      clock: updates,
-      active: () => !expired,
-    );
-  } finally {
-    timer.cancel();
-    scope.removeListener(checkScope);
-    updates.dispose();
+  @override
+  void addListener(VoidCallback listener) {
+    if (!hasListeners) {
+      expired = expired || _scopeChanged;
+      player.addListener(_checkScope);
+      player.lineup.addListener(_checkScope);
+      _clock = Timer.periodic(
+        const Duration(seconds: 30),
+        (_) => notifyListeners(),
+      );
+    }
+    super.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!hasListeners) {
+      _clock?.cancel();
+      player.removeListener(_checkScope);
+      player.lineup.removeListener(_checkScope);
+    }
   }
 }
 
