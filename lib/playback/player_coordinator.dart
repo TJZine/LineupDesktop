@@ -2580,11 +2580,18 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
       return;
     }
-    _error = controlsHandheldPresentation && _retryChannelId == null
+    _setStopFailure();
+    _setOverlay(PlayerOverlay.error, timed: false);
+  }
+
+  void _setStopFailure() {
+    _canRetry =
+        _retryChannelId != null &&
+        (!controlsHandheldPresentation ||
+            _channelIndexById.containsKey(_retryChannelId));
+    _error = controlsHandheldPresentation && !_canRetry
         ? 'Playback could not be stopped.'
         : 'Playback could not be stopped. Retry or choose another channel.';
-    _canRetry = _retryChannelId != null;
-    _setOverlay(PlayerOverlay.error, timed: false);
   }
 
   Future<bool> logout() => _transitionAuthorization(lineup.logout);
@@ -3490,11 +3497,14 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         _miniGuideChannelId = _indexedChannels[fallback].id;
       }
     }
-    if (!_authorizationPlaybackBlocked &&
-        currentChannel == null &&
-        !(controlsHandheldPresentation && _failureCause != null) &&
-        lineup.channels.isNotEmpty) {
-      _error = null;
+    if (!_authorizationPlaybackBlocked && currentChannel == null) {
+      if (controlsHandheldPresentation) {
+        // A failed stop outlives the channel. Keep its original target so
+        // the lineup's replacement selection cannot become a recovery action.
+        if (_operationError != null) _setStopFailure();
+      } else if (lineup.channels.isNotEmpty) {
+        _error = null;
+      }
     }
     if (_overlay == PlayerOverlay.miniGuide) _requestMiniGuideRows();
     notifyListeners();

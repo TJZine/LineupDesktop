@@ -8793,6 +8793,46 @@ void main() {
     expect(coordinator.status.message, 'Playback stopped by timer');
   });
 
+  testWidgets(
+    'handheld sleep stop error survives channel deletion without Retry',
+    (tester) async {
+      final lineup = _TestLineup();
+      final guide = GuideController(
+        lineup: lineup,
+        loadSchedule: (channel) async => _schedule(channel),
+      );
+      final player = _EventPlayer();
+      final coordinator = PlayerCoordinator(
+        player: player,
+        lineup: lineup,
+        guide: guide,
+        controlsHandheldPresentation: true,
+      );
+      addTearDown(player.close);
+      addTearDown(lineup.dispose);
+      addTearDown(guide.dispose);
+      addTearDown(coordinator.dispose);
+
+      expect(await coordinator.tune('channel-b'), isTrue);
+      player.failStop = true;
+      coordinator.setSleepTimer(const Duration(minutes: 1));
+      await tester.pump(const Duration(minutes: 1));
+      expect(coordinator.handheldPlaybackAction, HandheldPlaybackAction.retry);
+
+      lineup.replaceChannels([
+        for (final channel in lineup.channels)
+          if (channel.id != 'channel-b') channel,
+      ]);
+      expect(coordinator.error, 'Playback could not be stopped.');
+      expect(coordinator.overlay, PlayerOverlay.error);
+      expect(coordinator.canRetry, isFalse);
+      expect(coordinator.handheldPlaybackAction, isNull);
+      player.failStop = false;
+      expect(await coordinator.tune('channel-0'), isTrue);
+      expect(coordinator.error, isNull);
+    },
+  );
+
   test('removing the active channel stops playback', () async {
     final lineup = _TestLineup();
     final guide = GuideController(
