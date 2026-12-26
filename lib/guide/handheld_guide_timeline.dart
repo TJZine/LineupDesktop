@@ -356,12 +356,12 @@ class _HandheldGuideRuler extends StatelessWidget {
         if (left < nextLeft) continue;
         final wall = ScheduleWallTime(tick);
         var label = wall.timeLabel(context);
-        var right = left + _labelWidth(context, style, label);
+        var right = left + guideLabelWidth(context, style, label);
         // Keep one complete time reference. At the right edge, the clock
         // or a previous tick can already supply the period.
         if (right > geometry.width && (geometry.atRest || ticks.isNotEmpty)) {
           label = wall.markerLabel;
-          right = left + _labelWidth(context, style, label);
+          right = left + guideLabelWidth(context, style, label);
         }
         if (right > geometry.width) continue;
         ticks.add(
@@ -448,15 +448,6 @@ class _HandheldGuideRuler extends StatelessWidget {
     },
   );
 }
-
-double _labelWidth(BuildContext context, TextStyle style, String label) =>
-    TextMeasure.size(
-      text: label,
-      style: resolvedTextStyle(context, style),
-      textScaler: MediaQuery.textScalerOf(context),
-      textDirection: Directionality.of(context),
-      maxLines: 1,
-    ).width;
 
 class _HandheldNowLine extends StatelessWidget {
   const _HandheldNowLine({
@@ -969,7 +960,7 @@ class _HandheldGuideCard extends StatelessWidget {
                         bottom: 0,
                         child: LinearProgressIndicator(
                           minHeight: 3,
-                          value: _elapsedFraction(program, now),
+                          value: guideElapsedFraction(program, now),
                           color: roles.progressFill,
                           backgroundColor: roles.primaryText.withValues(
                             alpha: .12,
@@ -1012,7 +1003,7 @@ class _HandheldGuideCard extends StatelessWidget {
           if (poster) ...[
             AspectRatio(
               aspectRatio: 2 / 3,
-              child: _HandheldProgramPoster(
+              child: HandheldProgramPoster(
                 controller: controller,
                 program: program,
               ),

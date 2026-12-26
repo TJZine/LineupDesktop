@@ -10,6 +10,7 @@ import '../guide/guide_controller.dart';
 import '../licenses/licenses_view.dart';
 import '../guide/guide_playback_placeholder.dart';
 import '../guide/guide_view.dart';
+import '../guide/handheld_program.dart';
 import '../playback/native_player.dart';
 import '../playback/player_coordinator.dart';
 import '../playback/player_view.dart';

@@ -320,13 +320,13 @@ extension _PortraitGuideLayout on _GuideViewState {
             ),
       strip: picture == null || openPlayer == null
           ? null
-          : _HandheldNowStrip(
+          : HandheldNowStrip(
               clock: _presentationClock,
               controller: controller,
               channel: watchingChannel,
               program: widget.watchingProgram,
-              onOpenPlayer: openPlayer,
             ),
+      onOpenPlayer: openPlayer,
       schedule: ColoredBox(
         color: LineupTheme.of(context).deepBackground,
         child: LayoutBuilder(
@@ -405,25 +405,6 @@ extension _PortraitGuideLayout on _GuideViewState {
     final controller = widget.controller;
     controller.focusProgram(program, retainOutsideWindow: true);
     final generation = controller.lineup.contentGeneration;
-    // Reprogramming a channel can keep its ID and content generation. Never
-    // append that replacement schedule to an airing from the original one.
-    final revision = channelScheduleRevision(channel, generation);
-    bool sameSchedule() {
-      final current = controller.lineup.channels
-          .where((c) => c.id == channel.id)
-          .firstOrNull;
-      return current != null &&
-          channelScheduleRevision(
-                current,
-                controller.lineup.contentGeneration,
-              ) ==
-              revision;
-    }
-
-    final poster = controller.artworkFor(program);
-    final color = _handheldBandColor(controller, program, poster: poster);
-    final sheetChanges = Listenable.merge([controller, _presentationClock]);
-
     GuideProgram? airingToWatch() {
       if (!mounted ||
           !identical(widget.controller, controller) ||
@@ -437,48 +418,16 @@ extension _PortraitGuideLayout on _GuideViewState {
     }
 
     final invoker = FocusManager.instance.primaryFocus;
-    Future<Object?>? closingTransition;
-    final watch = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      constraints: const BoxConstraints(maxWidth: 640),
-      builder: (context) {
-        if (!mounted || !identical(widget.controller, controller)) {
-          return const SizedBox.shrink();
-        }
-        return ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * .9,
-          ),
-          child: ListenableBuilder(
-            listenable: sheetChanges,
-            builder: (context, _) => _HandheldProgramSheet(
-              channel: channel,
-              program: program,
-              now: controller.now,
-              poster: poster,
-              color: color,
-              later: sameSchedule()
-                  ? controller.laterPrograms(program)
-                  : const [],
-              onWatch: airingToWatch() == null
-                  ? null
-                  : () {
-                      if (airingToWatch() == null) return;
-                      final route = ModalRoute.of(context);
-                      if (route == null || !route.isCurrent) return;
-                      closingTransition = route.completed;
-                      Navigator.of(context).pop(true);
-                    },
-            ),
-          ),
-        );
-      },
+    final watch = await showHandheldGuideProgram(
+      context,
+      controller,
+      channel,
+      program,
+      clock: _presentationClock,
+      active: () => mounted && identical(widget.controller, controller),
+      canWatch: () => airingToWatch() != null,
     );
-    final transition = closingTransition;
-    if (watch != true || transition == null) {
+    if (!watch) {
       // Flutter restores the previous control when the invoking card
       // expires under the sheet. Only restore the grid on our own route.
       if (mounted &&
@@ -490,9 +439,6 @@ extension _PortraitGuideLayout on _GuideViewState {
       }
       return;
     }
-    // Tuning replaces Guide. The reversing sheet can still rebuild for Android
-    // metrics changes and must finish before Guide disposes its clock.
-    await transition;
     final airing = airingToWatch();
     if (airing == null) return;
     controller.selectProgram(airing);
@@ -508,7 +454,8 @@ Widget _handheldGuideFrame({
   required double rulerHeight,
   required Widget header,
   required Widget? picture,
-  required _HandheldNowStrip? strip,
+  required HandheldNowStrip? strip,
+  required VoidCallback? onOpenPlayer,
   required Widget schedule,
 }) => StatefulBuilder(
   builder: (context, update) {
@@ -532,8 +479,24 @@ Widget _handheldGuideFrame({
           // A zero-sized slot builds no controls, even for keyboard focus
           // or semantics. Both slots reflect this layout pass immediately.
           LayoutBuilder(
-            builder: (_, box) =>
-                box.maxHeight == 0 ? const SizedBox.shrink() : strip,
+            builder: (_, box) {
+              if (box.maxHeight == 0) return const SizedBox.shrink();
+              final reflow = box.hasBoundedHeight && !box.hasTightHeight;
+              final leading = HandheldNowStrip.thumbnailLeading(box);
+              final item = strip.program?.scheduled.item;
+              return ClipPath(
+                clipBehavior: reflow ? Clip.hardEdge : Clip.none,
+                clipper: reflow
+                    ? _ThumbnailAperture(Size(leading, box.minHeight))
+                    : null,
+                child: _HandheldGuideAction(
+                  label:
+                      '${strip.channelLabel}, ${item == null ? strip.title : programSemanticTitle(item)}. Open full player.',
+                  onTap: onOpenPlayer!,
+                  child: strip,
+                ),
+              );
+            },
           ),
           LayoutBuilder(
             builder: (_, box) => box.maxWidth == 0
@@ -664,9 +627,9 @@ class _HandheldGuideFrameRender extends RenderBox
           math.min(available, width / (2 * _guidePictureAspectRatio)),
         );
         final ordinaryWidth = compactHeight * _guidePictureAspectRatio;
-        final trailing = math.max(_HandheldNowStrip.inset, extent);
+        final trailing = math.max(HandheldNowStrip.inset, extent);
         final textWidth =
-            width - ordinaryWidth - _HandheldNowStrip.inset - trailing;
+            width - ordinaryWidth - HandheldNowStrip.inset - trailing;
         final reflow =
             layout.stripLabelWidth > textWidth && available > compactHeight;
         final pictureWidth = reflow
@@ -712,4 +675,21 @@ class _HandheldGuideFrameRender extends RenderBox
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
       defaultHitTestChildren(result, position: position);
+}
+
+// Keep ink, artwork and taps out of the transparent native video aperture.
+class _ThumbnailAperture extends CustomClipper<Path> {
+  const _ThumbnailAperture(this.picture);
+
+  final Size picture;
+
+  @override
+  Path getClip(Size size) => Path()
+    ..fillType = PathFillType.evenOdd
+    ..addRect(Offset.zero & size)
+    ..addRect(Offset(0, (size.height - picture.height) / 2) & picture);
+
+  @override
+  bool shouldReclip(_ThumbnailAperture oldClipper) =>
+      picture != oldClipper.picture;
 }

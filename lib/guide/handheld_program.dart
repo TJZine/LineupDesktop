@@ -1,18 +1,47 @@
-part of 'guide_view.dart';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
-class _HandheldProgramPoster extends StatefulWidget {
-  const _HandheldProgramPoster({
+import 'package:material_ui/material_ui.dart';
+
+import '../channels/channel.dart';
+import '../channels/channel_artwork.dart';
+import '../playback/player_coordinator.dart';
+import '../settings/lineup_settings.dart';
+import '../ui/app_theme.dart';
+import '../ui/app_ui.dart';
+import '../ui/lineup_canvas.dart';
+import '../ui/media_badges.dart';
+import '../ui/program_text.dart';
+import '../ui/schedule_wall_time.dart';
+import '../ui/text_measure.dart';
+import 'artwork_band_color.dart';
+import 'guide_controller.dart';
+import 'guide_program_facts.dart';
+import 'resolved_text_style.dart';
+
+double guideLabelWidth(BuildContext context, TextStyle style, String label) =>
+    TextMeasure.size(
+      text: label,
+      style: resolvedTextStyle(context, style),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: Directionality.of(context),
+      maxLines: 1,
+    ).width;
+
+class HandheldProgramPoster extends StatefulWidget {
+  const HandheldProgramPoster({
     required this.controller,
     required this.program,
+    super.key,
   });
   final GuideController controller;
   final GuideProgram program;
 
   @override
-  State<_HandheldProgramPoster> createState() => _HandheldProgramPosterState();
+  State<HandheldProgramPoster> createState() => _HandheldProgramPosterState();
 }
 
-class _HandheldProgramPosterState extends State<_HandheldProgramPoster> {
+class _HandheldProgramPosterState extends State<HandheldProgramPoster> {
   Object? _identity;
   Future<Uint8List?>? _poster;
 
@@ -74,19 +103,20 @@ Future<Color?> _handheldBandColor(
   return color;
 }
 
-class _HandheldNowStrip extends StatefulWidget {
-  const _HandheldNowStrip({
+class HandheldNowStrip extends StatefulWidget {
+  const HandheldNowStrip({
     required this.controller,
     required this.clock,
     required this.channel,
     required this.program,
-    required this.onOpenPlayer,
+    super.key,
   });
 
   final ValueNotifier<DateTime> clock;
   final GuideController controller;
   final Channel? channel;
-  final VoidCallback onOpenPlayer;
+  static double thumbnailLeading(BoxConstraints box) =>
+      box.hasBoundedHeight && !box.hasTightHeight ? box.minHeight * 16 / 9 : 0;
   final GuideProgram? program;
 
   static const inset = 20.0;
@@ -101,16 +131,16 @@ class _HandheldNowStrip extends StatefulWidget {
   double thumbnailLabelWidth(BuildContext context) {
     if (MediaQuery.textScalerOf(context).scale(10) <= 12.4) return 0;
     return math.max(
-      _labelWidth(context, LineupTypography.small, channelLabel),
-      _labelWidth(context, titleStyle, title),
+      guideLabelWidth(context, LineupTypography.small, channelLabel),
+      guideLabelWidth(context, titleStyle, title),
     );
   }
 
   @override
-  State<_HandheldNowStrip> createState() => _HandheldNowStripState();
+  State<HandheldNowStrip> createState() => _HandheldNowStripState();
 }
 
-class _HandheldNowStripState extends State<_HandheldNowStrip> {
+class _HandheldNowStripState extends State<HandheldNowStrip> {
   Object? _posterIdentity;
   Object? _backdropIdentity;
   Future<Color?>? _color;
@@ -169,13 +199,11 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
         // A variable-height compact strip owns the background above and
         // below the centered video. Its minimum height is the video height.
         final reflow = compact && !constraints.hasTightHeight;
-        final leading = reflow
-            ? constraints.minHeight * _guidePictureAspectRatio
-            : 0.0;
+        final leading = HandheldNowStrip.thumbnailLeading(constraints);
         // The frame leaves the trailing part of the bleed for Enlarge.
         final trailing = constraints.maxWidth - constraints.minWidth;
         final vertical = compact ? 4.0 : 12.0;
-        final strip = FutureBuilder<Color?>(
+        return FutureBuilder<Color?>(
           future: _color,
           builder: (context, tint) {
             final color = tint.connectionState == ConnectionState.done
@@ -229,9 +257,9 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
                         ? null
                         : const NeverScrollableScrollPhysics(),
                     padding: EdgeInsets.fromLTRB(
-                      leading + _HandheldNowStrip.inset,
+                      leading + HandheldNowStrip.inset,
                       vertical,
-                      math.max(_HandheldNowStrip.inset, trailing),
+                      math.max(HandheldNowStrip.inset, trailing),
                       vertical,
                     ),
                     child: Column(
@@ -255,7 +283,7 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
                           semanticsLabel: item == null
                               ? null
                               : programSemanticTitle(item),
-                          style: _HandheldNowStrip.titleStyle.copyWith(
+                          style: HandheldNowStrip.titleStyle.copyWith(
                             color: roles.primaryText,
                           ),
                         ),
@@ -267,7 +295,7 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
                                 LinearProgressIndicator(
                                   key: const Key('guide-program-progress'),
                                   minHeight: 4,
-                                  value: _elapsedFraction(program, now),
+                                  value: guideElapsedFraction(program, now),
                                   color: roles.progressFill,
                                 ),
                           ),
@@ -280,48 +308,90 @@ class _HandheldNowStripState extends State<_HandheldNowStrip> {
             );
           },
         );
-        final action = _HandheldGuideAction(
-          label:
-              '$channelLabel, ${item == null ? title : programSemanticTitle(item)}. Open full player.',
-          onTap: widget.onOpenPlayer,
-          child: strip,
-        );
-        // Keep the subtree mounted between full-width measurement and
-        // compact layout, including pending artwork and keyboard focus.
-        return ClipPath(
-          clipBehavior: reflow ? Clip.hardEdge : Clip.none,
-          clipper: reflow
-              ? _ThumbnailAperture(Size(leading, constraints.minHeight))
-              : null,
-          child: action,
-        );
       },
     );
   }
 }
 
-// Keep ink, artwork and taps out of the transparent native video aperture.
-class _ThumbnailAperture extends CustomClipper<Path> {
-  const _ThumbnailAperture(this.picture);
-
-  final Size picture;
-
-  @override
-  Path getClip(Size size) => Path()
-    ..fillType = PathFillType.evenOdd
-    ..addRect(Offset.zero & size)
-    ..addRect(Offset(0, (size.height - picture.height) / 2) & picture);
-
-  @override
-  bool shouldReclip(_ThumbnailAperture oldClipper) =>
-      picture != oldClipper.picture;
-}
-
-double _elapsedFraction(GuideProgram program, DateTime now) {
+double guideElapsedFraction(GuideProgram program, DateTime now) {
   final scheduled = program.scheduled;
   final elapsed = now.difference(scheduled.start).inMicroseconds;
   final duration = scheduled.end.difference(scheduled.start).inMicroseconds;
   return duration <= 0 ? 0 : (elapsed / duration).clamp(0.0, 1.0);
+}
+
+Future<bool> showHandheldGuideProgram(
+  BuildContext context,
+  GuideController controller,
+  Channel channel,
+  GuideProgram program, {
+  required Listenable clock,
+  required bool Function() active,
+  required bool Function() canWatch,
+}) async {
+  final generation = controller.lineup.contentGeneration;
+  // Reprogramming a channel can keep its ID and content generation. Never
+  // append that replacement schedule to an airing from the original one.
+  final revision = channelScheduleRevision(channel, generation);
+  bool sameSchedule() {
+    final current = controller.lineup.channels
+        .where((c) => c.id == channel.id)
+        .firstOrNull;
+    return current != null &&
+        channelScheduleRevision(current, controller.lineup.contentGeneration) ==
+            revision;
+  }
+
+  final poster = controller.artworkFor(program);
+  final color = _handheldBandColor(controller, program, poster: poster);
+  final sheetChanges = Listenable.merge([controller, clock]);
+
+  Future<Object?>? closingTransition;
+  final watch = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    constraints: const BoxConstraints(maxWidth: 640),
+    builder: (context) {
+      if (!active()) {
+        return const SizedBox.shrink();
+      }
+      return ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .9,
+        ),
+        child: ListenableBuilder(
+          listenable: sheetChanges,
+          builder: (context, _) => _HandheldProgramSheet(
+            channel: channel,
+            program: program,
+            now: controller.now,
+            poster: poster,
+            color: color,
+            later: sameSchedule()
+                ? controller.laterPrograms(program)
+                : const [],
+            onWatch: !canWatch()
+                ? null
+                : () {
+                    if (!canWatch()) return;
+                    final route = ModalRoute.of(context);
+                    if (route == null || !route.isCurrent) return;
+                    closingTransition = route.completed;
+                    Navigator.of(context).pop(true);
+                  },
+          ),
+        ),
+      );
+    },
+  );
+
+  // Tuning replaces Guide. The reversing sheet can still rebuild for Android
+  // metrics changes and must finish before Guide disposes its clock.
+  if (watch != true || closingTransition == null) return false;
+  await closingTransition;
+  return true;
 }
 
 class _HandheldProgramSheet extends StatelessWidget {
@@ -355,7 +425,7 @@ class _HandheldProgramSheet extends StatelessWidget {
     );
     final duration = program.scheduled.end.difference(program.scheduled.start);
     final episode = [
-      ?_episodeCode(context, item),
+      ?guideEpisodeCode(context, item),
       if (item.showTitle != null) item.title,
     ].join(' · ');
     final badges = mediaBadges(item, surface: MediaBadgeSurface.guide);
@@ -464,7 +534,7 @@ class _HandheldProgramSheet extends StatelessWidget {
                       runSpacing: 6,
                       children: [
                         for (final badge in badges)
-                          _GuideMediaBadge(label: badge),
+                          GuideMediaBadge(label: badge),
                       ],
                     ),
                   ],
@@ -540,17 +610,16 @@ class _HandheldProgramSheet extends StatelessWidget {
           ScheduleWallTime(entry.scheduled.start).timeLabel(context),
       ];
       final timeWidth = times
-          .map((time) => _labelWidth(context, style, time))
+          .map((time) => guideLabelWidth(context, style, time))
           .reduce(math.max)
           .ceilToDouble();
       final titleWidth = box.maxWidth - timeWidth - gap;
       // Reflow the entire list before a column would force a title word to
       // shrink. Keep continuation lines under their own title in either mode.
       final stacked = later.any(
-        (entry) =>
-            programTitle(entry.scheduled.item)
-                .split(RegExp(r'\s+'))
-                .any((word) => _labelWidth(context, style, word) > titleWidth),
+        (entry) => programTitle(entry.scheduled.item)
+            .split(RegExp(r'\s+'))
+            .any((word) => guideLabelWidth(context, style, word) > titleWidth),
       );
 
       Widget listing(int index) {
@@ -588,4 +657,68 @@ class _HandheldProgramSheet extends StatelessWidget {
       );
     },
   );
+}
+
+class HandheldGuideFailureStrip extends StatelessWidget {
+  const HandheldGuideFailureStrip({
+    required this.controller,
+    required this.channel,
+    super.key,
+  });
+  final PlayerCoordinator controller;
+  final Channel channel;
+
+  @override
+  Widget build(BuildContext context) {
+    final roles = LineupTheme.of(context);
+    return Semantics(
+      key: const Key('handheld-guide-failure'),
+      liveRegion: true,
+      child: Container(
+        color: roles.primarySurface,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  HandheldWordText(
+                    '${channel.number} · ${channel.name}',
+                    maxLines: 3,
+                    style: LineupTypography.small.copyWith(
+                      color: roles.secondaryText,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  HandheldWordText(
+                    controller.error ?? controller.status.message,
+                    style: LineupTypography.body.copyWith(
+                      color: roles.primaryText,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (controller.handheldRecoveryChannel != null) ...[
+              const SizedBox(width: 12),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  minimumSize: Size.square(
+                    math.max(56, LineupCanvas.minimumTouchExtentOf(context)),
+                  ),
+                ),
+                onPressed: controller.recoverHandheldPlayback,
+                child: Text(controller.canRetry ? 'Retry' : 'Play'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }

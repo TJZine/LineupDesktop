@@ -543,19 +543,13 @@ class _HandheldProgramProgress extends StatelessWidget {
 }
 
 class _HandheldRecoveryButton extends StatelessWidget {
-  const _HandheldRecoveryButton({
-    required this.controller,
-    this.compact = false,
-  });
-  final bool compact;
+  const _HandheldRecoveryButton({required this.controller});
+
   final PlayerCoordinator controller;
 
   @override
   Widget build(BuildContext context) => FilledButton(
     style: FilledButton.styleFrom(
-      padding: compact
-          ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
-          : null,
       minimumSize: Size.square(
         math.max(56, LineupCanvas.minimumTouchExtentOf(context)),
       ),
@@ -563,58 +557,6 @@ class _HandheldRecoveryButton extends StatelessWidget {
     onPressed: controller.recoverHandheldPlayback,
     child: Text(controller.canRetry ? 'Retry' : 'Play'),
   );
-}
-
-class HandheldGuideFailureStrip extends StatelessWidget {
-  const HandheldGuideFailureStrip({
-    required this.controller,
-    required this.channel,
-    super.key,
-  });
-  final PlayerCoordinator controller;
-  final Channel channel;
-
-  @override
-  Widget build(BuildContext context) {
-    final roles = LineupTheme.of(context);
-    return Semantics(
-      key: const Key('handheld-guide-failure'),
-      liveRegion: true,
-      child: Container(
-        color: roles.primarySurface,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  HandheldWordText(
-                    '${channel.number} · ${channel.name}',
-                    maxLines: 3,
-                    style: LineupTypography.small.copyWith(
-                      color: roles.secondaryText,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  HandheldWordText(
-                    controller.error ?? controller.status.message,
-                    style: LineupTypography.body.copyWith(
-                      color: roles.primaryText,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (controller.handheldRecoveryChannel != null) ...[
-              const SizedBox(width: 12),
-              _HandheldRecoveryButton(controller: controller, compact: true),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 class _HandheldStoppedVideo extends StatelessWidget {
