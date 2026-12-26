@@ -3978,6 +3978,143 @@ void main() {
     }
   }
 
+  group('handheld playback presentation', () {
+    for (final sleep in [false, true]) {
+      final panel = sleep ? 'Sleep' : 'Channels';
+
+      void open(PlayerCoordinator c) {
+        if (sleep) {
+          c.showSleepTimer();
+        } else {
+          c.showMiniGuide();
+          c.moveMiniGuide(1);
+        }
+      }
+
+      void expectOpen(PlayerCoordinator c) {
+        expect(c.sleepPickerOpen, sleep);
+        expect(c.overlay, sleep ? PlayerOverlay.osd : PlayerOverlay.miniGuide);
+        if (!sleep) expect(c.miniGuideChannelId, 'channel-b');
+      }
+
+      for (final pause in [false, true]) {
+        final action = pause ? 'Pause' : 'Resume';
+        test('pending $action preserves $panel', () async {
+          final player = _BlockingEventPlayer();
+          final f = _ContinuationFixture(player: player, isHandheld: true);
+          addTearDown(f.close);
+          final c = f.coordinator;
+          final tune = c.tune('channel-0');
+          await player.firstLoadStarted.future;
+          final first = c.pause();
+          final command = pause ? first : c.play();
+          await pumpEventQueue();
+          expect(player.pauseCalls + player.plays, 0);
+          open(c);
+          expectOpen(c);
+          player.releaseFirstLoad.complete();
+          await first;
+          await command;
+          expect(await tune, isTrue);
+          expect(player.pauseCalls, pause ? 1 : 0);
+          expect(player.plays, pause ? 0 : 1);
+          expectOpen(c);
+        });
+      }
+
+      test('pending seek preserves $panel', () async {
+        final player = _BlockingControlPlayer();
+        final f = _ContinuationFixture(player: player, isHandheld: true);
+        addTearDown(f.close);
+        final c = f.coordinator;
+        expect(await c.tune('channel-0'), isTrue);
+        const target = Duration(seconds: 30);
+        final command = c.seekTo(target);
+        await player.seekStarted.future;
+        open(c);
+        expectOpen(c);
+        player.releaseSeek.complete();
+        await command;
+        expect(player.seeks, [target]);
+        expectOpen(c);
+      });
+    }
+
+    testWidgets('session seek preserves a later Sleep picker', (tester) async {
+      final f = _SessionFixture(android: true);
+      await f.setUp(resumeOnInactive: true, handheldControls: true);
+      f.expectSession();
+      f.expectSession();
+      final c = f.coordinator;
+      final tune = c.tune('one');
+      await f.waitForNativeLoads(tester, 1);
+      await tester.pump(const Duration(seconds: 2));
+      expect(await tune, isTrue);
+      final seek = c.seekTo(const Duration(minutes: 40));
+      c.showSleepTimer();
+      await tester.pump(const Duration(milliseconds: 400));
+      await f.waitForNativeLoads(tester, 2);
+      await tester.pump(const Duration(seconds: 2));
+      await seek;
+      final keptSleep = c.sleepPickerOpen;
+      await f.close(tester);
+      expect(keptSleep, isTrue);
+    });
+
+    test('outside pause rejoin keeps a later Channels choice', () async {
+      final player = _EventPlayer(sync: true);
+      final f = _ContinuationFixture(player: player, isHandheld: true);
+      addTearDown(f.close);
+      final c = f.coordinator;
+      expect(await c.tune('channel-0'), isTrue);
+      player.emitStatus(PlayerState.paused, generation: player.generation);
+      final rejoin = c.play();
+      c.showMiniGuide();
+      await rejoin;
+      expect(player.loads, hasLength(2));
+      expect(c.overlay, PlayerOverlay.miniGuide);
+    });
+
+    test('initial media readiness preserves Sleep', () async {
+      final player = _BlockingEventPlayer();
+      final f = _ContinuationFixture(player: player, isHandheld: true);
+      addTearDown(f.close);
+      final c = f.coordinator;
+      final load = c.loadInitialMedia(Uri.parse('https://media.test/clip'));
+      await player.firstLoadStarted.future;
+      c.showSleepTimer();
+      player.releaseFirstLoad.complete();
+      await load;
+      expect(c.sleepPickerOpen, isTrue);
+    });
+
+    test('a native Stop without a successor dismisses Channels', () async {
+      final f = _ContinuationFixture(isHandheld: true);
+      addTearDown(f.close);
+      final c = f.coordinator;
+      await c.loadInitialMedia(Uri.parse('https://media.test/clip'));
+      c.showMiniGuide();
+      f.player.emitStatus(PlayerState.stopped, generation: f.player.generation);
+      await pumpEventQueue();
+      expect(c.status.state, PlayerState.stopped);
+      expect(c.overlay, PlayerOverlay.none);
+    });
+
+    test(
+      'explicit Stop dismisses Channels even without a native event',
+      () async {
+        final f = _ContinuationFixture(isHandheld: true);
+        addTearDown(f.close);
+        final c = f.coordinator;
+        expect(await c.tune('channel-0'), isTrue);
+        c.showMiniGuide();
+        await c.requestStop();
+        expect(c.status.state, PlayerState.stopped);
+        expect(c.overlay, PlayerOverlay.none);
+      },
+    );
+  });
+
   group('handheld transient pauses', () {
     for (final reject in [false, true]) {
       test(
@@ -14223,6 +14360,7 @@ class _ContinuationFixture {
       clock: () => now,
       suspendInBackground: isTv || isHandheld,
       resumeOnInactive: isHandheld,
+      controlsHandheldPresentation: isHandheld,
     );
   }
   DateTime now = DateTime(2026, 10, 10, 12);
@@ -15448,6 +15586,7 @@ class _SessionFixture {
   Future<void> setUp({
     TargetPlatform desktopPlatform = TargetPlatform.macOS,
     bool resumeOnInactive = false,
+    bool handheldControls = false,
   }) async {
     debugDefaultTargetPlatformOverride = android
         ? TargetPlatform.android
@@ -15549,6 +15688,7 @@ class _SessionFixture {
       clock: () => now,
       suspendInBackground: suspendInBackground,
       resumeOnInactive: resumeOnInactive,
+      controlsHandheldPresentation: handheldControls,
     );
   }
 

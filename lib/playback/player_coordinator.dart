@@ -326,8 +326,8 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   int? _terminalNativeFailureTune;
   int? _continuationGeneration;
   bool get _preservePresentation => _continuationGeneration == _tuneGeneration;
-  // A manual tune synchronously resets the overlay to OSD. Any browsing
-  // or Sleep picker visible at readiness or commit is a newer viewer choice.
+  // Playback progress may update controls under these pickers, but only
+  // viewer actions and terminal outcomes should replace the presentation.
   bool get _handheldPickerOpen =>
       controlsHandheldPresentation &&
       (_overlay == PlayerOverlay.miniGuide || _sleepPickerOpen);
@@ -1155,12 +1155,17 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           final request = _active?.request;
           if (request == null && playback == null) {
             _activeLoad = null;
-            // A replacement tune can still be awaiting this stop.
-            if (!_preservePresentation && !_handheldPickerOpen) {
-              _cancelOverlayTimer();
-              if (_overlay != PlayerOverlay.error) {
-                _presentOverlay(PlayerOverlay.none);
-              }
+            final predecessorStop =
+                event.status.state == PlayerState.stopped &&
+                _tuning &&
+                _nativeStopOperation != null;
+            if (_preservePresentation ||
+                (predecessorStop && _handheldPickerOpen)) {
+              break;
+            }
+            _cancelOverlayTimer();
+            if (_overlay != PlayerOverlay.error) {
+              _presentOverlay(PlayerOverlay.none);
             }
             break;
           }
@@ -1352,6 +1357,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     String channelId, {
     GuideProgram? endedProgram,
     bool channelStep = false,
+    bool fromResume = false,
   }) {
     if (_disposed) return Future.value(false);
     if (_authorizationPlaybackBlocked) {
@@ -1388,7 +1394,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     _canRetry = false;
     _error = null;
     _retryChannelId = channelId;
-    if (endedProgram == null) {
+    if (endedProgram == null && !(fromResume && _handheldPickerOpen)) {
       _cancelOverlayTimer();
       _presentOverlay(PlayerOverlay.osd);
     }
@@ -1451,7 +1457,9 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       final load = _startLoad(media);
       await load.readiness;
       if (resumeOnInactive && _ownsLoad(load)) load.pending = false;
-      if (!_disposed && generation == _tuneGeneration) showOsd();
+      if (!_disposed && generation == _tuneGeneration) {
+        _publishPlaybackControls();
+      }
     } catch (error) {
       if (_disposed || generation != _tuneGeneration) return;
       await _stopQuietly();
@@ -1617,8 +1625,8 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       _channelStepTargetId = null;
       _canRetry = false;
       _error = null;
-      if (endedProgram == null && !_handheldPickerOpen) {
-        showOsd();
+      if (endedProgram == null) {
+        _publishPlaybackControls();
       } else {
         notifyListeners();
       }
@@ -2566,7 +2574,8 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     final nativeStop = _beginNativeStop(
       force: !forBackground || hasPlaybackIntent,
     );
-    if (_overlay == PlayerOverlay.programInfo) {
+    if (_overlay == PlayerOverlay.programInfo ||
+        (!forBackground && _handheldPickerOpen)) {
       _cancelOverlayTimer();
       _presentOverlay(PlayerOverlay.none);
     }
@@ -2607,7 +2616,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           replaceNowPlaying &&
           _overlay == PlayerOverlay.nowPlaying &&
           _overlayPresentationGeneration == nowPlayingGeneration) {
-        showOsd();
+        _publishPlaybackControls();
       }
     } catch (error) {
       if (_disposed) return;
@@ -2825,7 +2834,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     if (load != null && _ownsLoad(load)) {
       load.resumePosition = target?.$2 ?? position;
     }
-    showOsd();
+    _publishPlaybackControls();
   }
 
   Future<void> _queueSessionSeek(
@@ -2859,7 +2868,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
             identical(_sessionSeek, seek) &&
             current.tuneGeneration == _tuneGeneration) {
           _sessionSeek = null;
-          showOsd();
+          _publishPlaybackControls();
         }
       } catch (error, stack) {
         seek.completion.completeError(error, stack);
@@ -3057,7 +3066,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       _outsidePaused = false;
       final channelId = _tuning ? _retryChannelId : _active?.channel?.id;
       if (channelId != null) {
-        await _tune(channelId);
+        await _tune(channelId, fromResume: true);
         return;
       }
     }
@@ -3091,7 +3100,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       }
     }
     if (current() && _ownsPlaybackControl(controlGeneration, tuneGeneration)) {
-      if (_overlay != PlayerOverlay.programInfo) showOsd();
+      if (_overlay != PlayerOverlay.programInfo) _publishPlaybackControls();
     }
   }
 
@@ -3110,6 +3119,16 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   void _publishControlFailure(String operation, Object error) {
     _recordPlaybackFailure(error, operation: operation);
     _showNotice('Playback controls are temporarily unavailable. Try again.');
+  }
+
+  // Owning a completed playback command does not confer ownership of
+  // the viewer's current picker. Still publish the updated player state.
+  void _publishPlaybackControls() {
+    if (_handheldPickerOpen) {
+      notifyListeners();
+    } else {
+      showOsd();
+    }
   }
 
   void showOsd() {
