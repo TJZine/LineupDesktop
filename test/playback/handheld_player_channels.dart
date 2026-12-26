@@ -191,6 +191,45 @@ void _handheldChannelTests(
     }
   });
 
+  const compact = Size(960, 600);
+  const wide = Size(1280, 800);
+  for (final start in [compact, wide]) {
+    handheldTest(
+      'Channels panel keeps manual scroll across the wide breakpoint from $start',
+      (tester) async {
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+          channelCount: 100,
+        );
+        addTearDown(f.dispose);
+        setWindow(tester, start);
+        await _pumpHandheldPlayer(tester, f);
+        f.player.showMiniGuide();
+        await tester.pumpAndSettle();
+        final list = find.byKey(const Key('handheld-channels-list'));
+        double offset() => tester
+            .state<ScrollableState>(
+              find.descendant(of: list, matching: find.byType(Scrollable)),
+            )
+            .position
+            .pixels;
+        await tester.drag(list, const Offset(0, -1200));
+        await tester.pumpAndSettle();
+        final before = offset();
+        expect(before, greaterThan(1000));
+        expect(row('channel'), findsNothing);
+        tester.view.physicalSize = start == compact ? wide : compact;
+        await tester.pumpAndSettle();
+        expect(offset(), closeTo(before, .01));
+        expect(row('channel'), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(row('channel-1').hitTestable(), findsOneWidget);
+      },
+    );
+  }
+
   for (final text in [true, false]) {
     handheldTest(
       'Channels panel keeps cursor visible unless scrolled away on resize text=$text',

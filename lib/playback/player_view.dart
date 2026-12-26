@@ -1120,9 +1120,9 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     final showChannelTag =
         !channelTagSuppressed &&
         (bottomPanel || controller.channelTagWindowActive);
-    final badgeLayout = _isHandheld && _handheldComposition
-        ? _HandheldBadgeLayout(insets)
-        : null;
+    // Keep the overlay subtree mounted when a handheld window crosses
+    // the wide breakpoint, including a panel scrolled away from its cursor.
+    final badgeLayout = _isHandheld ? _HandheldBadgeLayout(insets) : null;
     final portrait = _portrait;
     final surface = PlayerSurface(
       key: _isHandheld ? _handheldSurfaceKey : null,
@@ -1352,7 +1352,9 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                                 trackDisplays: _trackDisplays,
                               ),
                             _ when showsBottomPanel => _Osd(
-                              badgeLayout: badgeLayout,
+                              badgeLayout: _handheldComposition
+                                  ? badgeLayout
+                                  : null,
                               trackDisplays: _trackDisplays,
                               detailsExpanded:
                                   overlay == PlayerOverlay.nowPlaying ||
