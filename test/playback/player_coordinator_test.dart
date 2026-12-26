@@ -8833,6 +8833,134 @@ void main() {
     },
   );
 
+  group('handheld last channel', () {
+    late DateTime now;
+    late _TestLineup lineup;
+    late _EventPlayer player;
+    late PlayerCoordinator coordinator;
+
+    setUp(() {
+      now = DateTime.now();
+      lineup = _TestLineup(count: 3);
+      final guide = GuideController(
+        lineup: lineup,
+        clock: () => now,
+        loadSchedule: (channel) async => _schedule(channel),
+      );
+      player = _EventPlayer();
+      coordinator = PlayerCoordinator(
+        player: player,
+        lineup: lineup,
+        guide: guide,
+        clock: () => now,
+        suspendInBackground: true,
+        resumeOnInactive: true,
+        controlsHandheldPresentation: true,
+      );
+      addTearDown(player.close);
+      addTearDown(lineup.dispose);
+      addTearDown(guide.dispose);
+      addTearDown(coordinator.dispose);
+    });
+
+    test('uses distinct successful tunes, never restored selection', () async {
+      expect(lineup.currentChannelId, 'channel-0');
+      expect(await coordinator.tune('channel-b'), isTrue);
+      expect(coordinator.lastChannel, isNull);
+      expect(await coordinator.tune('channel-2'), isTrue);
+      expect(coordinator.lastChannel?.id, 'channel-b');
+      expect(await coordinator.tune('channel-2'), isTrue);
+      expect(await coordinator.tune('missing'), isFalse);
+      expect(coordinator.lastChannel?.id, 'channel-b');
+      expect(await coordinator.tune(coordinator.lastChannel!.id), isTrue);
+      expect(coordinator.lastChannel?.id, 'channel-2');
+    });
+
+    test('rollover and background return keep the previous channel', () async {
+      expect(await coordinator.tune('channel-b'), isTrue);
+      expect(await coordinator.tune('channel-2'), isTrue);
+      now = coordinator.currentProgram!.scheduled.end;
+      player.position = player.duration;
+      player.emitStatus(
+        PlayerState.ended,
+        generation: player.loadGenerations.last,
+      );
+      await pumpEventQueue();
+      expect(player.loads, hasLength(3));
+      expect(coordinator.currentProgram?.scheduled.start, now);
+      expect(coordinator.lastChannel?.id, 'channel-b');
+      await coordinator.setApplicationForeground(false);
+      await coordinator.setApplicationForeground(true);
+      expect(player.loads, hasLength(4));
+      expect(coordinator.lastChannel?.id, 'channel-b');
+    });
+
+    test(
+      'a tune superseded during its final notification never enters history',
+      () async {
+        expect(await coordinator.tune('channel-b'), isTrue);
+        Future<bool>? winner;
+        void replace() {
+          if (coordinator.tuning || lineup.currentChannelId != 'channel-0') {
+            return;
+          }
+          coordinator.removeListener(replace);
+          winner = coordinator.tune('channel-2');
+        }
+
+        coordinator.addListener(replace);
+        expect(await coordinator.tune('channel-0'), isFalse);
+        expect(await winner, isTrue);
+        expect(coordinator.lastChannel?.id, 'channel-b');
+      },
+    );
+
+    test(
+      'keeps recipe edits, resolves live metadata and forgets deleted ids',
+      () async {
+        expect(await coordinator.tune('channel-b'), isTrue);
+        expect(await coordinator.tune('channel-2'), isTrue);
+        lineup.replaceChannels([
+          for (final channel in lineup.channels)
+            Channel.fromJson({
+              ...channel.toJson(),
+              if (channel.id == 'channel-2') 'shuffleSeed': 99,
+              if (channel.id == 'channel-b') 'name': 'Renamed',
+            }),
+        ]);
+        expect(coordinator.lastChannel?.name, 'Renamed');
+        final channels = lineup.channels;
+        lineup.replaceChannels([
+          for (final channel in channels)
+            if (channel.id != 'channel-b') channel,
+        ]);
+        lineup.replaceChannels(channels);
+        expect(coordinator.lastChannel, isNull);
+        expect(await coordinator.tune('channel-0'), isTrue);
+        expect(coordinator.lastChannel?.id, 'channel-2');
+      },
+    );
+
+    for (final reason in ['content change', 'blocked authorization']) {
+      test('forgets both ids on $reason', () async {
+        expect(await coordinator.tune('channel-b'), isTrue);
+        expect(await coordinator.tune('channel-2'), isTrue);
+        expect(coordinator.lastChannel?.id, 'channel-b');
+        if (reason == 'content change') {
+          lineup.changeContentScope();
+        } else {
+          player.failStop = true;
+          expect(await coordinator.logout(), isFalse);
+          player.failStop = false;
+          await coordinator.retry();
+        }
+        expect(coordinator.lastChannel, isNull);
+        expect(await coordinator.tune('channel-0'), isTrue);
+        expect(coordinator.lastChannel, isNull);
+      });
+    }
+  });
+
   test('removing the active channel stops playback', () async {
     final lineup = _TestLineup();
     final guide = GuideController(

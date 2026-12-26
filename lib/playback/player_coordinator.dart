@@ -638,6 +638,15 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       _channelStepTargetId ??
       (_tuning || _error != null ? _retryChannelId : null);
 
+  // The persisted selection may predate this session. Only completed tunes
+  // enter history, and channel metadata is always read from the live lineup.
+  ({String latest, String? previous})? _tuneHistory;
+
+  Channel? get lastChannel {
+    final index = _channelIndexById[_tuneHistory?.previous];
+    return index == null ? null : _indexedChannels[index];
+  }
+
   Channel? get currentChannel {
     final index =
         _channelIndexById[_requestedPresentationChannelId ??
@@ -1589,13 +1598,22 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       } else {
         notifyListeners();
       }
-      return !_disposed &&
+      // The notification above can synchronously supersede this tune.
+      final succeeded =
+          !_disposed &&
           generation == _tuneGeneration &&
           identical(_active, active) &&
           _active?.channel?.id == channelId &&
           lineup.currentChannelId == channelId &&
           !_tuning &&
           _error == null;
+      if (succeeded &&
+          controlsHandheldPresentation &&
+          channelId != _tuneHistory?.latest) {
+        _tuneHistory = (latest: channelId, previous: _tuneHistory?.latest);
+        notifyListeners();
+      }
+      return succeeded;
     } on LineupScopeSuperseded catch (error) {
       return await fail(error);
     } on _PlaybackSuperseded catch (error) {
@@ -2610,6 +2628,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     // Retire every playback entry point synchronously, before stop or UI
     // notifications can reenter. Failed stop keeps this admission fence closed.
     _authorizationTransitionPending = true;
+    _tuneHistory = null;
     _authorizationStopUnconfirmed = true;
     _authorizationTransitionError = null;
     _subtitleCuesSuppressed = true;
@@ -3460,12 +3479,15 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     if (activeChannel != null && replacement != null && !activeChannelChanged) {
       _refreshActiveChannel(replacement);
     }
-    if (_contentGeneration != lineup.contentGeneration ||
-        activeChannelChanged) {
+    final contentChanged = _contentGeneration != lineup.contentGeneration;
+    if (contentChanged || activeChannelChanged) {
       // A captured handheld visibility intent belongs to the old content
       // scope, not whichever account/source is published while hidden.
       if (resumeOnInactive) _resumeAfterBackground = false;
-      _contentGeneration = lineup.contentGeneration;
+      if (contentChanged) {
+        _tuneHistory = null;
+        _contentGeneration = lineup.contentGeneration;
+      }
       ++_controlGeneration;
       ++_seekGeneration;
       _queueFullscreenReset();
@@ -3751,6 +3773,16 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
       for (var index = 0; index < _indexedChannels.length; index++)
         _indexedChannels[index].id: index,
     };
+    if (_tuneHistory case final history?) {
+      final previous = lastChannel?.id;
+      if (_channelIndexById.containsKey(history.latest)) {
+        _tuneHistory = (latest: history.latest, previous: previous);
+      } else {
+        _tuneHistory = previous == null
+            ? null
+            : (latest: previous, previous: null);
+      }
+    }
     _channelByNumber = {
       for (final channel in _indexedChannels) channel.number: channel,
     };
