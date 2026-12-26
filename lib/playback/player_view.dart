@@ -32,6 +32,7 @@ import 'player_key_resolver.dart';
 import 'player_track_label.dart';
 
 part 'handheld_player.dart';
+part 'handheld_player_channels.dart';
 
 bool _normalPortraitPlayer(BuildContext context) {
   final window = LineupCanvas.windowSizeOf(context);
@@ -118,7 +119,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   final _overlayFocus = FocusNode(debugLabel: 'Player overlay controls');
   final _handheldSurfaceKey = GlobalKey();
   int? _immersiveMiniGuideGeneration;
-  final _portraitScrollStorage = PageStorageBucket();
+  late final _PortraitSession _portraitSession;
   late PlayerOverlay _renderedOverlay;
   late int _bottomPanelGeneration;
   var _overlayTransitionDuration = const Duration(milliseconds: 350);
@@ -174,6 +175,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _portraitSession = _PortraitSession(widget.controller.currentChannel);
     _renderedOverlay = widget.controller.overlay;
     if (_trackOverlayType(_renderedOverlay) case final type?) {
       _trackPopoverOpen = _usesTrackPopover(type, widget.controller.tracks);
@@ -345,6 +347,12 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     _lastBottomPanelFacts = bottomPanelFacts;
     _lastPosition = widget.controller.position;
     _lastTracks = widget.controller.tracks;
+    if (_isHandheld &&
+        (_portrait || nextOverlay == PlayerOverlay.miniGuide) &&
+        _renderedOverlay == nextOverlay &&
+        positionOnly) {
+      return;
+    }
     if (!_portrait &&
         _renderedOverlay == nextOverlay &&
         ((nextOverlay == PlayerOverlay.none && hiddenUnchanged) ||
@@ -1126,7 +1134,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                     : null,
                 controls: _controls,
                 onMore: _openPortraitProgram,
-                scrollStorage: _portraitScrollStorage,
+                session: _portraitSession,
                 onMinimize: _openFullGuide,
               ),
             ),

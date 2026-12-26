@@ -8,7 +8,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
     required this.onMore,
     required this.surface,
     required this.miniGuide,
-    required this.scrollStorage,
+    required this.session,
     required this.onMinimize,
   });
 
@@ -18,7 +18,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
   final void Function(Channel, GuideProgram) onMore;
   final PlayerSurface surface;
   final Widget? miniGuide;
-  final PageStorageBucket scrollStorage;
+  final _PortraitSession session;
   final VoidCallback onMinimize;
 
   @override
@@ -30,8 +30,6 @@ class _HandheldPortraitPlayer extends StatelessWidget {
     final action = controller.handheldPlaybackAction;
     final paused = action == HandheldPlaybackAction.resume;
     final label = action?.label;
-    final now = controller.guide.now;
-    final channels = controller.lineup.channels;
     final stopped = controller.showStoppedVideo;
     final sheet =
         controller.sleepPickerOpen ||
@@ -162,60 +160,14 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                 Expanded(
                   child: ColoredBox(
                     color: roles.deepBackground,
-                    child: PageStorage(
-                      bucket: scrollStorage,
-                      child: ListView.custom(
-                        key: const PageStorageKey('handheld-player-content'),
-                        scrollCacheExtent: const ScrollCacheExtent.pixels(0),
-                        padding: EdgeInsets.fromLTRB(
-                          insets.left,
-                          18,
-                          insets.right,
-                          24 + insets.bottom,
-                        ),
-                        childrenDelegate: _PortraitPlayerRows(
-                          childCount: channels.length + 1,
-                          onLayout: (first, last) {
-                            if (last == 0) return;
-                            // Row zero is the program detail header.
-                            final visible = channels.getRange(
-                              math.max(0, first - 1),
-                              last,
-                            );
-                            WidgetsBinding.instance.addPostFrameCallback((_) {
-                              if (context.mounted &&
-                                  identical(
-                                    channels,
-                                    controller.lineup.channels,
-                                  )) {
-                                controller.guide.requestChannels(visible);
-                              }
-                            });
-                          },
-                          (context, index) {
-                            if (index != 0) {
-                              final row = channels[index - 1];
-                              return _HandheldPlayerChannelRow(
-                                channel: row,
-                                program: controller.guide.currentProgram(
-                                  row.id,
-                                  now,
-                                ),
-                                now: now,
-                                watching:
-                                    controller.watchingChannelId == row.id,
-                                onTune: () =>
-                                    unawaited(controller.tune(row.id)),
-                              );
-                            }
-                            return _PortraitDetails(
-                              controller: controller,
-                              trackDisplays: trackDisplays,
-                              controls: controls,
-                              onMore: onMore,
-                            );
-                          },
-                        ),
+                    child: _PortraitChannelList(
+                      session: session,
+                      controller: controller,
+                      details: _PortraitDetails(
+                        controller: controller,
+                        trackDisplays: trackDisplays,
+                        controls: controls,
+                        onMore: onMore,
                       ),
                     ),
                   ),
@@ -256,22 +208,6 @@ class _HandheldPortraitPlayer extends StatelessWidget {
       onPressed: go,
       icon: Icon(icon, size: 28),
     );
-  }
-}
-
-/// Reports the visible range because the portrait list lays out no cache area.
-class _PortraitPlayerRows extends SliverChildBuilderDelegate {
-  _PortraitPlayerRows(
-    super.builder, {
-    required int super.childCount,
-    required this.onLayout,
-  });
-
-  final void Function(int first, int last) onLayout;
-
-  @override
-  void didFinishLayout(int firstIndex, int lastIndex) {
-    onLayout(firstIndex, lastIndex);
   }
 }
 
@@ -732,149 +668,6 @@ class _PortraitSynopsis extends StatelessWidget {
           ],
         );
       },
-    );
-  }
-}
-
-class _HandheldPlayerChannelRow extends StatelessWidget {
-  const _HandheldPlayerChannelRow({
-    required this.channel,
-    required this.program,
-    required this.now,
-    required this.watching,
-    required this.onTune,
-  });
-
-  final Channel channel;
-  final GuideProgram? program;
-  final DateTime now;
-  final bool watching;
-  final VoidCallback onTune;
-
-  @override
-  Widget build(BuildContext context) {
-    final roles = LineupTheme.of(context);
-    final item = program?.scheduled.item;
-    final numberWidth = math.max(
-      76.0,
-      MediaQuery.textScalerOf(context).scale(44),
-    );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-      child: Material(
-        color: watching ? roles.selectedSurface : roles.elevatedSurface,
-        borderRadius: BorderRadius.circular(8),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: watching ? null : onTune,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 76),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(
-                    width: numberWidth,
-                    color: watching ? roles.tunedSurface : roles.primarySurface,
-                    alignment: Alignment.center,
-                    child: Text(
-                      '${channel.number}',
-                      style: LineupTypography.title(
-                        26,
-                        90,
-                      ).copyWith(color: roles.primaryText),
-                    ),
-                  ),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const SizedBox.shrink(),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item == null
-                                    ? channel.name
-                                    : programTitle(item),
-                                semanticsLabel: item == null
-                                    ? null
-                                    : programSemanticTitle(item),
-                                style: LineupTypography.control.copyWith(
-                                  fontSize: 17,
-                                  color: roles.primaryText,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text.rich(
-                                TextSpan(
-                                  children: [
-                                    if (watching)
-                                      TextSpan(
-                                        text: '● Watching · ',
-                                        style: TextStyle(
-                                          color: roles.liveAccent,
-                                        ),
-                                      ),
-                                    TextSpan(
-                                      text: [
-                                        channel.name,
-                                        if (program case final program?)
-                                          remainingLabel(
-                                            program.scheduled.end.difference(
-                                              now,
-                                            ),
-                                          ),
-                                      ].join(' · '),
-                                    ),
-                                  ],
-                                ),
-                                style: LineupTypography.body.copyWith(
-                                  fontSize: 15,
-                                  color: roles.secondaryText,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (program case final program?)
-                          _HandheldProgramProgress(program: program, now: now)
-                        else
-                          const SizedBox.shrink(),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _HandheldProgramProgress extends StatelessWidget {
-  const _HandheldProgramProgress({required this.program, required this.now});
-
-  final GuideProgram program;
-  final DateTime now;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheduled = program.scheduled;
-    final duration = scheduled.end.difference(scheduled.start).inMilliseconds;
-    final elapsed = now.difference(scheduled.start).inMilliseconds;
-    return SizedBox(
-      height: 3,
-      child: FractionallySizedBox(
-        alignment: AlignmentDirectional.centerStart,
-        widthFactor: duration <= 0 ? 0 : (elapsed / duration).clamp(0, 1),
-        child: ColoredBox(color: LineupTheme.of(context).progressFill),
-      ),
     );
   }
 }

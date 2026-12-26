@@ -1,0 +1,292 @@
+part of 'player_view_test.dart';
+
+void _handheldChannelTests(
+  void Function(String, WidgetTesterCallback) handheldTest,
+) {
+  const portrait = Size(360, 800);
+  const landscape = Size(800, 360);
+  final content = find.byKey(const PageStorageKey('handheld-player-content'));
+  Finder row(String id) => find.byKey(ValueKey('handheld-channel-$id'));
+  void setWindow(WidgetTester tester, Size size) {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = size;
+    addTearDown(tester.view.reset);
+  }
+
+  handheldTest('channel list skips playback position updates', (tester) async {
+    final f = _Fixture(
+      PlayerState.playing,
+      profile: _handheldPlayerProfile,
+      channelCount: 20,
+      richProgram: true,
+    );
+    addTearDown(f.dispose);
+    setWindow(tester, portrait);
+    expect(await f.player.tune('channel-1'), isTrue);
+    f.native.emitState(PlayerState.playing);
+    await _pumpHandheldPlayer(tester, f);
+    await tester.drag(content, const Offset(0, -380));
+    await tester.pumpAndSettle();
+    final rowType = tester
+        .widget(
+          find
+              .byWidgetPredicate(
+                (widget) => switch (widget.key) {
+                  ValueKey<String>(:final value) => value.startsWith(
+                    'handheld-channel-',
+                  ),
+                  _ => false,
+                },
+              )
+              .first,
+        )
+        .runtimeType;
+    final previous = debugOnRebuildDirtyWidget;
+    int builds = 0;
+    debugOnRebuildDirtyWidget = (element, builtOnce) {
+      if (element.widget.runtimeType == rowType) builds++;
+      previous?.call(element, builtOnce);
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = previous);
+    await tester.drag(content, const Offset(0, -120));
+    await tester.pumpAndSettle();
+    expect(builds, greaterThan(0));
+    builds = 0;
+    final focus = FocusManager.instance.primaryFocus;
+    final loads = f.lineup.artworkRequests.length;
+    for (int i = 1; i <= 8; i++) {
+      final position = Duration(minutes: 10, milliseconds: 250 * i);
+      f.native.emitState(PlayerState.playing, at: position);
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(f.player.position, position);
+    }
+    expect(builds, 0);
+    expect(f.lineup.artworkRequests, hasLength(loads));
+    expect(FocusManager.instance.primaryFocus, same(focus));
+  });
+
+  handheldTest(
+    'channel list remembers landscape entry, updates the lineup and resets on re-entry',
+    (tester) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        channelCount: 20,
+      );
+      addTearDown(f.dispose);
+      setWindow(tester, landscape);
+      final tune = f.player.tune('channel-18');
+      await _pumpHandheldPlayer(tester, f);
+      expect(await tune, isTrue);
+      expect(await f.player.tune('channel-2'), isTrue);
+      tester.view.physicalSize = portrait;
+      await tester.pumpAndSettle();
+      await tester.drag(content, const Offset(0, -180));
+      await tester.pumpAndSettle();
+      double top(String id) => tester.getTopLeft(row(id)).dy;
+      expect(top('channel-18'), lessThan(top('channel-19')));
+      expect(f.guide.currentProgram('channel-19'), isNotNull);
+      final original = f.lineup.channels;
+      f.lineup.fixtureActor.replaceChannels(
+        original.where((c) => c.id != 'channel-18').toList(),
+      );
+      await tester.pumpAndSettle();
+      expect(row('channel-18'), findsNothing);
+      expect(top('channel-19'), lessThan(top('channel')));
+      f.lineup.fixtureActor.replaceChannels(original);
+      await tester.pumpAndSettle();
+      expect(top('channel-18'), lessThan(top('channel-19')));
+      await tester.drag(content, const Offset(0, -300));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _pumpHandheldPlayer(tester, f);
+      expect(
+        tester
+            .state<ScrollableState>(
+              find.descendant(of: content, matching: find.byType(Scrollable)),
+            )
+            .position
+            .pixels,
+        0,
+      );
+      await tester.drag(content, const Offset(0, -180));
+      await tester.pumpAndSettle();
+      expect(top('channel-2'), lessThan(top('channel-3')));
+    },
+  );
+
+  handheldTest(
+    'channel list keeps a visible row fixed across detail changes and rotation',
+    (tester) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        channelCount: 20,
+        richItemOverride: _fixtureItem(
+          0,
+          rich: true,
+          duration: const Duration(hours: 24),
+        ),
+      );
+      addTearDown(f.dispose);
+      setWindow(tester, portrait);
+      expect(await f.player.tune('channel'), isTrue);
+      await _pumpHandheldPlayer(tester, f, scaler: const AndroidFontScale(2));
+      await tester.drag(content, const Offset(0, -900));
+      await tester.pumpAndSettle();
+      expect(find.text('CHANNELS').hitTestable(), findsNothing);
+      final visible = List.generate(
+        19,
+        (index) => 'channel-${index + 1}',
+      ).firstWhere((id) => row(id).hitTestable().evaluate().isNotEmpty);
+      double top() => tester.getTopLeft(row(visible)).dy;
+      final before = top();
+      await tester.tap(row(visible));
+      await tester.pumpAndSettle();
+      expect(f.player.currentChannel?.id, visible);
+      expect(top(), closeTo(before, .01));
+      tester.view.physicalSize = landscape;
+      await tester.pumpAndSettle();
+      expect(await f.player.tune('channel'), isTrue);
+      tester.view.physicalSize = portrait;
+      await tester.pumpAndSettle();
+      expect(top(), closeTo(before, .01));
+    },
+  );
+
+  handheldTest(
+    'channel list keeps the poster, time and spoken names at large text',
+    (tester) async {
+      final now = DateTime(2026, 1, 15, 12);
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        channelCount: 12,
+        richProgram: true,
+        guideClock: () => now,
+        playerClock: () => now,
+      );
+      addTearDown(f.dispose);
+      const longName = 'Literature and documentaries from around the world';
+      f.lineup.fixtureActor.replaceChannels([
+        f.lineup.channels.first.copyWith(name: longName),
+        ...f.lineup.channels.skip(1),
+      ]);
+      setWindow(tester, portrait);
+      expect(await f.player.tune('channel'), isTrue);
+      f.native.emitState(PlayerState.playing);
+      await _pumpHandheldPlayer(tester, f, scaler: const AndroidFontScale(2));
+      final tuned = row('channel');
+      await tester.scrollUntilVisible(
+        tuned,
+        120,
+        scrollable: find.descendant(
+          of: content,
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final label = tester.getSemantics(tuned).label;
+      expect(label, contains(longName));
+      expect(label, contains('Watching'));
+      expect(label, contains('Lineup Stories, Program'));
+      final facts = find.descendant(
+        of: tuned,
+        matching: find.text('● 23h left', findRichText: true),
+      );
+      expect(facts, findsOneWidget);
+      expect(
+        tester.renderObject<RenderParagraph>(facts).didExceedMaxLines,
+        isFalse,
+      );
+      expect(
+        tester.getSize(
+          find.descendant(
+            of: tuned,
+            matching: find.byType(HandheldProgramPoster),
+          ),
+        ),
+        const Size(40, 60),
+      );
+    },
+  );
+
+  for (final state in ['stopped', 'failed', 'outside pause']) {
+    handheldTest('channel list rejoins live after $state', (tester) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        channelCount: 10,
+      );
+      addTearDown(f.dispose);
+      setWindow(tester, portrait);
+      expect(await f.player.tune('channel'), isTrue);
+      f.native.emitState(PlayerState.playing);
+      await _pumpHandheldPlayer(tester, f);
+      switch (state) {
+        case 'stopped':
+          await f.player.requestStop();
+        case 'failed':
+          f.native.emitState(PlayerState.error, failureCode: 'network_error');
+        default:
+          f.native.emitState(PlayerState.paused);
+      }
+      await tester.pumpAndSettle();
+      final tuned = row('channel');
+      await tester.ensureVisible(tuned);
+      await tester.pumpAndSettle();
+      await tester.tap(tuned);
+      await tester.pumpAndSettle();
+      expect(f.native.loadCalls, 2);
+      expect(f.native.pausedValues, isEmpty);
+      expect(f.player.currentChannel?.id, 'channel');
+    });
+  }
+
+  for (final extras in [false, true]) {
+    handheldTest(
+      'channel list clock advances while paused, tuned row resumes once extras=$extras',
+      (tester) async {
+        var now = DateTime(2026, 1, 15, 12);
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+          channelCount: 12,
+          shortPrograms: true,
+          dvrControlsEnabled: extras,
+          guideClock: () => now,
+          playerClock: () => now,
+        );
+        addTearDown(f.dispose);
+        setWindow(tester, portrait);
+        expect(await f.player.tune('channel-1'), isTrue);
+        f.native.emitState(PlayerState.playing);
+        await _pumpHandheldPlayer(tester, f);
+        final tuned = row('channel-1');
+        await tester.ensureVisible(tuned);
+        await tester.pumpAndSettle();
+        String label() => tester.getSemantics(tuned).label;
+        expect(label(), contains('Watching'));
+        await tester.tap(tuned);
+        expect(f.native.loadCalls, 1);
+        expect(f.native.pausedValues, isEmpty);
+        await f.player.pause();
+        f.native.emitState(PlayerState.paused);
+        await tester.pumpAndSettle();
+        final height = tester.getSize(tuned).height;
+        now = now.add(const Duration(minutes: 31));
+        await tester.pump(const Duration(seconds: 30));
+        expect(f.player.watchingProgram?.scheduled.item.title, 'Program 1');
+        expect(label(), contains('Replacement Program'));
+        expect(label(), contains('59m left'));
+        expect(label(), isNot(contains('Watching')));
+        expect(tester.getSize(tuned).height, height);
+        await tester.tap(tuned);
+        await tester.pumpAndSettle();
+        expect(f.native.pausedValues, [true, false]);
+        expect(f.native.loadCalls, 1);
+      },
+    );
+  }
+}

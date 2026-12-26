@@ -23,6 +23,7 @@ import 'package:lineup_desktop/platform/handheld_system_ui.dart';
 import 'package:lineup_desktop/channels/channel.dart';
 import 'package:lineup_desktop/channels/scheduler.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
+import 'package:lineup_desktop/guide/handheld_program.dart';
 import 'package:lineup_desktop/diagnostics/diagnostics.dart';
 import 'package:lineup_desktop/guide/guide_playback_placeholder.dart';
 import 'package:lineup_desktop/ui/channel_identity.dart';
@@ -43,6 +44,7 @@ import '../support/handheld_probe.dart';
 import '../support/test_doubles.dart';
 
 part 'portrait_player_cases.dart';
+part 'handheld_player_channels.dart';
 
 final _fixtureArtwork = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
@@ -387,6 +389,8 @@ void main() {
     }
 
     _portraitPlayerCases(handheldTest);
+
+    _handheldChannelTests(handheldTest);
 
     for (final dvr in [false, true]) {
       handheldTest(
@@ -1413,13 +1417,23 @@ void main() {
                 of: content,
                 matching: find.byType(Scrollable),
               );
-              final row = find.textContaining('Channel 1 ·').last;
+              final row = find.byKey(
+                const ValueKey('handheld-channel-channel-1'),
+              );
               await tester.scrollUntilVisible(
                 row.hitTestable(),
                 100,
                 scrollable: scroll,
               );
-              _expectUnbrokenPlayerWords(tester, row);
+              // The name may ellipsize. The spoken name and visible time survive.
+              expect(tester.getSemantics(row).label, contains('Channel 1'));
+              _expectUnbrokenPlayerWords(
+                tester,
+                find.descendant(
+                  of: row,
+                  matching: find.textContaining('23h left', findRichText: true),
+                ),
+              );
               await tester.tap(row);
               await tester.pumpAndSettle();
               expect(player.currentChannel?.id, 'channel-1');
