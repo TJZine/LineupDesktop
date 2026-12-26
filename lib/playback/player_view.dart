@@ -1094,9 +1094,6 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     final showChannelTag =
         !channelTagSuppressed &&
         (bottomPanel || controller.channelTagWindowActive);
-    // Keep the overlay subtree mounted when a handheld window crosses
-    // the wide breakpoint, including a panel scrolled away from its cursor.
-    final badgeLayout = _isHandheld ? _HandheldBadgeLayout(insets) : null;
     final portrait = _portrait;
     final surface = PlayerSurface(
       key: _isHandheld ? _handheldSurfaceKey : null,
@@ -1240,7 +1237,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                     },
                     child: _overlayWithBadge(
                       insets,
-                      badgeLayout,
+                      handheld: _isHandheld,
                       overlay: AnimatedSwitcher(
                         duration: transitionDuration,
                         reverseDuration: transitionDuration,
@@ -1304,17 +1301,24 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                           if (childOverlay != PlayerOverlay.osd) {
                             return transitioned;
                           }
-                          return SubtitlePanelAnimationRepaint(
+                          final slide = Tween(
+                            begin: const Offset(0, 1),
+                            end: Offset.zero,
+                          ).animate(fade);
+                          final panel = SubtitlePanelAnimationRepaint(
                             avoidance: _subtitleAvoidance,
                             animation: fade,
                             child: SlideTransition(
-                              position: Tween(
-                                begin: const Offset(0, 1),
-                                end: Offset.zero,
-                              ).animate(fade),
+                              position: slide,
                               child: transitioned,
                             ),
                           );
+                          return _isHandheld
+                              ? _HandheldOsdMotion(
+                                  animation: slide,
+                                  child: panel,
+                                )
+                              : panel;
                         },
                         child: _OverlayTextTheme(
                           key: presentationKey,
@@ -1326,9 +1330,6 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                                 trackDisplays: _trackDisplays,
                               ),
                             _ when showsBottomPanel => _Osd(
-                              badgeLayout: _handheldComposition
-                                  ? badgeLayout
-                                  : null,
                               trackDisplays: _trackDisplays,
                               detailsExpanded:
                                   overlay == PlayerOverlay.nowPlaying ||
@@ -1741,7 +1742,6 @@ List<Widget> _windowActions(
 
 class _Osd extends StatelessWidget {
   const _Osd({
-    required this.badgeLayout,
     required this.trackDisplays,
     required this.controller,
     required this.menuFocus,
@@ -1756,7 +1756,6 @@ class _Osd extends StatelessWidget {
     this.trackPopover,
     this.detailsExpanded = false,
   });
-  final _HandheldBadgeLayout? badgeLayout;
   final bool detailsExpanded;
   final PlayerTrackDisplayCache trackDisplays;
   final PlayerCoordinator controller;
@@ -2042,7 +2041,8 @@ class _Osd extends StatelessWidget {
     }
 
     final compactTitle =
-        badgeLayout != null &&
+        handheld &&
+        LineupCanvas.compositionOf(context) == LineupComposition.handheld &&
         !horizontal &&
         size.width > size.height &&
         !detailsExpanded &&
@@ -2189,7 +2189,7 @@ class _Osd extends StatelessWidget {
                   return SliverToBoxAdapter(
                     child: _HandheldOsdHeading(
                       key: const Key('player-osd-identity'),
-                      badgeLayout: badgeLayout!,
+                      motion: _HandheldOsdMotion.of(context),
                       available: constraints.viewportMainAxisExtent,
                       padding: EdgeInsets.only(
                         top: topPadding,

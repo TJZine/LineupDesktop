@@ -2,6 +2,183 @@ part of 'player_view_test.dart';
 
 void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
   const longTitle = 'It’s Always Raining in Aberdeen and the Outer Hebrides';
+  final badge = find.byKey(const Key('player-osd-channel-bug'));
+  final title = find.byKey(const Key('player-osd-title'));
+
+  Future<PlayerCoordinator> mount(
+    WidgetTester t, {
+    int timeoutSeconds = 4,
+    Size size = const Size(800, 360),
+    double scale = 2,
+    bool extra = false,
+    bool extended = false,
+  }) async {
+    final f = _Fixture(
+      PlayerState.playing,
+      profile: _handheldPlayerProfile,
+      channelCount: 2,
+      shortPrograms: true,
+      dvrControlsEnabled: extra,
+      nativePosition: extended
+          ? const Duration(hours: 10)
+          : const Duration(minutes: 10),
+      nativeDuration: extended
+          ? const Duration(hours: 12, minutes: 58)
+          : const Duration(hours: 1),
+      richItemOverride: const ChannelItem(
+        id: 'program',
+        title: 'Rota',
+        showTitle: longTitle,
+        seasonNumber: 3,
+        episodeNumber: 3,
+        duration: Duration(hours: 1),
+      ),
+    );
+    addTearDown(f.dispose);
+    f.lineup.fixtureActor.replaceChannels([
+      f.lineup.channels.first.copyWith(
+        name: 'Documentary and Discovery Programming',
+      ),
+      f.lineup.channels.last,
+    ]);
+    f.lineup.fixtureActor.publishSettings(
+      f.lineup.settings.copyWith(osdAutoHideSeconds: timeoutSeconds),
+    );
+    final side = size.width == 800 ? 28.0 : 36.0;
+    t.view
+      ..devicePixelRatio = 1
+      ..physicalSize = size
+      ..padding = FakeViewPadding(left: side, right: side);
+    addTearDown(t.view.reset);
+    await _pumpHandheldPlayer(
+      t,
+      f,
+      shell: true,
+      scaler: AndroidFontScale(scale),
+    );
+    final c = t.widget<PlayerView>(find.byType(PlayerView)).controller;
+    expect(await c.tune('channel'), isTrue);
+    f.native.emitState(PlayerState.playing);
+    await t.pump();
+    c.showOsd();
+    await t.pumpAndSettle();
+    expect(c.channelTagWindowActive, isTrue);
+    expect(title, findsOneWidget);
+    return c;
+  }
+
+  double? checkFrame(WidgetTester t) {
+    if (badge.evaluate().isEmpty) return null;
+    final tag = _drawnRect(t, badge);
+    for (final element in title.evaluate()) {
+      final rect = _drawnRect(t, find.byWidget(element.widget));
+      expect(tag.overlaps(rect), isFalse, reason: '$tag vs $rect');
+    }
+    return tag.width;
+  }
+
+  Future<List<double>> checkSlide(WidgetTester t) async {
+    // Sample both ends and the frames where the sliding title leaves or
+    // enters the badge's vertical band. Allow the switcher to retire at 350 ms.
+    final widths = <double>[];
+    for (var frame = 0; frame < 35; frame++) {
+      await t.pump(const Duration(milliseconds: 10));
+      if (checkFrame(t) case final width?) widths.add(width);
+    }
+    await t.pump(const Duration(milliseconds: 1));
+    checkFrame(t);
+    return widths;
+  }
+
+  for (final timeout in [false, true]) {
+    for (final active in [true, false]) {
+      handheldTest(
+        'handheld badge motion on dismissal timeout=$timeout active=$active',
+        (t) async {
+          final seconds = active ? 2 : 6;
+          final c = await mount(t, timeoutSeconds: seconds);
+          final capped = checkFrame(t)!;
+          if (timeout) {
+            await t.pump(Duration(seconds: seconds));
+          } else {
+            if (!active) await t.pump(const Duration(seconds: 4));
+            await t.tapAt(const Offset(28, 128));
+            await t.pump();
+          }
+          expect(c.overlay, PlayerOverlay.none);
+          expect(c.channelTagWindowActive, active);
+          expect(title, findsOneWidget);
+          expect(checkFrame(t), closeTo(capped, .01));
+          final widths = await checkSlide(t);
+          expect(widths.first, closeTo(capped, .01));
+          expect(title, findsNothing);
+          if (active) {
+            final natural = checkFrame(t)!;
+            expect(widths, contains(inExclusiveRange(capped, natural)));
+          } else {
+            expect(badge, findsNothing);
+          }
+        },
+      );
+    }
+  }
+
+  handheldTest(
+    'handheld badge motion when controls enter over the channel tag',
+    (t) async {
+      final c = await mount(t);
+      final capped = checkFrame(t)!;
+      c.closeOverlay();
+      await t.pumpAndSettle();
+      expect(title, findsNothing);
+      expect(c.channelTagWindowActive, isTrue);
+      final natural = checkFrame(t)!;
+      expect(natural, greaterThan(capped));
+      await t.tapAt(const Offset(28, 128));
+      await t.pump();
+      expect(c.overlay, PlayerOverlay.osd);
+      expect(checkFrame(t), closeTo(natural, .01));
+      final widths = await checkSlide(t);
+      expect(widths, contains(inExclusiveRange(capped, natural)));
+      expect(checkFrame(t), closeTo(capped, .01));
+    },
+  );
+
+  handheldTest(
+    'handheld badge motion resizes and reopens while a title leaves',
+    (t) async {
+      final c = await mount(t);
+      final cap = checkFrame(t)!;
+      c.closeOverlay();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 10));
+      t.view.physicalSize = const Size(790, 360);
+      await t.pump();
+      expect(checkFrame(t), lessThan(cap));
+      c.showOsd();
+      await t.pump();
+      checkFrame(t);
+      await checkSlide(t);
+      expect(title, findsOneWidget);
+      c.showMiniGuide();
+      await t.pump();
+      expect(badge, findsNothing);
+      await t.pump(const Duration(milliseconds: 10));
+      c.showOsd();
+      await t.pump();
+      checkFrame(t);
+      await checkSlide(t);
+      final resized = checkFrame(t)!;
+      expect(resized, lessThan(cap));
+      expect(await c.tune('channel-1'), isTrue);
+      await t.pumpAndSettle();
+      expect(checkFrame(t), lessThan(resized));
+      expect(await c.tune('channel'), isTrue);
+      await t.pumpAndSettle();
+      expect(checkFrame(t), closeTo(resized, .01));
+    },
+  );
+
   for (final size in [const Size(800, 360), const Size(915, 412)]) {
     for (final scale in [1.0, 1.3, 2.0]) {
       for (final extra in [false, true]) {
@@ -9,51 +186,13 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
           handheldTest(
             'long handheld title clearance $size scale=$scale extras=$extra extended=$extended',
             (t) async {
-              final f = _Fixture(
-                PlayerState.playing,
-                profile: _handheldPlayerProfile,
-                dvrControlsEnabled: extra,
-                shortPrograms: true,
-                nativePosition: extended
-                    ? const Duration(hours: 10)
-                    : const Duration(minutes: 10),
-                nativeDuration: extended
-                    ? const Duration(hours: 12, minutes: 58)
-                    : const Duration(hours: 1),
-                richItemOverride: const ChannelItem(
-                  id: 'program',
-                  title: 'Rota',
-                  showTitle: longTitle,
-                  seasonNumber: 3,
-                  episodeNumber: 3,
-                  duration: Duration(hours: 1),
-                ),
-              );
-              addTearDown(f.dispose);
-              f.lineup.fixtureActor.replaceChannels([
-                f.lineup.channels.first.copyWith(
-                  name: 'Documentary and Discovery Programming',
-                ),
-              ]);
-              t.view
-                ..devicePixelRatio = 1
-                ..physicalSize = size;
-              final side = size.width == 800 ? 28.0 : 36.0;
-              t.view.padding = FakeViewPadding(left: side, right: side);
-              addTearDown(t.view.reset);
-              await _pumpHandheldPlayer(
+              final c = await mount(
                 t,
-                f,
-                shell: true,
-                scaler: AndroidFontScale(scale),
+                size: size,
+                scale: scale,
+                extra: extra,
+                extended: extended,
               );
-              final c = t
-                  .widget<PlayerView>(find.byType(PlayerView))
-                  .controller;
-              expect(await c.tune('channel'), isTrue);
-              f.native.emitState(PlayerState.playing);
-              c.showOsd();
-              await t.pumpAndSettle();
               Rect rect(String name) =>
                   _drawnRect(t, find.byKey(Key('player-osd-$name')));
               final title = rect('title');
