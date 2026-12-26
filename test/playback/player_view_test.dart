@@ -2935,11 +2935,31 @@ void main() {
         await back();
         expect(coordinator.sleepPickerOpen, isFalse);
         expect(coordinator.fullscreen, isTrue);
-        coordinator.showMiniGuide();
+        // Fixed-mode phones reach Channels by rotation. A native fullscreen
+        // observation alone leaves the portrait composition in place.
+        if (!canToggle) {
+          tester.view.physicalSize = const Size(915, 412);
+          await tester.pumpAndSettle();
+        }
+        coordinator.showOsd();
         await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('player-osd-channels')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('handheld-channels-panel')),
+          findsOneWidget,
+        );
         await back();
         expect(coordinator.overlay, PlayerOverlay.osd);
         expect(coordinator.fullscreen, isTrue);
+        if (!canToggle) {
+          tester.view.physicalSize = const Size(412, 915);
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const Key('handheld-player-strip')),
+            findsOneWidget,
+          );
+        }
         if (canToggle) {
           tester.view.physicalSize = const Size(915, 412);
           expect(await coordinator.tune('channel'), isTrue);
