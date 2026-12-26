@@ -355,6 +355,29 @@ class _HandheldPlayerChannelRow extends StatelessWidget {
     );
   }
 
+  // Paint the ellipsis and the time as one run. A flexible ellipsized Text
+  // can leave unused width between its last glyph and the suffix.
+  String? _nameThatFits(double available, double Function(String) width) {
+    if (width(channel.name) <= available) return channel.name;
+    if (available < width('M…')) return null;
+
+    final characters = channel.name.characters;
+    var low = 0;
+    var high = characters.length;
+    String? best;
+    while (low < high) {
+      final mid = (low + high + 1) ~/ 2;
+      final candidate = '${characters.take(mid).toString().trimRight()}…';
+      if (width(candidate) <= available) {
+        low = mid;
+        best = candidate;
+      } else {
+        high = mid - 1;
+      }
+    }
+    return best;
+  }
+
   Widget _facts(
     BuildContext context,
     LineupThemeRoles roles,
@@ -373,33 +396,18 @@ class _HandheldPlayerChannelRow extends StatelessWidget {
         final prefix = watching ? '● Watching · ' : '';
         final suffix = ' · $time';
         final free = bounds.maxWidth - width('$prefix$suffix') - 2;
-        if (width(channel.name) <= free) {
+        final name = _nameThatFits(free, width);
+        if (name != null) {
           return Text.rich(
             TextSpan(
               children: [
                 if (watching) TextSpan(text: prefix, style: live),
-                TextSpan(text: '${channel.name}$suffix'),
+                TextSpan(text: '$name$suffix'),
               ],
             ),
             style: style,
             maxLines: 1,
             softWrap: false,
-          );
-        }
-        if (free >= width('M…')) {
-          return Row(
-            children: [
-              if (watching) Text(prefix, style: live),
-              Flexible(
-                child: Text(
-                  channel.name,
-                  style: style,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              Text(suffix, style: style),
-            ],
           );
         }
         return FittedBox(

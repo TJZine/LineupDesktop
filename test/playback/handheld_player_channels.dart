@@ -170,6 +170,48 @@ void _handheldChannelTests(
     },
   );
 
+  for (final panel in [false, true]) {
+    handheldTest('channel name ellipsis stays next to time panel=$panel', (
+      tester,
+    ) async {
+      final now = DateTime(2026, 1, 15, 12);
+      final f = _Fixture(
+        PlayerState.playing,
+        channelCount: 2,
+        profile: _handheldPlayerProfile,
+        guideClock: () => now,
+        playerClock: () => now,
+      );
+      addTearDown(f.dispose);
+      const longName =
+          'Science Fiction and Fantasy Programming from Around the World';
+      f.lineup.fixtureActor.replaceChannels([
+        f.lineup.channels.first,
+        f.lineup.channels.last.copyWith(name: longName),
+      ]);
+      setWindow(tester, panel ? landscape : portrait);
+      await f.player.tune('channel');
+      f.native.emitState(PlayerState.playing);
+      await _pumpHandheldPlayer(tester, f);
+      if (panel) {
+        f.player.showMiniGuide();
+        await tester.pumpAndSettle();
+      }
+      final channel = row('channel-1');
+      final facts = find.descendant(
+        of: channel,
+        matching: find.textContaining('23h left', findRichText: true),
+      );
+      final line = tester.renderObject<RenderParagraph>(facts);
+      expect(
+        line.text.toPlainText(),
+        matches(RegExp(r'^Science.*\S… · 23h left$')),
+      );
+      expect(line.didExceedMaxLines, isFalse);
+      expect(tester.getSemantics(channel).label, contains(longName));
+    });
+  }
+
   handheldTest(
     'channel list keeps the poster, time and spoken names at large text',
     (tester) async {
