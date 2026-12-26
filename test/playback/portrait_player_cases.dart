@@ -118,6 +118,66 @@ void _portraitPlayerCases(
     });
   }
 
+  for (final (minutes, label) in [(34, '34m left'), (118, '1h 58m left')]) {
+    handheldTest(
+      'time stays together in portrait details and More for $label',
+      (tester) async {
+        final now = DateTime(2026, 1, 15, 12);
+        final duration = Duration(minutes: 60 + minutes);
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+          channelCount: 2,
+          guideClock: () => now,
+          playerClock: () => now,
+          nativeDuration: duration,
+          nativePosition: const Duration(hours: 1),
+          richItemOverride: _fixtureItem(
+            0,
+            rich: true,
+            title: 'Rota',
+            duration: duration,
+          ),
+        );
+        await show(tester, f, scale: 2);
+        await f.player.tune('channel-1');
+        await f.player.tune('channel');
+        f.native.emitState(PlayerState.playing);
+        await tester.pumpAndSettle();
+        int lines(Finder parent) {
+          final suffix = RegExp(' · ${label.replaceAll(' ', r'\s')}\$');
+          final line = tester.renderObject<RenderParagraph>(
+            find
+                .descendant(
+                  of: parent,
+                  matching: find.textContaining(suffix, findRichText: true),
+                )
+                .first,
+          );
+          final end = line.text.toPlainText().length;
+          return line
+              .getBoxesForSelection(
+                TextSelection(
+                  baseOffset: end - label.length,
+                  extentOffset: end,
+                ),
+              )
+              .map((box) => box.bottom)
+              .toSet()
+              .length;
+        }
+
+        final details = lines(
+          find.byKey(const PageStorageKey('handheld-player-content')),
+        );
+        await tester.tap(control('more'));
+        await tester.pumpAndSettle();
+        final sheet = lines(find.byKey(const Key('handheld-program-sheet')));
+        expect((details, sheet), (1, 1));
+      },
+    );
+  }
+
   handheldTest('More exposes the full synopsis at large text', (tester) async {
     final summary = List.filled(
       20,

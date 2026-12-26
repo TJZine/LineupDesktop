@@ -20,6 +20,10 @@ import 'guide_controller.dart';
 import 'guide_program_facts.dart';
 import 'resolved_text_style.dart';
 
+/// Keep every part of a remaining time together when a facts line wraps.
+String handheldRemainingLabel(Duration remaining) =>
+    remainingLabel(remaining).replaceAll(' ', '\u00a0');
+
 double guideLabelWidth(BuildContext context, TextStyle style, String label) =>
     TextMeasure.size(
       text: label,
@@ -677,7 +681,7 @@ class _HandheldProgramSheet extends StatelessWidget {
                             const SizedBox(height: 6),
                             Text(
                               current
-                                  ? '$range · ${remainingLabel(program.scheduled.end.difference(now))}'
+                                  ? '$range · ${handheldRemainingLabel(program.scheduled.end.difference(now))}'
                                   : '$range · ${durationLabel(duration)}',
                               style: secondary,
                             ),

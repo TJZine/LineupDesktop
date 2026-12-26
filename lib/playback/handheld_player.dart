@@ -318,7 +318,7 @@ class _PortraitDetails extends StatelessWidget {
                                   program.scheduled.item,
                                   handheld: true,
                                 ),
-                                remainingLabel(remaining),
+                                handheldRemainingLabel(remaining),
                               ].join(' · '),
                               style: LineupTypography.body.copyWith(
                                 fontSize: 16,
