@@ -164,6 +164,9 @@ class _LineupShellState extends State<LineupShell> {
       _player.error,
       _player.failureCause,
       _player.failedChannelId,
+      widget.profile.isHandheld && _player.failedChannelId != null
+          ? _player.handheldPlaybackAction
+          : null,
       _player.canRetry,
       _player.status.state,
       _player.status.message,

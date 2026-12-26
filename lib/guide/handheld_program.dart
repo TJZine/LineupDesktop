@@ -864,7 +864,7 @@ class HandheldGuideFailureStrip extends StatelessWidget {
         channel: channel,
         program: null,
         failure: controller.error ?? controller.status.message,
-        actions: controller.handheldRecoveryChannel == null
+        actions: controller.handheldPlaybackAction == null
             ? null
             : FilledButton(
                 style: FilledButton.styleFrom(

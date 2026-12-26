@@ -3669,6 +3669,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _dispatchNativeStop() {
+    final generation = _tuneGeneration;
     _nativeCleanupRequired = true;
     late final Future<void> operation;
     operation = Future<void>.sync(player.stop)
@@ -3683,8 +3684,16 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           _nativeCleanupRequired = false;
         })
         .whenComplete(() {
-          if (identical(_nativeStopOperation, operation)) {
-            _nativeStopOperation = null;
+          if (!identical(_nativeStopOperation, operation)) return;
+          _nativeStopOperation = null;
+          // A terminal failure paints before cleanup settles. Native Stopped
+          // arrives while recovery is still blocked, or never on rejection.
+          if (controlsHandheldPresentation &&
+              !_disposed &&
+              generation == _tuneGeneration &&
+              generation == _terminalNativeFailureTune &&
+              handheldPlaybackAction != null) {
+            notifyListeners();
           }
         });
     unawaited(operation.catchError((_) {}));
