@@ -73,14 +73,11 @@ class _PortraitChannelListState extends State<_PortraitChannelList> {
             insets.right,
             24 + insets.bottom,
           ),
-          sliver: SliverFixedExtentList(
-            itemExtent: _HandheldPlayerChannelRow.extent(context, panel: false),
-            delegate: _PlayerChannelRows(
-              context: context,
-              controller: controller,
-              channels: widget.session.order(controller.lineup.channels),
-              panel: false,
-            ),
+          sliver: _playerChannelRows(
+            controller: controller,
+            channels: widget.session.order(controller.lineup.channels),
+            extent: _HandheldPlayerChannelRow.extent(context, panel: false),
+            panel: false,
           ),
         ),
       ],
@@ -119,46 +116,49 @@ class _RenderPlayerDetails extends RenderSliverToBoxAdapter {
   }
 }
 
-class _PlayerChannelRows extends SliverChildBuilderDelegate {
-  _PlayerChannelRows({
-    required this.context,
-    required this.controller,
-    required this.channels,
-    required this.panel,
-    String? selectedId,
-  }) : source = controller.lineup.channels,
-       super((_, index) {
-         final channel = channels[index];
-         return _HandheldPlayerChannelRow(
-           key: ValueKey('handheld-channel-${channel.id}'),
-           channel: channel,
-           controller: controller,
-           panel: panel,
-           selected: channel.id == selectedId,
-         );
-       }, childCount: channels.length);
-
-  final BuildContext context;
-  final PlayerCoordinator controller;
-  final bool panel;
-  final List<Channel> source;
-  final List<Channel> channels;
-
-  @override
-  void didFinishLayout(int firstIndex, int lastIndex) {
-    if (channels.isEmpty || lastIndex < firstIndex) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!context.mounted ||
-          (panel && controller.overlay != PlayerOverlay.miniGuide)) {
-        return;
+Widget _playerChannelRows({
+  required PlayerCoordinator controller,
+  required List<Channel> channels,
+  required double extent,
+  required bool panel,
+  String? selectedId,
+}) {
+  final source = controller.lineup.channels;
+  final rows = SliverFixedExtentList.builder(
+    itemExtent: extent,
+    itemCount: channels.length,
+    itemBuilder: (_, index) {
+      final channel = channels[index];
+      return _HandheldPlayerChannelRow(
+        key: ValueKey('handheld-channel-${channel.id}'),
+        channel: channel,
+        controller: controller,
+        panel: panel,
+        selected: channel.id == selectedId,
+      );
+    },
+  );
+  // A focused row can stay alive far outside the viewport. Bound schedule
+  // requests by the sliver's paint interval, independent of retained children.
+  return SliverLayoutBuilder(
+    builder: (context, constraints) {
+      final offset = constraints.scrollOffset;
+      final paint = constraints.remainingPaintExtent;
+      final first = (offset / extent).floor();
+      final end = math.min(channels.length, ((offset + paint) / extent).ceil());
+      if (paint > 0 && first < end) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!context.mounted ||
+              !identical(source, controller.lineup.channels) ||
+              (panel && controller.overlay != PlayerOverlay.miniGuide)) {
+            return;
+          }
+          controller.guide.requestChannels(channels.getRange(first, end));
+        });
       }
-      if (identical(source, controller.lineup.channels)) {
-        controller.guide.requestChannels(
-          channels.getRange(firstIndex, lastIndex + 1),
-        );
-      }
-    });
-  }
+      return rows;
+    },
+  );
 }
 
 bool _canActivatePlayerChannel(

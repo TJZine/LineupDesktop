@@ -15,6 +15,80 @@ void _handheldChannelTests(
   }
 
   for (final panel in [false, true]) {
+    handheldTest(
+      'channel list requests only visible schedules with a retained row panel=$panel',
+      (tester) async {
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+          channelCount: 200,
+        );
+        addTearDown(f.dispose);
+        setWindow(tester, panel ? landscape : portrait);
+        expect(await f.player.tune('channel'), isTrue);
+        f.native.emitState(PlayerState.playing);
+        await _pumpHandheldPlayer(tester, f);
+        if (panel) {
+          f.player.showMiniGuide();
+          await tester.pumpAndSettle();
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        } else {
+          await tester.drag(content, const Offset(0, -250));
+        }
+        await tester.pumpAndSettle();
+        final early = row('channel-1');
+        if (panel) {
+          // The panel cursor is virtual. Retain its row through the same
+          // automatic keep-alive mechanism used by a focused control.
+          expect(f.player.miniGuideChannelIndex, 1);
+          final handle = KeepAliveHandle();
+          addTearDown(handle.dispose);
+          KeepAliveNotification(handle).dispatch(tester.element(early));
+        } else {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          final focus = Focus.of(
+            tester.element(
+              find.descendant(of: early, matching: find.text('8')),
+            ),
+          );
+          focus.requestFocus();
+          await tester.pumpAndSettle();
+          expect(focus.hasPrimaryFocus, isTrue);
+        }
+        await tester.pumpAndSettle();
+        final list = panel
+            ? find.byKey(const Key('handheld-channels-list'))
+            : content;
+        final position = tester
+            .state<ScrollableState>(
+              find.descendant(of: list, matching: find.byType(Scrollable)),
+            )
+            .position;
+        final box = tester.getRect(list);
+        final extent = tester.getSize(early).height;
+        final firstTop = tester.getTopLeft(early).dy;
+        f.scheduleLoads.clear();
+        position.jumpTo(
+          position.pixels +
+              (firstTop - box.top) /
+                  LineupCanvas.scaleOf(tester.element(list)) +
+              extent * 99 +
+              13,
+        );
+        await tester.pump();
+        await tester.pump();
+        final visible = <String>[
+          for (final channel in f.lineup.channels)
+            if (row(channel.id).evaluate().isNotEmpty &&
+                tester.getRect(row(channel.id)).overlaps(box))
+              channel.id,
+        ];
+        expect(visible.first, 'channel-100');
+        expect(f.scheduleLoads, unorderedEquals(visible));
+        await tester.pumpAndSettle();
+      },
+    );
+
     handheldTest('channel list skips playback position updates panel=$panel', (
       tester,
     ) async {

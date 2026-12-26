@@ -14284,6 +14284,7 @@ class _Fixture {
       lineup: lineup,
       clock: guideClock,
       loadSchedule: (channel) async {
+        scheduleLoads.add(channel.id);
         if (failSchedule) throw StateError('Synthetic schedule failure');
         return buildSchedule(
           (channel.source as ManualSource).items,
@@ -14316,6 +14317,7 @@ class _Fixture {
     );
   }
 
+  final scheduleLoads = <String>[];
   late final _Lineup lineup;
   late final GuideController guide;
   late final _Native native;

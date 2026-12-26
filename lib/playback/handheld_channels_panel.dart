@@ -142,19 +142,19 @@ class _HandheldChannelsPanelState extends State<_HandheldChannelsPanel> {
       });
     }
     _selection = selection;
-    return ListView.custom(
+    return CustomScrollView(
       key: const Key('handheld-channels-list'),
       controller: scroll,
       scrollCacheExtent: const ScrollCacheExtent.pixels(0),
-      padding: EdgeInsets.zero,
-      itemExtent: extent,
-      childrenDelegate: _PlayerChannelRows(
-        context: context,
-        controller: controller,
-        channels: channels,
-        panel: true,
-        selectedId: controller.miniGuideChannelId,
-      ),
+      slivers: [
+        _playerChannelRows(
+          controller: controller,
+          channels: channels,
+          extent: extent,
+          panel: true,
+          selectedId: controller.miniGuideChannelId,
+        ),
+      ],
     );
   }
 }
