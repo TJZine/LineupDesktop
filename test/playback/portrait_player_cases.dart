@@ -118,6 +118,34 @@ void _portraitPlayerCases(
     });
   }
 
+  handheldTest('portrait synopsis never divides an overlong word around More', (
+    tester,
+  ) async {
+    final word = List.filled(30, 'Broadcast').join();
+    final f = _Fixture(
+      PlayerState.playing,
+      profile: _handheldPlayerProfile,
+      richItemOverride: _fixtureItem(
+        0,
+        rich: true,
+        duration: const Duration(hours: 1),
+        summary: word,
+      ),
+    );
+    await show(tester, f);
+    await f.player.tune('channel');
+    await tester.pumpAndSettle();
+    final summary = find.byWidgetPredicate(
+      (widget) =>
+          widget is RichText && widget.text.toPlainText().startsWith('Broad'),
+    );
+    expect(summary, findsOneWidget);
+    final paragraph = tester.renderObject<RenderParagraph>(summary);
+    expect(paragraph.text.toPlainText(), endsWith('…'));
+    expectHandheldWords([paragraph]);
+    expectHandheldTarget(tester, control('more'), touch: true);
+  });
+
   for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
     handheldTest(
       'portrait controls activate once and restore focus with ${key.debugName}',

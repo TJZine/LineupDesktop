@@ -643,15 +643,6 @@ class _PortraitSynopsis extends StatelessWidget {
             textDirection: direction,
           ).width,
         );
-        if (buttonWidth + scaler.scale(16) * 12 > width) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              HandheldWordText(summary, style: style, maxLines: 2),
-              more,
-            ],
-          );
-        }
         // Reserve the button only on the second line. The first line can use
         // the full width, even when More needs a taller touch target.
         final painter = TextPainter(
@@ -663,6 +654,20 @@ class _PortraitSynopsis extends StatelessWidget {
         final end = painter.getLineBoundary(const TextPosition(offset: 0)).end;
         final lineHeight = painter.preferredLineHeight;
         painter.dispose();
+        // Keep at least twelve em of room for inline copy. Let
+        // HandheldWordText handle any break inside a single word.
+        final splitsWord = RegExp(r'\S+')
+            .allMatches(summary)
+            .any((word) => word.start < end && end < word.end);
+        if (splitsWord || buttonWidth + scaler.scale(16) * 12 > width) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              HandheldWordText(summary, style: style, maxLines: 2),
+              more,
+            ],
+          );
+        }
         final first = summary.substring(0, end).trimRight();
         final second = summary.substring(end).trimLeft();
         return Stack(
