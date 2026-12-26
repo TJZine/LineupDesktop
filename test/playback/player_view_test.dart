@@ -1479,6 +1479,39 @@ void main() {
       },
     );
 
+    handheldTest('Channels survives the previous load stopping during a tune', (
+      tester,
+    ) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        channelCount: 3,
+      );
+      addTearDown(f.dispose);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(915, 412);
+      addTearDown(tester.view.reset);
+      await _pumpHandheldPlayer(tester, f);
+      expect(await f.player.tune('channel'), isTrue);
+      final gate = f.native.stopGate = Completer<void>();
+      final tune = f.player.tune('channel-1');
+      await tester.pump();
+      f.player.showMiniGuide();
+      await tester.pump();
+      // The adapter clears its generation and publishes Stopped before
+      // completing the pending stop, while the next load is still queued.
+      f.native.lastLoadGeneration = null;
+      f.native.emitState(PlayerState.stopped);
+      await tester.pump();
+      expect(f.player.tuning, isTrue);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(await tune, isTrue);
+      expect(f.player.overlay, PlayerOverlay.miniGuide);
+      expect(f.player.miniGuideChannelId, 'channel-1');
+    });
+
     handheldTest('Channels panel survives completion of a pending tune', (
       tester,
     ) async {

@@ -1155,7 +1155,8 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
           final request = _active?.request;
           if (request == null && playback == null) {
             _activeLoad = null;
-            if (!_preservePresentation) {
+            // A replacement tune can still be awaiting this stop.
+            if (!_preservePresentation && !_handheldPickerOpen) {
               _cancelOverlayTimer();
               if (_overlay != PlayerOverlay.error) {
                 _presentOverlay(PlayerOverlay.none);
