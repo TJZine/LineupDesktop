@@ -517,7 +517,10 @@ Future<bool> showHandheldProgram(
               return const SizedBox.shrink();
             }
             return _HandheldProgramSheet(
-              cast: canWatch == null ? controller.castFor(program).cast : null,
+              showWatch: canWatch != null,
+              cast: canWatch == null
+                  ? controller.castFor(program).cast
+                  : const [],
               channel: channel,
               program: program,
               now: controller.now,
@@ -556,6 +559,7 @@ class _HandheldProgramSheet extends StatelessWidget {
     required this.color,
     required this.later,
     required this.cast,
+    required this.showWatch,
     required this.onWatch,
   });
 
@@ -565,7 +569,8 @@ class _HandheldProgramSheet extends StatelessWidget {
   final Future<Uint8List?> poster;
   final Future<Color?> color;
   final List<GuideProgram> later;
-  final List<ChannelCastMember>? cast;
+  final List<ChannelCastMember> cast;
+  final bool showWatch;
   final VoidCallback? onWatch;
 
   @override
@@ -697,14 +702,14 @@ class _HandheldProgramSheet extends StatelessWidget {
                     const SizedBox(height: 14),
                     HandheldWordText(
                       item.summary!,
-                      maxLines: 6,
+                      maxLines: showWatch ? 6 : null,
                       style: LineupTypography.body.copyWith(
                         height: 1.4,
                         color: roles.primaryText,
                       ),
                     ),
                   ],
-                  if (cast case final members? when members.isNotEmpty) ...[
+                  if (cast.isNotEmpty) ...[
                     const SizedBox(height: 20),
                     Semantics(
                       header: true,
@@ -715,7 +720,7 @@ class _HandheldProgramSheet extends StatelessWidget {
                         ),
                       ),
                     ),
-                    for (final member in members) ...[
+                    for (final member in cast) ...[
                       const SizedBox(height: 10),
                       HandheldWordText(
                         member.name,
@@ -741,7 +746,7 @@ class _HandheldProgramSheet extends StatelessWidget {
                     _laterListings(secondary),
                   ],
                   const SizedBox(height: 20),
-                  if (cast == null && program.scheduled.start.isAfter(now))
+                  if (showWatch && program.scheduled.start.isAfter(now))
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
                       child: HandheldWordText(
@@ -754,7 +759,7 @@ class _HandheldProgramSheet extends StatelessWidget {
                     ),
                   Row(
                     children: [
-                      if (cast == null) ...[
+                      if (showWatch) ...[
                         Expanded(
                           child: FilledButton.icon(
                             key: const Key('handheld-program-watch'),

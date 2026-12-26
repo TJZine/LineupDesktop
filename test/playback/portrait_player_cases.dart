@@ -118,6 +118,37 @@ void _portraitPlayerCases(
     });
   }
 
+  handheldTest('More exposes the full synopsis at large text', (tester) async {
+    final summary = List.filled(
+      20,
+      'Every complete sentence should be available.',
+    ).join(' ');
+    final f = _Fixture(
+      PlayerState.playing,
+      profile: _handheldPlayerProfile,
+      richItemOverride: _fixtureItem(
+        0,
+        rich: true,
+        duration: const Duration(hours: 1),
+        summary: summary,
+      ),
+    );
+    await show(tester, f, scale: 2);
+    await f.player.tune('channel');
+    await tester.pumpAndSettle();
+    await tester.tap(control('more'));
+    await tester.pumpAndSettle();
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(
+        of: find.byKey(const Key('handheld-program-sheet')),
+        matching: find.text(summary, findRichText: true),
+      ),
+    );
+    expect(paragraph.didExceedMaxLines, isFalse);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+  });
+
   handheldTest('portrait synopsis never divides an overlong word around More', (
     tester,
   ) async {
