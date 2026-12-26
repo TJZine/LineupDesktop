@@ -81,6 +81,7 @@ class PlayerView extends StatefulWidget {
 
 enum _PlayerControl {
   guide,
+  channels,
   previous,
   playback,
   next,
@@ -1380,7 +1381,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                           child: _AnimatedChannelBug(
                             visible: showChannelTag,
                             suppressed: channelTagSuppressed,
-                            interactive: desktop && bottomPanel,
+                            interactive: !_isHandheld && desktop && bottomPanel,
                             duration: _overlayTransitionDuration,
                             child: channel == null
                                 ? const SizedBox.shrink()
@@ -1390,6 +1391,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                                       channel: channel,
                                       controller: controller,
                                       interactive:
+                                          !_isHandheld &&
                                           desktop &&
                                           bottomPanel &&
                                           showChannelTag,
@@ -1848,8 +1850,21 @@ class _Osd extends StatelessWidget {
       ),
     );
     final transportActions = <Widget>[
-      if (handheld) playbackAction,
-      if (dvrControlsEnabled) ...[
+      if (handheld) ...[
+        playbackAction,
+        _osdAction(
+          context,
+          key: const Key('player-osd-channels'),
+          focusNode: controls[_PlayerControl.channels],
+          label: 'Channels',
+          tooltip: 'Channels',
+          icon: Icons.list,
+          onPressed: () {
+            controller.closeSleepPicker();
+            controller.showMiniGuide();
+          },
+        ),
+      ] else if (dvrControlsEnabled) ...[
         IconButton(
           focusNode: controls[_PlayerControl.previous],
           style: actionStyle,
@@ -1867,7 +1882,7 @@ class _Osd extends StatelessWidget {
             semanticLabel: 'Previous channel',
           ),
         ),
-        if (!handheld) playbackAction,
+        playbackAction,
         IconButton(
           focusNode: controls[_PlayerControl.next],
           style: actionStyle,
@@ -1994,43 +2009,72 @@ class _Osd extends StatelessWidget {
       episodeFacts,
       _statusLabel(controller.presentedState),
     ].nonNulls.toList(growable: false);
+    final steps =
+        handheld &&
+            badgeBottom != null &&
+            controller.overlay == PlayerOverlay.osd &&
+            !controller.sleepPickerOpen &&
+            controller.notice == null &&
+            controller.error == null &&
+            controller.busyLabel == null &&
+            TooltipVisibility.of(context) &&
+            ModalRoute.isCurrentOf(context) != false
+        ? _ChannelStepLayout(
+            top: badgeBottom + 8,
+            right: rightInset,
+            extent: math.max(56, LineupCanvas.minimumTouchExtentOf(context)),
+          )
+        : null;
+    Widget avoidSteps(Widget child) {
+      if (steps == null) return child;
+      final handle = _PickerAnchorHandle();
+      steps.obstacles.add(handle);
+      return _PickerAnchor(handle: handle, child: child);
+    }
+
     final programIdentity = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (controller.lineup.settings.preferClearLogos &&
-            program != null &&
-            logoPath != null)
-          _PlayerArtwork(
-            key: ValueKey((
-              program.id,
-              controller.lineup.contentGeneration,
-              logoPath,
-            )),
-            imageKey: const Key('player-osd-logo'),
-            semanticLabel: primaryTitle,
-            future: controller.guide.artworkFor(
-              program,
-              GuideArtworkKind.clearLogo,
-            ),
-            fit: BoxFit.contain,
-            fallback: _OsdTitle(title: primaryTitle),
-            clearLogo: true,
-            logoMaximumSize: Size((size.width >= 1920 ? 520 : 360), 168),
-            logoMinimumVisibleSize: Size(96, (size.height >= 900 ? 28 : 24)),
-          )
-        else
-          _OsdTitle(title: primaryTitle),
+        avoidSteps(
+          controller.lineup.settings.preferClearLogos &&
+                  program != null &&
+                  logoPath != null
+              ? _PlayerArtwork(
+                  key: ValueKey((
+                    program.id,
+                    controller.lineup.contentGeneration,
+                    logoPath,
+                  )),
+                  imageKey: const Key('player-osd-logo'),
+                  semanticLabel: primaryTitle,
+                  future: controller.guide.artworkFor(
+                    program,
+                    GuideArtworkKind.clearLogo,
+                  ),
+                  fit: BoxFit.contain,
+                  fallback: _OsdTitle(title: primaryTitle),
+                  clearLogo: true,
+                  logoMaximumSize: Size((size.width >= 1920 ? 520 : 360), 168),
+                  logoMinimumVisibleSize: Size(
+                    96,
+                    (size.height >= 900 ? 28 : 24),
+                  ),
+                )
+              : _OsdTitle(title: primaryTitle),
+        ),
         if (statusFacts.isNotEmpty) ...[
           SizedBox(height: 8),
-          Text(
-            statusFacts.join(' · '),
-            key: const Key('player-osd-status'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: roles.secondaryText,
-              fontSize: 26,
-              fontWeight: FontWeight.w400,
+          avoidSteps(
+            Text(
+              statusFacts.join(' · '),
+              key: const Key('player-osd-status'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: roles.secondaryText,
+                fontSize: 26,
+                fontWeight: FontWeight.w400,
+              ),
             ),
           ),
         ],
@@ -2162,8 +2206,8 @@ class _Osd extends StatelessWidget {
       }
 
       final transport =
-          math.max(minimumWidth, 28 + padding.horizontal) *
-          transportActions.length;
+          math.max(minimumWidth, 28 + padding.horizontal) +
+          labelled('Channels');
       final gaps =
           transportActions.length +
           (guideAction == null ? 0 : 1) +
@@ -2218,42 +2262,44 @@ class _Osd extends StatelessWidget {
         wrapActions ? availableWidth : availableWidth * .65,
       );
     }
-    final groupedActions = SizedBox(
-      width: math.min(controlsWidth, availableWidth),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final width = math.min(controlsWidth, constraints.maxWidth);
-          return SizedBox(
-            key: const Key('player-osd-action-groups'),
-            width: width,
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 16,
-              runSpacing: 6,
-              children: [
-                if (!handheld && transportActions.isNotEmpty)
-                  actionGroup(transportActions),
-                SizedBox(
-                  width: handheld ? width : math.min(standardWidth, width),
-                  child: Wrap(
-                    key: const Key('player-osd-standard-actions'),
-                    spacing: spacing,
-                    runSpacing: 6,
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      if (handheld) ...transportActions,
-                      ?guideAction,
-                      ...optionActions,
-                      ...windowActions,
-                    ],
+    final groupedActions = avoidSteps(
+      SizedBox(
+        width: math.min(controlsWidth, availableWidth),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final width = math.min(controlsWidth, constraints.maxWidth);
+            return SizedBox(
+              key: const Key('player-osd-action-groups'),
+              width: width,
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 16,
+                runSpacing: 6,
+                children: [
+                  if (!handheld && transportActions.isNotEmpty)
+                    actionGroup(transportActions),
+                  SizedBox(
+                    width: handheld ? width : math.min(standardWidth, width),
+                    child: Wrap(
+                      key: const Key('player-osd-standard-actions'),
+                      spacing: spacing,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (handheld) ...transportActions,
+                        ?guideAction,
+                        ...optionActions,
+                        ...windowActions,
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-          );
-        },
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
     final pickerOpen = trackPopover != null;
@@ -2403,6 +2449,7 @@ class _Osd extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         _PlayerPickerLayout(
+          steps: steps,
           controller: controller,
           panel: panel,
           insets: DeviceProfile.of(context).isTv
@@ -4542,8 +4589,61 @@ class _MiniGuideFadePainter extends CustomPainter {
 // Lay out the OSD first so the picker can use the actual button bounds on
 // this frame. A paint-time follower cannot host Flutter's track tooltips,
 // which need their anchor's position during layout.
+/// Place the pair only in unoccupied picture space. A short title or
+/// logo can share its vertical band even on a short phone.
+class _ChannelStepLayout {
+  _ChannelStepLayout({
+    required this.top,
+    required this.right,
+    required this.extent,
+  });
+  final double top;
+  final double right;
+  final double extent;
+  static const gap = 8.0;
+  final obstacles = <_PickerAnchorHandle>[];
+
+  Rect bounds(Size size) {
+    final width = extent * 2 + gap;
+    return Rect.fromLTWH(size.width - right - width, top, width, extent);
+  }
+
+  Widget build(BuildContext context, PlayerCoordinator controller) {
+    Widget step({required bool up}) => Material(
+      color: _overlayColor(context, controller),
+      borderRadius: BorderRadius.circular(6),
+      child: SizedBox.square(
+        dimension: extent,
+        child: IconButton(
+          tooltip: up ? 'Channel up' : 'Channel down',
+          onPressed: controller.status.state == PlayerState.unsupported
+              ? null
+              : () => unawaited(
+                  up ? controller.nextChannel() : controller.previousChannel(),
+                ),
+          iconSize: 28,
+          icon: Icon(up ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down),
+        ),
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) => constraints.biggest.isEmpty
+          ? const SizedBox.shrink()
+          : Row(
+              children: [
+                step(up: false),
+                const SizedBox(width: gap),
+                step(up: true),
+              ],
+            ),
+    );
+  }
+}
+
 class _PlayerPickerLayout extends StatelessWidget {
+  final _ChannelStepLayout? steps;
   const _PlayerPickerLayout({
+    required this.steps,
     required this.controller,
     required this.panel,
     required this.insets,
@@ -4570,6 +4670,7 @@ class _PlayerPickerLayout extends StatelessWidget {
     clipBehavior: waitForAnchor ? Clip.hardEdge : Clip.none,
     child: CustomMultiChildLayout(
       delegate: _PlayerPickerPlacement(
+        steps: steps,
         anchor: anchor,
         timingAnchor: timingAnchor,
         waitForAnchor: waitForAnchor,
@@ -4578,6 +4679,11 @@ class _PlayerPickerLayout extends StatelessWidget {
       ),
       children: [
         LayoutId(id: _PickerSlot.panel, child: panel),
+        if (steps case final pair?)
+          LayoutId(
+            id: _PickerSlot.steps,
+            child: pair.build(context, controller),
+          ),
         if (picker case final picker?)
           LayoutId(
             id: _PickerSlot.popover,
@@ -4674,10 +4780,12 @@ class _RenderPickerAnchor extends RenderProxyBox {
   }
 }
 
-enum _PickerSlot { panel, popover }
+enum _PickerSlot { panel, steps, popover }
 
 class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
+  final _ChannelStepLayout? steps;
   _PlayerPickerPlacement({
+    required this.steps,
     required this.anchor,
     required this.timingAnchor,
     required this.waitForAnchor,
@@ -4699,6 +4807,23 @@ class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
   void performLayout(Size size) {
     layoutChild(_PickerSlot.panel, BoxConstraints.tight(size));
     positionChild(_PickerSlot.panel, Offset.zero);
+    if (steps case final pair?) {
+      final bounds = pair.bounds(size);
+      // The timing block always follows the actions, including when the
+      // bottom panel scrolls. Its lazy sliver need not be mounted yet.
+      final fits =
+          bounds.left >= insets.left &&
+          bounds.bottom <= size.height - insets.bottom &&
+          pair.obstacles.every((handle) {
+            final obstacle = _anchorBounds(handle);
+            return obstacle != null && !bounds.overlaps(obstacle);
+          });
+      layoutChild(
+        _PickerSlot.steps,
+        BoxConstraints.tight(fits ? bounds.size : Size.zero),
+      );
+      positionChild(_PickerSlot.steps, bounds.topLeft);
+    }
     if (!hasChild(_PickerSlot.popover)) return;
 
     final target = _anchorBounds(anchor);

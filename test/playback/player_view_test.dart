@@ -1229,6 +1229,63 @@ void main() {
       });
     }
 
+    for (final window in [const Size(915, 412), const Size(1280, 800)]) {
+      handheldTest('handheld channel buttons follow the badge at $window', (
+        tester,
+      ) async {
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+          channelCount: 3,
+        );
+        addTearDown(f.dispose);
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = window;
+        addTearDown(tester.view.reset);
+        await _pumpHandheldPlayer(tester, f);
+        expect(await f.player.tune('channel-1'), isTrue);
+        f.native.emitState(PlayerState.playing);
+        await tester.pumpAndSettle();
+        final badge = find.byKey(const Key('player-osd-channel-bug'));
+        final down = find.byTooltip('Channel down');
+        final up = find.byTooltip('Channel up');
+        expectHandheldTarget(tester, down, touch: true);
+        expectHandheldTarget(tester, up, touch: true);
+        expect(tester.getCenter(down).dx, lessThan(tester.getCenter(up).dx));
+        final scale = LineupCanvas.scaleOf(tester.element(badge));
+        expect(
+          tester.getTopLeft(up).dy - tester.getBottomLeft(badge).dy,
+          closeTo(8 * scale, .01),
+        );
+        expect(find.bySemanticsLabel(RegExp('Open Mini Guide')), findsNothing);
+        for (final (button, target) in [(down, 'channel'), (up, 'channel-1')]) {
+          await tester.tap(button);
+          await tester.pump(const Duration(milliseconds: 350));
+          f.native.emitState(PlayerState.playing);
+          await tester.pumpAndSettle();
+          expect(f.player.currentChannel?.id, target);
+          f.player.showOsd();
+          await tester.pumpAndSettle();
+        }
+        for (final show in [
+          f.player.showSleepTimer,
+          f.player.showNowPlaying,
+          f.player.showMiniGuide,
+        ]) {
+          show();
+          await tester.pumpAndSettle();
+          expect(down, findsNothing);
+          expect(up, findsNothing);
+          f.player.closeSleepPicker();
+          f.player.showOsd();
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(find.byKey(const Key('player-osd-channels')));
+        await tester.pumpAndSettle();
+        expect(f.player.overlay, PlayerOverlay.miniGuide);
+      });
+    }
     handheldTest('Now playing and program info hide the channel badge', (
       tester,
     ) async {
@@ -2372,9 +2429,23 @@ void main() {
               find.byTooltip('Exit full screen'),
               portrait ? findsOneWidget : findsNothing,
             );
+            expect(find.byTooltip('Previous channel'), findsNothing);
+            expect(find.byTooltip('Next channel'), findsNothing);
+            final channels = find.byKey(const Key('player-osd-channels'));
+            expectHandheldTarget(tester, channels, touch: true);
+            final actions = tester.widget<Wrap>(
+              find.byKey(const Key('player-osd-standard-actions')),
+            );
             expect(
-              find.byTooltip('Previous channel'),
-              extras ? findsOneWidget : findsNothing,
+              find.descendant(
+                of: find.byWidget(actions.children[1]),
+                matching: channels,
+              ),
+              findsOneWidget,
+            );
+            expect(
+              find.bySemanticsLabel(RegExp('Open Mini Guide')),
+              findsNothing,
             );
             final block = find.byKey(const Key('player-osd-progress-block'));
             final lane = find.byKey(const Key('player-osd-progress-line'));
@@ -2455,7 +2526,7 @@ void main() {
             if (scale == 1 && size.width >= 800) {
               expect(wrapped, isFalse, reason: strings.toString());
             }
-            if (scale == 1 && !extras && size.width == 915) {
+            if (scale == 1 && size.width == 1280) {
               expect(values, isTrue, reason: strings.toString());
             }
             if (scale == 2 && size.width <= 915) expect(values, isFalse);
