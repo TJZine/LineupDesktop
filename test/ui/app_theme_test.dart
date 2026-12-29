@@ -31,6 +31,16 @@ void main() {
       }
     }
   });
+  test(
+    'every palette keeps the approved dimming behind dialogs and sheets',
+    () {
+      for (final name in LineupThemeName.values) {
+        final theme = LineupTheme.forName(name);
+        expect(theme.dialogTheme.barrierColor, Colors.black54);
+        expect(theme.bottomSheetTheme.modalBarrierColor, Colors.black54);
+      }
+    },
+  );
   test('theme inventory starts with the approved Lineup identity', () {
     expect(LineupThemeName.values.map((theme) => theme.label), [
       'Ember & Steel',

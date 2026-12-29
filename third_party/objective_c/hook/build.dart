@@ -80,7 +80,7 @@ void main(List<String> args) async {
       minVersion,
     ];
     final mFlags = [...cFlags, ...objCFlags];
-    final linkFlags = cFlags;
+    final linkFlags = [...cFlags, '-framework', 'Foundation'];
 
     final builder = await Builder.create(
       input,
@@ -306,7 +306,9 @@ String firstLineOfStdout(String cmd, List<String> args) {
 
 String minOSVersion(CodeConfig codeConfig, {Object? macosTargetVersion}) {
   if (codeConfig.targetOS == OS.iOS) {
-    final targetVersion = codeConfig.iOS.deploymentVersion.major;
+    final targetVersion = _appleDeploymentTarget(
+      codeConfig.iOS.deploymentVersion,
+    );
     return '-mios-version-min=$targetVersion';
   }
   assert(codeConfig.targetOS == OS.macOS);
@@ -319,7 +321,8 @@ String minOSVersion(CodeConfig codeConfig, {Object? macosTargetVersion}) {
     );
   }
   final targetVersion =
-      macosTargetVersion ?? codeConfig.macOS.deploymentVersion.major;
+      macosTargetVersion ??
+      _appleDeploymentTarget(codeConfig.macOS.deploymentVersion);
   return '-mmacos-version-min=$targetVersion';
 }
 
@@ -349,3 +352,12 @@ final appleClangIosTargetFlags = {
   },
   Architecture.x64: {IOSSdk.iPhoneSimulator: 'x86_64-apple-ios-simulator'},
 };
+
+String _appleDeploymentTarget(AppleVersion version) {
+  final major = version.major;
+  final minor = version.minor;
+  final patch = version.patch;
+  if (patch != 0) return '$major.$minor.$patch';
+  if (minor != 0) return '$major.$minor';
+  return '$major';
+}

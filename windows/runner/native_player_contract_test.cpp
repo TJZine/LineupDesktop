@@ -473,7 +473,7 @@ void Commands(WindowsNativePlayer& player, native_test::Messenger& messenger) {
 void Lifecycle(WindowHarness& window, WindowsNativePlayer& player,
                native_test::Messenger& messenger) {
   ::SetEnvironmentVariableW(L"LINEUP_FLUTTER_DCOMP_ACTIVE",
-                            L"4d35714800b9266b6693a58e1225ecd7e9e45ed7");
+                            L"9cd60c2018612c4602571f959abc20236181c996");
   Reply init;
   messenger.Call("initialize", init);
   Check(init.successes == 1, "real production mpv initialization");

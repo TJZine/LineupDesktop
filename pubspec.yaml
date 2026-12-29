@@ -11,12 +11,12 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_secure_storage: ^11.2.0
-  http: ^1.6.0
+  http: ^1.7.0
   language_code: 0.7.1
-  material_ui: ^1.1.0
-  path_provider: ^2.1.6
+  material_ui: ^1.14.0
+  path_provider: ^2.1.7
   qr_flutter: ^4.1.0
-  xml: ^7.1.0
+  xml: ^7.4.0
 
 dev_dependencies:
   flutter_test:

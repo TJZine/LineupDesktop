@@ -348,8 +348,13 @@ abstract final class LineupTheme {
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: segmentedStyle(palette),
       ),
+      // Keep the approved dimming; material_ui 1.12 lightened its default to 32%.
+      bottomSheetTheme: const BottomSheetThemeData(
+        modalBarrierColor: Colors.black54,
+      ),
       dialogTheme: DialogThemeData(
         backgroundColor: palette.overlaySurface,
+        barrierColor: Colors.black54,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(palette.panelRadius),
           side: BorderSide(color: palette.defaultBorder),

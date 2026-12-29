@@ -1,12 +1,12 @@
 @{
-  FlutterFrameworkRevision = 'ae9b586f34a8443573f82ef57c3bf914a908cbf7'
-  FlutterEngineRevision = '4d35714800b9266b6693a58e1225ecd7e9e45ed7'
+  FlutterFrameworkRevision = 'fd84ba6db81a704a5cc59ea539c3ecc244c930b3'
+  FlutterEngineRevision = '9cd60c2018612c4602571f959abc20236181c996'
   FlutterManagerPath = 'engine/src/flutter/shell/platform/windows/egl/manager.cc'
-  FlutterManagerBlob = '2833b9a4fe623a0ba6201c56e57b5134373a7c3e'
-  FlutterPatchedManagerSha256 = '13225D0190AEB5FFD3C88945DE090AE268597CEA296C4DB507D74205C9138339'
+  FlutterManagerBlob = '86907f5d9102d19e579ba0a5f2e9d03ae3477215'
+  FlutterPatchedManagerSha256 = 'E32EF53CE6EA53AFFBB707B2CAB92975C268DC1F386713C0B06AC2E3EC697318'
   FlutterStandardGclientBlob = 'a05a39e336335389321b8a6d855b13bd3fc7892c'
   FlutterEnginePatchPath = 'tool/flutter_engine/0001-windows-direct-composition.patch'
-  FlutterEnginePatchSha256 = '01BDCF5BFA21E4A8AA06E4706106A7045B6A45E8D5C755036FF011500ABD9E05'
+  FlutterEnginePatchSha256 = '1E8164B7D757F090B4450ABA3E90510AF6F29CFAD1A64BF086DCEE7644933D0C'
   DepotToolsRevision = '13febbee9ece9e03df923f69d540afc63c6db93e'
 
   MpvVersion = 'mpv-v0.42.0-229-gd32c910be'

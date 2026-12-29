@@ -311,15 +311,15 @@ Run `dart tool/check_toolchain.dart` before repository checks; it verifies that
 the Flutter SDK on PATH matches `tool/flutter_version.json`. That configuration
 is the canonical version/revision authority; use it when the pin changes.
 
-Flutter SDK `3.50.1` (revision
-`ae9b586f34a8443573f82ef57c3bf914a908cbf7`, Dart `3.14.0`) is the reproducible
+Flutter SDK `3.50.4` (revision
+`fd84ba6db81a704a5cc59ea539c3ecc244c930b3`, Dart `3.14.4`) is the reproducible
 toolchain for macOS, Windows, and CI.
 
 Select the exact Flutter checkout rather than a different SDK already on PATH:
 
 ```sh
 git clone https://github.com/flutter/flutter.git /path/to/flutter
-git -C /path/to/flutter checkout ae9b586f34a8443573f82ef57c3bf914a908cbf7
+git -C /path/to/flutter checkout fd84ba6db81a704a5cc59ea539c3ecc244c930b3
 export PATH=/path/to/flutter/bin:$PATH
 flutter doctor -v
 ```
@@ -885,7 +885,7 @@ markers and native presentation still require physical Windows acceptance.
 ## Android TV development
 
 [Android runtime](android-runtime.md) owns the Android host, signing, sideload,
-media-entrypoint and local diagnostic instructions. Use pinned Flutter 3.50.1
+media-entrypoint and local diagnostic instructions. Use pinned Flutter 3.50.4
 first on `PATH`, JDK 17 and the SDK configured for that Flutter installation.
 Android uses the stock engine and supports API 28+ TV devices. Build the
 universal `armeabi-v7a` + `arm64-v8a` debug APK with:
