@@ -19,6 +19,7 @@ class ChannelIdentity extends StatelessWidget {
     this.showNameTooltip = false,
     this.maxLines = 1,
     this.allowTagBelow = false,
+    this.shortenTagBeside = false,
     this.secondary,
     this.showSemantics = true,
     this.semanticsContainer = true,
@@ -37,6 +38,7 @@ class ChannelIdentity extends StatelessWidget {
   final bool showNameTooltip;
   final int? maxLines;
   final bool allowTagBelow;
+  final bool shortenTagBeside;
   final Widget? secondary;
 
   /// Rows which already own an interactive semantics node can include [label]
@@ -80,6 +82,48 @@ class ChannelIdentity extends StatelessWidget {
     textScaler: MediaQuery.textScalerOf(context),
     locale: Localizations.maybeLocaleOf(context),
   );
+
+  /// Keep the library's first character visible. Prefer up to four name
+  /// characters and yield gap space before dropping another character.
+  ({double gap, double width}) fitLibraryTag(
+    BuildContext context, {
+    required double labelRoom,
+    required double maxWidth,
+    required double gap,
+    String separator = '',
+  }) {
+    final library = libraryTag;
+    if (library == null || library.isEmpty) return (gap: gap, width: 0);
+    final base = DefaultTextStyle.of(context).style;
+    final name = base.merge(nameStyle);
+    final support = base.merge(supportStyle);
+    final minimumLibrary = math.min(
+      _textWidth(context, '$separator$library', support),
+      _textWidth(context, '$separator${library.characters.first}…', support),
+    );
+    final fullNameWidth = _textWidth(context, channel.name, name);
+    for (
+      var prefix = channel.name.characters.take(4);
+      prefix.isNotEmpty;
+      prefix = prefix.skipLast(1)
+    ) {
+      final nameWidth = math.min(
+        fullNameWidth,
+        _textWidth(context, '$prefix…', name),
+      );
+      final spare = labelRoom - nameWidth - minimumLibrary;
+      if (spare < 0) continue;
+      final libraryGap = math.min(gap, spare);
+      return (
+        gap: libraryGap,
+        width: math.min(
+          minimumLibrary + (spare - libraryGap),
+          math.max(minimumLibrary, maxWidth * .3),
+        ),
+      );
+    }
+    return (gap: gap, width: 0);
+  }
 
   double nameIndent(BuildContext context) {
     final base = DefaultTextStyle.of(context).style;
@@ -154,6 +198,16 @@ class ChannelIdentity extends StatelessWidget {
                 (!allowTagBelow &&
                     maxLines == 1 &&
                     besideTagRoom >= math.min(nameWidth, scaledSize * 2.5)));
+        final shortened =
+            shortenTagBeside && !tagBeside && !tagBelow && tag != null
+            ? fitLibraryTag(
+                context,
+                labelRoom: labelRoom,
+                maxWidth: constraints.maxWidth,
+                gap: gap,
+                separator: '· ',
+              )
+            : null;
         final overwide = longestWord > (tagBeside ? besideTagRoom : labelRoom);
         final lines = overwide ? 1 : maxLines;
         final ticker = overwide ? null : tickerBuilder;
@@ -200,6 +254,17 @@ class ChannelIdentity extends StatelessWidget {
             if (tagBeside) ...[
               SizedBox(width: gap),
               Text(tag, style: support, maxLines: 1, softWrap: false),
+            ] else if (shortened != null && shortened.width > 0) ...[
+              SizedBox(width: shortened.gap),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: shortened.width),
+                child: Text(
+                  tag!,
+                  style: support,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ],
           ],
         );

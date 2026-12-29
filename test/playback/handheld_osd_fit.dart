@@ -12,6 +12,7 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
     double scale = 2,
     bool extra = false,
     bool extended = false,
+    String? library,
   }) async {
     final f = _Fixture(
       PlayerState.playing,
@@ -35,11 +36,20 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
       ),
     );
     addTearDown(f.dispose);
+    const name = 'Documentary and Discovery Programming';
     f.lineup.fixtureActor.replaceChannels([
-      f.lineup.channels.first.copyWith(
-        name: 'Documentary and Discovery Programming',
-      ),
-      f.lineup.channels.last,
+      if (library == null) ...[
+        f.lineup.channels.first.copyWith(name: name),
+        f.lineup.channels.last,
+      ] else
+        for (final channel in f.lineup.channels)
+          Channel.fromJson({
+            ...channel.toJson(),
+            'name': name,
+            'sourceLibraries': {
+              'tv': channel.number == 7 ? library : 'Kids TV',
+            },
+          }),
     ]);
     f.lineup.fixtureActor.publishSettings(
       f.lineup.settings.copyWith(osdAutoHideSeconds: timeoutSeconds),
@@ -66,6 +76,27 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
     expect(title, findsOneWidget);
     return c;
   }
+
+  handheldTest('handheld badge keeps an identifying library prefix', (t) async {
+    const library = 'Western European and British Documentary Archives';
+    await mount(t, library: library);
+    final tag = find.descendant(of: badge, matching: find.text('· $library'));
+    expect(tag, findsOneWidget);
+    final text = t.widget<Text>(tag);
+    expect(text.overflow, TextOverflow.ellipsis);
+    final context = t.element(tag);
+    final style = DefaultTextStyle.of(context).style.merge(text.style);
+    double width(String value) => TextPainter.computeWidth(
+      text: TextSpan(text: value, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+    );
+    expect(t.getSize(tag).width, greaterThanOrEqualTo(width('· W…')));
+    expect(t.getSize(tag).width, lessThan(width('· $library')));
+    expect(find.bySemanticsLabel(RegExp('$library library')), findsOneWidget);
+    expect(_drawnRect(t, badge).overlaps(_drawnRect(t, title)), isFalse);
+  });
 
   double? checkFrame(WidgetTester t) {
     if (badge.evaluate().isEmpty) return null;

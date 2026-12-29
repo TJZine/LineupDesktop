@@ -3100,34 +3100,14 @@ class _DirectoryChannelIdentity extends StatelessWidget {
                 ? markerGap + customTag.width(context, measure)
                 : 0.0;
             final starWidth = favourite ? markerGap + starSize : 0.0;
-            final labelRoom = nameRoom - customWidth - starWidth;
-            final libraryStyle = baseStyle.merge(support);
-            final minimumLibrary = math.min(
-              measure(library, libraryStyle),
-              measure('${library.characters.first}…', libraryStyle),
+            final tag = identity.fitLibraryTag(
+              context,
+              labelRoom: nameRoom - customWidth - starWidth,
+              maxWidth: constraints.maxWidth,
+              gap: markerGap,
             );
-            final name = identity.channel.name;
-            final fullNameWidth = measure(name, nameStyle);
-            // Prefer up to four name characters. Give up gap space when it
-            // lets both the name prefix and the library prefix stay visible.
-            for (
-              var prefix = name.characters.take(4);
-              prefix.isNotEmpty;
-              prefix = prefix.skipLast(1)
-            ) {
-              final nameWidth = math.min(
-                fullNameWidth,
-                measure('$prefix…', nameStyle),
-              );
-              final spare = labelRoom - nameWidth - minimumLibrary;
-              if (spare < 0) continue;
-              libraryGap = math.min(markerGap, spare);
-              libraryWidth = math.min(
-                minimumLibrary + (spare - libraryGap),
-                math.max(minimumLibrary, constraints.maxWidth * .3),
-              );
-              break;
-            }
+            libraryGap = tag.gap;
+            libraryWidth = tag.width;
           }
           int lines;
           if (constraints.hasBoundedHeight) {

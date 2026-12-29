@@ -3009,6 +3009,7 @@ class _ChannelBugState extends State<_ChannelBug> {
       child: ChannelIdentity(
         channel: channel,
         libraryTag: libraryTag,
+        shortenTagBeside: DeviceProfile.of(context).isHandheld,
         showSemantics: false,
         nameStyle: labelStyle,
       ),
