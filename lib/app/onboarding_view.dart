@@ -112,9 +112,10 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
   late bool _linkingStopped;
   late bool _wasLinking;
   late bool _busy;
-  int? _browserPinId;
+  PlexPin? _browserPin;
   bool get _openingBrowser =>
-      _browserPinId != null && _browserPinId == widget.controller.activePin?.id;
+      _browserPin != null &&
+      identical(_browserPin, widget.controller.activePin);
   _ServerAttempt _serverAttempt = const _NoServerAttempt();
   Object? _serverRefresh;
   int _serverAttemptRevision = 0;
@@ -596,50 +597,64 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
   }
 
   bool get _hideLinkQr {
-    if (!DeviceProfile.of(context).isHandheld ||
-        LineupCanvas.compositionOf(context) != LineupComposition.handheld) {
-      return false;
-    }
+    if (!DeviceProfile.of(context).isHandheld) return false;
     final display = View.of(context).display;
     return (display.size / display.devicePixelRatio).shortestSide < 600;
   }
 
+  static const _copyFailure =
+      'Couldn’t copy the code. Enter the code shown here.';
+
+  Future<bool> _writeCode(PlexPin pin) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: pin.code));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _openBrowser() async {
     if (!_usableLink || _openingBrowser) return;
-    final pinId = widget.controller.activePin!.id;
-    setState(() {
-      _browserPinId = pinId;
-    });
-    String? feedback;
+    final pin = widget.controller.activePin!;
+    final phone = _hideLinkQr;
+    setState(() => _browserPin = pin);
     try {
-      await widget.openBrowser();
-    } catch (_) {
-      if (!mounted) return;
-      feedback = _hideLinkQr
-          ? "Couldn't open your browser. Copy the code, then visit plex.tv/link on any device."
-          : 'Couldn’t open your browser. Scan the QR code or visit plex.tv/link and enter the code.';
-    }
-    if (!mounted || _browserPinId != pinId) return;
-    setState(() {
-      _browserPinId = null;
-    });
-    if (feedback != null && widget.controller.activePin?.id == pinId) {
-      _showLinkFeedback(feedback);
+      if (phone) {
+        final copied = await _writeCode(pin);
+        if (!mounted ||
+            widget.controller.stage != SetupStage.linking ||
+            !identical(widget.controller.activePin, pin) ||
+            !_usableLink ||
+            widget.controller.error != null) {
+          return;
+        }
+        if (!copied) _showLinkFeedback(_copyFailure);
+      }
+      try {
+        await widget.openBrowser();
+      } catch (_) {
+        if (mounted && identical(widget.controller.activePin, pin)) {
+          _showLinkFeedback(
+            phone
+                ? "Couldn't open your browser. Copy the code, then visit plex.tv/link on any device."
+                : 'Couldn’t open your browser. Scan the QR code or visit plex.tv/link and enter the code.',
+          );
+        }
+      }
+    } finally {
+      if (mounted && identical(_browserPin, pin)) {
+        setState(() => _browserPin = null);
+      }
     }
   }
 
   Future<void> _copyCode() async {
     if (!_usableLink) return;
     final pin = widget.controller.activePin!;
-    String feedback;
-    try {
-      await Clipboard.setData(ClipboardData(text: pin.code));
-      feedback = 'Code copied';
-    } catch (_) {
-      feedback = 'Couldn’t copy the code. Enter the code shown here.';
-    }
-    if (!mounted || widget.controller.activePin?.id != pin.id) return;
-    _showLinkFeedback(feedback);
+    final copied = await _writeCode(pin);
+    if (!mounted || !identical(widget.controller.activePin, pin)) return;
+    _showLinkFeedback(copied ? 'Code copied' : _copyFailure);
   }
 
   void _showLinkFeedback(String message) {
@@ -684,7 +699,12 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
               onPressed: _openingBrowser ? null : _openBrowser,
               icon: const Icon(Icons.open_in_browser),
               label: Text(
-                isTv ? 'Open on this TV' : 'Open browser',
+                isTv
+                    ? 'Open on this TV'
+                    : _hideLinkQr
+                    ? 'Copy code and open Plex'
+                    : 'Open browser',
+                textAlign: _hideLinkQr ? TextAlign.center : null,
                 style: LineupTypography.tvLabelStyle(context),
               ),
             ),
@@ -1091,6 +1111,15 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
               ),
               LineupCompactControls(
                 child: OutlinedButton(
+                  style: hideQr
+                      ? OutlinedButton.styleFrom(
+                          minimumSize: Size(
+                            0,
+                            LineupCanvas.minimumTouchExtentOf(context)
+                                .ceilToDouble(),
+                          ),
+                        )
+                      : null,
                   onPressed: usable ? _copyCode : null,
                   child: const Text('Copy code'),
                 ),
@@ -1223,10 +1252,17 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
           child: Align(alignment: Alignment.centerLeft, child: codeRow),
         ),
         const SizedBox(height: 8),
-        SizedBox(
+        ConstrainedBox(
           key: const ValueKey('linking-action-slot'),
-          height: 56,
-          child: Align(alignment: Alignment.centerLeft, child: action),
+          constraints: BoxConstraints(
+            minHeight: 56,
+            maxHeight: hideQr ? double.infinity : 56,
+          ),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            heightFactor: 1,
+            child: action,
+          ),
         ),
       ],
     );

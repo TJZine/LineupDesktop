@@ -600,6 +600,105 @@ void main() {
       }
     });
   }
+  for (final outcome in [
+    'success',
+    'copy failure',
+    'cancel',
+    'renew',
+    'expire',
+    'error',
+    'unmount',
+  ]) {
+    _h4Test('phone locks and rechecks the PIN across copy: $outcome', (
+      tester,
+    ) async {
+      _window(tester, const Size(360, 800), 2, 2);
+      var now = DateTime.utc(2026, 1, 1);
+      final expires = now.add(const Duration(minutes: 4));
+      final controller = FixtureController(
+        clock: () => now,
+        scenario: LineupScenario(
+          stage: SetupStage.linking,
+          activePin: PlexPin(id: 7, code: 'ABCD', expiresAt: expires),
+        ),
+      );
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final pending = Completer<void>();
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          calls.add('copy');
+          expect(call.arguments, {'text': 'ABCD'});
+          await pending.future;
+          if (outcome == 'copy failure') {
+            throw PlatformException(code: 'unavailable');
+          }
+        }
+        return null;
+      });
+      const channel = MethodChannel('lineup/platform');
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'openPlexLink') {
+          expect(call.arguments, isNull);
+          calls.add('open');
+        }
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await _pump(
+        tester,
+        UiFixture(profile: _handheld, controller: controller),
+      );
+      final copy = find.widgetWithText(OutlinedButton, 'Copy code');
+      expect(tester.getRect(copy).height, greaterThanOrEqualTo(47.99));
+      final button = find.ancestor(
+        of: find.text('Copy code and open Plex'),
+        matching: find.bySubtype<FilledButton>(),
+      );
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      final label = tester.getRect(find.text('Copy code and open Plex'));
+      final slot = tester.getRect(
+        find.byKey(const ValueKey('linking-action-slot')),
+      );
+      expect(slot.height, greaterThan(56 * .9));
+      expect(label.bottom, lessThanOrEqualTo(slot.bottom + .01));
+      await tester.tap(button);
+      await tester.tap(button);
+      await tester.pump();
+      expect(calls, ['copy']);
+      expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      switch (outcome) {
+        case 'cancel':
+          await _tap(tester, find.text('Cancel'));
+        case 'renew':
+          controller.fixtureActor.present(
+            LineupPresentation(
+              pin: (PlexPin(id: 8, code: 'EFGH', expiresAt: expires),),
+            ),
+          );
+        case 'expire':
+          now = expires.add(const Duration(seconds: 1));
+        case 'error':
+          controller.fixtureActor.present(
+            const LineupPresentation(error: ('Sign-in unavailable',)),
+          );
+        case 'unmount':
+          await tester.pumpWidget(const SizedBox.shrink());
+      }
+      pending.complete();
+      await tester.pumpAndSettle();
+      final valid = outcome == 'success' || outcome == 'copy failure';
+      expect(calls, valid ? ['copy', 'open'] : ['copy']);
+      if (outcome == 'copy failure') {
+        expect(
+          find.text('Couldn’t copy the code. Enter the code shown here.'),
+          findsOneWidget,
+        );
+        expect(find.text('Code copied'), findsNothing);
+      }
+    });
+  }
   for (final display in const [Size(412, 915), Size(800, 1280)]) {
     _h4Test('browser failure follows QR visibility on $display', (
       tester,
@@ -626,7 +725,10 @@ void main() {
       );
       final phone = display.shortestSide < 600;
       expect(find.byType(QrImageView), phone ? findsNothing : findsOneWidget);
-      await _tap(tester, find.text('Open browser'));
+      await _tap(
+        tester,
+        find.text(phone ? 'Copy code and open Plex' : 'Open browser'),
+      );
       expect(
         find.text(
           phone
@@ -761,7 +863,9 @@ void main() {
           find.text('Scan with your camera'),
           size.shortestSide < 600 ? findsNothing : findsOneWidget,
         );
-        final browser = find.text('Open browser');
+        final browser = find.text(
+          size.shortestSide < 600 ? 'Copy code and open Plex' : 'Open browser',
+        );
         await tester.ensureVisible(browser);
         await tester.pumpAndSettle();
         expect(browser.hitTestable(), findsOneWidget);
