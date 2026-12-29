@@ -160,6 +160,90 @@ void main() {
     },
   );
 
+  for (final scale in [1.0, 2.0]) {
+    _handheldTest(
+      'typing in short Channels keeps the first visible row at text $scale',
+      (tester) async {
+        final controller = await _playingDirectory(tester, scale: scale);
+        final position = _directoryPosition(tester);
+        position.jumpTo(position.maxScrollExtent / 2);
+        await tester.pumpAndSettle();
+        // The first row in sight, and where it stands. The field covers the
+        // rows only while it is pinned inside the list.
+        (Key, double) first() {
+          final pinned = find
+              .descendant(of: _directory, matching: _search)
+              .evaluate()
+              .isNotEmpty;
+          final top = pinned
+              ? tester.getBottomLeft(_search).dy
+              : tester.getTopLeft(_directory).dy;
+          final row = find
+              .byWidgetPredicate((widget) {
+                final key = widget.key;
+                return key is ValueKey<String> &&
+                    key.value.startsWith('channel-row-');
+              })
+              .evaluate()
+              .map((element) => find.byKey(element.widget.key!))
+              .firstWhere((row) => tester.getBottomLeft(row).dy > top + 1);
+          return (
+            row.evaluate().single.widget.key!,
+            tester.getTopLeft(row).dy - top,
+          );
+        }
+
+        final (row, distance) = first();
+        expect(row, isNot(const ValueKey('channel-row-channel-1')));
+        void checkFirst() {
+          final (key, now) = first();
+          expect(key, row);
+          expect(now, closeTo(distance, 1));
+        }
+
+        await tester.tap(_search);
+        await tester.pumpAndSettle();
+        checkFirst();
+        for (final height in [120.0, 240.0, 0.0]) {
+          tester.view.viewInsets = FakeViewPadding(bottom: height * 3);
+          await tester.pumpAndSettle();
+          checkFirst();
+        }
+        // A failure that arrives late takes its place above the rows.
+        controller.fail = true;
+        final actions = find.byWidgetPredicate(
+          (widget) =>
+              widget is IconButton &&
+              (widget.tooltip ?? '').startsWith('Actions for'),
+        );
+        await tester.tap(actions.hitTestable().first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Favorite'));
+        await tester.drag(_directory, const Offset(0, -8), warnIfMissed: false);
+        await tester.pumpAndSettle();
+        // Rows kept in place can leave the notice above the visible part.
+        final error = find.text(
+          'The favorite could not be saved.',
+          skipOffstage: false,
+        );
+        expect(error, findsOneWidget);
+        await tester.tap(_search);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 720);
+        await tester.pumpAndSettle();
+        expect(error, findsNothing);
+        final viewport = tester.getRect(_directory);
+        final (visible, _) = first();
+        expect(
+          tester.getTopLeft(find.byKey(visible)).dy,
+          lessThan(viewport.bottom - 24),
+        );
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+        expect(error, findsOneWidget);
+      },
+    );
+  }
+
   _handheldTest('adding Favorites leaves keyboard focus on the Custom filter', (
     tester,
   ) async {
@@ -230,6 +314,13 @@ void main() {
             await _tap(tester, find.text('Delete…'));
           }
           final before = _directoryPosition(tester).pixels;
+          final invoker = selection || short
+              ? null
+              : tester
+                    .widget<IconButton>(
+                      find.widgetWithIcon(IconButton, Icons.adaptive.more).last,
+                    )
+                    .focusNode;
           await _tap(
             tester,
             find.widgetWithText(
@@ -255,6 +346,7 @@ void main() {
               greaterThanOrEqualTo(tester.getBottomLeft(_directory).dy),
             );
             expect(_directoryPosition(tester).pixels, closeTo(before, 1));
+            if (!selection) expect(invoker!.hasPrimaryFocus, isTrue);
           }
         },
       );
@@ -1162,7 +1254,10 @@ void main() {
   });
 }
 
-Future<_DirectoryController> _playingDirectory(WidgetTester tester) async {
+Future<_DirectoryController> _playingDirectory(
+  WidgetTester tester, {
+  double scale = 2,
+}) async {
   _window(tester, const Size(800, 360), 3);
   await tester.runAsync(loadPinnedTestFonts);
   tester.view.padding = tester.view.viewPadding = const FakeViewPadding(
@@ -1182,7 +1277,7 @@ Future<_DirectoryController> _playingDirectory(WidgetTester tester) async {
     Builder(
       builder: (context) => MediaQuery(
         data: MediaQuery.of(context)
-            .copyWith(textScaler: const AndroidFontScale(2)),
+            .copyWith(textScaler: AndroidFontScale(scale)),
         child: fixture.build(),
       ),
     ),

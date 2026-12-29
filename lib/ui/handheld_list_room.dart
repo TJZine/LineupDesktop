@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_theme.dart';
@@ -57,5 +58,51 @@ class HandheldListRoom {
       pinChips: chips <= budget,
       pinOverview: chips + overviewHeight <= budget,
     );
+  }
+}
+
+/// Marks where a list's rows begin below controls that come and go. When the
+/// rows have reached the pinned header, a change above them corrects the scroll
+/// offset in the same layout, so the visible rows stay where they are.
+class HandheldRowsOrigin extends LeafRenderObjectWidget {
+  const HandheldRowsOrigin({required this.pinnedExtent, super.key});
+
+  /// Height of the header pinned over the rows, or zero.
+  final double pinnedExtent;
+
+  @override
+  RenderSliver createRenderObject(BuildContext context) =>
+      _RenderRowsOrigin(pinnedExtent);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant RenderSliver renderObject,
+  ) => (renderObject as _RenderRowsOrigin).pinnedExtent = pinnedExtent;
+}
+
+class _RenderRowsOrigin extends RenderSliver {
+  _RenderRowsOrigin(this._pinnedExtent);
+
+  double _pinnedExtent;
+  set pinnedExtent(double value) {
+    if (_pinnedExtent == value) return;
+    _pinnedExtent = value;
+    markNeedsLayout();
+  }
+
+  // Where the first row stood below the pinned header at offset zero.
+  double? _origin;
+
+  @override
+  void performLayout() {
+    final previous = _origin;
+    final origin = constraints.precedingScrollExtent - _pinnedExtent;
+    _origin = origin;
+    geometry = SliverGeometry.zero;
+    if (previous == null || (origin - previous).abs() < .01) return;
+    final pixels = (parent! as RenderViewport).offset.pixels;
+    if (pixels < previous - .5) return;
+    geometry = SliverGeometry(scrollOffsetCorrection: origin - previous);
   }
 }

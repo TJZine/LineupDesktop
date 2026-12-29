@@ -1237,8 +1237,8 @@ class ChannelsViewState extends State<ChannelsView> {
             handheldMaxContent,
             constraints.maxWidth - 2 * handheldGutter,
           );
-          final notice = _error == null ? null : LineupNotice(message: _error!);
-          final room = HandheldListRoom.resolve(
+          var notice = _error == null ? null : LineupNotice(message: _error!);
+          HandheldListRoom resolve() => HandheldListRoom.resolve(
             context,
             availableHeight: constraints.maxHeight,
             searchHeight: HandheldListRoom.searchFieldHeight(context),
@@ -1247,6 +1247,14 @@ class ChannelsViewState extends State<ChannelsView> {
             chipsHeight: 10 + HandheldFilterChip.heightOf(context) + 8,
             overviewHeight: notice?.naturalHeight(context, width) ?? 0,
           );
+          var room = resolve();
+          final keyboard = View.of(context).viewInsets.bottom > 0;
+          if (keyboard && notice != null && !room.pinOverview) {
+            // The results need this room while typing. The notice returns
+            // when the keyboard closes.
+            notice = null;
+            room = resolve();
+          }
           final filters = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1256,11 +1264,11 @@ class ChannelsViewState extends State<ChannelsView> {
             ],
           );
           final short = !room.pinOverview;
-          final typing = short && View.of(context).viewInsets.bottom > 0;
+          final typing = short && keyboard;
           final search = SizedBox(
             key: _searchSlot,
             height: room.searchHeight,
-            child: _stackedSearch(compact: room.searchOnly),
+            child: _stackedSearch(compact: room.searchOnly, pinned: short),
           );
           final directory = CustomScrollView(
             key: const PageStorageKey('channels-directory'),
@@ -1283,6 +1291,10 @@ class ChannelsViewState extends State<ChannelsView> {
                 SliverToBoxAdapter(
                   child: KeyedSubtree(key: _scrollingError, child: notice),
                 ),
+              HandheldRowsOrigin(
+                key: const ValueKey('channel-rows-origin'),
+                pinnedExtent: short ? room.searchHeight : 0,
+              ),
               if (visible.isEmpty)
                 SliverToBoxAdapter(
                   child: LineupEmptyState(
@@ -1305,7 +1317,7 @@ class ChannelsViewState extends State<ChannelsView> {
           );
           return page([
             if (!short) ...[bar, search, filters],
-            Expanded(child: directory),
+            Expanded(key: const ValueKey('directory-rows'), child: directory),
             if (!short) ?notice,
           ], pinNavigation: !short);
         },
@@ -1360,29 +1372,31 @@ class ChannelsViewState extends State<ChannelsView> {
     );
   }
 
-  Widget _stackedSearch({required bool compact}) => TextField(
-    textAlignVertical: TextAlignVertical.center,
-    key: const Key('channels-search'),
-    controller: _search,
-    focusNode: _searchFocus,
-    enabled: !_saving,
-    scrollPadding: const EdgeInsets.all(96),
-    decoration: InputDecoration(
-      hintText: 'Search by name or number',
-      contentPadding: compact
-          ? const EdgeInsets.symmetric(horizontal: 18)
-          : null,
-      prefixIcon: const Icon(Icons.search),
-      suffixIcon: _search.text.isEmpty
-          ? null
-          : _channelIcon(
-              'Clear search',
-              Icons.close,
-              _saving ? null : () => setState(_search.clear),
-            ),
-    ),
-    onChanged: (_) => setState(() {}),
-  );
+  Widget _stackedSearch({required bool compact, required bool pinned}) =>
+      TextField(
+        textAlignVertical: TextAlignVertical.center,
+        key: const Key('channels-search'),
+        controller: _search,
+        focusNode: _searchFocus,
+        enabled: !_saving,
+        // Padding above a pinned field asks the list to scroll back to the top.
+        scrollPadding: pinned ? EdgeInsets.zero : const EdgeInsets.all(96),
+        decoration: InputDecoration(
+          hintText: 'Search by name or number',
+          contentPadding: compact
+              ? const EdgeInsets.symmetric(horizontal: 18)
+              : null,
+          prefixIcon: const Icon(Icons.search),
+          suffixIcon: _search.text.isEmpty
+              ? null
+              : _channelIcon(
+                  'Clear search',
+                  Icons.close,
+                  _saving ? null : () => setState(_search.clear),
+                ),
+        ),
+        onChanged: (_) => setState(() {}),
+      );
 
   Widget _stackedFilters(List<Channel> channels) {
     final custom = channels
@@ -2955,6 +2969,7 @@ class ChannelsViewState extends State<ChannelsView> {
       (item) => item.id == channel.id,
     );
     final generation = ++_actionsGeneration;
+    var failed = false;
     setState(() => _saving = true);
     try {
       await widget.controller.deleteChannels(expectedChannels: [channel]);
@@ -2967,11 +2982,27 @@ class ChannelsViewState extends State<ChannelsView> {
         'The channel could not be deleted. No lineup changes were saved.',
         generation,
       );
+      failed = true;
       if (!handheldStacked(context)) {
         _restoreNavigationFocus(preferredId: channel.id);
       }
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) {
+        setState(() => _saving = false);
+        if (failed && handheldStacked(context)) {
+          // Saving disabled the button that opened the menu. Focus alone
+          // doesn't scroll, so the error stays in view.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final focused = FocusManager.instance.primaryFocus;
+            if (mounted &&
+                generation == _actionsGeneration &&
+                invoker?.context != null &&
+                (focused == null || focused is FocusScopeNode)) {
+              invoker!.requestFocus();
+            }
+          });
+        }
+      }
     }
   }
 }
