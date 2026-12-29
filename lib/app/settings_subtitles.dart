@@ -427,27 +427,31 @@ extension _SubtitleSettingsPage on SettingsViewState {
     final frame = LineupTheme.of(context).largeFocusIndicators
         ? LineupFocusFrame.contentClearance
         : 0.0;
-    Widget rows({Widget? before, required bool scrollHeading}) =>
-        LineupScrollEdgeFade.mask(
-          // In a short pane the fade's focus clearance would push the
-          // focused field's label above the viewport.
-          height: scrollHeading ? 0 : _fadeHeight,
-          child: SingleChildScrollView(
-            key: const ValueKey('subtitle-rows'),
-            padding: EdgeInsets.only(
-              top: frame,
-              bottom: frame + (scrollHeading ? 0 : _fadeHeight),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (scrollHeading) heading,
-                if (before != null) ...[before, const SizedBox(height: 24)],
-                ...children,
-              ],
-            ),
+    Widget rows({Widget? before, required bool scrollHeading}) {
+      final viewport = LineupScrollEdgeFade.mask(
+        // In a short pane the fade's focus clearance would push the
+        // focused field's label above the viewport.
+        height: scrollHeading ? 0 : _fadeHeight,
+        child: SingleChildScrollView(
+          key: const ValueKey('subtitle-rows'),
+          padding: EdgeInsets.only(
+            left: handheld ? _switchInset : 0,
+            top: frame,
+            bottom: frame + (scrollHeading ? 0 : _fadeHeight),
           ),
-        );
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (scrollHeading) heading,
+              if (before != null) ...[before, const SizedBox(height: 24)],
+              ...children,
+            ],
+          ),
+        ),
+      );
+      return handheld ? _withSwitchGutter(viewport) : viewport;
+    }
+
     return Focus(
       canRequestFocus: false,
       onKeyEvent: (_, event) {

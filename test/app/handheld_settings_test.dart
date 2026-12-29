@@ -68,6 +68,18 @@ void main() {
     final field = find.byKey(
       const Key('settings-field-Player controls auto-hide'),
     );
+    final label = find.text('Additional playback controls', findRichText: true);
+    void checkAlignment() {
+      final left = tester.getTopLeft(field).dx;
+      final description = find.text(
+        'Allow seeking and stopping, including from media keys.',
+        findRichText: true,
+      );
+      expect(tester.getTopLeft(label).dx, closeTo(left, .1));
+      expect(tester.getTopLeft(description).dx, closeTo(left, .1));
+    }
+
+    checkAlignment();
     await _tap(tester, field);
     expect(rings(), findsNothing);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
@@ -87,8 +99,15 @@ void main() {
       find.descendant(of: rings(), matching: find.byType(Switch)),
       findsOneWidget,
     );
-    final label = find.text('Additional playback controls', findRichText: true);
+    checkAlignment();
     final ring = find.ancestor(of: label, matching: rings()).first;
+    final viewport = find
+        .ancestor(of: ring, matching: find.byType(Viewport))
+        .first;
+    expect(
+      tester.getTopLeft(ring).dx,
+      greaterThanOrEqualTo(tester.getTopLeft(viewport).dx - .1),
+    );
     final border =
         (tester.widget<Container>(ring).foregroundDecoration! as BoxDecoration)
             .border!;
@@ -104,22 +123,23 @@ void main() {
       tester,
       RegExp('Additional playback controls'),
     );
+    final saves = f.controller.fixtureStore.savedStates;
+    final initialSaves = saves.length;
     bool value() => f.controller.settings.dvrControlsEnabled;
     expect(value(), isFalse);
     node.owner!.performAction(node.id, SemanticsAction.tap);
     await tester.pumpAndSettle();
     expect(value(), isTrue);
+    expect(saves, hasLength(initialSaves + 1));
     for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
-      Focus.of(
-        tester.element(
-          find.text('Additional playback controls', findRichText: true),
-        ),
-      ).requestFocus();
+      Focus.of(tester.element(label)).requestFocus();
       await tester.pumpAndSettle();
       final before = value();
+      final beforeSaves = saves.length;
       await tester.sendKeyEvent(key);
       await tester.pumpAndSettle();
       expect(value(), !before);
+      expect(saves, hasLength(beforeSaves + 1));
     }
   });
 
@@ -414,6 +434,10 @@ void main() {
       expect(fixture.controller.settings.theme, LineupThemeName.slatePine);
       final title = find.text('Use title artwork', findRichText: true);
       final toggle = find.byType(Switch);
+      expect(
+        tester.getTopLeft(title).dx,
+        closeTo(tester.getTopLeft(theme).dx, .1),
+      );
       await tester.ensureVisible(title);
       await tester.pumpAndSettle();
       expect(
@@ -485,10 +509,15 @@ void main() {
         fixture.controller.settings.subtitleStyle.position,
         SubtitlePosition.higher,
       );
-      await _tap(
-        tester,
-        find.text('Use device subtitle settings', findRichText: true),
+      final toggle = find.text(
+        'Use device subtitle settings',
+        findRichText: true,
       );
+      expect(
+        tester.getTopLeft(toggle).dx,
+        closeTo(tester.getTopLeft(field('Size')).dx, .1),
+      );
+      await _tap(tester, toggle);
       expect(
         tester
             .getSemantics(field('Size'))

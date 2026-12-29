@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, ValueListenable;
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -618,7 +619,10 @@ class SettingsViewState extends State<SettingsView> {
 
     final list = ListView(
       key: ValueKey(_category),
-      padding: EdgeInsets.only(bottom: _fadeHeight),
+      padding: EdgeInsets.only(
+        left: profile.isHandheld ? _switchInset : 0,
+        bottom: _fadeHeight,
+      ),
       children: [
         _SettingsSection(
           title: handheldPage ? null : _categoryLabel(_category),
@@ -961,11 +965,12 @@ class SettingsViewState extends State<SettingsView> {
         ),
       ],
     );
-    return LineupScrollEdgeFade.mask(
+    final viewport = LineupScrollEdgeFade.mask(
       key: ValueKey(_category),
       height: _fadeHeight,
       child: list,
     );
+    return profile.isHandheld ? _withSwitchGutter(viewport) : viewport;
   }
 
   void _changeSubtitle(
@@ -1532,6 +1537,24 @@ class _SettingsRow extends StatelessWidget {
   }
 }
 
+// Let the handheld switch frame occupy the leading gutter. The viewport
+// includes that space too so its scroll clip never cuts through the ring.
+// Its matching left padding keeps fields and headings at the content edge.
+const _switchInset = 8.0;
+
+Widget _withSwitchGutter(Widget child) => LayoutBuilder(
+  builder: (context, constraints) {
+    final width = constraints.maxWidth + _switchInset;
+    return OverflowBox(
+      alignment: Alignment.centerRight,
+      minWidth: width,
+      maxWidth: width,
+      fit: OverflowBoxFit.deferToChild,
+      child: child,
+    );
+  },
+);
+
 class _HandheldSetting extends StatelessWidget {
   const _HandheldSetting.choice({
     required this.label,
@@ -1623,7 +1646,7 @@ class _HandheldSetting extends StatelessWidget {
               // Room for the largest focus stroke. The row surface already
               // reserves its selection stripe on the leading edge.
               padding: const EdgeInsets.only(
-                left: 8 - LineupRowSurface.selectionBorderWidth,
+                left: _switchInset - LineupRowSurface.selectionBorderWidth,
                 right: 8,
               ),
               child: Row(
@@ -1654,13 +1677,15 @@ class _HandheldSetting extends StatelessWidget {
       toggled: toggleValue,
       onTap: onToggle,
       excludeSemantics: true,
-      child: LineupRowSurface(
-        selected: false,
-        child: InkWell(
-          focusNode: focusNode,
-          canRequestFocus: enabled,
-          onTap: onToggle,
-          child: content,
+      child: _withSwitchGutter(
+        LineupRowSurface(
+          selected: false,
+          child: InkWell(
+            focusNode: focusNode,
+            canRequestFocus: enabled,
+            onTap: onToggle,
+            child: content,
+          ),
         ),
       ),
     );
