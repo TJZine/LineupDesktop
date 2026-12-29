@@ -30,6 +30,7 @@
 - Show matching channels, not just closed groups, when you search channels grouped by source.
 - See the affected channels when you replace generated channels in a small window, and read full Settings choices at larger text sizes.
 - Use Mint Noir's own focus color on desktop, and make focused Player controls easier to read on TV.
+- Prevent a graphics crash on Windows that could happen while images were loading.
 
 ## 0.1.0 — 2026-11-28
 
