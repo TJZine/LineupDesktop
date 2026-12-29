@@ -1239,56 +1239,63 @@ class _HandheldChoiceRow<T> extends StatelessWidget {
       button: true,
       onTap: choose,
       excludeSemantics: true,
-      child: InkWell(
-        autofocus: autofocus,
-        canRequestFocus: choice.enabled,
-        onFocusChange: (focused) {
-          if (focused && autofocus) {
-            Scrollable.ensureVisible(
-              context,
-              alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-            );
-          }
-        },
-        onTap: choose,
-        excludeFromSemantics: true,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: extent),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: handheldGutter + 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      choice.labelWidget == null
-                          ? HandheldWordText(
-                              choice.label,
-                              style: _controlStyle(context, color: color),
-                            )
-                          : DefaultTextStyle.merge(
-                              style: _controlStyle(context, color: color),
-                              child: choice.labelWidget!,
+      child: LineupRowSurface(
+        selected: false,
+        child: InkWell(
+          autofocus: autofocus,
+          canRequestFocus: choice.enabled,
+          onFocusChange: (focused) {
+            if (focused && autofocus) {
+              Scrollable.ensureVisible(
+                context,
+                alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+              );
+            }
+          },
+          onTap: choose,
+          excludeFromSemantics: true,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: extent),
+            child: Padding(
+              padding: const EdgeInsets.only(
+                left:
+                    handheldGutter + 4 - LineupRowSurface.selectionBorderWidth,
+                right: handheldGutter + 4,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        choice.labelWidget == null
+                            ? HandheldWordText(
+                                choice.label,
+                                style: _controlStyle(context, color: color),
+                              )
+                            : DefaultTextStyle.merge(
+                                style: _controlStyle(context, color: color),
+                                child: choice.labelWidget!,
+                              ),
+                        if (choice.detail != null)
+                          HandheldWordText(
+                            choice.detail!,
+                            style: LineupTypography.small.copyWith(
+                              color: choice.enabled
+                                  ? roles.secondaryText
+                                  : roles.mutedText,
+                              fontSize: 15,
                             ),
-                      if (choice.detail != null)
-                        HandheldWordText(
-                          choice.detail!,
-                          style: LineupTypography.small.copyWith(
-                            color: choice.enabled
-                                ? roles.secondaryText
-                                : roles.mutedText,
-                            fontSize: 15,
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                if (showSelection && selected)
-                  Icon(Icons.check, color: roles.progressFill),
-              ],
+                  if (showSelection && selected)
+                    Icon(Icons.check, color: roles.progressFill),
+                ],
+              ),
             ),
           ),
         ),

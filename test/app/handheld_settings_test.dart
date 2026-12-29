@@ -40,6 +40,89 @@ const _protectedOverwideProfileName =
 
 void main() {
   setUpAll(loadPinnedTestFonts);
+  _h4Test('touch to keyboard paints the choice and switch focus ring', (
+    tester,
+  ) async {
+    _window(tester, const Size(412, 915), 1, 1);
+    final f = UiFixture(
+      profile: _handheld,
+      scenario: const LineupScenario(
+        stage: SetupStage.ready,
+        settings: LineupSettings(largeFocusIndicators: true),
+      ),
+    );
+    await _pump(tester, f);
+    await _openSettings(tester);
+    await _tap(tester, find.text('Playback'));
+    Finder rings() => find.byWidgetPredicate(
+      (w) => switch (w) {
+        Container(
+          foregroundDecoration: BoxDecoration(
+            border: Border(top: BorderSide(width: > 0)),
+          ),
+        ) =>
+          true,
+        _ => false,
+      },
+    );
+    final field = find.byKey(
+      const Key('settings-field-Player controls auto-hide'),
+    );
+    await _tap(tester, field);
+    expect(rings(), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: rings(),
+        matching: find.text('6 seconds', findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: rings(), matching: find.byType(Switch)),
+      findsOneWidget,
+    );
+    final label = find.text('Additional playback controls', findRichText: true);
+    final ring = find.ancestor(of: label, matching: rings()).first;
+    final border =
+        (tester.widget<Container>(ring).foregroundDecoration! as BoxDecoration)
+            .border!;
+    expect(
+      tester.getTopLeft(label).dx - tester.getTopLeft(ring).dx,
+      greaterThan(
+        border.dimensions.horizontal /
+            2 *
+            LineupCanvas.scaleOf(tester.element(label)),
+      ),
+    );
+    final node = _oneTappableNode(
+      tester,
+      RegExp('Additional playback controls'),
+    );
+    bool value() => f.controller.settings.dvrControlsEnabled;
+    expect(value(), isFalse);
+    node.owner!.performAction(node.id, SemanticsAction.tap);
+    await tester.pumpAndSettle();
+    expect(value(), isTrue);
+    for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
+      Focus.of(
+        tester.element(
+          find.text('Additional playback controls', findRichText: true),
+        ),
+      ).requestFocus();
+      await tester.pumpAndSettle();
+      final before = value();
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+      expect(value(), !before);
+    }
+  });
+
   _h4Test('Customize keeps a usable field beside playback in short landscape', (
     tester,
   ) async {

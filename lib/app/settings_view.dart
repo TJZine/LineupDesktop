@@ -1618,16 +1618,24 @@ class _HandheldSetting extends StatelessWidget {
         border: Border(bottom: BorderSide(color: roles.subtleBorder)),
       ),
       child: toggle
-          ? Row(
-              children: [
-                Expanded(child: text),
-                const SizedBox(width: 16),
-                SizedBox(
-                  width: 60,
-                  height: LineupCanvas.minimumTouchExtentOf(context),
-                  child: ExcludeFocus(child: IgnorePointer(child: control)),
-                ),
-              ],
+          ? Padding(
+              // Room for the largest focus stroke. The row surface already
+              // reserves its selection stripe on the leading edge.
+              padding: const EdgeInsets.only(
+                left: 8 - LineupRowSurface.selectionBorderWidth,
+                right: 8,
+              ),
+              child: Row(
+                children: [
+                  Expanded(child: text),
+                  const SizedBox(width: 16),
+                  SizedBox(
+                    width: 60,
+                    height: LineupCanvas.minimumTouchExtentOf(context),
+                    child: ExcludeFocus(child: IgnorePointer(child: control)),
+                  ),
+                ],
+              ),
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1645,11 +1653,14 @@ class _HandheldSetting extends StatelessWidget {
       toggled: toggleValue,
       onTap: onToggle,
       excludeSemantics: true,
-      child: InkWell(
-        focusNode: focusNode,
-        canRequestFocus: enabled,
-        onTap: onToggle,
-        child: content,
+      child: LineupRowSurface(
+        selected: false,
+        child: InkWell(
+          focusNode: focusNode,
+          canRequestFocus: enabled,
+          onTap: onToggle,
+          child: content,
+        ),
       ),
     );
   }
@@ -1673,14 +1684,12 @@ class _SettingsSwitchTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (DeviceProfile.of(context).isHandheld) {
-      return LineupFocusReveal(
-        child: _HandheldSetting.toggle(
-          label: title,
-          description: subtitle,
-          value: value,
-          onChanged: onChanged,
-          first: first,
-        ),
+      return _HandheldSetting.toggle(
+        label: title,
+        description: subtitle,
+        value: value,
+        onChanged: onChanged,
+        first: first,
       );
     }
     return _SettingsRow(
