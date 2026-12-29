@@ -1926,6 +1926,87 @@ void main() {
     expect(find.text('Watching'), findsOneWidget);
   });
 
+  testWidgets('Watching stays whole beside a library in every rail', (
+    tester,
+  ) async {
+    await tester.runAsync(loadPinnedTestFonts);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final now = DateTime.utc(2026, 1, 15, 3, 17);
+    final lineup = _Lineup(
+      2,
+      scenario: LineupScenario(
+        stage: SetupStage.ready,
+        channels: [
+          for (final (index, library) in ['TV Shows', 'Movies'].indexed)
+            Channel(
+              id: 'channel-$index',
+              number: index + 2,
+              name: 'Drama',
+              kind: ChannelKind.tv,
+              source: const ManualSource([
+                ChannelItem(
+                  id: 'program',
+                  title: 'Program',
+                  duration: Duration(hours: 24),
+                ),
+              ]),
+              sourceLibraries: {'library': library},
+              playbackMode: PlaybackMode.sequential,
+              anchor: now.subtract(const Duration(hours: 1)),
+              shuffleSeed: index,
+            ),
+        ],
+      ),
+    );
+    addTearDown(lineup.dispose);
+    final guide = GuideController(
+      lineup: lineup,
+      clock: () => now,
+      loadSchedule: (c) async => _schedule(c),
+    );
+    addTearDown(guide.dispose);
+    for (final size in const [
+      Size(1280, 720),
+      Size(1366, 768),
+      Size(1920, 1080),
+    ]) {
+      for (final scale in [1.0, 1.3]) {
+        tester.view.physicalSize = size;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: LineupTheme.forName(LineupThemeName.emberSteel),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: Builder(
+                builder: (context) => _guideCanvasBuilder(context, child),
+              ),
+            ),
+            home: GuideView(
+              controller: guide,
+              onClose: (_, _) {},
+              onTune: (_) async {},
+              watchingChannelId: 'channel-0',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final reason = '$size at $scale';
+        final watching = tester.renderObject<RenderParagraph>(
+          find.text('Watching'),
+        );
+        expect(
+          watching.size.width + .01,
+          greaterThanOrEqualTo(watching.getMaxIntrinsicWidth(double.infinity)),
+          reason: reason,
+        );
+        expect(tester.takeException(), isNull, reason: reason);
+      }
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('L40 keeps the large channel number at 115% text', (
     tester,
   ) async {

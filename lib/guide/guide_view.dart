@@ -4113,16 +4113,18 @@ class _GuideRow extends StatelessWidget {
                           focusChannelRail && DeviceProfile.of(context).isTv
                           ? roles.focusSecondaryText
                           : roles.secondaryText;
+                      const watchingIconSize = 14.0;
+                      const watchingIconGap = 4.0;
                       final secondary = tunedChannel
                           ? Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
                                   Icons.play_arrow_rounded,
-                                  size: 14,
+                                  size: watchingIconSize,
                                   color: watchingColor,
                                 ),
-                                const SizedBox(width: 4),
+                                const SizedBox(width: watchingIconGap),
                                 Flexible(
                                   child: Text(
                                     'Watching',
@@ -4159,6 +4161,16 @@ class _GuideRow extends StatelessWidget {
                               constraints.maxHeight >=
                               lineHeight + supportHeight,
                           secondary: secondary,
+                          secondaryWidth: tunedChannel
+                              ? watchingIconSize +
+                                    watchingIconGap +
+                                    _textWidth(
+                                      'Watching',
+                                      resolvedTextStyle(context, supportStyle),
+                                      scaler,
+                                      direction,
+                                    ).ceilToDouble()
+                              : null,
                           showNameTooltip: true,
                         ),
                       );

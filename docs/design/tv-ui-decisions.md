@@ -183,7 +183,8 @@ decision, 2026-11-16; Astra P-D4 adaptive-clearance decision, 2026-11-17.
 - **The rail grows by `numberWidth + gap − 48`, so the name budget is unchanged** (228/273/318 cu). The grid gives up 40/53/66 cu, out of about 1580/1500/1460.
 
 **Name policy.**
-- The support line (source or ▸ Watching) is reserved first.
+- The support line (source or ▸ Watching) is reserved first. "▸ Watching" is never
+  cut; a library beside it is shortened, then dropped (final review, 2026-12-29).
 - The name gets at most **2** whole-word lines, with an ellipsis at the end of line 2.
 - A single token wider than the line breaks at character boundaries. This is unavoidable, and it is the only case where a mid-word break happens.
 - The full name stays available in the inspected-identity eyebrow (`123  Name`) when the

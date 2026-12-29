@@ -12943,7 +12943,8 @@ void main() {
       for (final (size, scale, tv, columnWidth) in const [
         (Size(1920, 1080), 1.0, true, 365.0),
         (Size(1920, 1080), 1.3, true, 365.0),
-        (Size(1280, 720), 2.0, false, 250.0),
+        // On desktop the column grows for the watched name and Watching.
+        (Size(1280, 720), 2.0, false, 365.0),
       ]) {
         tester.view.physicalSize = size;
         await tester.pumpWidget(
@@ -13024,6 +13025,85 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('Mini Guide shows a whole name and Watching on desktop', (
+    tester,
+  ) async {
+    await tester.runAsync(loadPinnedTestFonts);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final fixture = _Fixture(PlayerState.playing, channelCount: 2);
+    addTearDown(fixture.dispose);
+    final channels = fixture.lineup.channels;
+    void name(String name) {
+      fixture.lineup.fixtureActor.replaceChannels([
+        for (final (index, channel) in channels.indexed)
+          Channel(
+            id: channel.id,
+            number: index + 2,
+            name: name,
+            kind: ChannelKind.tv,
+            source: const ManualSource([
+              ChannelItem(
+                id: 'program',
+                title: 'Program',
+                duration: Duration(hours: 1),
+              ),
+            ]),
+            sourceLibraries: {'library': index == 0 ? 'TV Shows' : 'Movies'},
+            playbackMode: channel.playbackMode,
+            anchor: channel.anchor,
+            shuffleSeed: channel.shuffleSeed,
+          ),
+      ]);
+      fixture.lineup.notifyListeners();
+    }
+
+    name('Drama');
+    expect(await fixture.player.tune(channels.first.id), isTrue);
+    fixture.player.showMiniGuide();
+    final row = find.byKey(Key('mini-guide-row-${channels.first.id}'));
+    Finder inRow(Finder child) => find.descendant(of: row, matching: child);
+    bool whole(Finder text) {
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: text, matching: find.byType(RichText)),
+      );
+      return paragraph.size.width + .01 >=
+          paragraph.getMaxIntrinsicWidth(double.infinity);
+    }
+
+    for (final size in const [Size(1280, 720), Size(1366, 768)]) {
+      for (final scale in [1.0, 1.3]) {
+        final reason = '$size at $scale';
+        tester.view.physicalSize = size;
+        name('Drama');
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: LineupTheme.forName(LineupThemeName.emberSteel),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: _playerDesktopCanvasBuilder(context, child),
+            ),
+            home: PlayerView(controller: fixture.player, openGuide: () {}),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(whole(inRow(find.text('Watching'))), isTrue, reason: reason);
+        expect(whole(inRow(find.text('Drama'))), isTrue, reason: reason);
+        expect(inRow(find.textContaining('· T')), findsOneWidget);
+        expect(tester.takeException(), isNull, reason: reason);
+
+        // A name too long for the column gives way last, after the library.
+        name('Documentary and Discovery Programming');
+        await tester.pumpAndSettle();
+        expect(whole(inRow(find.text('Watching'))), isTrue, reason: reason);
+        expect(inRow(find.textContaining('· T')), findsNothing);
+        expect(tester.takeException(), isNull, reason: reason);
+      }
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('rich Now Playing renders metadata, artwork, and one surface', (
     tester,

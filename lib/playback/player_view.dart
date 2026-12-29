@@ -4182,7 +4182,6 @@ class _MiniGuideState extends State<_MiniGuide> {
     final layoutTextScale = textScale < 1 ? 1.0 : textScale;
     final large = horizontal && size.width >= 1920 && size.height >= 1080;
     final rowHeight = horizontal ? 84.0 * layoutTextScale : null;
-    final channelColumnWidth = (large ? 365.0 : 250.0);
     final columnGap = (large ? 36.0 : 24.0);
     final contentInset = (horizontal
         ? (large ? 48.0 : 32.0)
@@ -4211,6 +4210,31 @@ class _MiniGuideState extends State<_MiniGuide> {
             1,
       ),
     );
+    // The watched channel shows its whole name and Watching, and its library
+    // where the column can hold it. The column never grows past the wide one.
+    const wideChannelColumn = 365.0;
+    final watched = isTv || large
+        ? null
+        : controller.lineup.channels
+              .where((channel) => channel.id == controller.watchingChannelId)
+              .firstOrNull;
+    final channelColumnWidth = large
+        ? wideChannelColumn
+        : watched == null
+        ? 250.0
+        : _MiniGuideRow.watchedIdentityWidth(
+            context,
+            ChannelIdentity(
+              channel: watched,
+              libraryTag: ChannelIdentity.libraryTagFor(
+                watched,
+                controller.lineup.channels,
+              ),
+              nameStyle: _MiniGuideRow.nameStyle(context),
+              supportStyle: _MiniGuideRow.supportStyle(context),
+              numberWidth: numberColumnWidth,
+            ),
+          ).clamp(250.0, wideChannelColumn);
     final actionLabelStyle = LineupTypography.tvLabelStyle(context);
     return DefaultTextStyle(
       style: theme.textTheme.bodyMedium!,
@@ -4497,6 +4521,29 @@ class _MiniGuideRow extends StatelessWidget {
   final bool isLast;
 
   static const _outerInset = 6.0;
+  static const _watchingGap = 8.0;
+
+  static TextStyle? nameStyle(BuildContext context) =>
+      Theme.of(context).textTheme.bodyMedium
+          ?.copyWith(fontSize: 18, fontWeight: FontWeight.w500);
+
+  static TextStyle? supportStyle(BuildContext context) =>
+      Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 18);
+
+  /// The room a watched [identity] needs beside its whole "Watching".
+  static double watchedIdentityWidth(
+    BuildContext context,
+    ChannelIdentity identity,
+  ) =>
+      (identity.lineWidth(context) +
+              _watchingGap +
+              _textWidth(
+                context,
+                'Watching',
+                resolvedTextStyle(context, identity.supportStyle),
+              ))
+          .ceilToDouble() +
+      1;
 
   /// How far the row's own edge and selection bar move its columns right of
   /// the headings above them.
@@ -4536,19 +4583,14 @@ class _MiniGuideRow extends StatelessWidget {
                   ? 0.0
                   : now.difference(current.scheduled.start).inMilliseconds /
                         spanMilliseconds;
-              final titleStyle = Theme.of(context).textTheme.bodyMedium
-                  ?.copyWith(
-                    color: foreground,
-                    shadows: filledFocus ? const [] : null,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w500,
-                  );
-              final metadataStyle = Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(
-                    color: roles.secondaryText,
-                    fontSize: 18,
-                    shadows: filledFocus ? const [] : null,
-                  );
+              final titleStyle = nameStyle(context)?.copyWith(
+                color: foreground,
+                shadows: filledFocus ? const [] : null,
+              );
+              final metadataStyle = supportStyle(context)?.copyWith(
+                color: roles.secondaryText,
+                shadows: filledFocus ? const [] : null,
+              );
               final nextTitleStyle = titleStyle?.copyWith(
                 color: roles.secondaryText,
                 fontWeight: FontWeight.w400,
@@ -4579,6 +4621,7 @@ class _MiniGuideRow extends StatelessWidget {
                 supportStyle: metadataStyle,
                 showSemantics: false,
                 allowTagBelow: false,
+                tagYieldsToName: tuned && !DeviceProfile.of(context).isTv,
                 tickerBuilder: (style) {
                   final key = Key('mini-guide-channel-${channel.id}');
                   if (focused &&
@@ -4599,25 +4642,18 @@ class _MiniGuideRow extends StatelessWidget {
               final inlineIdentity = tuned
                   ? LayoutBuilder(
                       builder: (context, constraints) {
-                        const gap = 8.0;
-                        final nameAndStatusRoom = math.max(
+                        final statusRoom = math.max(
                           0.0,
                           constraints.maxWidth -
                               channelIdentity.nameIndent(context) -
-                              gap,
-                        );
-                        final nameRoom = math.min(
-                          2.5 * MediaQuery.textScalerOf(context).scale(18),
-                          nameAndStatusRoom / 2,
+                              _watchingGap,
                         );
                         return Row(
                           children: [
                             Flexible(child: channelIdentity),
-                            const SizedBox(width: gap),
+                            const SizedBox(width: _watchingGap),
                             ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: nameAndStatusRoom - nameRoom,
-                              ),
+                              constraints: BoxConstraints(maxWidth: statusRoom),
                               child: Text(
                                 'Watching',
                                 maxLines: 1,
