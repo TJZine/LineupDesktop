@@ -350,6 +350,50 @@ void _portraitPlayerCases(
     });
   }
 
+  handheldTest('the episode line never starts a line with its dot', (
+    tester,
+  ) async {
+    final f = _Fixture(
+      PlayerState.playing,
+      profile: _handheldPlayerProfile,
+      richProgram: true,
+      richItemOverride: const ChannelItem(
+        id: 'episode',
+        title: 'The Lighthouse Keeper',
+        showTitle: 'Program',
+        seasonNumber: 2,
+        episodeNumber: 6,
+        duration: Duration(hours: 24),
+      ),
+    );
+    await show(tester, f, size: const Size(320, 700), scale: 2);
+    var wrapped = 0;
+    for (var width = 280.0; width <= 480; width += 10) {
+      tester.view.physicalSize = Size(width, 900);
+      await tester.pumpAndSettle();
+      final line = tester.renderObject<RenderParagraph>(
+        find.textContaining('S2 E6', findRichText: true),
+      );
+      final plain = line.text.toPlainText();
+      for (final dot in '·'.allMatches(plain)) {
+        Rect box(int start) => line
+            .getBoxesForSelection(
+              TextSelection(baseOffset: start, extentOffset: start + 1),
+            )
+            .first
+            .toRect();
+        // The dot shares the line of the character before its space.
+        expect(
+          box(dot.start).center.dy,
+          closeTo(box(dot.start - 2).center.dy, 4),
+          reason: '$width $plain',
+        );
+        if (box(dot.end + 1).top > box(dot.start).bottom - 4) wrapped++;
+      }
+    }
+    expect(wrapped, isPositive);
+  });
+
   handheldTest('short stopped landscape lets the sleep header scroll away', (
     tester,
   ) async {

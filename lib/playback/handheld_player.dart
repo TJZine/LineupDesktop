@@ -328,7 +328,8 @@ class _PortraitDetails extends StatelessWidget {
                                   handheld: true,
                                 ),
                                 handheldRemainingLabel(remaining),
-                              ].join(' · '),
+                                // Keep each dot on the line it closes.
+                              ].join(' · ').replaceAll(' · ', '\u00a0· '),
                               style: LineupTypography.body.copyWith(
                                 fontSize: 16,
                                 color: roles.secondaryText,

@@ -1769,7 +1769,10 @@ void main() {
               );
               if (size.width == 412 && scale == 1) {
                 expect(
-                  find.textContaining('S2 E6 · Program · ', findRichText: true),
+                  find.textContaining(
+                    'S2 E6\u00a0· Program\u00a0· ',
+                    findRichText: true,
+                  ),
                   findsOneWidget,
                 );
               }
