@@ -24,6 +24,7 @@ import 'package:lineup_desktop/ui/lineup_controls.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../support/golden_test_support.dart';
+import '../support/handheld_probe.dart';
 import '../support/ui_fixture.dart';
 
 const _handheld = DeviceProfile(
@@ -39,6 +40,92 @@ const _protectedOverwideProfileName =
 
 void main() {
   setUpAll(loadPinnedTestFonts);
+  _h4Test('Customize keeps a usable field beside playback in short landscape', (
+    tester,
+  ) async {
+    _window(tester, const Size(800, 360), 1, 2);
+    tester.view.padding = const FakeViewPadding(left: 28, right: 28);
+    tester.view.viewPadding = tester.view.padding;
+    final f = UiFixture(
+      profile: _handheld,
+      scenario: const LineupScenario(stage: SetupStage.ready),
+    );
+    addTearDown(f.controller.dispose);
+    await tester.pumpWidget(
+      LineupBootstrap(
+        player: f.player,
+        controller: f.controller,
+        profile: _handheld,
+        initialMediaPath: '/synthetic.mp4',
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    f.player.emit(
+      const PlayerStatus(state: PlayerState.playing, message: 'Playing'),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.f3);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('handheld-mini-player')), findsOneWidget);
+    await _tap(tester, find.text('Subtitles').first);
+    await _tap(tester, find.text('Customize'));
+    final viewport = find.byKey(const ValueKey('subtitle-rows'));
+    expect(
+      tester.getBottomLeft(viewport).dy - tester.getTopLeft(viewport).dy,
+      greaterThanOrEqualTo(48),
+    );
+    final field = find.byKey(
+      const ValueKey('subtitle-field-subtitleTextColor'),
+    );
+    final label = find.text('Color', findRichText: true).first;
+    expect(
+      tester.getTopLeft(label).dy,
+      greaterThanOrEqualTo(tester.getTopLeft(viewport).dy),
+    );
+    expect(field.hitTestable(), findsOneWidget);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    expect(find.text('Text Color'), findsOneWidget);
+  });
+
+  _h4Test(
+    'system Back closes Customize after its choice even with focus elsewhere',
+    (tester) async {
+      _window(tester, const Size(412, 915), 1, 1);
+      await _pump(
+        tester,
+        UiFixture(
+          profile: _handheld,
+          scenario: const LineupScenario(stage: SetupStage.ready),
+        ),
+      );
+      await _openSettings(tester);
+      await _tap(tester, find.text('Subtitles'));
+      await _tap(tester, find.text('Customize'));
+      await _tap(
+        tester,
+        find.byKey(const ValueKey('subtitle-field-subtitleTextColor')),
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('subtitle-customise-back')),
+        findsOneWidget,
+      );
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Customize'), findsOneWidget);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'subtitleCustomise',
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Appearance'), findsOneWidget);
+    },
+  );
+
   for (final size in const [Size(360, 800), Size(800, 360), Size(1280, 800)]) {
     _h4Test('Customize has a usable Back button at $size', (tester) async {
       _window(tester, size, 1, 1);
@@ -53,7 +140,7 @@ void main() {
       await _tap(tester, find.text('Subtitles').first);
       await _tap(tester, find.text('Customize'));
       final back = find.byKey(const ValueKey('subtitle-customise-back'));
-      expect(back.hitTestable(), findsOneWidget);
+      expectHandheldTarget(tester, back, touch: true);
       final row = find.byKey(const ValueKey('subtitle-row-subtitleTextColor'));
       final viewport = find.byKey(const ValueKey('subtitle-rows'));
       expect(

@@ -3,7 +3,7 @@ part of 'settings_view.dart';
 bool _subtitleUsesColumns(BuildContext context, double detailWidth) =>
     detailWidth >= 1212;
 
-extension _SubtitleSettingsPage on _SettingsViewState {
+extension _SubtitleSettingsPage on SettingsViewState {
   FocusNode _subtitleNode(_SettingKey key) =>
       _subtitleFocus.putIfAbsent(key, () => FocusNode(debugLabel: key.name));
 
@@ -177,7 +177,7 @@ extension _SubtitleSettingsPage on _SettingsViewState {
 
     _SubtitleRowReveal customizeButton() {
       final tv = DeviceProfile.of(context).isTv;
-      final inset = tv ? _SettingsViewState._rowInset : 0.0;
+      final inset = tv ? SettingsViewState._rowInset : 0.0;
       final focus = _subtitleNode(_SettingKey.subtitleCustomise);
       return _SubtitleRowReveal(
         focusNode: focus,
@@ -382,6 +382,10 @@ extension _SubtitleSettingsPage on _SettingsViewState {
         ),
       ],
     ];
+    final backHeight = math.max(
+      56.0,
+      LineupCanvas.minimumTouchExtentOf(context),
+    );
     final heading = _SettingsSection(
       title: handheldPage ? null : 'Subtitles',
       trailingGap: 16,
@@ -392,6 +396,9 @@ extension _SubtitleSettingsPage on _SettingsViewState {
             alignment: Alignment.centerLeft,
             child: TextButton(
               key: const ValueKey('subtitle-customise-back'),
+              style: handheld
+                  ? TextButton.styleFrom(minimumSize: Size(0, backHeight))
+                  : null,
               onPressed: _closeSubtitleCustomise,
               child: const Text('Back'),
             ),
@@ -422,10 +429,15 @@ extension _SubtitleSettingsPage on _SettingsViewState {
         : 0.0;
     Widget rows({Widget? before, required bool scrollHeading}) =>
         LineupScrollEdgeFade.mask(
-          height: _fadeHeight,
+          // In a short pane the fade's focus clearance would push the
+          // focused field's label above the viewport.
+          height: scrollHeading ? 0 : _fadeHeight,
           child: SingleChildScrollView(
             key: const ValueKey('subtitle-rows'),
-            padding: EdgeInsets.only(top: frame, bottom: frame + _fadeHeight),
+            padding: EdgeInsets.only(
+              top: frame,
+              bottom: frame + (scrollHeading ? 0 : _fadeHeight),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -476,9 +488,14 @@ extension _SubtitleSettingsPage on _SettingsViewState {
       child: LayoutBuilder(
         builder: (context, page) {
           final scrollHeading =
-              DeviceProfile.of(context).isHandheld &&
-              heading.naturalHeadingHeight(context, page.maxWidth) >=
-                  page.maxHeight;
+              handheld &&
+              !HandheldListRoom.resolve(
+                context,
+                availableHeight: page.maxHeight,
+                overviewHeight:
+                    heading.naturalHeadingHeight(context, page.maxWidth) +
+                    (_subtitleCustomising ? backHeight : 0),
+              ).pinOverview;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -564,7 +581,7 @@ class _SubtitleGroup extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: EdgeInsets.fromLTRB(
-      DeviceProfile.of(context).isTv ? _SettingsViewState._rowInset : 0,
+      DeviceProfile.of(context).isTv ? SettingsViewState._rowInset : 0,
       24,
       0,
       8,
@@ -673,7 +690,7 @@ class _SubtitleSettingRow extends StatelessWidget {
             Padding(
               padding: EdgeInsets.fromLTRB(
                 DeviceProfile.of(context).isTv
-                    ? _SettingsViewState._rowInset
+                    ? SettingsViewState._rowInset
                     : 0,
                 24,
                 0,
@@ -695,7 +712,7 @@ class _SubtitleSettingRow extends StatelessWidget {
                 builder: (context, constraints) {
                   final roles = LineupTheme.of(context);
                   final inset = DeviceProfile.of(context).isTv
-                      ? _SettingsViewState._rowInset
+                      ? SettingsViewState._rowInset
                       : 0.0;
                   final controlWidth = toggle
                       ? 56.0
@@ -703,7 +720,7 @@ class _SubtitleSettingRow extends StatelessWidget {
                   return Container(
                     constraints: const BoxConstraints(minHeight: 72),
                     padding: EdgeInsets.fromLTRB(
-                      inset > 0 ? _SettingsViewState._toggleContentInset : 0,
+                      inset > 0 ? SettingsViewState._toggleContentInset : 0,
                       12,
                       inset,
                       12,

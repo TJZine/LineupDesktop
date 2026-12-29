@@ -18,6 +18,7 @@ import '../ui/app_ui.dart';
 import '../ui/lineup_canvas.dart';
 import '../ui/lineup_scroll_edge_fade.dart';
 import '../ui/handheld_management.dart';
+import '../ui/handheld_list_room.dart';
 import 'lineup_controller.dart';
 
 part 'settings_subtitles.dart';
@@ -81,10 +82,10 @@ class SettingsView extends StatefulWidget {
       profile.isHandheld && MediaQuery.sizeOf(context).width < 900;
 
   @override
-  State<SettingsView> createState() => _SettingsViewState();
+  State<SettingsView> createState() => SettingsViewState();
 }
 
-class _SettingsViewState extends State<SettingsView> {
+class SettingsViewState extends State<SettingsView> {
   late SettingsCategory _localCategory;
   late LineupSettings _displaySettings;
   late LineupSettings _lastControllerSettings;
@@ -114,6 +115,12 @@ class _SettingsViewState extends State<SettingsView> {
         _subtitleFocus[_firstSubtitleCustomiseSetting]?.requestFocus();
       }
     });
+  }
+
+  bool handleSystemBack() {
+    if (!_subtitleCustomising) return false;
+    _closeSubtitleCustomise();
+    return true;
   }
 
   void _closeSubtitleCustomise() {
@@ -151,8 +158,9 @@ class _SettingsViewState extends State<SettingsView> {
       oldWidget.subtitleAppearance?.removeListener(_appearanceChanged);
       widget.subtitleAppearance?.addListener(_appearanceChanged);
     }
-    if (oldWidget.category != widget.category &&
-        widget.category != SettingsCategory.subtitles) {
+    if ((oldWidget.category != widget.category &&
+            widget.category != SettingsCategory.subtitles) ||
+        (oldWidget.categoryPageOpen && !widget.categoryPageOpen)) {
       _subtitleCustomising = false;
     }
     if (oldWidget.controller == widget.controller) return;
@@ -1137,7 +1145,7 @@ class _SettingsSection extends StatelessWidget {
         Padding(
           padding: EdgeInsets.symmetric(
             horizontal: DeviceProfile.of(context).isTv
-                ? _SettingsViewState._rowInset
+                ? SettingsViewState._rowInset
                 : 0,
           ),
           child: Column(
@@ -1194,7 +1202,7 @@ class _ThemeSwatchesState extends State<_ThemeSwatches> {
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
     final inset = DeviceProfile.of(context).isTv
-        ? _SettingsViewState._rowInset
+        ? SettingsViewState._rowInset
         : 0.0;
     return Padding(
       padding: EdgeInsets.fromLTRB(inset, 16, inset, 28),
@@ -1433,11 +1441,11 @@ class _SettingsRow extends StatelessWidget {
             constraints.maxWidth < 900 ||
             MediaQuery.textScalerOf(context).scale(1) >= 1.5;
         final inset = DeviceProfile.of(context).isTv
-            ? _SettingsViewState._rowInset
+            ? SettingsViewState._rowInset
             : 0.0;
         final padding = EdgeInsets.fromLTRB(
           inset > 0 && toggleSurface
-              ? _SettingsViewState._toggleContentInset
+              ? SettingsViewState._toggleContentInset
               : inset,
           (first ? 16 : 28),
           inset,

@@ -81,6 +81,7 @@ class _LineupShellState extends State<LineupShell> {
     widget.controller.server?.id,
     widget.controller.contentGeneration,
   );
+  final _settingsKey = GlobalKey<SettingsViewState>();
   final _channelsKey = GlobalKey<ChannelsViewState>();
   final _shellFocus = FocusNode(debugLabel: 'Lineup shell');
   final _guideFocus = FocusNode(debugLabel: 'Guide');
@@ -483,6 +484,7 @@ class _LineupShellState extends State<LineupShell> {
         }
         return true;
       case ShellDestination.settings:
+        if (_settingsKey.currentState?.handleSystemBack() == true) return true;
         if (_settingsCategoryPageApplies) {
           _closeSettingsCategoryPage();
           return true;
@@ -1717,6 +1719,7 @@ class _LineupShellState extends State<LineupShell> {
           !guidePlaybackUnavailable,
     );
     final settingsView = SettingsView(
+      key: widget.profile.isHandheld ? _settingsKey : null,
       displayMatching: widget.player.capabilities.displayMatching,
       controller: controller,
       subtitleAppearance: _player.subtitleAppearance,
