@@ -611,6 +611,8 @@ void main() {
             UiFixture(controller: controller, profile: _handheld).build(),
           );
           await tester.pumpAndSettle();
+          tester.view.padding = const FakeViewPadding(top: 84, bottom: 63);
+          tester.view.viewPadding = const FakeViewPadding(top: 84, bottom: 63);
           await tester.tap(find.text('Channels'));
           await tester.pumpAndSettle();
           expect(find.byType(ChannelsView), findsOneWidget);
@@ -618,6 +620,12 @@ void main() {
             find.byKey(const ValueKey('channel-row-studio-channel')),
           );
           await tester.pumpAndSettle();
+          final scroll = find.byKey(const Key('studio-scroll'));
+          final tabs = find.byKey(const Key('handheld-tab-bar'));
+          expect(
+            tester.getBottomLeft(scroll).dy,
+            closeTo(tester.getTopLeft(tabs).dy, .1),
+          );
           if (draft != 'clean') {
             await tester.enterText(
               find.byKey(const Key('studio-name')),

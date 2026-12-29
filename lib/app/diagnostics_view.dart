@@ -192,10 +192,13 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                 child: Material(
                   color: Colors.transparent,
                   child: LineupContentWidth(
-                    vertical: 24,
+                    vertical: stacked ? 0 : 24,
                     handheldContent: stacked,
                     child: ListView(
                       controller: _scroll,
+                      padding: stacked
+                          ? const EdgeInsets.symmetric(vertical: 24)
+                          : null,
                       children: [
                         _diagnosticsIntro(context, stacked: stacked),
                         SizedBox(height: 28),

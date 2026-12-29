@@ -1867,7 +1867,13 @@ class _LineupShellState extends State<LineupShell> {
     final content = widget.profile.isHandheld
         ? Column(
             children: [
-              Expanded(child: paintedRoute),
+              Expanded(
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeBottom: showTabs,
+                  child: paintedRoute,
+                ),
+              ),
               if (showTabs &&
                   hasPlaybackSurface &&
                   (_destination == ShellDestination.channels ||

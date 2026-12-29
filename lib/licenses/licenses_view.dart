@@ -171,7 +171,7 @@ class LicensesViewState extends State<LicensesView> {
             child: Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: stacked ? handheldGutter : 48,
-                vertical: 24,
+                vertical: stacked ? 0 : 24,
               ),
               child: Align(
                 alignment: Alignment.topCenter,
@@ -206,6 +206,10 @@ class LicensesViewState extends State<LicensesView> {
                                     ),
                                     controller: page.scroll,
                                     slivers: [
+                                      if (stacked)
+                                        const SliverToBoxAdapter(
+                                          child: SizedBox(height: 24),
+                                        ),
                                       SliverToBoxAdapter(
                                         child: Column(
                                           crossAxisAlignment:
@@ -254,6 +258,10 @@ class LicensesViewState extends State<LicensesView> {
                                       else
                                         SliverToBoxAdapter(
                                           child: _document(page),
+                                        ),
+                                      if (stacked)
+                                        const SliverToBoxAdapter(
+                                          child: SizedBox(height: 24),
                                         ),
                                     ],
                                   ),

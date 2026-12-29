@@ -153,7 +153,10 @@ class _StudioTitleState extends State<_StudioTitle> {
               backTooltip: 'Back to Channels',
             ),
           ),
-          _studioActions(persisted: persisted, saved: saved),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: handheldGutter),
+            child: _studioActions(persisted: persisted, saved: saved),
+          ),
         ],
       );
     }
