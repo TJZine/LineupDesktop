@@ -40,6 +40,66 @@ const _protectedOverwideProfileName =
 
 void main() {
   setUpAll(loadPinnedTestFonts);
+  for (final (scale, below) in [(1.0, true), (2.0, true), (1.0, false)]) {
+    _h4Test('servers keep button words whole at $scale, below $below', (
+      tester,
+    ) async {
+      _window(
+        tester,
+        below ? const Size(360, 800) : const Size(690, 840),
+        1,
+        scale,
+      );
+      await _pump(
+        tester,
+        UiFixture(
+          profile: _handheld,
+          scenario: const LineupScenario(
+            stage: SetupStage.servers,
+            profiles: [
+              PlexHomeUser(id: 'one', name: 'One', protected: false),
+              PlexHomeUser(id: 'two', name: 'Two', protected: false),
+            ],
+            servers: [
+              PlexServer(id: 'a', name: 'Living Room', connections: []),
+            ],
+          ),
+        ),
+      );
+      final refresh = find.text('Refresh servers');
+      final change = find.text('Switch profile');
+      final out = find.text('Sign out');
+      await tester.ensureVisible(out);
+      await tester.pumpAndSettle();
+      for (final label in [refresh, change]) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: label, matching: find.byType(RichText)),
+        );
+        expectHandheldWords([paragraph]);
+        if (scale == 1) {
+          expect(
+            paragraph
+                .getBoxesForSelection(
+                  TextSelection(
+                    baseOffset: 0,
+                    extentOffset: paragraph.text.toPlainText().length,
+                  ),
+                )
+                .map((box) => box.top)
+                .toSet(),
+            hasLength(1),
+          );
+        }
+      }
+      expect(
+        tester.getTopLeft(out).dy,
+        below
+            ? greaterThan(tester.getBottomLeft(change).dy)
+            : closeTo(tester.getTopLeft(change).dy, 1),
+      );
+    });
+  }
+
   _h4Test('touch to keyboard paints the choice and switch focus ring', (
     tester,
   ) async {

@@ -1634,51 +1634,46 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
             ),
           ),
         SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                alignment: WrapAlignment.start,
-                children: [
-                  OutlinedButton.icon(
-                    autofocus:
-                        !_actionsBusy && widget.controller.servers.isEmpty,
-                    // Keep remote focus on Refresh while its request is pending.
-                    // _refreshServers ignores repeated activation while busy.
-                    onPressed:
-                        !_actionsBusy || (_isTv && _serverRefresh != null)
-                        ? _refreshServers
-                        : null,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Refresh servers'),
+        _serverActions(
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            alignment: WrapAlignment.start,
+            children: [
+              OutlinedButton.icon(
+                autofocus: !_actionsBusy && widget.controller.servers.isEmpty,
+                // Keep remote focus on Refresh while its request is pending.
+                // _refreshServers ignores repeated activation while busy.
+                onPressed: !_actionsBusy || (_isTv && _serverRefresh != null)
+                    ? _refreshServers
+                    : null,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Refresh servers'),
+              ),
+              if (widget.controller.profiles.length > 1)
+                OutlinedButton.icon(
+                  onPressed: _actionsBusy ? null : _showProfiles,
+                  icon: const Icon(Icons.switch_account),
+                  label: const Text('Switch profile'),
+                ),
+              if (widget.controller.serverSelectionCanCancel)
+                TextButton(
+                  focusNode: _serverCancelFocus,
+                  onPressed: widget.authorizationStopPending
+                      ? null
+                      : _cancelServerSelection,
+                  child: Text(
+                    widget.accountOrigin ? '‹ Settings · Account' : 'Back',
                   ),
-                  if (widget.controller.profiles.length > 1)
-                    OutlinedButton.icon(
-                      onPressed: _actionsBusy ? null : _showProfiles,
-                      icon: const Icon(Icons.switch_account),
-                      label: const Text('Switch profile'),
-                    ),
-                  if (widget.controller.serverSelectionCanCancel)
-                    TextButton(
-                      focusNode: _serverCancelFocus,
-                      onPressed: widget.authorizationStopPending
-                          ? null
-                          : _cancelServerSelection,
-                      child: Text(
-                        widget.accountOrigin ? '‹ Settings · Account' : 'Back',
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            if (widget.onRequestLogout != null)
-              TextButton(
-                onPressed: _actionsBusy ? null : widget.onRequestLogout,
-                child: const Text('Sign out'),
-              ),
-          ],
+                ),
+            ],
+          ),
+          widget.onRequestLogout == null
+              ? null
+              : TextButton(
+                  onPressed: _actionsBusy ? null : widget.onRequestLogout,
+                  child: const Text('Sign out'),
+                ),
         ),
         if (_serverFeedback case final feedback?)
           Align(
@@ -1697,6 +1692,28 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
       ],
     ),
   );
+
+  Widget _serverActions(Widget actions, Widget? signOut) {
+    if (!DeviceProfile.of(context).isHandheld) {
+      return Row(
+        children: [
+          Expanded(child: actions),
+          ?signOut,
+        ],
+      );
+    }
+    // The buttons take the width their labels need on one line. Sign out goes
+    // below them when it doesn't fit beside that.
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        runSpacing: 12,
+        children: [actions, ?signOut],
+      ),
+    );
+  }
 
   String? get _unreachableServerId =>
       widget.authorizationTransitionError?.call() == null &&
