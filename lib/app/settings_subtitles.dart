@@ -179,24 +179,30 @@ extension _SubtitleSettingsPage on SettingsViewState {
       final tv = DeviceProfile.of(context).isTv;
       final inset = tv ? SettingsViewState._rowInset : 0.0;
       final focus = _subtitleNode(_SettingKey.subtitleCustomise);
-      return _SubtitleRowReveal(
+      final button = TextButton(
+        key: const ValueKey('subtitle-field-subtitleCustomise'),
         focusNode: focus,
-        child: TextButton(
-          key: const ValueKey('subtitle-field-subtitleCustomise'),
-          focusNode: focus,
-          onPressed: _openSubtitleCustomise,
-          style: TextButton.styleFrom(
-            minimumSize: const Size(0, 72),
-            padding: EdgeInsets.fromLTRB(tv ? inset : 8, 12, inset, 12),
-          ),
-          child: const Row(
-            children: [
-              Expanded(child: _SubtitleCustomiseLabel()),
-              SizedBox(width: 24),
-              Icon(Icons.chevron_right),
-            ],
+        onPressed: _openSubtitleCustomise,
+        style: TextButton.styleFrom(
+          minimumSize: const Size(0, 72),
+          padding: EdgeInsets.fromLTRB(
+            tv ? inset : _switchInset,
+            12,
+            handheld ? _switchInset : inset,
+            12,
           ),
         ),
+        child: const Row(
+          children: [
+            Expanded(child: _SubtitleCustomiseLabel()),
+            SizedBox(width: 24),
+            Icon(Icons.chevron_right),
+          ],
+        ),
+      );
+      return _SubtitleRowReveal(
+        focusNode: focus,
+        child: handheld ? _withSwitchGutter(button) : button,
       );
     }
 
@@ -436,6 +442,7 @@ extension _SubtitleSettingsPage on SettingsViewState {
           key: const ValueKey('subtitle-rows'),
           padding: EdgeInsets.only(
             left: handheld ? _switchInset : 0,
+            right: handheld ? _switchInset : 0,
             top: frame,
             bottom: frame + (scrollHeading ? 0 : _fadeHeight),
           ),

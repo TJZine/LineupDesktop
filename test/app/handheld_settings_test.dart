@@ -77,6 +77,13 @@ void main() {
       );
       expect(tester.getTopLeft(label).dx, closeTo(left, .1));
       expect(tester.getTopLeft(description).dx, closeTo(left, .1));
+      final slot = find
+          .ancestor(of: find.byType(Switch), matching: find.byType(SizedBox))
+          .first;
+      expect(
+        tester.getTopRight(slot).dx,
+        closeTo(tester.getTopRight(field).dx, .1),
+      );
     }
 
     checkAlignment();
@@ -107,6 +114,10 @@ void main() {
     expect(
       tester.getTopLeft(ring).dx,
       greaterThanOrEqualTo(tester.getTopLeft(viewport).dx - .1),
+    );
+    expect(
+      tester.getTopRight(ring).dx,
+      lessThanOrEqualTo(tester.getTopRight(viewport).dx + .1),
     );
     final border =
         (tester.widget<Container>(ring).foregroundDecoration! as BoxDecoration)
@@ -515,6 +526,10 @@ void main() {
       );
       expect(
         tester.getTopLeft(toggle).dx,
+        closeTo(tester.getTopLeft(field('Size')).dx, .1),
+      );
+      expect(
+        tester.getTopLeft(find.text('Customize', skipOffstage: false)).dx,
         closeTo(tester.getTopLeft(field('Size')).dx, .1),
       );
       await _tap(tester, toggle);

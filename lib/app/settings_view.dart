@@ -621,6 +621,7 @@ class SettingsViewState extends State<SettingsView> {
       key: ValueKey(_category),
       padding: EdgeInsets.only(
         left: profile.isHandheld ? _switchInset : 0,
+        right: profile.isHandheld ? _switchInset : 0,
         bottom: _fadeHeight,
       ),
       children: [
@@ -1537,16 +1538,15 @@ class _SettingsRow extends StatelessWidget {
   }
 }
 
-// Let the handheld switch frame occupy the leading gutter. The viewport
-// includes that space too so its scroll clip never cuts through the ring.
-// Its matching left padding keeps fields and headings at the content edge.
+// Let a handheld row's focus frame occupy both gutters. The viewport includes
+// that space too, so its scroll clip never cuts through the ring. Its matching
+// padding keeps fields, headings and switches at the content edges.
 const _switchInset = 8.0;
 
 Widget _withSwitchGutter(Widget child) => LayoutBuilder(
   builder: (context, constraints) {
-    final width = constraints.maxWidth + _switchInset;
+    final width = constraints.maxWidth + 2 * _switchInset;
     return OverflowBox(
-      alignment: Alignment.centerRight,
       minWidth: width,
       maxWidth: width,
       fit: OverflowBoxFit.deferToChild,
@@ -1647,7 +1647,7 @@ class _HandheldSetting extends StatelessWidget {
               // reserves its selection stripe on the leading edge.
               padding: const EdgeInsets.only(
                 left: _switchInset - LineupRowSurface.selectionBorderWidth,
-                right: 8,
+                right: _switchInset,
               ),
               child: Row(
                 children: [
