@@ -1583,7 +1583,8 @@ class _HandheldSetting extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         HandheldWordText(
-          label,
+          label.replaceAll('-', '\u2011'),
+          semanticsLabel: label,
           style: LineupTypography.control.copyWith(
             color: enabled ? roles.primaryText : roles.mutedText,
             fontSize: 18,

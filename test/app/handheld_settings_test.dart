@@ -170,6 +170,44 @@ void main() {
     expect(find.text('Text Color'), findsOneWidget);
   });
 
+  _h4Test('Playback keeps auto-hide on one line at 360 and Android 2.0', (
+    tester,
+  ) async {
+    _window(tester, const Size(360, 800), 1, 1);
+    final f = UiFixture(
+      profile: _handheld,
+      scenario: const LineupScenario(stage: SetupStage.ready),
+    );
+    addTearDown(f.controller.dispose);
+    await tester.pumpWidget(
+      Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: const AndroidFontScale(2)),
+          child: f.build(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openSettings(tester);
+    await _tap(tester, find.text('Playback'));
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.byWidgetPredicate(
+        (w) =>
+            w is RichText &&
+            w.text.toPlainText().startsWith('Player controls auto'),
+      ),
+    );
+    final text = paragraph.text.toPlainText();
+    final boxes = paragraph.getBoxesForSelection(
+      TextSelection(
+        baseOffset: text.indexOf('auto'),
+        extentOffset: text.length,
+      ),
+    );
+    expect(boxes.map((b) => b.top).toSet(), hasLength(1));
+  });
+
   for (final key in [LogicalKeyboardKey.space, LogicalKeyboardKey.enter]) {
     _h4Test('choice route owns held ${key.debugName} until release', (
       tester,
