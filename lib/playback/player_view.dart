@@ -126,6 +126,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
   late final _PortraitSession _portraitSession;
   late PlayerOverlay _renderedOverlay;
   late int _bottomPanelGeneration;
+  var _channelSteps = _ChannelStepPresentation();
   var _overlayTransitionDuration = const Duration(milliseconds: 350);
   final _controls = {
     for (final control in _PlayerControl.values)
@@ -477,6 +478,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
             widget.controller.overlayPresentationGeneration;
         // The outgoing AnimatedSwitcher child may still have its leaders.
         _pickerAnchors = _newPickerAnchors();
+        _channelSteps = _ChannelStepPresentation();
       }
       final transitioningNowPlaying =
           _renderedOverlay == PlayerOverlay.nowPlaying ||
@@ -1272,10 +1274,11 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                             opacity: fade,
                             child: child,
                           );
-                          final childOverlay =
-                              (child.key as ValueKey<(PlayerOverlay, int)>)
-                                  .value
-                                  .$1;
+                          final (
+                            childOverlay,
+                            generation,
+                          ) = (child.key as ValueKey<(PlayerOverlay, int)>)
+                              .value;
                           if ((_isHandheld &&
                                   childOverlay == PlayerOverlay.miniGuide) ||
                               childOverlay == PlayerOverlay.audioTracks ||
@@ -1316,6 +1319,9 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                           return _isHandheld
                               ? _HandheldOsdMotion(
                                   animation: slide,
+                                  steps: generation == _bottomPanelGeneration
+                                      ? _channelSteps
+                                      : null,
                                   child: panel,
                                 )
                               : panel;
@@ -2017,17 +2023,13 @@ class _Osd extends StatelessWidget {
       episodeFacts,
       _statusLabel(controller.presentedState),
     ].nonNulls.toList(growable: false);
+    final presentation = handheld ? _HandheldOsdMotion.of(context).steps : null;
     final steps =
-        handheld &&
+        presentation != null &&
             badgeBottom != null &&
-            controller.overlay == PlayerOverlay.osd &&
-            !controller.sleepPickerOpen &&
-            controller.notice == null &&
-            controller.error == null &&
-            controller.busyLabel == null &&
-            TooltipVisibility.of(context) &&
-            ModalRoute.isCurrentOf(context) != false
+            presentation.show(context, controller)
         ? _ChannelStepLayout(
+            presentation: presentation,
             top: badgeBottom + 8,
             right: rightInset,
             extent: math.max(56, LineupCanvas.minimumTouchExtentOf(context)),
@@ -2189,7 +2191,7 @@ class _Osd extends StatelessWidget {
                   return SliverToBoxAdapter(
                     child: _HandheldOsdHeading(
                       key: const Key('player-osd-identity'),
-                      motion: _HandheldOsdMotion.of(context),
+                      motion: _HandheldOsdMotion.of(context).animation,
                       available: constraints.viewportMainAxisExtent,
                       padding: EdgeInsets.only(
                         top: topPadding,
@@ -4702,6 +4704,29 @@ class _MiniGuideFadePainter extends CustomPainter {
   bool shouldRepaint(covariant _MiniGuideFadePainter oldDelegate) => true;
 }
 
+// A retiring OSD can be rebuilt under AnimatedSwitcher's inert wrappers.
+// Carry only its last clearance decision, never the position of the buttons.
+class _ChannelStepPresentation {
+  bool visible = false;
+
+  bool show(BuildContext context, PlayerCoordinator controller) {
+    final dismissing = controller.overlay == PlayerOverlay.none;
+    if (!controller.sleepPickerOpen &&
+        controller.notice == null &&
+        controller.busyLabel == null &&
+        !controller.showStoppedVideo &&
+        ModalRoute.isCurrentOf(context) != false) {
+      if (dismissing) return visible;
+      if (controller.overlay == PlayerOverlay.osd &&
+          TooltipVisibility.of(context)) {
+        return true;
+      }
+    }
+    visible = false;
+    return false;
+  }
+}
+
 // Lay out the OSD first so the picker can use the actual button bounds on
 // this frame. A paint-time follower cannot host Flutter's track tooltips,
 // which need their anchor's position during layout.
@@ -4709,10 +4734,12 @@ class _MiniGuideFadePainter extends CustomPainter {
 /// logo can share its vertical band even on a short phone.
 class _ChannelStepLayout {
   _ChannelStepLayout({
+    required this.presentation,
     required this.top,
     required this.right,
     required this.extent,
   });
+  final _ChannelStepPresentation presentation;
   final double top;
   final double right;
   final double extent;
@@ -4944,6 +4971,7 @@ class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
             final obstacle = _anchorBounds(handle);
             return obstacle != null && !bounds.overlaps(obstacle);
           });
+      pair.presentation.visible = fits;
       layoutChild(
         _PickerSlot.steps,
         BoxConstraints.tight(fits ? bounds.size : Size.zero),

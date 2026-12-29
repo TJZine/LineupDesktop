@@ -98,6 +98,95 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
     expect(_drawnRect(t, badge).overlaps(_drawnRect(t, title)), isFalse);
   });
 
+  for (final timeout in [false, true]) {
+    handheldTest(
+      'handheld channel steps leave inert with controls timeout=$timeout',
+      (t) async {
+        final c = await mount(t, timeoutSeconds: 6);
+        final up = find.byIcon(Icons.keyboard_arrow_up);
+        final down = find.byIcon(Icons.keyboard_arrow_down);
+        expect(up.hitTestable(), findsOneWidget);
+        final start = _drawnRect(t, up);
+        final titleStart = _drawnRect(t, title);
+        if (timeout) {
+          await t.pump(const Duration(seconds: 6));
+        } else {
+          await t.tapAt(const Offset(28, 128));
+          await t.pump();
+        }
+        expect(c.overlay, PlayerOverlay.none);
+        for (final ms in [0, 100, 100]) {
+          await t.pump(Duration(milliseconds: ms));
+          final distance = _drawnRect(t, title).top - titleStart.top;
+          if (ms > 0) expect(distance, greaterThan(0));
+          for (final step in [down, up]) {
+            expect(step, findsOneWidget);
+            expect(_drawnRect(t, step).top - start.top, closeTo(distance, .1));
+            expect(step.hitTestable(), findsNothing);
+            expect(Focus.of(t.element(step)).canRequestFocus, isFalse);
+          }
+          expect(find.byTooltip('Channel up'), findsNothing);
+        }
+        if (timeout) {
+          await t.pumpAndSettle();
+          expect(title, findsNothing);
+        } else {
+          c.showMiniGuide();
+          await t.pump();
+          expect(c.overlay, PlayerOverlay.miniGuide);
+        }
+        expect(up, findsNothing);
+        expect(down, findsNothing);
+      },
+    );
+  }
+
+  handheldTest('a covering route interrupts the channel steps exit', (t) async {
+    final c = await mount(t);
+    final up = find.byIcon(Icons.keyboard_arrow_up);
+    c.closeOverlay();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 40));
+    expect(up, findsOneWidget);
+    final navigator = Navigator.of(t.element(title));
+    unawaited(
+      showDialog<void>(
+        context: t.element(title),
+        builder: (_) => const Dialog(child: Text('Dialog')),
+      ),
+    );
+    await t.pump();
+    expect(title, findsOneWidget);
+    expect(up, findsNothing);
+    navigator.pop();
+    await t.pump();
+    expect(up, findsNothing);
+    await t.pumpAndSettle();
+  });
+
+  handheldTest(
+    'handheld channel steps retire only with the OSD that fit them',
+    (t) async {
+      final c = await mount(t, scale: 1);
+      final up = find.byIcon(Icons.keyboard_arrow_up);
+      expect(up, findsNothing);
+      c.closeOverlay();
+      await t.pump();
+      t.view.physicalSize = const Size(915, 412);
+      await t.pump(const Duration(milliseconds: 50));
+      expect(title, findsOneWidget);
+      expect(up, findsNothing);
+      c.showOsd();
+      await t.pumpAndSettle();
+      expect(up.hitTestable(), findsOneWidget);
+      c.closeOverlay();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 50));
+      expect(up, findsOneWidget);
+      expect(up.hitTestable(), findsNothing);
+    },
+  );
+
   double? checkFrame(WidgetTester t) {
     if (badge.evaluate().isEmpty) return null;
     final tag = _drawnRect(t, badge);
