@@ -209,6 +209,9 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
         'Programming and playback order are read-only and will be preserved exactly.',
         style: _studioSupportStyle(context),
       ),
+      if (widget.inventoryStatus is _StudioInventoryStatus ||
+          widget.sourceExplanation != null)
+        const SizedBox(height: 8),
       widget.inventoryStatus,
       _studioSourceExplanation(context, widget.sourceExplanation),
       if (programs.isNotEmpty) ...[
