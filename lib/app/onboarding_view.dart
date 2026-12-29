@@ -695,6 +695,14 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                 : null,
             button: true,
             child: FilledButton.icon(
+              style: _hideLinkQr
+                  ? FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                    )
+                  : null,
               focusNode: isTv ? _linkActionFocus : null,
               onPressed: _openingBrowser ? null : _openBrowser,
               icon: const Icon(Icons.open_in_browser),
@@ -1204,6 +1212,12 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         ],
       ),
     );
+    final status = usable
+        ? 'Waiting for sign-in · the code expires in $time'
+        : expired && controller.canRenewPin
+        ? 'Waiting for a new code'
+        : 'Sign-in unavailable';
+    final statusStyle = bodyStyle?.copyWith(color: roles.secondaryText);
     final deviceColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -1218,7 +1232,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         ),
         const SizedBox(height: 12),
         SizedBox(
-          height: instructionsHeight,
+          height: hideQr ? null : instructionsHeight,
           child: Align(
             alignment: Alignment.topLeft,
             child: RichText(
@@ -1248,7 +1262,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         const SizedBox(height: 20),
         SizedBox(
           key: const ValueKey('linking-code-slot'),
-          height: codeHeight,
+          height: hideQr ? null : codeHeight,
           child: Align(alignment: Alignment.centerLeft, child: codeRow),
         ),
         const SizedBox(height: 8),
@@ -1292,7 +1306,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
           const SizedBox(height: 12),
           SizedBox(
             key: const ValueKey('linking-footer'),
-            height: footerHeight,
+            height: hideQr ? null : footerHeight,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -1302,17 +1316,17 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    usable
-                        ? 'Waiting for sign-in · the code expires in $time'
-                        : expired && controller.canRenewPin
-                        ? 'Waiting for a new code'
-                        : 'Sign-in unavailable',
-                    style: bodyStyle?.copyWith(color: roles.secondaryText),
-                  ),
+                  child: hideQr
+                      ? HandheldWordText(status, style: statusStyle)
+                      : Text(status, style: statusStyle),
                 ),
                 if (!controller.secureCancellationRequired)
                   TextButton(
+                    style: hideQr
+                        ? TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          )
+                        : null,
                     onPressed: controller.busy
                         ? null
                         : controller.cancelLinking,

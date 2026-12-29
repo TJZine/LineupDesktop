@@ -690,6 +690,17 @@ void main() {
       await tester.pumpAndSettle();
       final valid = outcome == 'success' || outcome == 'copy failure';
       expect(calls, valid ? ['copy', 'open'] : ['copy']);
+      if (outcome == 'error') {
+        _checkParagraphWords(
+          tester,
+          find
+              .descendant(
+                of: find.byKey(const ValueKey('linking-footer')),
+                matching: find.byType(Text),
+              )
+              .first,
+        );
+      }
       if (outcome == 'copy failure') {
         expect(
           find.text('Couldn’t copy the code. Enter the code shown here.'),
