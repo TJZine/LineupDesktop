@@ -681,6 +681,8 @@ unsaved-draft behavior.
   the lineup-removal/irreversibility explanation; omit the Custom/Generated
   breakdown, Plex-media reassurance and regeneration note from this panel.
   This copy simplification does not change deletion or regeneration behavior.
+  On desktop and TV a name shared with another channel in the lineup is followed
+  by its library (“Drama · Movies”).
   No bulk save before confirmation.
 - Delete as one validated batch. On failure preserve selection for retry and use
   outcome-accurate copy; on success exit selection mode, preserve search/filter,

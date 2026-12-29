@@ -2615,6 +2615,7 @@ class ChannelsViewState extends State<ChannelsView> {
           context: context,
           builder: (context) => _ChannelDeletionDialog(
             channels: channels,
+            lineup: widget.controller.channels,
             confirmLabel: confirmLabel,
             expandActions: expandActions,
           ),
@@ -3800,11 +3801,13 @@ class _DirectoryMenuItemState
 class _ChannelDeletionDialog extends StatefulWidget {
   const _ChannelDeletionDialog({
     required this.channels,
+    required this.lineup,
     required this.confirmLabel,
     required this.expandActions,
   });
 
   final List<Channel> channels;
+  final List<Channel> lineup;
   final String confirmLabel;
   final bool expandActions;
 
@@ -3822,6 +3825,15 @@ class _ChannelDeletionDialogState extends State<_ChannelDeletionDialog> {
     _scrollController.dispose();
     super.dispose();
   }
+
+  /// Tells apart channels that share a name, in the list or outside it.
+  String? _libraryBeside(Channel channel) =>
+      !DeviceProfile.of(context).isHandheld &&
+          widget.lineup.any(
+            (other) => other.id != channel.id && other.name == channel.name,
+          )
+      ? channel.libraryTitle
+      : null;
 
   KeyEventResult _readSelectedNames(FocusNode _, KeyEvent event) {
     if (!DeviceProfile.of(context).isTv ||
@@ -4018,8 +4030,27 @@ class _ChannelDeletionDialogState extends State<_ChannelDeletionDialog> {
                                               ),
                                               SizedBox(width: 16),
                                               Expanded(
-                                                child: Text(
-                                                  channel.name,
+                                                child: Text.rich(
+                                                  TextSpan(
+                                                    text: channel.name,
+                                                    children: [
+                                                      if (_libraryBeside(
+                                                            channel,
+                                                          )
+                                                          case final library?)
+                                                        TextSpan(
+                                                          text: ' · $library',
+                                                          semanticsLabel:
+                                                              ', $library library',
+                                                          style: numberStyle
+                                                              ?.copyWith(
+                                                                color: LineupTheme.of(
+                                                                  context,
+                                                                ).secondaryText,
+                                                              ),
+                                                        ),
+                                                    ],
+                                                  ),
                                                   softWrap: true,
                                                   style: fill
                                                       ? nameStyle?.copyWith(

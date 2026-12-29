@@ -3418,6 +3418,50 @@ void main() {
       await tester.pumpAndSettle();
       expectAligned(['1 → 104', '104 → 1']);
     });
+
+    testWidgets('$device delete confirmation tells same-name channels apart', (
+      tester,
+    ) async {
+      await open(tester, [
+        _channel('tv', 1, 'Drama', sourceLibraries: const {'tv': 'TV Shows'}),
+        _channel(
+          'film',
+          2,
+          'Drama',
+          sourceLibraries: const {'movies': 'Movies'},
+        ),
+        _channel(
+          'other',
+          3,
+          'Comedy',
+          sourceLibraries: const {'movies': 'Movies'},
+        ),
+      ]);
+      InlineSpan name(String id) => tester
+          .renderObject<RenderParagraph>(
+            find
+                .descendant(
+                  of: find.byKey(ValueKey('delete-dialog-row-$id')),
+                  matching: find.byType(RichText),
+                )
+                .last,
+          )
+          .text;
+      await tester.tap(find.text('Select'));
+      await tester.pumpAndSettle();
+      // The other Drama stays in the lineup, outside this selection.
+      await tester.tap(find.byKey(const ValueKey('channel-row-film')));
+      await tester.tap(find.byKey(const ValueKey('channel-row-other')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete selected'));
+      await tester.pumpAndSettle();
+      expect(
+        name('film').toPlainText(includeSemanticsLabels: false),
+        'Drama · Movies',
+      );
+      expect(name('film').toPlainText(), 'Drama, Movies library');
+      expect(name('other').toPlainText(), 'Comedy');
+    });
   }
 }
 
