@@ -116,6 +116,7 @@ class ChannelsViewState extends State<ChannelsView> {
   final _search = TextEditingController();
   final _directoryScroll = ScrollController();
   final _searchSlot = GlobalKey();
+  final _rowsOrigin = GlobalKey();
   final _scrollingError = GlobalKey();
   final _searchFocus = FocusNode(debugLabel: 'Search channels');
   // A selection stays with its layout until the user explicitly picks another
@@ -783,12 +784,17 @@ class ChannelsViewState extends State<ChannelsView> {
   void _searchChanged() {
     final query = _search.text.trim().toLowerCase();
     if (query == _searchQuery) return;
+    _showFirstRow();
     setState(() {
       _actionsGeneration++;
       _searchQuery = query;
       _collapsedSearchGroups.clear();
     });
   }
+
+  /// Another search or filter chip starts its stacked list at the first row.
+  void _showFirstRow() =>
+      HandheldRowsOrigin.reveal(_rowsOrigin, _directoryScroll);
 
   void _clearSearch() {
     _search.clear();
@@ -1307,7 +1313,7 @@ class ChannelsViewState extends State<ChannelsView> {
                   ),
                 ),
               HandheldRowsOrigin(
-                key: const ValueKey('channel-rows-origin'),
+                key: _rowsOrigin,
                 pinnedExtent: short ? room.searchHeight : 0,
               ),
               if (visible.isEmpty)
@@ -1437,12 +1443,17 @@ class ChannelsViewState extends State<ChannelsView> {
             selected: _stackedFilter == filter && !_showSelected,
             onSelected: _saving
                 ? null
-                : () => setState(() {
-                    _actionsGeneration++;
-                    _stackedFilter = filter;
-                    _filter = filter.wideKey ?? ChannelFilter.all;
-                    _showSelected = false;
-                  }),
+                : () {
+                    if (_stackedFilter != filter || _showSelected) {
+                      _showFirstRow();
+                    }
+                    setState(() {
+                      _actionsGeneration++;
+                      _stackedFilter = filter;
+                      _filter = filter.wideKey ?? ChannelFilter.all;
+                      _showSelected = false;
+                    });
+                  },
           ),
         if (_mode == _DirectoryMode.selection)
           HandheldFilterChip(
@@ -1451,7 +1462,10 @@ class ChannelsViewState extends State<ChannelsView> {
             selected: _showSelected,
             onSelected: _saving || _selectedIds.isEmpty
                 ? null
-                : () => setState(() => _showSelected = !_showSelected),
+                : () {
+                    _showFirstRow();
+                    setState(() => _showSelected = !_showSelected);
+                  },
           ),
       ],
     );
