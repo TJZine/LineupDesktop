@@ -2762,8 +2762,8 @@ class _OsdProgress extends StatelessWidget {
       detailsExpanded: detailsExpanded,
       part: _OsdProgressPart.line,
     );
-    Text upcoming(GuideProgram next, TextAlign align) => Text(
-      upNext(next, programTitle(next.scheduled.item)),
+    Text upcoming(GuideProgram next, TextAlign align, [String? shown]) => Text(
+      shown ?? upNext(next, programTitle(next.scheduled.item)),
       semanticsLabel: upNext(next, programSemanticTitle(next.scheduled.item)),
       key: const Key('player-osd-next'),
       maxLines: 1,
@@ -2772,7 +2772,22 @@ class _OsdProgress extends StatelessWidget {
       style: osdSecondaryStyle,
     );
     const block = Key('player-osd-progress-block');
-    Widget standard() => Row(
+    // On handheld the time gives way before the title, and a part too narrow
+    // for the start of the title isn't offered at all.
+    String? fittedUpNext(GuideProgram? next, double room) {
+      if (next == null) return null;
+      final style = resolvedTextStyle(context, osdSecondaryStyle);
+      bool fits(String text) =>
+          _textSize(context, text, style).width + .01 <= room;
+      final title = programTitle(next.scheduled.item);
+      final full = upNext(next, title);
+      if (fits(full)) return full;
+      final short = 'Up next · $title';
+      final start = title.characters.take(3);
+      return fits(short) || fits('Up next · $start…') ? short : null;
+    }
+
+    Widget standard({GuideProgram? next, String? shown}) => Row(
       key: block,
       children: [
         timing,
@@ -2785,13 +2800,13 @@ class _OsdProgress extends StatelessWidget {
             flex: 2,
             child: Align(
               alignment: Alignment.centerRight,
-              child: upcoming(next, TextAlign.end),
+              child: upcoming(next, TextAlign.end, shown),
             ),
           ),
         ],
       ],
     );
-    if (!DeviceProfile.of(context).isHandheld) return standard();
+    if (!DeviceProfile.of(context).isHandheld) return standard(next: next);
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
@@ -2802,7 +2817,10 @@ class _OsdProgress extends StatelessWidget {
         final labelWidth = timeSize.width + leftSize.width;
         final space = width - labelWidth - (left == null ? 20 : 40);
         final laneWidth = next == null ? space : (space - 24) * 3 / 5;
-        if (laneWidth >= 120) return standard();
+        if (laneWidth >= 120) {
+          final beside = fittedUpNext(next, (space - 24) * 2 / 5);
+          return standard(next: beside == null ? null : next, shown: beside);
+        }
 
         final separate = left != null && labelWidth + 24 > width;
         // Keep the full-width seek target. In compact landscape a long
@@ -2812,6 +2830,10 @@ class _OsdProgress extends StatelessWidget {
             next != null &&
             !separate &&
             width - labelWidth >= 120 + 40;
+        final below = fittedUpNext(
+          next,
+          shareLabels ? width - labelWidth - (left == null ? 20 : 40) : width,
+        );
         final labelsHeight = separate
             ? timeSize.height + leftSize.height
             : math.max(timeSize.height, leftSize.height);
@@ -2825,13 +2847,13 @@ class _OsdProgress extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             lane,
-            if (shareLabels)
+            if (shareLabels && below != null)
               Row(
                 children: [
                   timing,
                   if (left != null) ...[const SizedBox(width: 20), left],
                   const SizedBox(width: 20),
-                  Expanded(child: upcoming(next, TextAlign.end)),
+                  Expanded(child: upcoming(next, TextAlign.end, below)),
                 ],
               )
             else if (left == null || separate) ...[
@@ -2844,8 +2866,9 @@ class _OsdProgress extends StatelessWidget {
               ),
             if (!shareLabels &&
                 next != null &&
+                below != null &&
                 laneHeight + labelsHeight + timeSize.height <= availableHeight)
-              upcoming(next, TextAlign.start),
+              upcoming(next, TextAlign.start, below),
           ],
         );
       },

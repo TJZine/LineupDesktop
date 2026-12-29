@@ -1104,3 +1104,10 @@ where they differ.
   Favorites chip appears when there is at least one, and favorite rows carry the marker.
 - **Item 6 and B3-B5:** switches sit beside their labels, choices use sheets, and channel
   facts fit one line.
+
+## December 29, 2026 final review
+
+- **Full-screen controls, "Up next · time · title":** when the line doesn't fit, the time
+  goes first, then the title gets an ellipsis. A time never stands without a title. If not
+  even the first letters of the title fit, the part goes and the progress line takes its
+  room. What is spoken keeps the time and both names.
