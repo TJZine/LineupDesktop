@@ -506,6 +506,11 @@ F7.
   change) and the F5 ring for keyboard focus. Layout is today's: title, status
   and time on the left; actions with "Up next" beneath on the right;
   full-width progress lane at the bottom edge.
+  Approved December 29 (review item 17): when the whole action row, measured as
+  drawn, does not fit in the 65% beside the title, the title and actions stack
+  and the actions take the full width. Track values stay while they fit there;
+  otherwise both are dropped together and remain in the tooltips and spoken
+  labels. Full screen always shares a line with the action before it.
 - Now Playing (the OSD's expanded state, per F7): HEVC joins the format chips
   (rating · resolution · HDR · video codec · audio codec · channels) and the
   lone "Playback • HEVC" line is removed. Its runtime facts (decoded size when

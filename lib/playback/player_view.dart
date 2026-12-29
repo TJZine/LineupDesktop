@@ -2263,51 +2263,52 @@ class _Osd extends StatelessWidget {
     final iconActionWidth = math
         .max(minimumWidth, 20 + padding.horizontal)
         .ceilToDouble();
+    final optionPadding = optionStyle.padding!
+        .resolve({})!
+        .resolve(Directionality.of(context));
+    final optionMinimum = optionStyle.minimumSize!.resolve({})!.width;
+    // The width an action is drawn at, in the weights it is drawn with.
+    double labelled(String label, [String? value]) {
+      final text = TextPainter.computeWidth(
+        text: TextSpan(
+          style: labelStyle,
+          children: _osdActionText(label, value),
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        locale: Localizations.maybeLocaleOf(context),
+        maxLines: 1,
+      );
+      return math.max(optionMinimum, text + 26 + 8 + optionPadding.horizontal);
+    }
+
+    final fixedActionsWidth =
+        (guideAction == null ? 0 : labelled('Guide')) +
+        labelled(
+          'Sleep',
+          remainingMinutes == null ? null : '${remainingMinutes}m',
+        ) +
+        (openMenu == null ? 0 : labelled('More')) +
+        (fullscreenAction ? iconActionWidth : 0);
     final bool wrapActions;
     final double controlsWidth;
     final double standardWidth;
     var optionActions = options(showValues: true);
+    final standardGaps =
+        spacing *
+        ((guideAction == null ? 0 : 1) +
+            optionActions.length +
+            windowActions.length -
+            1);
     if (handheld) {
-      final optionPadding = optionStyle.padding!
-          .resolve({})!
-          .resolve(Directionality.of(context));
-      final optionMinimum = optionStyle.minimumSize!.resolve({})!.width;
-      double labelled(String label, [String? value]) {
-        final text = TextPainter.computeWidth(
-          text: TextSpan(
-            style: labelStyle,
-            children: _osdActionText(label, value),
-          ),
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-          locale: Localizations.maybeLocaleOf(context),
-          maxLines: 1,
-        );
-        return math.max(
-          optionMinimum,
-          text + 26 + 8 + optionPadding.horizontal,
-        );
-      }
-
       final transport =
           math.max(minimumWidth, 28 + padding.horizontal) +
           labelled('Channels');
-      final gaps =
-          transportActions.length +
-          (guideAction == null ? 0 : 1) +
-          optionActions.length +
-          windowActions.length -
-          1;
       final fixed =
           transport +
-          spacing * gaps +
-          (guideAction == null ? 0 : labelled('Guide')) +
-          labelled(
-            'Sleep',
-            remainingMinutes == null ? null : '${remainingMinutes}m',
-          ) +
-          (openMenu == null ? 0 : labelled('More')) +
-          (fullscreenAction ? iconActionWidth : 0);
+          spacing * transportActions.length +
+          standardGaps +
+          fixedActionsWidth;
       final full =
           fixed +
           labelled('Subtitles', subtitlesValue) +
@@ -2336,14 +2337,43 @@ class _Osd extends StatelessWidget {
           (desktop ? iconActionWidth : 0) +
           spacing * (optionActions.length + windowActions.length);
       final transportWidth = dvrControlsEnabled ? 168 : 0;
+      final besideTitleWidth = availableWidth * .65;
+      final drawnWidth =
+          fixedActionsWidth +
+          standardGaps +
+          labelled('Subtitles', subtitlesValue) +
+          labelled('Audio', audioDisplay?.compactText);
+      // The threshold without Guide keeps today's layouts in place. A desktop
+      // row that cannot be drawn on one line beside the title stacks as well.
       wrapActions =
-          baselineStandardWidth + transportWidth > availableWidth * .65;
-      // Preserve the desktop beside-title threshold without the Guide action.
+          baselineStandardWidth + transportWidth > besideTitleWidth ||
+          (desktop && drawnWidth > besideTitleWidth);
+      if (desktop && drawnWidth > availableWidth) {
+        optionActions = options(showValues: false);
+      }
       standardWidth =
           baselineStandardWidth + (desktop ? labelledActionWidth('Guide') : 0);
       controlsWidth = math.min(
         standardWidth + transportWidth,
-        wrapActions ? availableWidth : availableWidth * .65,
+        wrapActions ? availableWidth : besideTitleWidth,
+      );
+    }
+    final standardActions = [
+      if (handheld) ...transportActions,
+      ?guideAction,
+      ...optionActions,
+      ...windowActions,
+    ];
+    if (desktop && !handheld && fullscreenAction) {
+      // Even where the row still has to break, Full screen never sits alone.
+      final fullscreen = standardActions.removeLast();
+      final previous = standardActions.removeLast();
+      standardActions.add(
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: spacing,
+          children: [previous, fullscreen],
+        ),
       );
     }
     final groupedActions = avoidSteps(
@@ -2371,12 +2401,7 @@ class _Osd extends StatelessWidget {
                       runSpacing: 6,
                       alignment: WrapAlignment.end,
                       crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (handheld) ...transportActions,
-                        ?guideAction,
-                        ...optionActions,
-                        ...windowActions,
-                      ],
+                      children: standardActions,
                     ),
                   ),
                 ],

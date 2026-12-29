@@ -8717,10 +8717,15 @@ void main() {
         expect(timeline.bottom, lessThan(surface.bottom));
         expect(timeline.top, greaterThan(controls.bottom));
       } else {
-        expect(
-          find.byKey(const Key('player-osd-stacked-controls')),
-          findsOneWidget,
+        final identity = _drawnRect(
+          tester,
+          find.byKey(const Key('player-osd-identity')),
         );
+        final actions = _drawnRect(
+          tester,
+          find.byKey(const Key('player-osd-action-groups')),
+        );
+        expect(identity.bottom, lessThan(actions.top), reason: '$size');
       }
       expect(
         find.byKey(const Key('player-osd-next')),
@@ -11071,19 +11076,25 @@ void main() {
       ),
     );
     await tester.pump();
-    final osdLabel = find.text(
-      'Audio English · $longTitle',
-      findRichText: true,
-    );
-    expect(osdLabel, findsOneWidget);
-    final osdText = tester.widget<Text>(
-      find.ancestor(of: osdLabel, matching: find.byType(Text)).first,
-    );
-    expect(osdText.maxLines, isNull);
-    expect(osdText.overflow, isNot(TextOverflow.ellipsis));
+    // A value that cannot fit on the full-width row leaves the button for its
+    // tooltip and spoken label, which are never shortened.
+    final audio = find.byKey(const Key('player-osd-audio'));
     expect(
-      tester.renderObject<RenderParagraph>(osdLabel).didExceedMaxLines,
-      isFalse,
+      find.descendant(
+        of: audio,
+        matching: find.text('Audio', findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is Tooltip && widget.message!.contains(longTitle),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp(RegExp.escape(longTitle))),
+      findsOneWidget,
     );
 
     await tester.binding.setSurfaceSize(const Size(3840, 2160));
@@ -14309,6 +14320,164 @@ void main() {
       fixture.dispose();
     },
   );
+
+  for (final size in const [
+    Size(1280, 720),
+    Size(1366, 768),
+    Size(1600, 900),
+    // Narrow enough that the track values no longer fit on one full line.
+    Size(1000, 640),
+  ]) {
+    testWidgets('Full screen shares a line with More at $size', (tester) async {
+      await tester.runAsync(loadPinnedTestFonts);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = size;
+      addTearDown(tester.view.reset);
+      final now = DateTime(2026, 1, 15, 12);
+      final standard = find.byKey(const Key('player-osd-standard-actions'));
+      final subtitles = find.byKey(const Key('player-osd-subtitles'));
+      String label(Finder action) => tester
+          .widget<Text>(
+            find.descendant(of: action, matching: find.byType(Text)),
+          )
+          .textSpan!
+          .toPlainText();
+      var valuesHidden = 0;
+      for (final scale in [1.0, 1.15, 1.3, 1.5]) {
+        for (final dvr in [false, true]) {
+          for (final longTracks in [false, true]) {
+            final fixture = _Fixture(
+              PlayerState.playing,
+              dvrControlsEnabled: dvr,
+              preferClearLogos: false,
+              richItemOverride: _fixtureItem(
+                0,
+                rich: true,
+                duration: const Duration(hours: 24),
+              ),
+              guideClock: () => now,
+              playerClock: () => now,
+            );
+            await fixture.player.tune('channel');
+            fixture.player.showOsd();
+            await tester.pumpWidget(
+              MaterialApp(
+                key: UniqueKey(),
+                theme: LineupTheme.forName(LineupThemeName.emberSteel),
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: TextScaler.linear(scale)),
+                  child: _playerDesktopCanvasBuilder(context, child),
+                ),
+                home: PlayerView(
+                  controller: fixture.player,
+                  openGuide: () {},
+                  openMenu: (_, _) {},
+                ),
+              ),
+            );
+            await tester.pump();
+            fixture.native.emitTracks([
+              PlayerTrack(
+                id: 1,
+                type: PlayerTrackType.audio,
+                selected: true,
+                language: longTracks ? 'pt-BR' : 'en',
+                codec: 'eac3',
+                channelCount: 6,
+              ),
+              PlayerTrack(
+                id: 2,
+                type: PlayerTrackType.subtitle,
+                selected: longTracks,
+                language: longTracks ? 'pt-BR' : 'en',
+              ),
+            ]);
+            for (final sleep in [false, true]) {
+              if (sleep) {
+                fixture.player.setSleepTimer(const Duration(minutes: 90));
+              }
+              for (final expanded in [false, true]) {
+                expanded
+                    ? fixture.player.showNowPlaying()
+                    : fixture.player.showOsd();
+                fixture.native.emitFullscreen(expanded);
+                await tester.pumpAndSettle();
+                final reason =
+                    '$scale dvr=$dvr long=$longTracks sleep=$sleep '
+                    'expanded=$expanded';
+                expect(tester.takeException(), isNull, reason: reason);
+                final actions = [
+                  for (final element
+                      in find
+                          .descendant(
+                            of: standard,
+                            matching: find.byWidgetPredicate(
+                              (widget) => widget is ButtonStyleButton,
+                            ),
+                          )
+                          .evaluate())
+                    element.renderObject! as RenderBox,
+                ];
+                final centers = [
+                  for (final box in actions)
+                    box.localToGlobal(box.size.center(Offset.zero)),
+                ];
+                expect(centers, hasLength(6), reason: reason);
+                expect(
+                  centers.last.dy,
+                  closeTo(centers[4].dy, .5),
+                  reason: reason,
+                );
+                expect(
+                  centers.last.dx,
+                  greaterThan(centers[4].dx),
+                  reason: reason,
+                );
+                // Every window in the desktop range keeps one complete row.
+                if (size.width >= 1280) {
+                  expect(
+                    centers.first.dy,
+                    closeTo(centers.last.dy, .5),
+                    reason: reason,
+                  );
+                  if (scale < 1.5) {
+                    expect(
+                      label(subtitles),
+                      isNot('Subtitles'),
+                      reason: reason,
+                    );
+                  }
+                } else if (label(subtitles) == 'Subtitles') {
+                  valuesHidden++;
+                  expect(
+                    label(find.byKey(const Key('player-osd-audio'))),
+                    'Audio',
+                    reason: reason,
+                  );
+                  expect(
+                    find.byWidgetPredicate(
+                      (widget) =>
+                          widget is Tooltip &&
+                          widget.message!.contains(
+                            longTracks ? 'Portuguese' : 'Subtitle tracks: Off',
+                          ),
+                    ),
+                    findsWidgets,
+                    reason: reason,
+                  );
+                }
+              }
+            }
+            await tester.pumpWidget(const SizedBox.shrink());
+            fixture.dispose();
+          }
+        }
+      }
+      if (size.width < 1280) expect(valuesHidden, greaterThan(0));
+    });
+  }
 }
 
 const _handheldPlayerProfile = DeviceProfile(
