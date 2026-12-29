@@ -172,6 +172,19 @@ void main() {
                 }
                 expect(find.text('Playback failed'), findsNothing);
                 expect(f.bounds(search).top, closeTo(0, .1));
+                // Playback shows through anything the Guide leaves open.
+                expect(
+                  find.ancestor(
+                    of: list,
+                    matching: find.byWidgetPredicate(
+                      (w) =>
+                          w is ColoredBox &&
+                          w.color ==
+                              LineupTheme.of(t.element(list)).deepBackground,
+                    ),
+                  ),
+                  findsOneWidget,
+                );
               }
               if (height == 300) {
                 first = 12;
