@@ -40,6 +40,44 @@ const _windows = [
 ];
 
 void main() {
+  testWidgets('Studio opens a single schedule without resolving or reloading', (
+    tester,
+  ) async {
+    _window(tester, const Size(412, 915), 2.625);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _StudioController(scenario: _studioScenario());
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_studio(controller, 1));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const Key('studio-schedule-row'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    expect(
+      find.bySemanticsLabel(RegExp('Schedule preview, Ch 7 · 2 playable')),
+      findsOneWidget,
+    );
+    final draft = tester.state(find.byKey(const Key('studio-name')));
+    final verification = tester
+        .widget<ChannelAirCheck>(find.byType(ChannelAirCheck))
+        .verification;
+    final window = verification.result.projectedWindow;
+    final before = (controller.loads, controller.inventoryReads);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('studio-name')), findsNothing);
+    expect(find.byType(CustomScrollView), findsOneWidget);
+    expect(
+      tester.widget<ChannelAirCheck>(find.byType(ChannelAirCheck)).verification,
+      same(verification),
+    );
+    await tester.tap(find.byTooltip('Back to Studio'));
+    await tester.pumpAndSettle();
+    expect(tester.state(find.byKey(const Key('studio-name'))), same(draft));
+    expect(verification.result.projectedWindow, same(window));
+    expect((controller.loads, controller.inventoryReads), before);
+    expect(tester.widget<LineupNavigationRow>(row).focusNode!.hasFocus, isTrue);
+  });
+
   testWidgets('Source radios can restore a preserved mix', (tester) async {
     _window(tester, const Size(360, 800), 3);
     await tester.runAsync(loadPinnedTestFonts);
@@ -599,13 +637,24 @@ LineupScenario _studioScenario({
 class _StudioController extends FixtureController {
   _StudioController({super.scenario});
 
+  int loads = 0;
+  int inventoryReads = 0;
   @override
-  Future<ScheduleIndex> loadScheduleFor(Channel channel) async => buildSchedule(
-    resolveContent(channel.source, availableMedia, availablePlaylists),
-    mode: channel.playbackMode,
-    seed: channel.shuffleSeed,
-    scheduleVersion: channel.scheduleVersion,
-  );
+  get playableInventory {
+    inventoryReads++;
+    return super.playableInventory;
+  }
+
+  @override
+  Future<ScheduleIndex> loadScheduleFor(Channel channel) async {
+    loads++;
+    return buildSchedule(
+      resolveContent(channel.source, availableMedia, availablePlaylists),
+      mode: channel.playbackMode,
+      seed: channel.shuffleSeed,
+      scheduleVersion: channel.scheduleVersion,
+    );
+  }
 }
 
 Future<void> _reachable(
