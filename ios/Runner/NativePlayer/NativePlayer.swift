@@ -265,8 +265,6 @@ final class NativePlayer {
     switch AVError.Code(rawValue: error.code) {
     case .decodeFailed, .decoderNotFound, .decoderTemporarilyUnavailable:
       return "video_decode_error"
-    case .fileFormatNotRecognized, .failedToParse:
-      return "container_error"
     default:
       return "source_open_error"
     }
