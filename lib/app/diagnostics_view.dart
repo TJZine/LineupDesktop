@@ -921,12 +921,17 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
   Widget _eventDetails(DiagnosticEntry event) => LayoutBuilder(
     builder: (context, constraints) {
       final eventScale = 1.0 * _effectiveTextScale(context);
-      final compact = constraints.maxWidth < 720 * eventScale;
+      final handheld = DeviceProfile.of(context).isHandheld;
+      // Match the tile's title, which gives up room for the arrow and its gap.
+      final compact = handheld
+          ? constraints.maxWidth < 720 * eventScale
+          : constraints.maxWidth - 40 < 520 * eventScale;
+      final inset = handheld ? 16.0 : 0.0;
       return SizedBox(
         width: constraints.maxWidth,
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-            compact ? 16 : 16 + 256 * eventScale,
+            compact ? inset : inset + 256 * eventScale,
             0,
             16,
             16,
