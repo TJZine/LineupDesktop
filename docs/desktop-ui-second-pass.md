@@ -899,3 +899,8 @@ Phase 9a (Player)
 - Hover and focus treatment covers the DVR transport buttons when they are
   enabled, not only the five standard actions.
 - Full-screen tooltips read "Full screen" and "Exit full screen".
+
+Leftovers from the December 22 review (approved December 29, 2026)
+- These apply to desktop and TV unless an item names one. Handheld keeps its own
+  versions.
+- Libraries footer: Switch server, Cancel and Scan again share a baseline.

@@ -4787,6 +4787,36 @@ void main() {
       );
     },
   );
+
+  for (final tv in [false, true]) {
+    final device = tv ? 'TV' : 'desktop';
+    testWidgets('$device Libraries footer actions share a baseline', (
+      tester,
+    ) async {
+      final controller =
+          _SetupController(
+              scenario: const LineupScenario(channelSetupCanCancel: true),
+              channels: [_generated('one', 1, builderKey: 'one')],
+            )
+            ..ready = {'movies'}
+            ..facts = {
+              for (final library in _libraries)
+                library.id: const LibraryScanFact(
+                  status: LibraryScanStatus.complete,
+                ),
+            }
+            ..fixtureActor.reportScan(status: LibraryScanStatus.complete);
+      addTearDown(controller.dispose);
+      await _pump(tester, controller, isTv: tv);
+      await tester.pumpAndSettle();
+      final server = tester.getRect(find.text('Switch server'));
+      for (final label in ['Cancel', 'Scan again']) {
+        final action = tester.getRect(find.text(label));
+        expect(action.top, closeTo(server.top, .1), reason: label);
+        expect(action.bottom, closeTo(server.bottom, .1), reason: label);
+      }
+    });
+  }
 }
 
 Container _cardPaint(WidgetTester tester, Finder card) =>

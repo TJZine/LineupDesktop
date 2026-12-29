@@ -352,6 +352,9 @@ class SetupLibraryStep extends StatelessWidget {
       leading: const [],
       summary: Wrap(
         spacing: 8,
+        crossAxisAlignment: DeviceProfile.of(context).isHandheld
+            ? WrapCrossAlignment.start
+            : WrapCrossAlignment.center,
         children: [
           ...secondaryActions,
           if (hasLibraries &&
