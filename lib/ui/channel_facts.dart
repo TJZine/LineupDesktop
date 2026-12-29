@@ -16,7 +16,6 @@ String channelSourceColumnLabel(
   Channel channel,
   Iterable<PlexLibrary> libraries,
 ) {
-  final source = channel.source;
   final type = switch (channelSourceType(channel)) {
     BuilderStrategy.collections => 'Collection',
     BuilderStrategy.recentlyAdded => 'Recently added',
@@ -26,17 +25,22 @@ String channelSourceColumnLabel(
     BuilderStrategy.decades => 'Decade',
     BuilderStrategy.directors => 'Director',
     BuilderStrategy.playlists => 'Playlist',
-    null => _sourceTypeLabel(source),
+    null => _sourceTypeLabel(channel.source),
   };
+  final names = channelLibraryNames(channel, libraries);
+  return names.isEmpty ? type : '$type · $names';
+}
+
+/// The libraries saved with [channel], or else those its source points at.
+String channelLibraryNames(Channel channel, Iterable<PlexLibrary> libraries) {
   final saved = channel.sourceLibraries.values;
-  final ids = channelSourceLibraryIds(source);
+  final ids = channelSourceLibraryIds(channel.source);
   final titles = saved.isNotEmpty
       ? saved
       : libraries
             .where((library) => ids.contains(library.id))
             .map((library) => library.title);
-  final names = titles.toSet().join(', ');
-  return names.isEmpty ? type : '$type · $names';
+  return titles.toSet().join(', ');
 }
 
 String _sourceTypeLabel(ContentSource source) => switch (source) {

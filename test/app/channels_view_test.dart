@@ -3436,6 +3436,12 @@ void main() {
           'Comedy',
           sourceLibraries: const {'movies': 'Movies'},
         ),
+        _channel(
+          'mix',
+          4,
+          'Drama',
+          sourceLibraries: const {'tv': 'TV Shows', 'kids': 'Kids TV'},
+        ),
       ]);
       InlineSpan name(String id) => tester
           .renderObject<RenderParagraph>(
@@ -3452,12 +3458,17 @@ void main() {
       // The other Drama stays in the lineup, outside this selection.
       await tester.tap(find.byKey(const ValueKey('channel-row-film')));
       await tester.tap(find.byKey(const ValueKey('channel-row-other')));
+      await tester.tap(find.byKey(const ValueKey('channel-row-mix')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete selected'));
       await tester.pumpAndSettle();
       expect(
         name('film').toPlainText(includeSemanticsLabels: false),
         'Drama · Movies',
+      );
+      expect(
+        name('mix').toPlainText(includeSemanticsLabels: false),
+        'Drama · TV Shows, Kids TV',
       );
       expect(name('film').toPlainText(), 'Drama, Movies library');
       expect(name('other').toPlainText(), 'Comedy');

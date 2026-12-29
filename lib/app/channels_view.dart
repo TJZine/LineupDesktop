@@ -11,10 +11,11 @@ import '../channels/channel.dart';
 import '../channels/channel_builder.dart';
 import '../channels/channel_filter.dart';
 import '../playback/player_coordinator.dart';
+import '../plex/plex_models.dart' show PlexLibrary;
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
 import '../ui/channel_facts.dart'
-    show channelSourceColumnLabel, handheldChannelFacts;
+    show channelLibraryNames, channelSourceColumnLabel, handheldChannelFacts;
 import '../ui/channel_identity.dart';
 import '../ui/program_text.dart';
 import '../ui/text_measure.dart';
@@ -2616,6 +2617,7 @@ class ChannelsViewState extends State<ChannelsView> {
           builder: (context) => _ChannelDeletionDialog(
             channels: channels,
             lineup: widget.controller.channels,
+            libraries: widget.controller.libraries,
             confirmLabel: confirmLabel,
             expandActions: expandActions,
           ),
@@ -3802,12 +3804,14 @@ class _ChannelDeletionDialog extends StatefulWidget {
   const _ChannelDeletionDialog({
     required this.channels,
     required this.lineup,
+    required this.libraries,
     required this.confirmLabel,
     required this.expandActions,
   });
 
   final List<Channel> channels;
   final List<Channel> lineup;
+  final List<PlexLibrary> libraries;
   final String confirmLabel;
   final bool expandActions;
 
@@ -3827,13 +3831,16 @@ class _ChannelDeletionDialogState extends State<_ChannelDeletionDialog> {
   }
 
   /// Tells apart channels that share a name, in the list or outside it.
-  String? _libraryBeside(Channel channel) =>
-      !DeviceProfile.of(context).isHandheld &&
-          widget.lineup.any(
-            (other) => other.id != channel.id && other.name == channel.name,
-          )
-      ? channel.libraryTitle
-      : null;
+  String? _libraryBeside(Channel channel) {
+    if (DeviceProfile.of(context).isHandheld ||
+        !widget.lineup.any(
+          (other) => other.id != channel.id && other.name == channel.name,
+        )) {
+      return null;
+    }
+    final names = channelLibraryNames(channel, widget.libraries);
+    return names.isEmpty ? null : names;
+  }
 
   KeyEventResult _readSelectedNames(FocusNode _, KeyEvent event) {
     if (!DeviceProfile.of(context).isTv ||
