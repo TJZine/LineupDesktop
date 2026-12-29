@@ -600,10 +600,62 @@ void main() {
       }
     });
   }
+  for (final back in [false, true]) {
+    _h4Test(
+      'pending cleanup blocks both copy actions and browser, Back=$back',
+      (tester) async {
+        _window(tester, const Size(360, 800), 1, 1);
+        final controller = _CancellingLink();
+        final clipboard = Completer<void>();
+        final messenger = tester.binding.defaultBinaryMessenger;
+        var opened = 0;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'Clipboard.setData') await clipboard.future;
+          return null;
+        });
+        const channel = MethodChannel('lineup/platform');
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'openPlexLink') opened++;
+          return true;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        await _pump(
+          tester,
+          UiFixture(profile: _handheld, controller: controller),
+        );
+        await tester.tap(find.text('Copy code and open Plex'));
+        await tester.pump();
+        if (back) {
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tap(find.text('Cancel'));
+        }
+        await tester.pumpAndSettle();
+        expect(controller.cleanup.started, isTrue);
+        expect(controller.activePin, isNotNull);
+        clipboard.complete();
+        await tester.pumpAndSettle();
+        expect(opened, 0);
+        for (final label in ['Copy code', 'Copy code and open Plex']) {
+          final action = find.ancestor(
+            of: find.text(label),
+            matching: find.bySubtype<ButtonStyleButton>(),
+          );
+          expect(tester.widget<ButtonStyleButton>(action).onPressed, isNull);
+        }
+        controller.cleanup.gate.complete();
+        await tester.pumpAndSettle();
+        expect(opened, 0);
+      },
+    );
+  }
   for (final outcome in [
     'success',
     'copy failure',
     'both fail',
+    'end after failures',
     'cancel',
     'renew',
     'expire',
@@ -624,7 +676,9 @@ void main() {
         ),
       );
       final messenger = tester.binding.defaultBinaryMessenger;
-      final copyFailed = outcome == 'copy failure' || outcome == 'both fail';
+      final bothFail =
+          outcome == 'both fail' || outcome == 'end after failures';
+      final copyFailed = outcome == 'copy failure' || bothFail;
       final pending = Completer<void>();
       final calls = <String>[];
       messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -643,7 +697,7 @@ void main() {
         if (call.method == 'openPlexLink') {
           expect(call.arguments, isNull);
           calls.add('open');
-          return outcome != 'both fail';
+          return !bothFail;
         }
         return true;
       });
@@ -710,6 +764,16 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Code copied'), findsNothing);
+        if (outcome == 'end after failures') {
+          controller.fixtureActor.present(
+            const LineupPresentation(stage: SetupStage.welcome, pin: (null,)),
+          );
+          await tester.pumpAndSettle();
+          expect(find.textContaining('Couldn’t copy'), findsNothing);
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pumpAndSettle();
+          expect(find.textContaining("Couldn't open"), findsNothing);
+        }
         if (outcome == 'both fail') {
           await tester.pump(const Duration(seconds: 5));
           await tester.pumpAndSettle();
@@ -1462,4 +1526,31 @@ class _PendingStore extends MemoryAppStore {
     await gate.future;
     await super.save(value);
   }
+}
+
+class _HeldCleanup extends MemoryCredentialStore {
+  final gate = Completer<void>();
+  bool started = false;
+  @override
+  Future<void> clear() {
+    started = true;
+    return gate.future;
+  }
+}
+
+class _CancellingLink extends FixtureController {
+  _CancellingLink()
+    : super(
+        scenario: LineupScenario(
+          stage: SetupStage.linking,
+          activePin: PlexPin(
+            id: 1,
+            code: 'ABCD',
+            expiresAt: DateTime.now().add(const Duration(minutes: 5)),
+          ),
+        ),
+      );
+  final cleanup = _HeldCleanup();
+  @override
+  MemoryCredentialStore get credentials => cleanup;
 }

@@ -116,6 +116,8 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
   bool get _openingBrowser =>
       _browserPin != null &&
       identical(_browserPin, widget.controller.activePin);
+  ({PlexPin pin, ScaffoldMessengerState messenger, Object token})?
+  _linkFeedback;
   _ServerAttempt _serverAttempt = const _NoServerAttempt();
   Object? _serverRefresh;
   int _serverAttemptRevision = 0;
@@ -127,11 +129,14 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
   FocusNode? _lastControlFocus;
   bool _focusRecoveryScheduled = false;
   var _isTv = false;
+  var _isHandheld = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _isTv = DeviceProfile.of(context).isTv;
+    final profile = DeviceProfile.of(context);
+    _isTv = profile.isTv;
+    _isHandheld = profile.isHandheld;
   }
 
   void _recoverAndroidFocus() {
@@ -206,6 +211,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
 
   void _controllerChanged() {
     if (!mounted) return;
+    _retireLinkFeedback();
     final controller = widget.controller;
     final nextBusy = controller.busy;
     final nextLinkingStopped = _isLinkingStopped(controller);
@@ -614,8 +620,19 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     }
   }
 
+  // Cancellation keeps the PIN until credential cleanup and Plex both finish.
+  bool get _cancellingLink => _isHandheld && widget.controller.busy;
+
+  bool _canUseLink(PlexPin pin) =>
+      mounted &&
+      widget.controller.stage == SetupStage.linking &&
+      identical(widget.controller.activePin, pin) &&
+      _usableLink &&
+      !_cancellingLink &&
+      widget.controller.error == null;
+
   Future<void> _openBrowser() async {
-    if (!_usableLink || _openingBrowser) return;
+    if (!_usableLink || _openingBrowser || _cancellingLink) return;
     final pin = widget.controller.activePin!;
     final phone = _phoneDisplay;
     setState(() => _browserPin = pin);
@@ -623,20 +640,18 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     try {
       if (phone) {
         copyFailed = !await _writeCode(pin);
-        if (!mounted ||
-            widget.controller.stage != SetupStage.linking ||
-            !identical(widget.controller.activePin, pin) ||
-            !_usableLink ||
-            widget.controller.error != null) {
-          return;
-        }
-        if (copyFailed) _showLinkFeedback(_copyFailure);
+        if (!_canUseLink(pin)) return;
+        if (copyFailed) _showLinkFeedback(pin, _copyFailure);
       }
       try {
         await widget.openBrowser();
       } catch (_) {
-        if (mounted && identical(widget.controller.activePin, pin)) {
+        if (mounted &&
+            (_isHandheld
+                ? _canUseLink(pin)
+                : identical(widget.controller.activePin, pin))) {
           _showLinkFeedback(
+            pin,
             phone
                 ? "Couldn't open your browser. Copy the code, then visit plex.tv/link on any device."
                 : 'Couldn’t open your browser. Scan the QR code or visit plex.tv/link and enter the code.',
@@ -652,23 +667,40 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
   }
 
   Future<void> _copyCode() async {
-    if (!_usableLink) return;
+    if (!_usableLink || _cancellingLink) return;
     final pin = widget.controller.activePin!;
     final copied = await _writeCode(pin);
     if (!mounted || !identical(widget.controller.activePin, pin)) return;
-    _showLinkFeedback(copied ? 'Code copied' : _copyFailure);
+    if (_isHandheld && !_canUseLink(pin)) return;
+    _showLinkFeedback(pin, copied ? 'Code copied' : _copyFailure);
   }
 
-  void _showLinkFeedback(String message, {bool queue = false}) {
+  void _showLinkFeedback(PlexPin pin, String message, {bool queue = false}) {
     if (!mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
-    if (!queue) messenger?.hideCurrentSnackBar();
-    messenger?.showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        content: Semantics(liveRegion: true, child: Text(message)),
-      ),
-    );
+    if (messenger == null) return;
+    if (!queue) messenger.hideCurrentSnackBar();
+    final token = Object();
+    _linkFeedback = (pin: pin, messenger: messenger, token: token);
+    messenger
+        .showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Semantics(liveRegion: true, child: Text(message)),
+          ),
+        )
+        .closed
+        .whenComplete(() {
+          if (identical(_linkFeedback?.token, token)) _linkFeedback = null;
+        });
+  }
+
+  // Both messages can still be waiting when their sign-in attempt ends.
+  void _retireLinkFeedback() {
+    final feedback = _linkFeedback;
+    if (feedback == null || !_isHandheld || _canUseLink(feedback.pin)) return;
+    _linkFeedback = null;
+    if (feedback.messenger.mounted) feedback.messenger.clearSnackBars();
   }
 
   Widget _linking(BuildContext context) => LayoutBuilder(
@@ -706,7 +738,9 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                     )
                   : null,
               focusNode: isTv ? _linkActionFocus : null,
-              onPressed: _openingBrowser ? null : _openBrowser,
+              onPressed: _openingBrowser || _cancellingLink
+                  ? null
+                  : _openBrowser,
               icon: const Icon(Icons.open_in_browser),
               label: Text(
                 isTv
@@ -1132,7 +1166,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                           ),
                         )
                       : null,
-                  onPressed: usable ? _copyCode : null,
+                  onPressed: usable && !_cancellingLink ? _copyCode : null,
                   child: const Text('Copy code'),
                 ),
               ),
