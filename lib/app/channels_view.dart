@@ -1312,14 +1312,16 @@ class ChannelsViewState extends State<ChannelsView> {
               ),
               if (visible.isEmpty)
                 SliverToBoxAdapter(
-                  child: LineupEmptyState(
-                    icon: Icons.search_off,
-                    title: _showSelected
-                        ? 'No channels selected'
-                        : 'No matching channels',
-                    message: _showSelected
-                        ? 'Return to results and select channels to inspect.'
-                        : 'Adjust the search or channel type.',
+                  child: inset(
+                    LineupEmptyState(
+                      icon: Icons.search_off,
+                      title: _showSelected
+                          ? 'No channels selected'
+                          : 'No matching channels',
+                      message: _showSelected
+                          ? 'Return to results and select channels to inspect.'
+                          : 'Adjust the search or channel type.',
+                    ),
                   ),
                 )
               else

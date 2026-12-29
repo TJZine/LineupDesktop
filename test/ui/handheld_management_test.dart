@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/platform/device_profile.dart';
@@ -50,6 +51,77 @@ void main() {
       tester.widget<Text>(find.text('TW')).style!.fontSize,
       greaterThanOrEqualTo(13.5),
     );
+  });
+
+  androidWidgetTest('A Back that cannot be used is muted or left out', (
+    tester,
+  ) async {
+    Future<double> title({required bool showBack}) async {
+      await tester.pumpWidget(
+        _app(
+          profile: _handheld,
+          child: Scaffold(
+            body: HandheldPageBar(
+              title: 'Choose libraries',
+              reserveBack: true,
+              showBack: showBack,
+            ),
+          ),
+        ),
+      );
+      return tester
+          .getTopLeft(find.byKey(const ValueKey('handheld-page-bar-title')))
+          .dx;
+    }
+
+    final shown = await title(showBack: true);
+    final icon = find.byIcon(Icons.arrow_back);
+    expect(
+      tester.widget<Icon>(icon).color,
+      LineupTheme.of(tester.element(icon)).mutedText,
+    );
+    expect(await title(showBack: false), shown);
+    expect(icon, findsNothing);
+  });
+
+  androidWidgetTest('A radio row draws the focus ring', (tester) async {
+    final focus = FocusNode();
+    addTearDown(focus.dispose);
+    await tester.pumpWidget(
+      _app(
+        profile: _handheld,
+        child: Scaffold(
+          body: RadioGroup<int>(
+            groupValue: 1,
+            onChanged: (_) {},
+            child: HandheldRadioRow<int>(
+              value: 1,
+              selected: true,
+              title: 'Library',
+              focusNode: focus,
+            ),
+          ),
+        ),
+      ),
+    );
+    final row = find.byType(HandheldRadioRow<int>);
+    BorderSide side() =>
+        (tester
+                    .widget<Material>(
+                      find
+                          .descendant(of: row, matching: find.byType(Material))
+                          .first,
+                    )
+                    .shape!
+                as RoundedRectangleBorder)
+            .side;
+    final roles = LineupTheme.of(tester.element(row));
+    expect(side().color, roles.progressFill);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    focus.requestFocus();
+    await tester.pumpAndSettle();
+    expect(side().color, roles.focusBorder);
+    expect(side().width, roles.focusBorderWidth);
   });
 
   androidWidgetTest('Root counts and disabled arrows keep the title baseline', (

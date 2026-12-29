@@ -379,8 +379,8 @@ void main() {
         matching: find.byType(TextButton),
       );
       expect(
-        tester.getTopLeft(more).dx,
-        closeTo(tester.getTopLeft(selection).dx, .1),
+        tester.getTopLeft(find.text('Read more')).dx,
+        closeTo(tester.getTopLeft(selection).dx, .6),
       );
       await tester.tap(more);
       await tester.pumpAndSettle();
@@ -474,6 +474,18 @@ void main() {
         );
         expect(tester.widget<TextFormField>(name).controller!.text, 'My draft');
         expect(find.text('Save changes'), findsNothing);
+        // The draft's schedule stays readable before a version is chosen, also
+        // while a scan keeps the controller busy.
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        controller.replace([...controller.channels]);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('studio-schedule-page')), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('studio-schedule-page')), findsNothing);
         if (!deleted) {
           expect(
             tester.widget<Text>(find.text('SAVED NOW')).style!.fontSize,
@@ -497,6 +509,91 @@ void main() {
       },
     );
   }
+
+  testWidgets('Escape closes the schedule after keyboard navigation', (
+    tester,
+  ) async {
+    _window(tester, const Size(360, 800), 3);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _StudioController(scenario: _studioScenario());
+    addTearDown(controller.dispose);
+    final tab = FocusNode(debugLabel: 'tab');
+    addTearDown(tab.dispose);
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Column(
+          children: [
+            Expanded(child: _studio(controller, 1)),
+            Focus(focusNode: tab, child: const SizedBox(height: 40)),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    tab.requestFocus();
+    await tester.pumpAndSettle();
+    final row = find.byKey(const Key('studio-schedule-row'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    tester
+        .widget<TextButton>(
+          find.descendant(of: row, matching: find.byType(TextButton)),
+        )
+        .focusNode!
+        .requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    final page = find.byKey(const Key('studio-schedule-page'));
+    expect(page, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(page, findsNothing);
+  });
+
+  testWidgets('Schedule text lines up with the page edge', (tester) async {
+    _window(tester, const Size(412, 915), 2);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _StudioController(scenario: _studioScenario());
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_studio(controller, 1));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const Key('studio-schedule-row'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    double left(Finder finder) => tester.getTopLeft(finder.first).dx;
+    final edge = left(find.byKey(const Key('studio-name')));
+    expect(
+      left(find.text('Schedule preview', findRichText: true)),
+      closeTo(edge, .6),
+    );
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final selection = find.byKey(const Key('air-check-selection'));
+    expect(left(selection), closeTo(edge, .6));
+    final program = find.byWidgetPredicate(
+      (w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('air-check-program-'),
+    );
+    expect(
+      left(find.descendant(of: program.first, matching: find.byType(Text))),
+      closeTo(edge, .6),
+    );
+    final extend = find.text('Show next 6 hours');
+    await tester.scrollUntilVisible(
+      extend,
+      300,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('studio-schedule-page')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(left(extend), closeTo(edge, .6));
+  });
 
   testWidgets('Studio opens a single schedule without resolving or reloading', (
     tester,

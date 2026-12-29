@@ -183,6 +183,7 @@ class LineupNavigationRow extends StatelessWidget {
     required this.child,
     this.focusNode,
     this.autofocus = false,
+    this.contentInset,
     super.key,
   });
   final bool selected;
@@ -190,6 +191,9 @@ class LineupNavigationRow extends StatelessWidget {
   final Widget child;
   final FocusNode? focusNode;
   final bool autofocus;
+
+  /// Distance from both edges of the row to its content.
+  final double? contentInset;
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
@@ -229,8 +233,16 @@ class LineupNavigationRow extends StatelessWidget {
                     }
                     return selected ? roles.primaryText : roles.secondaryText;
                   }),
-                  padding: const WidgetStatePropertyAll(
-                    EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding: WidgetStatePropertyAll(
+                    contentInset == null
+                        ? const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          )
+                        : EdgeInsets.symmetric(
+                            horizontal: contentInset!,
+                            vertical: 12,
+                          ),
                   ),
                   textStyle: const WidgetStatePropertyAll(
                     LineupTypography.control,

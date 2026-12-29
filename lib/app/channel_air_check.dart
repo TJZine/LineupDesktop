@@ -582,6 +582,21 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     style: TextStyle(color: LineupTheme.of(context).mutedText),
   );
 
+  // Horizontal padding of a compact link.
+  static const _linkPadding = 20.0;
+
+  /// Puts a link's label on the page's left edge. Its padding and focus shape
+  /// reach into the gutter.
+  Widget _edgeLink(Widget link) => widget.closeSchedule == null
+      ? Align(alignment: Alignment.centerLeft, child: link)
+      : Align(
+          alignment: Alignment.centerLeft,
+          child: Transform.translate(
+            offset: const Offset(-_linkPadding, 0),
+            child: link,
+          ),
+        );
+
   Widget _schedulePage(
     VoidCallback close,
     AirCheckPreview? preview,
@@ -623,11 +638,11 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
                     : 'Previous schedule · ${preview.sourceLabel}',
               ),
             if (_error case final error?) _errorView(error),
-            if (_comparisonFailed) _comparisonErrorView(),
+            // Without a preview there is nothing to compare.
+            if (_comparisonFailed && _error == null) _comparisonErrorView(),
             if (_retryableError || _comparisonFailed)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: LineupInlineLink(
+              _edgeLink(
+                LineupInlineLink(
                   onPressed: retry,
                   child: Text(
                     _retryableError ? 'Retry preview' : 'Retry comparison',
@@ -641,7 +656,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
           ]),
           if (preview != null) ...[
             SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: handheldGutter),
+              padding: EdgeInsets.zero,
               sliver: SliverOpacity(
                 opacity: _stale ? .5 : 1,
                 sliver: _laterPrograms(preview, now),
@@ -651,8 +666,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
               if (preview.window.truncated) _truncation(preview),
               _through(preview),
               if (_error == null && !_comparisonFailed) _stateNote(),
-              if (_futureHours < 24)
-                Align(alignment: Alignment.centerLeft, child: _extend()),
+              if (_futureHours < 24) _edgeLink(_extend()),
             ]),
           ],
         ],
@@ -667,8 +681,12 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     final labels = _timeLabelsFor(preview);
     return SliverList.separated(
       itemCount: programs.length - first,
-      separatorBuilder: (context, _) =>
-          Divider(height: 1, color: LineupTheme.of(context).subtleBorder),
+      separatorBuilder: (context, _) => Divider(
+        height: 1,
+        indent: handheldGutter,
+        endIndent: handheldGutter,
+        color: LineupTheme.of(context).subtleBorder,
+      ),
       itemBuilder: (context, index) {
         final i = first + index;
         final airing = programs[i];
@@ -695,7 +713,12 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
               Semantics(
                 header: true,
                 child: Padding(
-                  padding: const EdgeInsets.only(top: 16, bottom: 4),
+                  padding: const EdgeInsets.fromLTRB(
+                    handheldGutter,
+                    16,
+                    handheldGutter,
+                    4,
+                  ),
                   child: Text(date, style: LineupTypography.control),
                 ),
               ),
@@ -708,6 +731,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
                 key: ValueKey('air-check-program-${program.id}'),
                 selected: program.id == _selectedId,
                 onPressed: inspect,
+                contentInset: handheldGutter,
                 child: Row(
                   children: [
                     Text(
@@ -1063,13 +1087,16 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
 
   Widget _selection(AirCheckPreview preview, DateTime now) {
     final visible = _visiblePrograms(preview, now);
-    final selected = visible
-        .where((program) => program.id == _selectedId)
-        .firstOrNull;
-    if (selected == null) return const SizedBox.shrink();
     final current = visible
         .where((program) => program.isCurrentAt(now))
         .firstOrNull;
+    final page = widget.closeSchedule != null;
+    // Between the end of a program and the next tick the page shows what is
+    // on now; its list leaves that program out.
+    final selected =
+        visible.where((program) => program.id == _selectedId).firstOrNull ??
+        (page ? current : null);
+    if (selected == null) return const SizedBox.shrink();
     final item = selected.scheduled.item;
     final summary = item.summary?.trim();
     final showTitle = item.showTitle?.trim();
@@ -1078,7 +1105,6 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
         'S${item.seasonNumber} E${item.episodeNumber}',
       if (showTitle?.isNotEmpty == true && item.title != showTitle) item.title,
     ].join(' · ');
-    final page = widget.closeSchedule != null;
     final onNow = selected.isCurrentAt(now);
     final temporal = page && onNow
         ? _onNow
@@ -1175,17 +1201,13 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
             ),
           ),
         if (summary?.isNotEmpty == true) ...[
-          SizedBox(height: 4),
+          SizedBox(height: page && !onNow ? 10 : 4),
           Text(summary!, maxLines: _synopsisExpanded ? null : 3),
-          if (page)
-            Align(alignment: Alignment.centerLeft, child: synopsisLink)
-          else
-            synopsisLink,
+          if (page) _edgeLink(synopsisLink) else synopsisLink,
         ],
         if (current != null && current.id != selected.id)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: LineupFocusReveal(
+          _edgeLink(
+            LineupFocusReveal(
               child: LineupInlineLink(
                 focusNode: _backToNowFocus,
                 onPressed: () => _backToNow(current),
@@ -1299,39 +1321,42 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
           excludeSemantics: true,
           onTap: open,
           label: 'Schedule preview, $summary',
-          child: LineupNavigationRow(
-            key: const Key('studio-schedule-row'),
-            selected: false,
-            focusNode: widget.rowFocus,
-            onPressed: open,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      HandheldWordText(
-                        'Schedule preview',
-                        style: TextStyle(
-                          color: roles.primaryText,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w600,
+          child: HandheldGutterBleed(
+            child: LineupNavigationRow(
+              key: const Key('studio-schedule-row'),
+              selected: false,
+              focusNode: widget.rowFocus,
+              onPressed: open,
+              contentInset: handheldGutter,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        HandheldWordText(
+                          'Schedule preview',
+                          style: TextStyle(
+                            color: roles.primaryText,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
-                      ),
-                      Text(
-                        summary,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: roles.secondaryText,
-                          fontSize: 15,
+                        Text(
+                          summary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: roles.secondaryText,
+                            fontSize: 15,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                const Icon(Icons.chevron_right),
-              ],
+                  const Icon(Icons.chevron_right),
+                ],
+              ),
             ),
           ),
         ),

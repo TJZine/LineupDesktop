@@ -144,6 +144,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   GlobalKey<FormState> _form = GlobalKey<FormState>();
   final _scheduleOpen = ValueNotifier(false);
   final _scheduleRow = FocusNode(debugLabel: 'Schedule preview');
+  final _schedulePage = FocusNode(debugLabel: 'Schedule page');
   final _scheduleKey = GlobalKey();
   final _titleKey = GlobalKey<_StudioTitleState>();
   var _stationKey = GlobalKey<_StudioStationState>();
@@ -426,6 +427,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     widget.controller.removeListener(_checkScheduleBase);
     _scheduleOpen.dispose();
     _scheduleRow.dispose();
+    _schedulePage.dispose();
     _name.dispose();
     _number.dispose();
     super.dispose();
@@ -466,6 +468,9 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     if (!_scheduleOpen.value || _saving) return;
     final current = _currentBase;
     if (!_baseChanged(current)) return;
+    // Recovery already covers this change. The draft's schedule can be read
+    // before choosing a version.
+    if (current == null ? _baseDeleted : _conflict) return;
     _scheduleOpen.value = false;
     setState(() {
       _success = null;
@@ -473,6 +478,14 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _recoveryKey.currentState?.focusPrimary();
+    });
+  }
+
+  void _openSchedule() {
+    _scheduleOpen.value = true;
+    // Autofocus loses to anything the scope focused before, such as a tab.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scheduleOpen.value) _schedulePage.requestFocus();
     });
   }
 
@@ -519,7 +532,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
           ? null
           : _scheduleKey,
       rowFocus: summary ? _scheduleRow : null,
-      openSchedule: summary ? () => _scheduleOpen.value = true : null,
+      openSchedule: summary ? _openSchedule : null,
       closeSchedule: stacked && !summary ? _closeSchedule : null,
       canSave: canSave,
       hasUnsavedChanges: _session.expectedBase == null || _session.dirty,
@@ -827,7 +840,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
                               _closeSchedule,
                         },
                         child: Focus(
-                          autofocus: true,
+                          focusNode: _schedulePage,
                           child: SafeArea(child: airCheck(compact: true)),
                         ),
                       ),
@@ -1135,6 +1148,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     } catch (error) {
       if (!mounted) return;
       final current = _currentBase;
+      if (_baseChanged(current)) _scheduleOpen.value = false;
       setState(() {
         _saving = false;
         _error = _baseChanged(current)

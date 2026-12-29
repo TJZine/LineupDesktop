@@ -10,6 +10,7 @@ import 'handheld_sheet.dart';
 import 'handheld_text.dart';
 import 'lineup_canvas.dart';
 import 'lineup_controls.dart';
+import 'lineup_focus.dart' show LineupFocusScope;
 import 'text_measure.dart';
 
 /// UI-B's canvas-width threshold for the stacked management composition.
@@ -77,6 +78,27 @@ class HandheldColumnWidth extends StatelessWidget {
   );
 }
 
+/// Lets a full-width row on a guttered page reach the column's edges, so its
+/// content can line up with the page while its focus shape uses the gutter.
+class HandheldGutterBleed extends StatelessWidget {
+  const HandheldGutterBleed({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = constraints.maxWidth + 2 * handheldGutter;
+      return OverflowBox(
+        minWidth: width,
+        maxWidth: width,
+        fit: OverflowBoxFit.deferToChild,
+        child: child,
+      );
+    },
+  );
+}
+
 double _minimumTouchExtent(BuildContext context, {double designExtent = 54}) {
   final required = LineupCanvas.minimumTouchExtentOf(context);
   // Keep the transformed layout at or above 48 dp even when the canvas
@@ -102,6 +124,7 @@ class HandheldPageBar extends StatelessWidget {
     this.tabRoot = false,
     this.showMark = true,
     this.reserveBack = false,
+    this.showBack = true,
     this.titleBreakAfter,
     super.key,
   });
@@ -118,6 +141,9 @@ class HandheldPageBar extends StatelessWidget {
   /// Off where the Lineup header above the page already shows the mark.
   final bool showMark;
   final bool reserveBack;
+
+  /// Whether a reserved Back is drawn while it can't be used.
+  final bool showBack;
   bool get _hasBack => onBack != null || reserveBack;
 
   /// Optional separators after which the visual title may wrap.
@@ -169,6 +195,8 @@ class HandheldPageBar extends StatelessWidget {
 
   Widget _backButton(BuildContext context) {
     final extent = _minimumTouchExtent(context, designExtent: 56);
+    final roles = LineupTheme.of(context);
+    if (onBack == null && !showBack) return SizedBox.square(dimension: extent);
     return LineupTouchTarget(
       onPressed: onBack,
       child: IconButton(
@@ -177,7 +205,10 @@ class HandheldPageBar extends StatelessWidget {
         onPressed: onBack,
         padding: EdgeInsets.zero,
         constraints: BoxConstraints(minWidth: extent, minHeight: extent),
-        icon: Icon(backIcon, color: LineupTheme.of(context).primaryText),
+        icon: Icon(
+          backIcon,
+          color: onBack == null ? roles.mutedText : roles.primaryText,
+        ),
       ),
     );
   }
@@ -1387,7 +1418,7 @@ class _HandheldSelectFieldState<T> extends State<HandheldSelectField<T>> {
   }
 }
 
-class HandheldRadioRow<T> extends StatelessWidget {
+class HandheldRadioRow<T> extends StatefulWidget {
   const HandheldRadioRow({
     required this.value,
     required this.selected,
@@ -1407,28 +1438,44 @@ class HandheldRadioRow<T> extends StatelessWidget {
   final bool enabled;
 
   @override
+  State<HandheldRadioRow<T>> createState() => _HandheldRadioRowState<T>();
+}
+
+class _HandheldRadioRowState<T> extends State<HandheldRadioRow<T>> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
+    final focused = LineupFocusScope.visible(context, _focused);
     return Material(
-      color: selected ? roles.selectedSurface : Colors.transparent,
+      color: widget.selected ? roles.selectedSurface : Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
-        side: BorderSide(
-          color: selected ? roles.progressFill : roles.defaultBorder,
-        ),
+        side: focused
+            ? BorderSide(
+                color: roles.focusBorder,
+                width: roles.focusBorderWidth,
+              )
+            : BorderSide(
+                color: widget.selected
+                    ? roles.progressFill
+                    : roles.defaultBorder,
+              ),
       ),
       child: RadioListTile<T>(
-        value: value,
-        focusNode: focusNode,
-        enabled: enabled,
-        toggleable: toggleable,
+        value: widget.value,
+        focusNode: widget.focusNode,
+        onFocusChange: (value) => setState(() => _focused = value),
+        enabled: widget.enabled,
+        toggleable: widget.toggleable,
         minTileHeight: 64,
         contentPadding: const EdgeInsets.only(left: 4, right: 12),
-        title: Text(title),
-        subtitle: subtitle == null
+        title: Text(widget.title),
+        subtitle: widget.subtitle == null
             ? null
             : Text(
-                subtitle!,
+                widget.subtitle!,
                 style: TextStyle(color: roles.secondaryText, fontSize: 15),
               ),
       ),
