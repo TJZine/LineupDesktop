@@ -900,4 +900,58 @@ void _portraitPlayerCases(
     }
     expect(colors('sleep'), [roles.primaryText, roles.secondaryText]);
   });
+
+  for (final scale in [1.0, 2.0]) {
+    handheldTest('track details stay with their own label at text $scale', (
+      tester,
+    ) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        tracks: [
+          for (final (index, language) in ['en', 'fr', 'de'].indexed)
+            PlayerTrack(
+              id: index + 1,
+              type: PlayerTrackType.audio,
+              selected: index == 0,
+              language: language,
+              codec: 'aac',
+              channelCount: 6,
+            ),
+        ],
+      );
+      await show(tester, f, scale: scale);
+      await f.player.tune('channel');
+      f.native.emitState(PlayerState.playing);
+      await tester.pumpAndSettle();
+      f.player.showTracks(PlayerTrackType.audio);
+      await tester.pumpAndSettle();
+      final rows = find.byType(HandheldSheetRow);
+      expect(rows, findsNWidgets(3));
+      final unit = LineupCanvas.scaleOf(tester.element(rows.first));
+      final lines = [
+        for (var row = 0; row < 3; row++)
+          [
+            for (final text
+                in find
+                    .descendant(
+                      of: rows.at(row),
+                      matching: find.byType(HandheldWordText),
+                    )
+                    .evaluate())
+              tester.getRect(find.byWidget(text.widget)),
+          ],
+      ];
+      for (var row = 0; row < 2; row++) {
+        final [label, detail] = lines[row];
+        final inside = detail.top - label.bottom;
+        final outside = lines[row + 1].first.top - detail.bottom;
+        if (scale == 1) {
+          expect(tester.getSize(rows.at(row)).height, closeTo(64, .01));
+        } else {
+          expect(outside - inside, greaterThanOrEqualTo(8 * unit));
+        }
+      }
+    });
+  }
 }

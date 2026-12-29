@@ -144,6 +144,7 @@ class HandheldSheetRow extends StatelessWidget {
   final bool destructive;
   final Widget? labelWidget;
   static const minimumHeight = 64.0;
+  static const _detailSize = 15.0;
 
   @override
   Widget build(BuildContext context) {
@@ -158,12 +159,20 @@ class HandheldSheetRow extends StatelessWidget {
       minimumHeight,
       LineupCanvas.minimumTouchExtentOf(context) + .001,
     );
+    // Larger text fills the row, and the detail would touch the next label.
+    final detailGap =
+        detail != null &&
+            MediaQuery.textScalerOf(context).scale(_detailSize) > _detailSize
+        ? 8.0
+        : 0.0;
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: extent),
       child: Padding(
-        padding: const EdgeInsets.only(
-          left: handheldSheetInset - LineupRowSurface.selectionBorderWidth,
-          right: handheldSheetInset,
+        padding: EdgeInsets.fromLTRB(
+          handheldSheetInset - LineupRowSurface.selectionBorderWidth,
+          detailGap,
+          handheldSheetInset,
+          detailGap,
         ),
         child: Row(
           children: [
@@ -182,7 +191,7 @@ class HandheldSheetRow extends StatelessWidget {
                       text,
                       style: LineupTypography.small.copyWith(
                         color: enabled ? roles.secondaryText : roles.mutedText,
-                        fontSize: 15,
+                        fontSize: _detailSize,
                       ),
                     ),
                 ],

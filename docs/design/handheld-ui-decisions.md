@@ -1113,3 +1113,5 @@ where they differ.
   room. What is spoken keeps the time and both names.
 - **Item 4, Player tiles:** while Subtitles or Audio is disabled, its value takes the
   disabled color with its label. Enabled values are unchanged.
+- **B5, sheet rows with a detail line:** above text size 1.0 they get 8 cu above and below,
+  so a detail reads as part of its own label. At 1.0 the rows keep their size.
