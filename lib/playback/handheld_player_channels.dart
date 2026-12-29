@@ -10,9 +10,22 @@ class _PortraitSession {
   double offset = 0;
   double stackedOffset = 0;
   final leftScroll = PageStorageBucket();
-  ({double leading, double row, bool split})? layout;
+  _PortraitListLayout? layout;
+  final channels = GlobalKey<_PortraitChannelListState>();
+
+  // One list per lineup, so the layout can tell a changed lineup by identity.
+  List<Channel>? _source;
+  List<Channel> _ordered = const [];
 
   List<Channel> order(List<Channel> source) {
+    if (!identical(source, _source)) {
+      _source = source;
+      _ordered = _order(source);
+    }
+    return _ordered;
+  }
+
+  List<Channel> _order(List<Channel> source) {
     final anchor = number;
     if (anchor == null) return source;
     var start = source.indexWhere((channel) => channel.id == id);
@@ -24,15 +37,25 @@ class _PortraitSession {
   }
 }
 
+typedef _PortraitListMetrics = ({
+  double row,
+  double trailing,
+  bool split,
+  List<Channel> channels,
+});
+typedef _PortraitListLayout = ({double leading, _PortraitListMetrics metrics});
+
 class _PortraitChannelList extends StatefulWidget {
-  const _PortraitChannelList({
+  _PortraitChannelList({
     required this.session,
+    required this.fallbackFocus,
     required this.controller,
     required this.details,
     required this.split,
-  });
+  }) : super(key: session.channels);
 
   final _PortraitSession session;
+  final FocusNode fallbackFocus;
   final PlayerCoordinator controller;
   final Widget details;
   final bool split;
@@ -48,10 +71,73 @@ class _PortraitChannelListState extends State<_PortraitChannelList> {
     onDetach: (position) => widget.session.offset = position.pixels,
   );
 
+  final _focus = FocusNode(
+    debugLabel: 'Portrait player content',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+  (Size, bool, double)? _shape;
+
   @override
   void dispose() {
     _scroll.dispose();
+    _focus.dispose();
     super.dispose();
+  }
+
+  /// Where [node] sits in the viewport that scrolls it, or null out of sight.
+  static Rect? _visibleRect(FocusNode node) {
+    final context = node.context;
+    if (context == null || !context.mounted) return null;
+    final box = context.findRenderObject();
+    final view = Scrollable.maybeOf(context)?.context.findRenderObject();
+    if (box is! RenderBox || view is! RenderBox) return null;
+    final rect = MatrixUtils.transformRect(
+      box.getTransformTo(view),
+      Offset.zero & box.size,
+    );
+    // A row kept alive outside the list has an empty transform.
+    if (rect.isEmpty || !(Offset.zero & view.size).contains(rect.center)) {
+      return null;
+    }
+    return rect;
+  }
+
+  /// [node] when the person can see it, otherwise a visible row. The scroll
+  /// position belongs to the channels, so focus moves and the list does not.
+  FocusNode focusFor(FocusNode node) {
+    if (_visibleRect(node) != null) return node;
+    final view = context.size!.height;
+    FocusNode? row;
+    var best = double.infinity;
+    for (final candidate in _focus.descendants) {
+      if (!candidate.canRequestFocus ||
+          candidate.context
+                  ?.findAncestorWidgetOfExactType<
+                    _HandheldPlayerChannelRow
+                  >() ==
+              null) {
+        continue;
+      }
+      final rect = _visibleRect(candidate);
+      if (rect == null) continue;
+      // Prefer the first row that is not cut off.
+      final whole = rect.top >= 0 && rect.bottom <= view;
+      final order = rect.top + (whole ? 0 : view * 2);
+      if (order < best) {
+        best = order;
+        row = candidate;
+      }
+    }
+    return row ?? widget.fallbackFocus;
+  }
+
+  void _keepFocusVisible() {
+    if (!mounted || !_focus.hasFocus) return;
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary == null) return;
+    final target = focusFor(primary);
+    if (target != primary) target.requestFocus();
   }
 
   @override
@@ -61,6 +147,13 @@ class _PortraitChannelListState extends State<_PortraitChannelList> {
     final rowExtent = _HandheldPlayerChannelRow.extent(context, panel: false);
     final split = widget.split;
     final left = split ? 0.0 : insets.left;
+    final trailing = 24 + insets.bottom;
+    final ordered = widget.session.order(controller.lineup.channels);
+    final shape = (LineupCanvas.windowSizeOf(context), split, rowExtent);
+    if (_shape != null && _shape != shape) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _keepFocusVisible());
+    }
+    _shape = shape;
     final channels = CustomScrollView(
       key: const PageStorageKey('handheld-player-content'),
       controller: _scroll,
@@ -68,8 +161,12 @@ class _PortraitChannelListState extends State<_PortraitChannelList> {
       slivers: [
         _PlayerDetailsSliver(
           session: widget.session,
-          rowExtent: rowExtent,
-          split: split,
+          metrics: (
+            row: rowExtent,
+            trailing: trailing,
+            split: split,
+            channels: ordered,
+          ),
           child: Padding(
             padding: EdgeInsets.fromLTRB(left, 18, insets.right, 0),
             child: Column(
@@ -91,15 +188,10 @@ class _PortraitChannelListState extends State<_PortraitChannelList> {
           ),
         ),
         SliverPadding(
-          padding: EdgeInsets.fromLTRB(
-            left,
-            0,
-            insets.right,
-            24 + insets.bottom,
-          ),
+          padding: EdgeInsets.fromLTRB(left, 0, insets.right, trailing),
           sliver: _playerChannelRows(
             controller: controller,
-            channels: widget.session.order(controller.lineup.channels),
+            channels: ordered,
             extent: rowExtent,
             panel: false,
           ),
@@ -107,7 +199,7 @@ class _PortraitChannelListState extends State<_PortraitChannelList> {
       ],
     );
     // Keep the channel viewport mounted while details change scroll owners.
-    return Row(
+    final columns = Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (split)
@@ -118,12 +210,7 @@ class _PortraitChannelListState extends State<_PortraitChannelList> {
               child: SingleChildScrollView(
                 primary: false,
                 key: const PageStorageKey('handheld-player-details'),
-                padding: EdgeInsets.fromLTRB(
-                  insets.left,
-                  18,
-                  0,
-                  24 + insets.bottom,
-                ),
+                padding: EdgeInsets.fromLTRB(insets.left, 18, 0, trailing),
                 child: widget.details,
               ),
             ),
@@ -135,31 +222,30 @@ class _PortraitChannelListState extends State<_PortraitChannelList> {
         ),
       ],
     );
+    return Focus(focusNode: _focus, includeSemantics: false, child: columns);
   }
 }
 
 class _PlayerDetailsSliver extends SingleChildRenderObjectWidget {
   const _PlayerDetailsSliver({
     required this.session,
-    required this.rowExtent,
-    required this.split,
+    required this.metrics,
     required super.child,
   });
 
   final _PortraitSession session;
-  final double rowExtent;
-  final bool split;
+  final _PortraitListMetrics metrics;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderPlayerDetails(session, (row: rowExtent, split: split));
+      _RenderPlayerDetails(session, metrics);
 
   @override
   void updateRenderObject(
     BuildContext context,
     _RenderPlayerDetails renderObject,
   ) {
-    renderObject.metrics = (row: rowExtent, split: split);
+    renderObject.metrics = metrics;
   }
 }
 
@@ -167,45 +253,76 @@ class _RenderPlayerDetails extends RenderSliverToBoxAdapter {
   _RenderPlayerDetails(this.session, this._metrics);
 
   final _PortraitSession session;
-  ({double row, bool split}) _metrics;
-  set metrics(({double row, bool split}) value) {
+  _PortraitListMetrics _metrics;
+  set metrics(_PortraitListMetrics value) {
     if (_metrics == value) return;
     _metrics = value;
     markNeedsLayout();
   }
 
+  /// The row that takes the place of [index] once the lineup has changed: the
+  /// same channel, or the nearest one after it that is still there.
+  static int _successor(List<Channel> before, int index, List<Channel> after) {
+    if (identical(before, after)) return index;
+    final positions = {
+      for (final (index, channel) in after.indexed) channel.id: index,
+    };
+    for (final channel in before.skip(index)) {
+      if (positions[channel.id] case final position?) return position;
+    }
+    for (final channel in before.take(index).toList().reversed) {
+      if (positions[channel.id] case final position?) return position;
+    }
+    return 0;
+  }
+
   @override
   void performLayout() {
     super.performLayout();
-    final before = session.layout;
-    final after = (
-      leading: geometry!.scrollExtent,
-      row: _metrics.row,
-      split: _metrics.split,
-    );
-    session.layout = after;
-    if (before == null || before == after) return;
+    final previous = session.layout;
+    final leading = geometry!.scrollExtent;
+    final after = _metrics;
+    final layout = (leading: leading, metrics: after);
+    session.layout = layout;
+    if (previous == null || previous == layout) return;
+    final before = previous.metrics;
     final offset = constraints.scrollOffset;
     final double target;
-    if (offset < before.leading) {
+    if (offset < previous.leading) {
       if (before.split == after.split) return;
       // A partially visible details block belongs to the stacked viewport.
       // The right column starts at its heading until a row takes precedence.
       if (after.split) session.stackedOffset = offset;
-      target = after.split ? 0 : math.min(session.stackedOffset, after.leading);
+      target = after.split ? 0 : math.min(session.stackedOffset, leading);
     } else {
-      final intoList = offset - before.leading;
-      final first = (intoList / before.row).floor();
+      if (before.channels.isEmpty) return;
+      final intoList = offset - previous.leading;
+      final first = math.min(
+        (intoList / before.row).floor(),
+        before.channels.length - 1,
+      );
       final clipped = intoList - first * before.row;
       final nextClip = clipped < after.row ? clipped : after.row - 1;
-      target = after.leading + first * after.row + nextClip;
+      target =
+          leading +
+          _successor(before.channels, first, after.channels) * after.row +
+          nextClip;
     }
-    final correction = target - offset;
+    // The viewport accepts a corrected offset as it is, so it has to be in
+    // range already. Otherwise the first frame shows the end overscrolled.
+    final end =
+        leading +
+        after.channels.length * after.row +
+        after.trailing -
+        constraints.viewportMainAxisExtent;
+    final correction = target.clamp(0, math.max(0, end)) - offset;
     if (correction != 0) {
-      geometry = SliverGeometry(scrollOffsetCorrection: correction);
+      geometry = SliverGeometry(scrollOffsetCorrection: correction.toDouble());
     }
   }
 }
+
+Key _rowKey(Channel channel) => ValueKey('handheld-channel-${channel.id}');
 
 Widget _playerChannelRows({
   required PlayerCoordinator controller,
@@ -218,10 +335,15 @@ Widget _playerChannelRows({
   final rows = SliverFixedExtentList.builder(
     itemExtent: extent,
     itemCount: channels.length,
+    // Keeps a row, and the focus in it, when the lineup changes around it.
+    findChildIndexCallback: (key) {
+      final index = channels.indexWhere((channel) => _rowKey(channel) == key);
+      return index < 0 ? null : index;
+    },
     itemBuilder: (_, index) {
       final channel = channels[index];
       return _HandheldPlayerChannelRow(
-        key: ValueKey('handheld-channel-${channel.id}'),
+        key: _rowKey(channel),
         channel: channel,
         controller: controller,
         panel: panel,

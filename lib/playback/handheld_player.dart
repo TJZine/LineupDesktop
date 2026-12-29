@@ -8,6 +8,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
     required this.onMore,
     required this.surface,
     required this.session,
+    required this.fallbackFocus,
     required this.onMinimize,
   });
 
@@ -17,6 +18,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
   final void Function(Channel, GuideProgram) onMore;
   final PlayerSurface surface;
   final _PortraitSession session;
+  final FocusNode fallbackFocus;
   final VoidCallback onMinimize;
 
   @override
@@ -165,6 +167,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                     color: roles.deepBackground,
                     child: _PortraitChannelList(
                       session: session,
+                      fallbackFocus: fallbackFocus,
                       split: split,
                       controller: controller,
                       details: _PortraitDetails(

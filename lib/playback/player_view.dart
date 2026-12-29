@@ -1004,7 +1004,11 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       if (_portraitPicker == control) _portraitPicker = null;
       if (!_canOwnFocus) return;
       final node = _controls[control]!;
-      (_portrait && _isLiveControl(node) ? node : _rootFocus).requestFocus();
+      // A fold can scroll the invoking tile away while its sheet is open.
+      final target = _portrait && _isLiveControl(node)
+          ? _portraitSession.channels.currentState?.focusFor(node) ?? node
+          : _rootFocus;
+      target.requestFocus();
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
@@ -1158,6 +1162,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                 controls: _controls,
                 onMore: _openPortraitProgram,
                 session: _portraitSession,
+                fallbackFocus: _rootFocus,
                 onMinimize: _openFullGuide,
               ),
             ),
