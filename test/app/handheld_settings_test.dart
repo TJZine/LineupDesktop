@@ -720,6 +720,11 @@ void main() {
       );
       expect(slot.height, greaterThan(56 * .9));
       expect(label.bottom, lessThanOrEqualTo(slot.bottom + .01));
+      final unit = LineupCanvas.scaleOf(tester.element(button));
+      expect(
+        tester.getRect(button).top - tester.getRect(copy).bottom,
+        greaterThanOrEqualTo(12 * unit - .01),
+      );
       await tester.tap(button);
       await tester.tap(button);
       await tester.pump();
@@ -748,6 +753,13 @@ void main() {
       final valid = outcome == 'success' || copyFailed;
       expect(calls, valid ? ['copy', 'open'] : ['copy']);
       if (outcome == 'error') {
+        expect(
+          tester.getRect(find.byType(FilledButton)).top -
+              tester
+                  .getRect(find.byKey(const ValueKey('linking-message-slot')))
+                  .bottom,
+          greaterThanOrEqualTo(12 * unit - .01),
+        );
         _checkParagraphWords(
           tester,
           find
