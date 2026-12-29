@@ -97,6 +97,31 @@ void main() {
     }
   }
 
+  testWidgets('A long press on the outer edge shows only the tooltip', (
+    t,
+  ) async {
+    final f = _Fixture(t, const Size(1280, 800), 1);
+    await f.pump(
+      GuideView(
+        controller: f.guide,
+        watchingChannelId: 'synthetic-guide',
+        onClose: (_, _) {},
+        onOpenMenu: (_, _) {},
+        onTune: (_) async {},
+      ),
+    );
+    final start = f.guide.windowStart;
+    final target = f.bounds(_key('guide-later'));
+    await t.longPressAt(target.topLeft + const Offset(.5, .5));
+    await t.pump(const Duration(milliseconds: 200));
+    expect(
+      find.text('Later by 30 minutes', findRichText: true),
+      findsOneWidget,
+    );
+    expect(f.guide.windowStart, start);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'Large focus indicators do not resize hours across layout changes',
     (t) async {

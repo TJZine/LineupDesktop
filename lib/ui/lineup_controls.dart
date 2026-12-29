@@ -89,7 +89,10 @@ class LineupTouchTarget extends StatelessWidget {
     final extent = _header
         ? headerExtentOf(context)
         : LineupCanvas.minimumTouchExtentOf(context);
-    return LayoutBuilder(
+    final tooltip = _header && child is IconButton
+        ? (child as IconButton).tooltip
+        : null;
+    final target = LayoutBuilder(
       builder: (context, constraints) => MergeSemantics(
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -100,12 +103,19 @@ class LineupTouchTarget extends StatelessWidget {
             child: Center(
               widthFactor: 1,
               heightFactor: 1,
-              child: ConstrainedBox(constraints: constraints, child: child),
+              child: ConstrainedBox(
+                constraints: constraints,
+                child: tooltip == null
+                    ? child
+                    : TooltipVisibility(visible: false, child: child),
+              ),
             ),
           ),
         ),
       ),
     );
+    if (tooltip == null) return target;
+    return Tooltip(message: tooltip, child: target);
   }
 }
 
