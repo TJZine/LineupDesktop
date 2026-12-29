@@ -409,6 +409,7 @@ Player polish, approved 2026-12-29 (shared with desktop):
 
 - The episode line reads "S3 E3 — Rota". Expanded details speak the season and
   episode once, in full.
+- The Sleep menu shows "42m left", left-aligned with its title.
 
 ### Option M1 (recommended): one meaning per key
 

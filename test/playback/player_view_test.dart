@@ -14524,6 +14524,49 @@ void main() {
       },
     );
   }
+
+  for (final tv in [false, true]) {
+    testWidgets('Sleep menu aligns the time left with its title tv=$tv', (
+      tester,
+    ) async {
+      await tester.runAsync(loadPinnedTestFonts);
+      await tester.binding.setSurfaceSize(const Size(1280, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final now = DateTime(2026, 1, 15, 12);
+      final fixture = _Fixture(
+        PlayerState.playing,
+        profile: profileFor(tv),
+        playerClock: () => now,
+      );
+      await fixture.player.tune('channel');
+      fixture.player
+        ..setSleepTimer(const Duration(minutes: 42))
+        ..showSleepTimer();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LineupTheme.forName(
+            LineupThemeName.emberSteel,
+            formFactor: profileFor(tv).formFactor,
+          ),
+          builder: _playerCanvasBuilderFor(tv),
+          home: PlayerView(controller: fixture.player, openGuide: () {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final remaining = find.descendant(
+        of: find.byKey(const Key('sleep-timer-picker')),
+        matching: find.text('42m left'),
+      );
+      expect(remaining, findsOneWidget);
+      expect(find.textContaining('Sleep ·'), findsNothing);
+      expect(
+        _drawnRect(tester, remaining).left,
+        closeTo(_drawnRect(tester, find.text('Sleep timer')).left, .1),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.dispose();
+    });
+  }
 }
 
 const _handheldPlayerProfile = DeviceProfile(

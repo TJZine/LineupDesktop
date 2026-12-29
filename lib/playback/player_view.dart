@@ -5314,6 +5314,7 @@ class _SleepTimerPicker extends StatelessWidget {
     final theme = Theme.of(context);
     final selected = controller.sleepDuration;
     final remaining = controller.sleepRemaining;
+    final handheld = DeviceProfile.of(context).isHandheld;
     return _pickerFocus(
       child: SingleChildScrollView(
         child: Padding(
@@ -5336,11 +5337,18 @@ class _SleepTimerPicker extends StatelessWidget {
                 ],
               ),
               if (remaining != null)
-                Text(
-                  'Sleep · ${(remaining.inSeconds / 60).ceil()}m',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: supportingText,
-                    fontSize: 19,
+                Align(
+                  alignment: handheld
+                      ? Alignment.center
+                      : AlignmentDirectional.centerStart,
+                  child: Text(
+                    handheld
+                        ? 'Sleep · ${(remaining.inSeconds / 60).ceil()}m'
+                        : remainingLabel(remaining),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: supportingText,
+                      fontSize: 19,
+                    ),
                   ),
                 ),
               for (final choice in _sleepChoices)

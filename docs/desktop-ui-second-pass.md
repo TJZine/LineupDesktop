@@ -43,7 +43,8 @@ this log is silent, the earlier documents still govern.
   Connect for the working current server").
 - The Guide no-playback aperture shows dimmed backdrop artwork (replaces the
   earlier cold-start/no-playback treatment).
-- The sleep status reads "Sleep · 42m" (replaces "Stops in N min").
+- The sleep status reads "42m left", left-aligned with the menu's title
+  (polish C8, December 29; replaces "Sleep · 42m" and "Stops in N min").
 - Studio's retained schedule reads "Previous schedule · <source>" (replaces
   "Previous preview").
 - The October 7 [Player and Guide polish plan](player-guide-polish-plan.md)
@@ -264,7 +265,7 @@ and the Mini Guide hint row 2.5:1; Now Playing and the track drawers pass.
   lists (audio and subtitle tracks) as right-edge drawers.
 - Short fixed choices pop up from their OSD button in the same material; the
   sleep timer is a small popover above the Sleep button, which shows the
-  remaining time ("Sleep · 42m"). Rejected: the sleep timer as a full drawer.
+  remaining time ("Sleep 42m"). Rejected: the sleep timer as a full drawer.
 - Now Playing becomes the OSD's expanded state: Info (or Down) grows the same
   bottom panel upward to add poster, synopsis, badges and cast, sharing the
   progress lane. This replaces the floating Now Playing card. As a structural
