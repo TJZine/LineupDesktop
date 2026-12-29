@@ -805,13 +805,31 @@ class _HandheldPlayerPickerState extends State<_HandheldPlayerPicker> {
   PlayerCoordinator get controller => widget.controller;
   VoidCallback? get restoreSleepFocus => widget.restoreSleepFocus;
 
+  (Size, TextScaler)? _geometry;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final geometry = (
+      MediaQuery.sizeOf(context),
+      MediaQuery.textScalerOf(context),
+    );
+    if (_geometry != null && _geometry != geometry) _revealFocused();
+    _geometry = geometry;
+  }
+
   @override
   void didUpdateWidget(_HandheldPlayerPicker oldWidget) {
     super.didUpdateWidget(oldWidget);
     final error = controller.trackSelectionError;
     if (error == _error) return;
     _error = error;
-    // The error pushes the rows around. Keep the focused one in view.
+    _revealFocused();
+  }
+
+  // An error, a fold or larger text moves the rows around. Keep the focused
+  // one in view.
+  void _revealFocused() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final focused = FocusManager.instance.primaryFocus?.context;
       if (!mounted ||

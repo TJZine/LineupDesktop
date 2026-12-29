@@ -123,12 +123,14 @@ void _handheldChannelTests(
     WidgetTester tester, {
     required int channels,
     Size size = fold,
+    List<PlayerTrack> tracks = const [],
   }) async {
     final f = _Fixture(
       PlayerState.playing,
       profile: _handheldPlayerProfile,
       channelCount: channels,
       richProgram: true,
+      tracks: tracks,
     );
     addTearDown(f.dispose);
     setWindow(tester, size);
@@ -302,6 +304,53 @@ void _handheldChannelTests(
     expectVisibleRow();
     expect(clip(tester, anchor), closeTo(before, .01));
   });
+
+  handheldTest(
+    'a sheet opened in landscape returns focus to something in sight',
+    (tester) async {
+      final f = await foldable(
+        tester,
+        channels: 60,
+        size: phone,
+        tracks: const [
+          PlayerTrack(
+            id: 1,
+            type: PlayerTrackType.subtitle,
+            title: 'English',
+            selected: true,
+          ),
+        ],
+      );
+      rows(tester).jumpTo(1600);
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(841, 690);
+      await tester.pumpAndSettle();
+      f.player.showOsd();
+      await tester.pumpAndSettle();
+      final action = find.byKey(const Key('player-osd-subtitles'));
+      final node = tester.widget<ButtonStyleButton>(action).focusNode!;
+      node.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(f.player.overlay, PlayerOverlay.subtitleTracks);
+      tester.view.physicalSize = phone;
+      await tester.pumpAndSettle();
+      final done = find.text('Done');
+      Focus.of(tester.element(done)).requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(done, findsNothing);
+      expect(node.hasPrimaryFocus, isFalse);
+      final focused = FocusManager.instance.primaryFocus!;
+      final rect = tester.getRect(
+        find.byElementPredicate((element) => element == focused.context),
+      );
+      expect(rect.top, greaterThanOrEqualTo(tester.getRect(content).top - .01));
+      expect(rect.bottom, lessThanOrEqualTo(phone.height - 24));
+    },
+  );
 
   handheldTest(
     'foldable boundary keeps Last channel independent of tile layout',

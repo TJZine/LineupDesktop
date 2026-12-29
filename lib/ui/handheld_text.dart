@@ -29,7 +29,8 @@ class HandheldWordText extends StatelessWidget {
   /// Inline marker that always travels with the final word.
   final ({double width, Widget child})? trailing;
 
-  static final _words = RegExp(r'\S+');
+  // Text joined by a no-break space is fitted as one word.
+  static final _words = RegExp(r'[\S\u00a0]+');
   @override
   Widget build(BuildContext context) {
     final width = maxWidth;

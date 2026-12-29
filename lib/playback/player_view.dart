@@ -451,7 +451,14 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         final invoker = _controls[action]!;
         final generation = widget.controller.overlayPresentationGeneration;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!_canOwnFocus || !_isLiveControl(invoker)) return;
+          if (!_canOwnFocus) return;
+          if (_portrait) {
+            // Opened in landscape and folded since. The tile may be out of
+            // sight now.
+            _restorePortraitFocus(action);
+            return;
+          }
+          if (!_isLiveControl(invoker)) return;
           if (handheld) {
             if (_keyboardInput &&
                 widget.controller.overlay == PlayerOverlay.osd &&
