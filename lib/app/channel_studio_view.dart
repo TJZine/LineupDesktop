@@ -729,20 +729,38 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
             ),
           ),
         );
-        return SingleChildScrollView(
-          key: const Key('studio-scroll'),
-          child: stacked
-              ? Column(
+        if (!stacked) {
+          return SingleChildScrollView(
+            key: const Key('studio-scroll'),
+            child: fields,
+          );
+        }
+        // Back and Save stay in reach, except where they would leave too
+        // little of the form: phone landscape, large text and the keyboard.
+        final pinTitle =
+            viewportConstraints.maxHeight /
+                MediaQuery.textScalerOf(context).scale(1) >=
+            500;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            pinTitle ? title : const SizedBox.shrink(),
+            Expanded(
+              child: SingleChildScrollView(
+                key: const Key('studio-scroll'),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    title,
+                    pinTitle ? const SizedBox.shrink() : title,
                     Padding(
                       padding: const EdgeInsets.all(handheldGutter),
                       child: fields,
                     ),
                   ],
-                )
-              : fields,
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
