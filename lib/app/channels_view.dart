@@ -1400,6 +1400,7 @@ class ChannelsViewState extends State<ChannelsView> {
           (_StackedFilter.generated, 'Generated', channels.length - custom),
         ])
           HandheldFilterChip(
+            key: ValueKey(filter),
             label: label,
             count: count,
             selected: _stackedFilter == filter && !_showSelected,
@@ -1414,6 +1415,7 @@ class ChannelsViewState extends State<ChannelsView> {
           ),
         if (_mode == _DirectoryMode.selection)
           HandheldFilterChip(
+            key: const ValueKey('selected-channels'),
             label: 'Selected ${_selectedIds.length}',
             selected: _showSelected,
             onSelected: _saving || _selectedIds.isEmpty

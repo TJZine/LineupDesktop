@@ -160,6 +160,23 @@ void main() {
     },
   );
 
+  _handheldTest('adding Favorites leaves keyboard focus on the Custom filter', (
+    tester,
+  ) async {
+    _window(tester, const Size(690, 840), 2);
+    final fixture = _DirectoryFixture();
+    await fixture.pump(tester, 1);
+    final custom = find.text('Custom (1)');
+    Focus.of(tester.element(custom)).requestFocus();
+    await tester.pumpAndSettle();
+    final focus = FocusManager.instance.primaryFocus;
+    await fixture.controller.setFavorite('channel-1', true);
+    await tester.pumpAndSettle();
+    expect(find.text('Favorites (1)'), findsOneWidget);
+    expect(Focus.of(tester.element(custom)), same(focus));
+    expect(focus!.hasPrimaryFocus, isTrue);
+  });
+
   _handheldTest('the chip strip stores its own offset in a short directory', (
     tester,
   ) async {
