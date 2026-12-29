@@ -413,6 +413,9 @@ Player polish, approved 2026-12-29 (shared with desktop):
 - The Mini Guide's "On now" heading starts where its column's text starts.
 - When Subtitles is unavailable, its "Off" takes the disabled color with the
   label. An available Off, selected values and focused ink are unchanged.
+- Long track side panels open, and end, with the first visible row starting on a
+  measured row edge and the selected or focused row whole. Blank space after the
+  last row makes the end land there. Scrolling between them stays free.
 
 ### Option M1 (recommended): one meaning per key
 

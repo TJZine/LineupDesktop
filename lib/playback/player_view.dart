@@ -5427,7 +5427,7 @@ class _TracksState extends State<_Tracks> {
   late final int? _initialSelectedTrackId;
   bool _hasFocusedTrack = false;
   bool _hasMovedTrackFocus = false;
-  double _initialTrailingSpace = 0;
+  double _trailingSpace = 0;
 
   @override
   void initState() {
@@ -5441,14 +5441,44 @@ class _TracksState extends State<_Tracks> {
       if (!mounted) return;
       final selectedContext = _selectedRowKey.currentContext;
       if (selectedContext == null) return;
-      if (!DeviceProfile.of(context).isTv ||
-          !_alignInitialTvTrack(selectedContext)) {
+      if (!_opensOnRowEdge || !_alignInitialTrack(selectedContext)) {
         Scrollable.ensureVisible(selectedContext, alignment: 0.5);
       }
     });
   }
 
-  bool _alignInitialTvTrack(BuildContext selectedContext) {
+  bool get _isSidePanel =>
+      !widget.inPopover && !DeviceProfile.of(context).isHandheld;
+
+  bool get _opensOnRowEdge => _isSidePanel || DeviceProfile.of(context).isTv;
+
+  /// Ends a side panel's scrolling on a row edge, so the first visible row is
+  /// whole there too. Rows wrap to different heights, so measure them.
+  bool _fitTrailingSpace(ScrollMetricsNotification notification) {
+    final list = _trackListKey.currentContext?.findRenderObject();
+    if (notification.depth != 0 || !_isSidePanel || list is! RenderFlex) {
+      return false;
+    }
+    final rows = <({double top, double bottom})>[];
+    for (var row = list.firstChild; row != null;) {
+      final top = (row.parentData! as FlexParentData).offset.dy;
+      rows.add((top: top, bottom: top + row.size.height));
+      final divider = list.childAfter(row);
+      row = divider == null ? null : list.childAfter(divider);
+    }
+    if (rows.isEmpty) return false;
+    final end = rows.last.bottom - notification.metrics.viewportDimension;
+    final edge = end <= 0
+        ? null
+        : rows.where((row) => row.top >= end - .01).firstOrNull;
+    final space = edge == null ? 0.0 : math.max(0.0, edge.top - end);
+    if ((space - _trailingSpace).abs() > .01) {
+      setState(() => _trailingSpace = space);
+    }
+    return false;
+  }
+
+  bool _alignInitialTrack(BuildContext selectedContext) {
     final selected = selectedContext.findRenderObject();
     final list = _trackListKey.currentContext?.findRenderObject();
     if (selected is! RenderBox ||
@@ -5503,7 +5533,7 @@ class _TracksState extends State<_Tracks> {
     // The final selection may need a little more extent to keep both the
     // first visible row whole and the focused row fully visible.
     final target = nearestRowStart;
-    setState(() => _initialTrailingSpace = target - position.maxScrollExtent);
+    setState(() => _trailingSpace = target - position.maxScrollExtent);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&
           selectedContext.mounted &&
@@ -5561,7 +5591,10 @@ class _TracksState extends State<_Tracks> {
       return _PlaybackDrawer(
         controller: widget.controller,
         focusScope: _focusScope,
-        child: child,
+        child: NotificationListener<ScrollMetricsNotification>(
+          onNotification: _fitTrailingSpace,
+          child: child,
+        ),
       );
     }
 
@@ -5759,9 +5792,9 @@ class _TracksState extends State<_Tracks> {
                                     if (!initiallySelected) {
                                       _hasMovedTrackFocus = true;
                                     }
-                                    // The opening TV reveal already aligned the
+                                    // The opening reveal already aligned the
                                     // initial selection. Leave that offset in place.
-                                    if (isTv &&
+                                    if (_opensOnRowEdge &&
                                         firstFocus &&
                                         initiallySelected) {
                                       return;
@@ -5805,8 +5838,8 @@ class _TracksState extends State<_Tracks> {
                               },
                             ),
                           ],
-                          if (_initialTrailingSpace > 0)
-                            SizedBox(height: _initialTrailingSpace),
+                          if (_trailingSpace > 0)
+                            SizedBox(height: _trailingSpace),
                         ],
                       ),
                     ),

@@ -526,6 +526,8 @@ F7.
 - Track drawers: the list scrolls in its own area below the header (never
   beneath the title), with short fades at its top and bottom edges. "Off" is
   the first subtitle row; the focused row is always scrolled fully into view.
+  The list opens and ends with its first visible row on a row edge (polish C12,
+  December 29); free scrolling between them does not snap.
   Opening a drawer with a click shows the selection but no ring (F5 focus
   visibility).
 - Status states replace today's five unrelated treatments (Material error

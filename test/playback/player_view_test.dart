@@ -14674,6 +14674,133 @@ void main() {
       fixture.dispose();
     });
   }
+
+  for (final variant in [
+    (tv: false, size: const Size(1280, 720), scale: 1.0),
+    (tv: false, size: const Size(1280, 720), scale: 1.3),
+    (tv: true, size: const Size(960, 540), scale: 1.0),
+    (tv: true, size: const Size(960, 540), scale: 1.3),
+  ]) {
+    testWidgets('long track panels open and end on whole rows $variant', (
+      tester,
+    ) async {
+      await tester.runAsync(loadPinnedTestFonts);
+      await tester.binding.setSurfaceSize(variant.size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final list = find.byKey(const Key('playback-options-list'));
+      for (final type in [PlayerTrackType.audio, PlayerTrackType.subtitle]) {
+        final rowCount = type == PlayerTrackType.subtitle ? 25 : 24;
+        for (final selected in [2, 11, 22, 24]) {
+          final fixture = _Fixture(
+            PlayerState.playing,
+            profile: profileFor(variant.tv),
+          );
+          await fixture.player.tune('channel');
+          fixture.player.showOsd();
+          await tester.pumpWidget(
+            MaterialApp(
+              key: UniqueKey(),
+              theme: LineupTheme.forName(
+                LineupThemeName.emberSteel,
+                formFactor: profileFor(variant.tv).formFactor,
+              ),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: TextScaler.linear(variant.scale)),
+                child: _playerCanvasBuilderFor(variant.tv)(context, child),
+              ),
+              home: PlayerView(controller: fixture.player, openGuide: () {}),
+            ),
+          );
+          await tester.pump();
+          fixture.native.emitTracks([
+            for (var id = 1; id <= 24; id++)
+              PlayerTrack(
+                id: id,
+                type: type,
+                selected: id == selected,
+                language: 'en',
+                // Different wrapping gives neighboring rows different heights.
+                title: id % 3 == 0
+                    ? 'Commentary $id with the director, the writers and '
+                          'several members of the original cast'
+                    : 'Track $id',
+              ),
+          ]);
+          await tester.pump();
+          fixture.player.showTracks(type);
+          await tester.pumpAndSettle();
+
+          void expectWholeRows(int focused, String phase) {
+            final reason = '$type selected=$selected $phase';
+            final viewport = _drawnRect(tester, list);
+            final rows = find.descendant(
+              of: list,
+              matching: find.byType(LineupRowSurface),
+            );
+            expect(rows, findsNWidgets(rowCount), reason: reason);
+            final rects = [
+              for (final element in rows.evaluate())
+                _drawnRect(
+                  tester,
+                  find.byElementPredicate((e) => e == element),
+                ),
+            ];
+            final first = rects.firstWhere(
+              (rect) => rect.bottom > viewport.top + 1.5,
+            );
+            expect(first.top, closeTo(viewport.top, .6), reason: reason);
+            final rect = _drawnRect(
+              tester,
+              find.ancestor(
+                of: find.byKey(Key('playback-track-${type.name}-$focused')),
+                matching: find.byType(LineupRowSurface),
+              ),
+            );
+            expect(
+              rect.top,
+              greaterThanOrEqualTo(viewport.top - .6),
+              reason: reason,
+            );
+            expect(
+              rect.bottom,
+              lessThanOrEqualTo(viewport.bottom + .6),
+              reason: reason,
+            );
+          }
+
+          expectWholeRows(selected, 'opening');
+          final position = tester
+              .widget<SingleChildScrollView>(list)
+              .controller!
+              .position;
+          position.jumpTo(position.maxScrollExtent);
+          await tester.pumpAndSettle();
+          expectWholeRows(24, 'end');
+          for (var id = selected; id < 24; id++) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+            await tester.pumpAndSettle();
+          }
+          expect(
+            Focus.of(
+              tester.element(
+                find
+                    .descendant(
+                      of: find.byKey(Key('playback-track-${type.name}-24')),
+                      matching: find.byType(Text),
+                    )
+                    .first,
+              ),
+            ).hasFocus,
+            isTrue,
+          );
+          expectWholeRows(24, 'focused end');
+          await tester.pumpWidget(const SizedBox.shrink());
+          fixture.dispose();
+        }
+      }
+    });
+  }
 }
 
 const _handheldPlayerProfile = DeviceProfile(
