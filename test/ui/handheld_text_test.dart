@@ -12,13 +12,15 @@ import '../support/handheld_probe.dart';
 const _fitWidth = 100.2;
 
 void main() {
-  testWidgets('nonlinear scaling fits only the over-wide word', (tester) async {
+  testWidgets('one text takes the size its longest word needs', (tester) async {
     await _pump(tester, _fitWidth, const HandheldWordText('Hi MMMM'));
     final paragraph = _paragraph(tester);
     final short = _glyphs(paragraph, 0, 2);
     final fitted = _glyphs(paragraph, 3, 7);
     expect(short, hasLength(2));
-    expect(short.first.width, closeTo(27, .01));
+    // 27 on its own. The gap between the words shrinks with them.
+    expect(short.first.width, closeTo(25, .01));
+    expect(short.first.height, closeTo(fitted.first.height, .01));
     expect(fitted, hasLength(4));
     expect(fitted.map((glyph) => glyph.top).toSet(), hasLength(1));
     expect(fitted.first.width, closeTo(25, .01));
@@ -79,6 +81,20 @@ void main() {
     expect(glyphs.last.right, lessThanOrEqualTo(80));
     expect(find.semantics.byLabel(original), findsOne);
     handle.dispose();
+  });
+
+  testWidgets('a word too wide at any size takes the others with it', (
+    tester,
+  ) async {
+    await _pump(tester, 80, const HandheldWordText('Hi MMMMMMMM Hi'));
+    final paragraph = _paragraph(tester);
+    expect(paragraph.text.toPlainText(), 'Hi MMM… Hi');
+    for (final index in [0, 3, 8]) {
+      expect(
+        _glyphs(paragraph, index, index + 1).single.width,
+        closeTo(18, .01),
+      );
+    }
   });
 
   testWidgets('last resort breaks an unfit word at its unscaled size', (
@@ -147,7 +163,7 @@ void main() {
     final short = _glyphs(paragraph, 0, 2);
     final fitted = _glyphs(paragraph, 3, 7);
     expect(paragraph.size.width, closeTo(100, .01));
-    expect(short.first.left, closeTo((100 - 54) / 2, .01));
+    expect(short.first.left, closeTo((100 - 50) / 2, .01));
     expect(fitted, hasLength(4));
     expect(fitted.map((glyph) => glyph.top).toSet(), hasLength(1));
     expect(tester.takeException(), isNull);
