@@ -100,6 +100,61 @@ void main() {
     });
   }
 
+  for (final size in const [Size(800, 360), Size(915, 412)]) {
+    _h4Test('Welcome shows its button without scrolling at $size', (
+      tester,
+    ) async {
+      _window(tester, size, 1, 1);
+      await _pump(
+        tester,
+        UiFixture(
+          profile: _handheld,
+          scenario: const LineupScenario(stage: SetupStage.welcome),
+        ),
+      );
+      final page = tester.getRect(
+        find
+            .ancestor(
+              of: find.byKey(const ValueKey('onboarding-content')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      for (final part in [
+        find.text('Your Plex library, scheduled like television'),
+        find.textContaining('Link Plex once'),
+        find.ancestor(
+          of: find.text('Sign in to Plex'),
+          matching: find.bySubtype<FilledButton>(),
+        ),
+      ]) {
+        final rect = tester.getRect(part);
+        expect(rect.top, greaterThanOrEqualTo(page.top));
+        expect(rect.bottom, lessThanOrEqualTo(page.bottom));
+      }
+    });
+  }
+
+  for (final size in const [Size(360, 800), Size(960, 600)]) {
+    _h4Test('Welcome keeps its large logo at $size', (tester) async {
+      _window(tester, size, 1, 1);
+      await _pump(
+        tester,
+        UiFixture(
+          profile: _handheld,
+          scenario: const LineupScenario(stage: SetupStage.welcome),
+        ),
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('onboarding-content')),
+          matching: find.byType(Image),
+        ),
+        findsOneWidget,
+      );
+    });
+  }
+
   for (final scale in [1.0, 2.0]) {
     _h4Test('the tablet link button has room for its label at $scale', (
       tester,

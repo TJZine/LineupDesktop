@@ -571,10 +571,17 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
 
   Widget _welcome() {
     final enabled = !_actionsBusy;
+    // A phone in landscape has no room for the picture above the button. The
+    // top bar keeps the logo in sight.
+    final window = LineupCanvas.windowSizeOf(context);
+    final showLogo =
+        !_isHandheld || window.height >= 480 || window.height >= window.width;
     return _HeroContent(
       title: 'Your Plex library, scheduled like television',
       subtitle: 'Link Plex once, choose who is watching, then tune Lineup to your server.',
-      leading: Image.asset('assets/branding/lineup-logo-mark.png', height: 120),
+      leading: showLogo
+          ? Image.asset('assets/branding/lineup-logo-mark.png', height: 120)
+          : null,
       child: Shortcuts(
         shortcuts: const {
           SingleActivator(LogicalKeyboardKey.select): ActivateIntent(),

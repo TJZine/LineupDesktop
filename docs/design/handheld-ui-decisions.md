@@ -1120,3 +1120,9 @@ where they differ.
 - **Joined facts** (final review, December 29, 2026): a line never begins with "·". The dot
   ends the line before it, or is dropped where that line has no room for it.
   Spoken text and search keep the plain string, as do TV and desktop.
+Approved by the maintainer on December 29, 2026. These amend the items named and win where
+they differ.
+
+- **Welcome (R5):** a phone in landscape leaves out the large logo, so the title, the
+  sentence and Sign in to Plex are visible without scrolling. The top bar keeps the small
+  one. Portrait and tablets keep both.
