@@ -590,16 +590,23 @@ class _RenderHandheldRow extends RenderBox
     );
   }
 
-  bool _wordTooWide(String value, TextStyle style, double maxWidth) {
+  bool _wordTooWide(
+    String value,
+    TextStyle style,
+    double maxWidth, {
+    double lastInset = 0,
+  }) {
     if (value.trim().isEmpty) return false;
-    for (final word in value.trim().split(RegExp(r'\s+'))) {
+    final words = value.trim().split(RegExp(r'\s+'));
+    for (final (i, word) in words.indexed) {
       final painter = TextPainter(
         text: TextSpan(text: word, style: style),
         textDirection: textDirection,
         textScaler: textScaler,
         maxLines: 1,
       )..layout();
-      final tooWide = painter.width > maxWidth;
+      final tooWide =
+          painter.width + (i == words.length - 1 ? lastInset : 0) > maxWidth;
       painter.dispose();
       if (tooWide) return true;
     }
@@ -650,7 +657,7 @@ class _RenderHandheldRow extends RenderBox
     final listStacked = nameScale <= 0 || width / nameScale < 280;
     final stacked =
         listStacked ||
-        _wordTooWide(name, nameStyle, sideWidth - nameInset) ||
+        _wordTooWide(name, nameStyle, sideWidth, lastInset: nameInset) ||
         _wordTooWide(facts, factsStyle, sideWidth) ||
         (warning != null && _wordTooWide(warning!, warningStyle, sideWidth));
 
@@ -788,38 +795,26 @@ class HandheldStackedRow extends StatelessWidget {
     );
     const starSize = 18.0;
     const starGap = 8.0;
-    final title = HandheldWordText(
-      name,
-      style: nameStyle,
-      unfitWord: HandheldUnfitWord.lastResortBreak,
-      semanticsLabel: favorite ? '$name, Favorite' : null,
-    );
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (favorite)
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: DefaultTextStyle.merge(
-                  textWidthBasis: TextWidthBasis.longestLine,
-                  child: title,
-                ),
-              ),
-              const SizedBox(width: starGap),
-              ExcludeSemantics(
-                child: Icon(
-                  Icons.star,
-                  size: starSize,
-                  color: roles.progressFill,
-                ),
-              ),
-            ],
-          )
-        else
-          title,
+        HandheldWordText(
+          name,
+          style: nameStyle,
+          unfitWord: HandheldUnfitWord.lastResortBreak,
+          semanticsLabel: favorite ? '$name, Favorite' : null,
+          trailing: favorite
+              ? Padding(
+                  padding: const EdgeInsetsDirectional.only(start: starGap),
+                  child: Icon(
+                    Icons.star,
+                    size: starSize,
+                    color: roles.progressFill,
+                  ),
+                )
+              : null,
+        ),
         if (facts.isNotEmpty) ...[
           const SizedBox(height: 2),
           if (fitFacts case final fit?)

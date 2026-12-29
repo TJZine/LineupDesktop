@@ -13,6 +13,7 @@ class HandheldWordText extends StatelessWidget {
     this.breakAfter,
     this.unfitWord = HandheldUnfitWord.ellipsis,
     this.semanticsLabel,
+    this.trailing,
     super.key,
   });
 
@@ -24,6 +25,9 @@ class HandheldWordText extends StatelessWidget {
   final Pattern? breakAfter;
   final HandheldUnfitWord unfitWord;
   final String? semanticsLabel;
+
+  /// Inline marker that always travels with the final word.
+  final Widget? trailing;
 
   static final _words = RegExp(r'\S+');
   @override
@@ -124,14 +128,39 @@ class HandheldWordText extends StatelessWidget {
       );
     }
 
-    final spans = <TextSpan>[];
+    final spans = <InlineSpan>[];
+    final content = trailing == null ? text : text.trimRight();
     var end = 0;
     try {
-      for (final match in _words.allMatches(text)) {
+      for (final match in _words.allMatches(content)) {
         if (match.start > end) {
           spans.add(TextSpan(text: text.substring(end, match.start)));
         }
         final word = match.group(0)!;
+        if (trailing != null && match.end == content.length) {
+          // A separate placeholder for the marker could wrap by itself.
+          // Fit the last word in the space left inside this single span.
+          spans.add(
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: HandheldWordText(
+                      word,
+                      style: style,
+                      unfitWord: unfitWord,
+                    ),
+                  ),
+                  trailing!,
+                ],
+              ),
+            ),
+          );
+          end = match.end;
+          break;
+        }
         var start = 0;
         for (final separator
             in breakAfter?.allMatches(word) ?? const <Match>[]) {
@@ -144,7 +173,9 @@ class HandheldWordText extends StatelessWidget {
         spans.add(fit(word.substring(start)));
         end = match.end;
       }
-      if (end < text.length) spans.add(TextSpan(text: text.substring(end)));
+      if (end < content.length) {
+        spans.add(TextSpan(text: content.substring(end)));
+      }
     } finally {
       painter.dispose();
     }

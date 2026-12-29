@@ -626,33 +626,40 @@ void main() {
     },
   );
 
-  _handheldTest('wrapped favorite keeps its star beside the longest line', (
+  _handheldTest('wrapped favorite keeps the star with its final word', (
     tester,
   ) async {
     _window(tester, const Size(360, 800), 3);
     await tester.runAsync(loadPinnedTestFonts);
     final fixture = _DirectoryFixture();
-    const name = 'Documentary and Discovery Programming';
-    fixture.controller.fixtureActor.replaceChannels([
-      fixture.controller.channels.first.copyWith(name: name, favorite: true),
-    ]);
-    await fixture.pump(tester, 2);
-    final title = find.text(name, findRichText: true);
-    final paragraph = tester.renderObject<RenderParagraph>(title);
-    // A whole-paragraph selection includes trailing spaces at soft wraps.
-    final widest = RegExp(r'\S+')
-        .allMatches(name)
-        .expand(
-          (word) => paragraph.getBoxesForSelection(
-            TextSelection(baseOffset: word.start, extentOffset: word.end),
-          ),
-        )
-        .map((box) => box.right)
-        .reduce((a, b) => a > b ? a : b);
-    final star = paragraph.globalToLocal(
-      tester.getTopLeft(find.byIcon(Icons.star)),
-    );
-    expect(star.dx - widest, closeTo(8, 2));
+    for (final name in [
+      'Documentary and Discovery Today',
+      'History Documentary Today',
+      'Today',
+    ]) {
+      fixture.controller.fixtureActor.replaceChannels([
+        fixture.controller.channels.first.copyWith(name: name, favorite: true),
+      ]);
+      await fixture.pump(tester, 2);
+      final row = _key('channel-row-channel-1');
+      final title = tester
+          .renderObjectList<RenderParagraph>(
+            find.descendant(of: row, matching: find.byType(RichText)),
+          )
+          .singleWhere((p) => p.text.toPlainText().contains('Today'));
+      final end = title.text.toPlainText().indexOf('Today');
+      final last = title
+          .getBoxesForSelection(
+            TextSelection(baseOffset: end, extentOffset: end + 5),
+          )
+          .single;
+      final star = title.globalToLocal(
+        tester.getCenter(find.byIcon(Icons.star)),
+      );
+      expect(star.dx - 9 - last.right, closeTo(8, 1));
+      expect(star.dy, closeTo((last.top + last.bottom) / 2, 2));
+      expect(tester.getSemantics(row).label, contains('$name, Favorite'));
+    }
   });
 
   _handheldTest(
