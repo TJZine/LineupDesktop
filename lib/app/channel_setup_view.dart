@@ -6,6 +6,7 @@ import '../channels/channel.dart';
 import '../channels/channel_builder.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
+import '../ui/channel_facts.dart';
 import '../ui/handheld_management.dart';
 import 'channel_setup_projection.dart';
 import 'channel_setup/review_step.dart';
@@ -1071,6 +1072,10 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
       removalConfirmed: phase is Reviewing && phase.confirmed,
       sourceOrder: List.unmodifiable(_sourceOrder),
       sourceLabel: _reviewSourceLabel,
+      channelSource: handheld
+          ? null
+          : (channel) =>
+                channelSourceColumnLabel(channel, widget.controller.libraries),
       initialFilter: _reviewFilter,
       restoreInitialFilter: _restoreReviewFilter,
       initialSearch: _reviewSearch,

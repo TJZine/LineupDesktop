@@ -1,12 +1,60 @@
 import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../channels/channel.dart';
+import '../channels/channel_builder.dart';
 import '../plex/plex_models.dart';
 
 String channelRhythmLabel(PlaybackMode mode, int? blockSize) => switch (mode) {
   PlaybackMode.sequential => 'In order',
   PlaybackMode.shuffle => 'Shuffle',
   PlaybackMode.block => 'Mini-marathons of ${blockSize ?? 3}',
+};
+
+/// What a channel plays and from where, for the Source column in Manage
+/// channels and Review.
+String channelSourceColumnLabel(
+  Channel channel,
+  Iterable<PlexLibrary> libraries,
+) {
+  final source = channel.source;
+  final type = switch (channelSourceType(channel)) {
+    BuilderStrategy.collections => 'Collection',
+    BuilderStrategy.recentlyAdded => 'Recently added',
+    BuilderStrategy.genres => 'Genre',
+    BuilderStrategy.studios => 'Studio',
+    BuilderStrategy.actors => 'Actor',
+    BuilderStrategy.decades => 'Decade',
+    BuilderStrategy.directors => 'Director',
+    BuilderStrategy.playlists => 'Playlist',
+    null => _sourceTypeLabel(source),
+  };
+  final saved = channel.sourceLibraries.values;
+  final ids = channelSourceLibraryIds(source);
+  final titles = saved.isNotEmpty
+      ? saved
+      : libraries
+            .where((library) => ids.contains(library.id))
+            .map((library) => library.title);
+  final names = titles.toSet().join(', ');
+  return names.isEmpty ? type : '$type · $names';
+}
+
+String _sourceTypeLabel(ContentSource source) => switch (source) {
+  LibrarySource(:final filters, :final order) =>
+    order == LibraryOrder.addedDescending && filters.isEmpty
+        ? 'Recently added'
+        : switch (filters.keys.singleOrNull) {
+            LibraryFilter.collection => 'Collection',
+            LibraryFilter.genre => 'Genre',
+            LibraryFilter.studio => 'Studio',
+            LibraryFilter.actor => 'Actor',
+            LibraryFilter.director => 'Director',
+            LibraryFilter.decade => 'Decade',
+            null => filters.isEmpty ? 'Library' : 'Filtered library',
+          },
+  PlaylistSource() => 'Playlist',
+  ManualSource() => 'Hand-picked',
+  MixedSource() => 'Mixed sources',
 };
 
 /// The Guide uses just the source. The full line also describes programming.

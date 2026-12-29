@@ -190,6 +190,7 @@ class SetupReviewStep extends StatefulWidget {
     required this.removalConfirmed,
     required this.sourceOrder,
     required this.sourceLabel,
+    this.channelSource,
     required this.initialFilter,
     this.restoreInitialFilter = false,
     required this.initialSearch,
@@ -214,6 +215,9 @@ class SetupReviewStep extends StatefulWidget {
   final bool removalConfirmed;
   final List<BuilderStrategy> sourceOrder;
   final String Function(ContentSource source) sourceLabel;
+
+  /// The Source column's text. Handheld leaves it out and shows [sourceLabel].
+  final String Function(Channel channel)? channelSource;
   final SetupReviewFilter initialFilter;
   final bool restoreInitialFilter;
   final String initialSearch;
@@ -1810,8 +1814,14 @@ class SetupReviewStepState extends State<SetupReviewStep> {
         child: Row(
           children: [
             SizedBox(width: 80, child: Text('No.', style: headerStyle)),
-            Expanded(flex: 60, child: Text('Channel', style: headerStyle)),
-            Expanded(flex: 16, child: Text('Source', style: headerStyle)),
+            Expanded(
+              flex: _nameFlex,
+              child: Text('Channel', style: headerStyle),
+            ),
+            Expanded(
+              flex: _sourceFlex,
+              child: Text('Source', style: headerStyle),
+            ),
             Expanded(flex: 16, child: Text('Playback', style: headerStyle)),
             if (changeWidth > 0)
               SizedBox(
@@ -1916,7 +1926,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                       0.0,
                       double.infinity,
                     ) *
-                    60 /
+                    _nameFlex /
                     92,
             child: ChannelIdentity(
               maxLines: null,
@@ -1934,11 +1944,19 @@ class SetupReviewStepState extends State<SetupReviewStep> {
             ),
           ),
           Expanded(
-            flex: 16,
-            child: Text(
-              widget.sourceLabel(entry.channel.source),
-              style: metaStyle,
-            ),
+            flex: _sourceFlex,
+            // The two-part label stays on one line, as in Manage channels.
+            child: widget.channelSource == null
+                ? Text(_columnSource(entry.channel), style: metaStyle)
+                : Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 16),
+                    child: Text(
+                      _columnSource(entry.channel),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: metaStyle,
+                    ),
+                  ),
           ),
           Expanded(
             flex: 16,
@@ -1995,6 +2013,23 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     );
   }
 
+  // Of 92 parts, with 16 for Playback. The two-part label needs more room.
+  int get _sourceFlex => widget.channelSource == null ? 16 : 26;
+  int get _nameFlex => 92 - 16 - _sourceFlex;
+
+  String _columnSource(Channel channel) =>
+      widget.channelSource?.call(channel) ?? widget.sourceLabel(channel.source);
+
+  /// Two sources can share a column label and still differ in their libraries.
+  String _sourceChange(Channel before, Channel after) {
+    var (from, to) = (_columnSource(before), _columnSource(after));
+    if (from == to) {
+      from = widget.sourceLabel(before.source);
+      to = widget.sourceLabel(after.source);
+    }
+    return 'Source: $from → $to';
+  }
+
   List<String> _changedFields(Channel? before, Channel after) {
     if (before == null) return const [];
     return [
@@ -2002,7 +2037,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
       if (before.number != after.number)
         'Number: ${before.number} → ${after.number}',
       if (!canonicalSourceEquals(before.source, after.source))
-        'Source: ${widget.sourceLabel(before.source)} → ${widget.sourceLabel(after.source)}',
+        _sourceChange(before, after),
       if (before.playbackMode != after.playbackMode ||
           before.blockSize != after.blockSize ||
           before.includeSpecials != after.includeSpecials)

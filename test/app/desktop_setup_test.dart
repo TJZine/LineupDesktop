@@ -10,6 +10,7 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:lineup_desktop/ui/app_ui.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
+import 'package:lineup_desktop/ui/channel_facts.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart'
@@ -23,6 +24,7 @@ import 'package:lineup_desktop/app/channel_setup_view.dart';
 import 'package:lineup_desktop/app/channel_setup/review_step.dart';
 import 'package:lineup_desktop/app/channel_setup/configure_step.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
+import 'package:lineup_desktop/app/setup_review.dart';
 import 'package:lineup_desktop/channels/channel.dart';
 import 'package:lineup_desktop/channels/channel_builder.dart';
 import 'package:lineup_desktop/persistence/app_store.dart';
@@ -4844,6 +4846,121 @@ void main() {
         hasLength(1),
       );
       expect(find.text('1 channel ready to create'), findsOneWidget);
+    });
+
+    testWidgets('$device Review names sources as Manage channels does', (
+      tester,
+    ) async {
+      final controller = _SetupController();
+      addTearDown(controller.dispose);
+      await _pump(tester, controller, isTv: tv);
+      await _advanceToReview(tester);
+      final step = tester.widget<SetupReviewStep>(find.byType(SetupReviewStep));
+      final channel = step.review.finalChannels.first;
+      final label = channelSourceColumnLabel(channel, controller.libraries);
+      expect(label, contains(' · '));
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey('review-channel-${channel.id}')),
+          matching: find.text(label),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('$device Review tells changed sources apart', (tester) async {
+      const genre = {
+        LibraryFilter.genre: ['Drama'],
+      };
+      const movies = LibrarySource(
+        libraryId: 'movies',
+        libraryType: PlexLibraryType.movie,
+        filters: genre,
+      );
+      const archive = LibrarySource(
+        libraryId: 'archive',
+        libraryType: PlexLibraryType.movie,
+        filters: genre,
+      );
+      Channel channel(String id, int number, ContentSource source) => Channel(
+        id: id,
+        number: number,
+        name: id,
+        source: source,
+        playbackMode: PlaybackMode.shuffle,
+        anchor: DateTime.utc(2026),
+        shuffleSeed: number,
+        builderKey: id,
+      );
+      final review = SetupReview(
+        base: [channel('moved', 1, movies), channel('grouped', 2, movies)],
+        plan: (
+          channels: [
+            channel('moved', 1, archive),
+            channel('grouped', 2, const MixedSource(sources: [movies])),
+          ],
+          allocatedOriginals: 2,
+          excludedOriginals: 0,
+          allocatedExtras: 0,
+          excludedExtras: 0,
+          numberLimitExcluded: 0,
+          existingSkipped: 0,
+          unmatchedGenerated: const [],
+          eligibleOriginalsByStrategy: const {},
+          allocatedOriginalsByStrategy: const {},
+          allocatedChannelsByStrategy: const {},
+          truncated: false,
+        ),
+        mode: ChannelBuildMode.replace,
+        strategyBySource: const {},
+      );
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LineupTheme.forName(
+            LineupThemeName.emberSteel,
+            formFactor: profileFor(tv).formFactor,
+          ),
+          builder: (_, child) => DeviceProfileScope(
+            profile: profileFor(tv),
+            child: LineupCanvas(child: child!),
+          ),
+          home: Scaffold(
+            body: SetupReviewStep(
+              review: review,
+              notice: null,
+              removalConfirmed: false,
+              sourceOrder: const [],
+              sourceLabel: (source) =>
+                  source is MixedSource ? 'Grouped libraries' : 'Movies',
+              channelSource: (channel) =>
+                  channelSourceColumnLabel(channel, _libraries),
+              initialFilter: SetupReviewFilter.updated,
+              initialSearch: '',
+              onFilterChanged: (_) {},
+              onSearchChanged: (_) {},
+              isGeneratedSourceConfirmedGone: (_) => false,
+              onBack: () {},
+              onModeChanged: (_) {},
+              onRemovalChanged: (_, _) {},
+              onRemovalConfirmationChanged: (_) {},
+              onApply: () {},
+              onViewLineup: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final (id, change) in [
+        ('moved', 'Source: Genre · Movies → Genre · Long Form Archive'),
+        ('grouped', 'Source: Movies → Grouped libraries'),
+      ]) {
+        await tester.tap(find.byKey(ValueKey('review-channel-$id')));
+        await tester.pumpAndSettle();
+        expect(find.text(change), findsOneWidget);
+      }
     });
   }
 }

@@ -13,7 +13,8 @@ import '../channels/channel_filter.dart';
 import '../playback/player_coordinator.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
-import '../ui/channel_facts.dart' show handheldChannelFacts;
+import '../ui/channel_facts.dart'
+    show channelSourceColumnLabel, handheldChannelFacts;
 import '../ui/channel_identity.dart';
 import '../ui/program_text.dart';
 import '../ui/text_measure.dart';
@@ -1839,34 +1840,14 @@ class ChannelsViewState extends State<ChannelsView> {
   }
 
   Widget _directorySource(Channel channel, TextStyle? style) {
-    final source = channel.source;
-    final type = switch (channelSourceType(channel)) {
-      BuilderStrategy.collections => 'Collection',
-      BuilderStrategy.recentlyAdded => 'Recently added',
-      BuilderStrategy.genres => 'Genre',
-      BuilderStrategy.studios => 'Studio',
-      BuilderStrategy.actors => 'Actor',
-      BuilderStrategy.decades => 'Decade',
-      BuilderStrategy.directors => 'Director',
-      BuilderStrategy.playlists => 'Playlist',
-      null => _directorySourceType(source),
-    };
-    final savedLibraries = channel.sourceLibraries.values;
-    final sourceLibraryIds = channelSourceLibraryIds(source);
-    final libraryTitles = savedLibraries.isNotEmpty
-        ? savedLibraries
-        : widget.controller.libraries
-              .where((library) => sourceLibraryIds.contains(library.id))
-              .map((library) => library.title);
-    final libraries = libraryTitles.toSet().join(', ');
     final text = Text(
-      libraries.isEmpty ? type : '$type · $libraries',
+      channelSourceColumnLabel(channel, widget.controller.libraries),
       maxLines: 1,
       softWrap: false,
       overflow: TextOverflow.ellipsis,
       style: style,
     );
-    final people = _directorySourcePeople(source).toSet();
+    final people = _directorySourcePeople(channel.source).toSet();
     return people.isEmpty
         ? text
         : Tooltip(message: people.join(', '), child: text);
@@ -1890,24 +1871,6 @@ class ChannelsViewState extends State<ChannelsView> {
       }
     }
   }
-
-  String _directorySourceType(ContentSource source) => switch (source) {
-    LibrarySource(:final filters, :final order) =>
-      order == LibraryOrder.addedDescending && filters.isEmpty
-          ? 'Recently added'
-          : switch (filters.keys.singleOrNull) {
-              LibraryFilter.collection => 'Collection',
-              LibraryFilter.genre => 'Genre',
-              LibraryFilter.studio => 'Studio',
-              LibraryFilter.actor => 'Actor',
-              LibraryFilter.director => 'Director',
-              LibraryFilter.decade => 'Decade',
-              null => filters.isEmpty ? 'Library' : 'Filtered library',
-            },
-    PlaylistSource() => 'Playlist',
-    ManualSource() => 'Hand-picked',
-    MixedSource() => 'Mixed sources',
-  };
 
   bool get _usesFlatDirectory =>
       handheldStacked(context) ||
