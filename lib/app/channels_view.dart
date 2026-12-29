@@ -344,10 +344,16 @@ class ChannelsViewState extends State<ChannelsView> {
               onPressed: () => Navigator.pop(context, false),
               child: const Text('Keep editing'),
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Discard changes'),
-            ),
+            if (DeviceProfile.of(context).isHandheld)
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Discard changes'),
+              )
+            else
+              LineupDestructiveButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Discard changes'),
+              ),
           ],
         ),
       ) ??

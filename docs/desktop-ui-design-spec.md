@@ -1013,6 +1013,8 @@ Save destination approved: remain in Studio after successful save with a quiet
 saved confirmation; tuning stays a separate deliberate action. Preserve editor
 position and focus rather than returning to Channels or automatically tuning.
 The approved dirty-leave dialog and save/tune failure flows follow.
+UI review decision, 2026-12-29 (C2, desktop and TV): Discard changes uses the
+destructive button style; Keep editing keeps initial focus.
 User accepted the proposed ordinary save/leave flow: Saving prevents repeated
 submission, successful save retains position, failed save retains the draft with
 an actionable error, Keep editing / Discard changes guards dirty leave with
