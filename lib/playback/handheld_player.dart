@@ -570,7 +570,11 @@ class _PortraitDetails extends StatelessWidget {
               textAlign: TextAlign.center,
               overflow: TextOverflow.ellipsis,
               style: _valueStyle.copyWith(
-                color: filled ? color : roles.secondaryText,
+                color: filled
+                    ? color
+                    : onPressed == null && control != _PlayerControl.playback
+                    ? roles.mutedText
+                    : roles.secondaryText,
               ),
             ),
           ),

@@ -851,4 +851,53 @@ void _portraitPlayerCases(
     // The pending load receives only the final viewer intent on release.
     expect(f.native.pausedValues, [false]);
   });
+
+  handheldTest('a disabled track tile dims its value with its label', (
+    tester,
+  ) async {
+    final f = _Fixture(
+      PlayerState.playing,
+      profile: _handheldPlayerProfile,
+      tracks: const [
+        PlayerTrack(
+          id: 1,
+          type: PlayerTrackType.subtitle,
+          selected: true,
+          language: 'en',
+        ),
+        PlayerTrack(
+          id: 2,
+          type: PlayerTrackType.audio,
+          selected: true,
+          language: 'en',
+        ),
+      ],
+    );
+    await show(tester, f);
+    await f.player.tune('channel');
+    f.native.emitState(PlayerState.playing);
+    await tester.pumpAndSettle();
+    final roles = LineupTheme.of(tester.element(control('subtitles')));
+    List<Color?> colors(String tile) => [
+      for (final text in tester.widgetList<RichText>(
+        find.descendant(
+          of: control(tile),
+          matching: find.byWidgetPredicate(
+            (w) => w is RichText && w.text.style?.fontFamily != 'MaterialIcons',
+          ),
+        ),
+      ))
+        text.text.style!.color,
+    ];
+    for (final tile in ['subtitles', 'audio']) {
+      expect(colors(tile), [roles.primaryText, roles.secondaryText]);
+    }
+    await f.player.stop();
+    await tester.pumpAndSettle();
+    for (final tile in ['subtitles', 'audio']) {
+      expect(tester.widget<TextButton>(control(tile)).onPressed, isNull);
+      expect(colors(tile), [roles.mutedText, roles.mutedText]);
+    }
+    expect(colors('sleep'), [roles.primaryText, roles.secondaryText]);
+  });
 }

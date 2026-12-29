@@ -1111,3 +1111,5 @@ where they differ.
   goes first, then the title gets an ellipsis. A time never stands without a title. If not
   even the first letters of the title fit, the part goes and the progress line takes its
   room. What is spoken keeps the time and both names.
+- **Item 4, Player tiles:** while Subtitles or Audio is disabled, its value takes the
+  disabled color with its label. Enabled values are unchanged.
