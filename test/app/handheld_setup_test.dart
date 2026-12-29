@@ -277,6 +277,55 @@ void main() {
     },
   );
 
+  _handheldTest('Review wide Back and empty-result link dismiss search first', (
+    tester,
+  ) async {
+    _window(tester, const Size(1280, 800), 2);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _SetupController();
+    addTearDown(controller.dispose);
+    await _pumpSetup(tester, controller, scale: 1);
+    await _tap(tester, _key('scan-selected-libraries'));
+    await _tap(tester, _key('continue-ready-libraries'));
+    await _tap(tester, _key('review-channels'));
+    final back = _key('back-to-configure');
+    for (final query in ['', 'xyz']) {
+      await _tap(tester, _openSearch);
+      expect(tester.widget<TextField>(_search).controller!.text, isEmpty);
+      await tester.enterText(_search, query);
+      await tester.pumpAndSettle();
+      await _tap(tester, back);
+      expect(_search, findsNothing);
+      expect(
+        tester.widget<IconButton>(_openSearch).focusNode!.hasFocus,
+        isTrue,
+      );
+    }
+    await _tap(tester, _openSearch);
+    await tester.enterText(_search, 'xyz');
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('Clear search'));
+    expect(_search, findsNothing);
+    expect(tester.widget<IconButton>(_openSearch).focusNode!.hasFocus, isTrue);
+    await _tap(tester, back);
+    expect(_key('review-channels'), findsOneWidget);
+  });
+
+  _handheldTest('Review drops a filter when that change kind disappears', (
+    tester,
+  ) async {
+    _window(tester, const Size(1280, 800), 2);
+    await tester.runAsync(loadPinnedTestFonts);
+    await tester.pumpWidget(_host(1, _ReviewFixture(count: 3)));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.widgetWithText(TextButton, 'Unchanged 1'));
+    expect(_key('review-channel-channel-1'), findsNothing);
+    await tester.pumpWidget(_host(1, _ReviewFixture(count: 2)));
+    await tester.pumpAndSettle();
+    expect(_key('review-channel-channel-1'), findsOneWidget);
+    expect(_key('review-channel-channel-2'), findsOneWidget);
+  });
+
   _handheldTest(
     'Review touch scroll keeps its row and search across B0 flips',
     (tester) async {

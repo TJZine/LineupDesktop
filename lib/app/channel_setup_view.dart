@@ -1057,11 +1057,7 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
     if (review == null) return const SizedBox.shrink();
     final phase = _phase;
     final handheld = DeviceProfile.of(context).isHandheld;
-    if (handheld &&
-        _reviewFilter == SetupReviewFilter.removed &&
-        review.counts.removed == 0) {
-      _reviewFilter = SetupReviewFilter.all;
-    }
+    if (handheld) _reviewFilter = _reviewFilter.availableFor(review.counts);
     return SetupReviewStep(
       key: handheld ? _reviewKey : null,
       searchButton: handheld ? _reviewSearchButton : null,
@@ -1077,7 +1073,7 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
       onSearchChanged: (search) => setState(() => _reviewSearch = search),
       isGeneratedSourceConfirmedGone:
           widget.controller.isGeneratedSourceConfirmedGone,
-      onBack: _backToConfigure,
+      onBack: handheld ? handleBack : _backToConfigure,
       onModeChanged: _changeReviewMode,
       onRemovalChanged: _changeReviewRemoval,
       onRemovalConfirmationChanged: (confirmed) => setState(() {

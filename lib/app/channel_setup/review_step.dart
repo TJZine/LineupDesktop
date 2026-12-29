@@ -17,7 +17,24 @@ import '../../ui/lineup_canvas.dart';
 import '../setup_review.dart';
 import 'step_scaffold.dart';
 
-enum SetupReviewFilter { all, unchanged, updated, added, removed }
+enum SetupReviewFilter {
+  all,
+  unchanged,
+  updated,
+  added,
+  removed;
+
+  SetupReviewFilter availableFor(SetupReviewCounts counts) {
+    final available = switch (this) {
+      all => true,
+      unchanged => counts.unchanged != 0,
+      updated => counts.updated != 0,
+      added => counts.added != 0,
+      removed => counts.removed != 0,
+    };
+    return available ? this : all;
+  }
+}
 
 /// Keeps a visible row stable when a handheld roster changes geometry.
 class HandheldRosterAnchor {
@@ -503,10 +520,8 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     if (oldWidget.initialFilter != widget.initialFilter) {
       _filter = widget.initialFilter;
     }
-    if (_filter == SetupReviewFilter.removed &&
-        widget.review.counts.removed == 0 &&
-        DeviceProfile.of(context).isHandheld) {
-      _filter = SetupReviewFilter.all;
+    if (DeviceProfile.of(context).isHandheld) {
+      _filter = _filter.availableFor(widget.review.counts);
     }
     if (oldWidget.initialSearch != widget.initialSearch &&
         _search.text != widget.initialSearch) {
@@ -1756,10 +1771,12 @@ class SetupReviewStepState extends State<SetupReviewStep> {
         ),
         if (query.isNotEmpty || _firstSetup)
           LineupInlineLink(
-            onPressed: () => setState(() {
-              if (query.isNotEmpty) _search.clear();
-              if (query.isNotEmpty) widget.onSearchChanged('');
-            }),
+            onPressed: DeviceProfile.of(context).isHandheld && query.isNotEmpty
+                ? _closeSearch
+                : () => setState(() {
+                    if (query.isNotEmpty) _search.clear();
+                    if (query.isNotEmpty) widget.onSearchChanged('');
+                  }),
             child: Text(query.isNotEmpty ? 'Clear search' : 'Show all'),
           ),
       ],
