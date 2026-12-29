@@ -363,6 +363,51 @@ void main() {
     expect(find.text(status), findsOneWidget);
   });
 
+  androidWidgetTest('page bar height counts the lines of a bold title', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view
+      ..physicalSize = const Size(800, 800)
+      ..devicePixelRatio = 1;
+    await tester.runAsync(loadPinnedTestFonts);
+    const title = 'Saturday Night Mysteries Tonight';
+    const bar = HandheldPageBar(title: title);
+    final page = find.byType(HandheldPageBar);
+    Future<void> pump(double? width) async {
+      await tester.pumpWidget(
+        _app(
+          profile: _handheld,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(width: width, child: bar),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    void expectNatural(double width) => expect(
+      bar.naturalHeight(tester.element(page), width),
+      closeTo(tester.getSize(page).height, .1),
+    );
+
+    await pump(null);
+    final width =
+        widthOnlyRegularFits(
+          tester.renderObject<RenderParagraph>(find.text(title)),
+          title,
+        ) +
+        2 * handheldGutter;
+    await pump(width);
+    final regular = tester.getSize(page).height;
+    expectNatural(width);
+    setBoldText(tester);
+    await pump(width);
+    expect(tester.getSize(page).height, greaterThan(regular + 5));
+    expectNatural(width);
+  });
+
   androidWidgetTest('B0 keeps profile and canvas composition boundaries', (
     tester,
   ) async {

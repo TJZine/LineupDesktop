@@ -169,7 +169,7 @@ class HandheldPageBar extends StatelessWidget {
   double _titleInset(BuildContext context, TextScaler scaler) {
     double baseline(TextStyle style) => TextMeasure.firstBaseline(
       text: title,
-      style: DefaultTextStyle.of(context).style.merge(style),
+      style: resolvedTextStyle(context, style),
       textDirection: Directionality.of(context),
       textScaler: scaler,
     );
@@ -188,7 +188,7 @@ class HandheldPageBar extends StatelessWidget {
     final scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3);
     double height(String value, TextStyle style, int lines) => TextMeasure.size(
       text: value,
-      style: DefaultTextStyle.of(context).style.merge(style),
+      style: resolvedTextStyle(context, style),
       textDirection: Directionality.of(context),
       textScaler: scaler,
       maxWidth: math.max(0, width - horizontal),
