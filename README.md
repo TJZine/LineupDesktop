@@ -47,6 +47,7 @@ the native media/platform boundary deliberately narrow.
 | Windows 10/11 x64 | Unsigned portable ZIP. Requires a current GPU driver or Vulkan Runtime providing `vulkan-1.dll`. Smart App Control blocks the unsigned app when enabled. |
 | macOS, Apple Silicon | Development and private testing. The supported minimum is macOS 14 Sonoma. Physical minimum-version validation and signed distribution remain open. |
 | Android TV / Google TV / Android-based Fire TV | Sideload the Android 9+ ARM APK. Direct Play depends on the device's decoders. Vega OS Fire TVs cannot run APKs. See [Android runtime](docs/android-runtime.md). |
+| iPhone, iPad | In development. Builds for the simulator; not yet run on a device. See [iOS runtime](docs/ios-runtime.md). |
 | Apple TV | Feasibility research only; no tvOS implementation. |
 | Linux | Not currently targeted. |
 

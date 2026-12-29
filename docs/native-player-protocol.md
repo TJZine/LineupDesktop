@@ -214,6 +214,13 @@ windows, invalid arguments, failure to start, and transition deadlines keep
 their bounded error behavior. An already-matching request still succeeds
 immediately, including during a pending/active transition.
 
+### `backgroundPlayback`
+
+`{type: "backgroundPlayback", active: bool}` says that the picture stays on
+after the viewer leaves the app. Only iOS sends it, for Picture in Picture and
+AirPlay. It has no `loadId`. While it is true, Dart doesn't stop playback when
+the app is hidden; when it turns false with the app still hidden, Dart stops.
+
 ### `state`
 
 Keys:
@@ -789,6 +796,30 @@ The U2 probe's spatial/alpha/HDR results support this presentation choice;
 the maintainer's permission to proceed. Probe results are not acceptance of the
 production adapter. Physical Fire TV, receiver audio, Dolby Vision, PGS and final
 integrated acceptance remain separately recorded target/human obligations.
+
+## iOS backend
+
+`ios/Runner/NativePlayer/` implements the wire with AVPlayer.
+[iOS runtime](ios-runtime.md) lists what is still unproven.
+
+It answers only what Dart sends to a handheld that plays through sessions:
+
+- `load` opens `kind: "plexSession"`. A direct load publishes the state error
+  `container_error`, which makes Dart retry once through a session.
+- `mediaCapabilities` is fixed: Apple's HLS limits for H.264 and HEVC, and an
+  empty `containers` list.
+- `session-clock` is always `ready` with `adjustmentUs: -10000000`, which makes
+  a session's position equal AVPlayer's.
+- `alignSession` replies `landed` when AVPlayer reports the exact seek
+  finished, without checking the frame.
+- `fullscreen` echoes the requested bar visibility; iOS has no event for it.
+- `setSubtitlePresentation` is accepted and ignored, because Plex burns
+  subtitles in.
+- `seek`, `selectTrack`, `setVolume` and `setDisplayMatching` return
+  `NotImplemented`.
+- `property` events are `pause`, `time-pos` and `session-clock` only.
+
+There is no command queue: every call and callback runs on the main thread.
 
 ## Dart/C++ differences recorded at this revision
 
