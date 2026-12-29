@@ -30,6 +30,7 @@ part 'channel_studio/studio_inventory.dart';
 part 'channel_studio/studio_inventory_queries.dart';
 part 'channel_studio/studio_manual_editor.dart';
 part 'channel_studio/studio_playlist.dart';
+part 'channel_studio/studio_program_list.dart';
 part 'channel_studio/studio_programming.dart';
 part 'channel_studio/studio_recovery.dart';
 part 'channel_studio/studio_station.dart';
@@ -654,8 +655,19 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
         !_conflict &&
         !_baseDeleted &&
         _canSave(programmingError == null ? previewChannel : null);
-    final sourceExplanation =
-        error ?? _sourceExplanationMessage(draftResolution);
+    final readOnly =
+        _session.generated && !DeviceProfile.of(context).isHandheld;
+    final sourceExplanation = readOnly
+        ? _readOnlyExplanation(draftResolution)
+        : error ?? _sourceExplanationMessage(draftResolution);
+    // A read-only source needs only the states that explain its programs.
+    final showInventoryStatus =
+        !readOnly ||
+        const {
+          LibraryScanStatus.scanning,
+          LibraryScanStatus.cancelled,
+          LibraryScanStatus.transientFailure,
+        }.contains(widget.controller.libraryScanStatus);
     final hasShowGrouping =
         draftResolution.canRetainOffAir || draftResolution.hasShowGrouping;
     final confirmedMovieOnly = _confirmedMovieOnly(draftResolution);
@@ -685,7 +697,8 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
       compact: compact,
       inclusionReason: _describeSource(previewChannel.source),
       sourceIssue: programmingError,
-      sourceIssueExplained: sourceExplanation != null,
+      sourceIssueExplained:
+          sourceExplanation != null || (readOnly && showInventoryStatus),
       playableById: _playableInventory.byId,
       verification: _verification,
     );
@@ -786,17 +799,21 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
                       sourceLabel: _describeSource(previewChannel.source),
                       sourceExplanation: sourceExplanation,
                       programmingError: programmingError,
-                      inventoryStatus: _StudioInventoryStatus(
-                        status: widget.controller.libraryScanStatus,
-                        totalItems: widget.controller.libraryScanTotalItems,
-                        completedItems:
-                            widget.controller.libraryScanCompletedItems,
-                        hasInventory: _playableInventory.byId.isNotEmpty,
-                        saving: _saving,
-                        onGenerate: widget.onOpenGenerateLineup,
-                      ),
+                      inventoryStatus: !showInventoryStatus
+                          ? const SizedBox.shrink()
+                          : _StudioInventoryStatus(
+                              status: widget.controller.libraryScanStatus,
+                              totalItems:
+                                  widget.controller.libraryScanTotalItems,
+                              completedItems:
+                                  widget.controller.libraryScanCompletedItems,
+                              hasInventory: _playableInventory.byId.isNotEmpty,
+                              saving: _saving,
+                              onGenerate: widget.onOpenGenerateLineup,
+                            ),
                       saving: _saving,
                       sourceRevision: _sourceRevision,
+                      resolvedPrograms: draftResolution.content,
                       onChanged: _programmingChanged,
                       onPendingChanged: (choice) {
                         if (_pendingProgrammingChoice != choice) {
@@ -1019,6 +1036,83 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
         : null;
   }
 
+  /// Explains a generated channel's programs without offering edits it
+  /// doesn't have. The inventory status covers loading and failed scans.
+  String? _readOnlyExplanation(_DraftResolution resolution) {
+    final source = resolution.preview.source;
+    if (_unavailableSource(source) case final issue?) return issue;
+    final content = resolution.content;
+    if (content == null) return 'This source contains an unsupported filter.';
+    if (content.isNotEmpty) {
+      if (resolution.onlyExcludedSpecials) return _specialsMessage;
+      return _session.playbackMode == PlaybackMode.block &&
+              !resolution.hasShowGrouping
+          ? 'Mini-marathons needs episodes grouped by show title or show artwork.'
+          : null;
+    }
+    if (_sourceExplanationMessage(resolution) case final message?) {
+      return message;
+    }
+    return switch (widget.controller.libraryScanStatus) {
+      LibraryScanStatus.scanning ||
+      LibraryScanStatus.cancelled ||
+      LibraryScanStatus.transientFailure => null,
+      _
+          when !widget.controller.isGeneratedSourceConfirmedGone(
+            resolution.preview,
+          ) =>
+        'No usable programming is loaded for this source.',
+      _ when source is PlaylistSource =>
+        'This playlist has no playable programs.',
+      _ => 'No programs match.',
+    };
+  }
+
+  String? _unavailableSource(ContentSource source) {
+    switch (source) {
+      case LibrarySource(:final libraryId):
+        if (!_selectedLibraries.any((library) => library.id == libraryId)) {
+          return 'The saved library is unavailable.';
+        }
+        final missing = _missingFilterValues(source);
+        return missing == 0 ? null : _missingFilterMessage(missing);
+      case PlaylistSource(:final playlistId):
+        return widget.controller.libraryScanStatus ==
+                    LibraryScanStatus.scanning ||
+                _playableInventory.playlists.any(
+                  (playlist) => playlist.id == playlistId,
+                )
+            ? null
+            : 'The saved playlist is unavailable.';
+      case MixedSource(:final sources):
+        return sources.map(_unavailableSource).nonNulls.firstOrNull;
+      case ManualSource():
+        return null;
+    }
+  }
+
+  /// Filter values the complete library no longer has.
+  int _missingFilterValues(LibrarySource source) {
+    if (source.filters.isEmpty ||
+        widget.controller.libraryScanStatus != LibraryScanStatus.complete) {
+      return 0;
+    }
+    final available = _studioFacetOptions(
+      source.libraryId,
+      inventory: _playableInventory.byId.values,
+    ).values;
+    return source.filters.entries
+        .expand(
+          (entry) => entry.value.where(
+            (value) => !(available[entry.key.name] ?? const []).contains(value),
+          ),
+        )
+        .length;
+  }
+
+  String _missingFilterMessage(int count) =>
+      '$count selected filter ${count == 1 ? 'value is' : 'values are'} unavailable.';
+
   Channel? get _conflictingChannel {
     final number = int.tryParse(_number.text);
     if (number == null) return null;
@@ -1164,22 +1258,9 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
               ? 'Checking filters while library programming loads.'
               : 'Checking library programming while the selected Plex library finishes loading.';
         }
-        if (filters.isNotEmpty &&
-            widget.controller.libraryScanStatus == LibraryScanStatus.complete) {
-          final available = _studioFacetOptions(
-            libraryId,
-            inventory: _playableInventory.byId.values,
-          ).values;
-          final missing = [
-            for (final entry in filters.entries)
-              ...entry.value.where(
-                (value) =>
-                    !(available[entry.key.name] ?? const []).contains(value),
-              ),
-          ];
-          if (missing.isNotEmpty) {
-            return '${missing.length} selected filter ${missing.length == 1 ? 'value is' : 'values are'} unavailable. Replace or remove them before saving.';
-          }
+        final missing = _missingFilterValues(source);
+        if (missing > 0) {
+          return '${_missingFilterMessage(missing)} Replace or remove them before saving.';
         }
         if (resolved == null) {
           return 'This source contains an unsupported filter. Choose a supported replacement.';

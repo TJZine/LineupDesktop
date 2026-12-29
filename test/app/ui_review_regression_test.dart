@@ -635,7 +635,9 @@ void main() {
       await _openChannelEditor(tester, controller, original);
 
       expect(
-        find.text('Programming is read-only and will be preserved exactly.'),
+        find.text(
+          'Programming and playback order are read-only and will be preserved exactly.',
+        ),
         findsOneWidget,
       );
       expect(find.text('Entire library'), findsNothing);
@@ -717,7 +719,9 @@ void main() {
       );
       await _openChannelEditor(tester, controller, channel);
       expect(
-        find.text('Programming is read-only and will be preserved exactly.'),
+        find.text(
+          'Programming and playback order are read-only and will be preserved exactly.',
+        ),
         findsNothing,
       );
       final sourceChoices = find.byKey(const Key('studio-source-choices'));

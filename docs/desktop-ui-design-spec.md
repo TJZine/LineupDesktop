@@ -1066,6 +1066,18 @@ saved versus draft schedules, stale calculations, source availability, compariso
 failures and programming changes that affect what is on now. These safeguards
 must survive the layout refinement.
 
+UI review decision, 2026-12-29 (item 14, desktop and TV): a generated channel's
+page states its recipe once, beside Programming, and says once that programming
+and playback order are read-only. "Previous schedule · <source>" stays. Below
+that it lists the programs its source resolves to, in source order, with repeats
+and with specials the schedule leaves out. Explanations there state the problem
+without suggesting edits the channel doesn't allow; loading, a failed scan,
+retained programs, an unavailable source and a confirmed empty one stay distinct.
+This list and the Library editor's show five programs, then Show more reveals 25
+at a time. One line beside Matching programs carries the count: "Showing 30 of
+214 matching programs", or the total once all are shown. A new rule or search
+returns to five. Only revealed programs load artwork.
+
 Schedule-preview treatment B approved by user: `studio-preview-directions.html`
 keeps approved Studio B and compares A artwork-led (shallow landscape above
 details) with B schedule-led (compact artwork beside details). Use B

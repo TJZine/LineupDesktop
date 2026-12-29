@@ -1230,7 +1230,10 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
               durationLabel(
                 selected.scheduled.end.difference(selected.scheduled.start),
               ),
-            preview.sourceLabel,
+            // The Programming heading already names a generated channel's recipe.
+            if (DeviceProfile.of(context).isHandheld ||
+                widget.channel.builderKey == null)
+              preview.sourceLabel,
           ].join(' · '),
           style: TextStyle(color: LineupTheme.of(context).secondaryText),
         ),

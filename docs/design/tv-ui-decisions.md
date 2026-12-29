@@ -511,6 +511,11 @@ footer stays visible; when too little height remains below the fields, the panel
 takes one viewport height and the page scrolls to it. Program rows show small
 artwork with a neutral placeholder.
 
+UI review decision, 2026-12-29 (item 14). Matching programs, in the Library editor
+and on a generated channel's page, take focus one row at a time. Down from the
+last shown program reaches Show more; Select reveals 25 more and moves focus to
+the first of them. Right reaches the schedule preview from any row.
+
 ## 5. Review Channels: getting between the roster and the footer
 
 ### Recommendation R1

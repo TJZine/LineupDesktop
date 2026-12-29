@@ -68,6 +68,7 @@ class _StudioStationState extends State<_StudioStation> {
     final hasShowGrouping = widget.hasShowGrouping;
     final confirmedMovieOnly = widget.confirmedMovieOnly;
     final roles = LineupTheme.of(context);
+    final handheld = DeviceProfile.of(context).isHandheld;
     return Container(
       key: const Key('studio-station'),
       padding: EdgeInsets.only(top: 8, bottom: 16),
@@ -161,10 +162,12 @@ class _StudioStationState extends State<_StudioStation> {
                 children: [
                   if (_session.generated) ...[
                     Text(
-                      DeviceProfile.of(context).isHandheld
+                      handheld
                           ? 'Playback order · Read\u2011only'
-                          : 'Playback order · Read-only',
-                      semanticsLabel: 'Playback order · Read-only',
+                          : 'Playback order',
+                      semanticsLabel: handheld
+                          ? 'Playback order · Read-only'
+                          : null,
                       style: _studioSupportStyle(context),
                     ),
                     SizedBox(height: 12),
@@ -218,11 +221,13 @@ class _StudioStationState extends State<_StudioStation> {
               ),
             ),
           if (_session.generated) ...[
-            SizedBox(height: 12),
-            Text(
-              'Generator recipe: ${widget.sourceSummary}. Schedule timing stays the same.',
-              style: _studioSupportStyle(context),
-            ),
+            if (handheld) ...[
+              SizedBox(height: 12),
+              Text(
+                'Generator recipe: ${widget.sourceSummary}. Schedule timing stays the same.',
+                style: _studioSupportStyle(context),
+              ),
+            ],
           ] else if (_session.playbackMode == PlaybackMode.block) ...[
             if (!hasShowGrouping) SizedBox(height: 12),
             if (!hasShowGrouping)
