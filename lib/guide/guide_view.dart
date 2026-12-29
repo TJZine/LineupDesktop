@@ -1698,19 +1698,24 @@ class _GuideViewState extends State<GuideView>
                   focusNode: _clearResultsSearchFocus,
                 ),
               );
+              Widget rows([double end = 0]) => ListView.builder(
+                key: const Key('guide-schedule-list'),
+                controller: scroll,
+                physics: _GuideRowScrollPhysics(rowHeight: policy.rowHeight),
+                padding: EdgeInsets.only(bottom: end),
+                itemExtent: policy.rowHeight,
+                itemCount: channels.length,
+                itemBuilder: row,
+              );
               final roster = channels.isEmpty
                   ? empty
-                  : ListView.builder(
-                      key: const Key('guide-schedule-list'),
-                      controller: scroll,
-                      physics: _GuideRowScrollPhysics(
-                        rowHeight: policy.rowHeight,
-                      ),
-                      padding: EdgeInsets.zero,
-                      itemExtent: policy.rowHeight,
-                      itemCount: channels.length,
-                      itemBuilder: row,
-                    );
+                  : DeviceProfile.of(context).isHandheld
+                  // Rows stop whole. This lets the last one, too.
+                  ? LayoutBuilder(
+                      builder: (context, viewport) =>
+                          rows(viewport.maxHeight % policy.rowHeight),
+                    )
+                  : rows();
               return Stack(
                 children: [
                   ListenableBuilder(

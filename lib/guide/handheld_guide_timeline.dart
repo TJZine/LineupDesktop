@@ -96,42 +96,53 @@ class _HandheldGuideTimeline extends StatelessWidget {
                               excluding: allFailed,
                               child: ExcludeFocus(
                                 excluding: allFailed,
-                                child: ListView.builder(
-                                  key: const Key('guide-schedule-list'),
-                                  controller: scroll,
-                                  padding: EdgeInsets.zero,
-                                  itemCount: channels.length,
-                                  findChildIndexCallback: (key) =>
-                                      key is ValueKey<String>
-                                      ? controller.visibleChannelIndex(
-                                          key.value,
-                                        )
-                                      : null,
-                                  itemExtent: rowHeight,
-                                  physics: _GuideRowScrollPhysics(
-                                    rowHeight: rowHeight,
-                                  ),
-                                  itemBuilder: (context, index) {
-                                    final channel = channels[index];
-                                    return _HandheldGuideRow(
-                                      key: ValueKey(channel.id),
-                                      controller: controller,
-                                      channel: channel,
-                                      railWidth: railWidth,
-                                      tileGap: _tileGap,
-                                      geometry: geometry,
-                                      now: now,
-                                      tuned: channel.id == watchingChannelId,
-                                      quiet: allFailed,
-                                      watchingProgram: watchingProgram,
-                                      onTune: () =>
-                                          unawaited(onTune(channel.id)),
-                                      onProgramTap: (program) =>
-                                          onProgramTap(channel, program),
-                                      onProgramDetails: (program) =>
-                                          onProgramDetails(channel, program),
-                                    );
-                                  },
+                                child: LayoutBuilder(
+                                  builder: (context, viewport) =>
+                                      ListView.builder(
+                                        key: const Key('guide-schedule-list'),
+                                        controller: scroll,
+                                        // Rows stop whole. This lets the last one, too.
+                                        padding: EdgeInsets.only(
+                                          bottom:
+                                              viewport.maxHeight % rowHeight,
+                                        ),
+                                        itemCount: channels.length,
+                                        findChildIndexCallback: (key) =>
+                                            key is ValueKey<String>
+                                            ? controller.visibleChannelIndex(
+                                                key.value,
+                                              )
+                                            : null,
+                                        itemExtent: rowHeight,
+                                        physics: _GuideRowScrollPhysics(
+                                          rowHeight: rowHeight,
+                                        ),
+                                        itemBuilder: (context, index) {
+                                          final channel = channels[index];
+                                          return _HandheldGuideRow(
+                                            key: ValueKey(channel.id),
+                                            controller: controller,
+                                            channel: channel,
+                                            railWidth: railWidth,
+                                            tileGap: _tileGap,
+                                            geometry: geometry,
+                                            now: now,
+                                            tuned:
+                                                channel.id == watchingChannelId,
+                                            quiet: allFailed,
+                                            watchingProgram: watchingProgram,
+                                            onTune: () =>
+                                                unawaited(onTune(channel.id)),
+                                            onProgramTap: (program) =>
+                                                onProgramTap(channel, program),
+                                            onProgramDetails: (program) =>
+                                                onProgramDetails(
+                                                  channel,
+                                                  program,
+                                                ),
+                                          );
+                                        },
+                                      ),
                                 ),
                               ),
                             ),
