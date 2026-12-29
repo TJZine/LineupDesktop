@@ -682,17 +682,19 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     if (!queue) messenger.hideCurrentSnackBar();
     final token = Object();
     _linkFeedback = (pin: pin, messenger: messenger, token: token);
-    messenger
-        .showSnackBar(
-          SnackBar(
-            behavior: SnackBarBehavior.floating,
-            content: Semantics(liveRegion: true, child: Text(message)),
-          ),
-        )
-        .closed
-        .whenComplete(() {
-          if (identical(_linkFeedback?.token, token)) _linkFeedback = null;
-        });
+    unawaited(
+      messenger
+          .showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              content: Semantics(liveRegion: true, child: Text(message)),
+            ),
+          )
+          .closed
+          .whenComplete(() {
+            if (identical(_linkFeedback?.token, token)) _linkFeedback = null;
+          }),
+    );
   }
 
   // Both messages can still be waiting when their sign-in attempt ends.
