@@ -59,7 +59,7 @@ class LineupReceiver extends ChangeNotifier {
   final DevicePairings pairings;
 
   /// What this TV is called on a computer.
-  final String name;
+  final Future<String> Function() name;
 
   /// Tunes a channel and brings the Player to the front.
   final Future<void> Function(String channelId) watch;
@@ -116,17 +116,21 @@ class LineupReceiver extends ChangeNotifier {
   }
 
   /// Goes back to the lineup that was replaced last. Returns false when there
-  /// is none, or its libraries can't be read.
+  /// is none, it couldn't be put back, or its libraries can't be read.
   Future<bool> undo() async {
     dismissReplaced();
-    final current = lineup.lineupBackup();
-    final previous = await lineup.previousLineup();
-    if (current == null || previous == null) return false;
-    return player.replaceLineup(
-      previous.backup!,
-      expected: lineupFingerprint(current.lineup),
-      reason: LineupCopyReason.undo,
-    );
+    try {
+      final current = lineup.lineupBackup();
+      final previous = await lineup.previousLineup();
+      if (current == null || previous == null) return false;
+      return await player.replaceLineup(
+        previous.backup!,
+        expected: lineupFingerprint(current.lineup),
+        reason: LineupCopyReason.undo,
+      );
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _updateServer() => _serverChanges = _serverChanges.then((
@@ -197,7 +201,7 @@ class LineupReceiver extends ChangeNotifier {
       await pairDevices(
         link,
         isTv: true,
-        name: name,
+        name: await name(),
         pairings: pairings,
         confirm: (code, computer) {
           asked = _show(ReceiverPrompt._(computer: computer, code: code));
@@ -258,6 +262,7 @@ class LineupReceiver extends ChangeNotifier {
   ) async {
     final wanted = _ContinueRequest.parse(request);
     if (wanted == null) return ContinueOutcome.couldNotPlay;
+    var replaced = false;
     // A computer that hears nothing gives up, so tell it that work goes on.
     final gone = Completer<bool>();
     final news = Timer.periodic(_newsInterval, (_) {
@@ -302,6 +307,7 @@ class LineupReceiver extends ChangeNotifier {
       var fresh = false;
       if (match() == null) {
         final outcome = await _receiveLineup(link, computer);
+        replaced = outcome != ContinueOutcome.couldNotReplace;
         if (outcome != null) return outcome;
         fresh = true;
       }
@@ -325,6 +331,11 @@ class LineupReceiver extends ChangeNotifier {
           : ContinueOutcome.playingOtherProgram;
     } finally {
       news.cancel();
+      // Last, so the message sits over the picture and not under it.
+      if (replaced) {
+        _replacedBy = computer.name;
+        _changed();
+      }
     }
   }
 
@@ -357,8 +368,6 @@ class LineupReceiver extends ChangeNotifier {
     if (lineup.lineupBackup() case final now?) {
       await pairings.saveReceivedLineup(lineupFingerprint(now.lineup));
     }
-    _replacedBy = computer.name;
-    _changed();
     return loaded ? null : ContinueOutcome.couldNotLoad;
   }
 

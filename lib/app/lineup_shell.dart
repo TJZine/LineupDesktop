@@ -6,6 +6,9 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../devices/device_pairings.dart';
+import '../devices/lineup_receiver.dart';
+import '../devices/lineup_sender.dart';
 import '../guide/guide_controller.dart';
 import '../licenses/licenses_view.dart';
 import '../guide/guide_playback_placeholder.dart';
@@ -24,6 +27,8 @@ import '../ui/program_text.dart';
 import 'handheld_navigation.dart';
 import 'channel_setup_view.dart';
 import 'channels_view.dart';
+import 'continue_on_dialog.dart';
+import 'continue_on_tv.dart';
 import 'diagnostics_view.dart';
 import 'lineup_controller.dart';
 import 'lineup_restore_view.dart';
@@ -38,6 +43,7 @@ class LineupShell extends StatefulWidget {
     this.initialMediaPath,
     this.guideClock,
     required this.profile,
+    this.pairings,
     super.key,
   });
   final NativePlayer player;
@@ -45,6 +51,7 @@ class LineupShell extends StatefulWidget {
   final String? initialMediaPath;
   final DateTime Function()? guideClock;
   final DeviceProfile profile;
+  final DevicePairings? pairings;
   @override
   State<LineupShell> createState() => _LineupShellState();
 }
@@ -64,6 +71,11 @@ class _LineupShellState extends State<LineupShell> {
   final List<ShellDestination> _handheldOrigins = [];
   late final GuideController _guide;
   late final PlayerCoordinator _player;
+
+  /// A TV receives, and a computer sends. Neither does both.
+  LineupReceiver? _receiver;
+  LineupSender? _sender;
+  AppLifecycleListener? _receiverLifecycle;
   final _playerKey = GlobalKey<PlayerViewState>();
   final _onboardingKey = GlobalKey<UpstreamOnboardingViewState>();
   GlobalKey<UpstreamChannelSetupViewState> _setupKey =
@@ -148,9 +160,71 @@ class _LineupShellState extends State<LineupShell> {
     }
     _lastPlayerFacts = _shellPlayerFacts;
     _player.addListener(_playerChanged);
+    _startDevices();
     if (_destination == ShellDestination.guide) _player.showFullGuide();
     widget.controller.addListener(_changed);
     WidgetsBinding.instance.addPostFrameCallback((_) => _restoreRouteFocus());
+  }
+
+  void _startDevices() {
+    final pairings = widget.pairings;
+    if (pairings == null || widget.profile.isHandheld) return;
+    if (!widget.profile.isTv) {
+      _sender = LineupSender(pairings);
+      return;
+    }
+    final receiver = _receiver = LineupReceiver(
+      lineup: widget.controller,
+      player: _player,
+      pairings: pairings,
+      name: tvName,
+      watch: (channelId) {
+        // A page or question that was open belongs to what was on before.
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        return _tuneFromGuide(channelId);
+      },
+    );
+    _receiverLifecycle = AppLifecycleListener(
+      onHide: () => unawaited(receiver.setOpen(false)),
+      onShow: () => unawaited(receiver.setOpen(true)),
+    );
+    unawaited(receiver.setOpen(true));
+  }
+
+  Future<void> _openContinueOn() async {
+    final sender = _sender;
+    final backup = widget.controller.lineupBackup();
+    final channel = _player.currentChannel;
+    if (sender == null || backup == null || channel == null) return;
+    _closeAppMenu();
+    final playing = await showDialog<bool>(
+      context: context,
+      builder: (context) => ContinueOnDialog(
+        channel: '${channel.number}, ${channel.name}',
+        scope: backup.scope,
+        sender: sender,
+        send: (tv, {required replaceItsChanges, required onStep}) {
+          final now = (widget.guideClock ?? DateTime.now)();
+          final program = _guide.currentProgram(channel.id, now)?.scheduled;
+          if (program == null) {
+            return Future.value(ContinueOutcome.couldNotPlay);
+          }
+          return sender.continueOn(
+            tv,
+            backup: backup,
+            channel: channel,
+            programId: program.item.id,
+            programStart: program.start,
+            at: now,
+            replaceItsChanges: replaceItsChanges,
+            onStep: onStep,
+          );
+        },
+      ),
+    );
+    if (playing != true || !mounted) return;
+    await _player.requestStop();
+    await _select(ShellDestination.guide);
   }
 
   Object get _shellPlayerFacts {
@@ -264,6 +338,9 @@ class _LineupShellState extends State<LineupShell> {
       _appMenuChannel.setMethodCallHandler(null);
     }
     widget.controller.removeListener(_changed);
+    _receiverLifecycle?.dispose();
+    _receiver?.dispose();
+    _sender?.cancel();
     _player.removeListener(_playerChanged);
     _player.dispose();
     _guide.dispose();
@@ -1326,6 +1403,13 @@ class _LineupShellState extends State<LineupShell> {
                     children: [
                       if (_canShowNowPlaying)
                         _nowPlayingMenuRow(menu.id, detailStyle),
+                      if (_sender != null && _canShowNowPlaying)
+                        LineupNavigationRow(
+                          key: const Key('app-menu-continue-on'),
+                          selected: false,
+                          onPressed: () => unawaited(_openContinueOn()),
+                          child: const Text('Continue on…'),
+                        ),
                       _menuDestination(
                         destination: ShellDestination.guide,
                         label: 'Guide',
@@ -1526,13 +1610,17 @@ class _LineupShellState extends State<LineupShell> {
             },
           )
         : rooted;
+    final shell = Focus(
+      focusNode: _shellFocus,
+      canRequestFocus: false,
+      child: managed,
+    );
     return DeviceProfileScope(
       profile: widget.profile,
-      child: Focus(
-        focusNode: _shellFocus,
-        canRequestFocus: false,
-        child: managed,
-      ),
+      child: switch (_receiver) {
+        null => shell,
+        final receiver => ReceiverPrompts(receiver: receiver, child: shell),
+      },
     );
   }
 
@@ -1741,6 +1829,21 @@ class _LineupShellState extends State<LineupShell> {
       onSwitchProfile: _openProfilePickerFromAccount,
       onSwitchServer: _openServerPickerFromAccount,
       onSignOut: _requestLogout,
+      onAddComputer: switch (_receiver) {
+        null => null,
+        final receiver => () => unawaited(
+          showDialog<void>(
+            context: context,
+            builder: (_) => AddComputerDialog(receiver: receiver),
+          ),
+        ),
+      },
+      onPreviousLineup: switch (_receiver) {
+        null => null,
+        final receiver => () => unawaited(
+          confirmPreviousLineup(context, receiver),
+        ),
+      },
       onOpenDiagnostics: () => unawaited(_select(ShellDestination.diagnostics)),
       openLicensesFocus: _openLicensesFocus,
       onOpenLicenses: () => setState(() => _licensesOpen = true),

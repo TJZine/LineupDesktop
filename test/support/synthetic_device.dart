@@ -32,29 +32,8 @@ class SyntheticDevice {
   LineupScope get scope =>
       LineupScope(profileKey: 'owner', serverId: plex.server.id);
 
-  Future<void> start({
-    List<Channel> channels = const [],
-    Set<String> libraryIds = const {'1', '2'},
-  }) async {
-    final store = FileAppStore(directory);
-    if (channels.isNotEmpty) {
-      await store.save(
-        const PersistedState(profileId: 'owner').withLineup(
-          scope,
-          ScopedLineup(
-            libraryIds: libraryIds,
-            channels: channels,
-            currentChannelId: channels.first.id,
-          ),
-        ),
-      );
-    }
-    lineup = LineupController(
-      store: store,
-      credentials: MemoryCredentialStore(accountToken: syntheticPlexToken),
-      plex: plex,
-      copies: LineupBackupStore(Directory('${directory.path}/backups')),
-    );
+  Future<void> start({List<Channel> channels = const []}) async {
+    lineup = await createController(channels: channels);
     guide = GuideController(lineup: lineup);
     coordinator = PlayerCoordinator(
       player: player,
@@ -62,6 +41,31 @@ class SyntheticDevice {
       guide: guide,
     );
     await lineup.initialize();
+  }
+
+  /// Only the controller, for an app that makes the rest itself.
+  Future<LineupController> createController({
+    List<Channel> channels = const [],
+  }) async {
+    final store = FileAppStore(directory);
+    if (channels.isNotEmpty) {
+      await store.save(
+        const PersistedState(profileId: 'owner').withLineup(
+          scope,
+          ScopedLineup(
+            libraryIds: const {'1', '2'},
+            channels: channels,
+            currentChannelId: channels.first.id,
+          ),
+        ),
+      );
+    }
+    return LineupController(
+      store: store,
+      credentials: MemoryCredentialStore(accountToken: syntheticPlexToken),
+      plex: plex,
+      copies: LineupBackupStore(Directory('${directory.path}/backups')),
+    );
   }
 
   void dispose() {

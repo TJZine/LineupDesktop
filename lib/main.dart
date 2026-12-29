@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app/lineup_app.dart';
 import 'app/lineup_controller.dart';
+import 'devices/device_pairings.dart';
 import 'persistence/app_store.dart';
 import 'persistence/lineup_backup_store.dart';
 import 'platform/device_profile_resolver.dart';
@@ -66,6 +67,7 @@ void main(List<String> arguments) {
             isAndroid: Platform.isAndroid,
           ),
           initialMediaPath: mediaArgument,
+          pairings: DevicePairings(const KeychainPairings()),
         );
       },
     ),

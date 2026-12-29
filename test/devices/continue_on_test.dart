@@ -43,7 +43,7 @@ void main() {
       lineup: tv.lineup,
       player: tv.coordinator,
       pairings: tvPairings,
-      name: 'Living room',
+      name: () async => 'Living room',
       watch: tv.coordinator.tune,
       port: 0,
       answerLimit: const Duration(milliseconds: 400),
@@ -443,6 +443,8 @@ void main() {
       await tv.coordinator.tune('channel-2');
       final loads = tv.player.loads.length;
       final before = lineupOn(tv);
+      // The TV hangs up on it, which the fold below waits for.
+      // ignore: close_sinks
       final replay = await Socket.connect('127.0.0.1', receiver.boundPort!);
       final answer = replay.fold<int>(
         0,

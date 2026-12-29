@@ -10,6 +10,19 @@ import 'noise.dart';
 /// the range that systems hand out for outgoing connections.
 const lineupPort = 28461;
 
+/// This device's own addresses on home networks.
+Future<List<String>> homeAddresses() async => [
+  for (final interface in await NetworkInterface.list(
+    type: InternetAddressType.IPv4,
+  ))
+    for (final address in interface.addresses)
+      if (address.rawAddress case [final first, final second, ...]
+          when first == 10 ||
+              (first == 172 && second >= 16 && second < 32) ||
+              (first == 192 && second == 168))
+        address.address,
+];
+
 /// A TV refuses with the position of one of these, so only add at the end.
 enum LinkProblem {
   /// Nothing answered there, or it wasn't Lineup.

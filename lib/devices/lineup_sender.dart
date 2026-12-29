@@ -234,14 +234,10 @@ class LineupSender {
   /// network of 254 addresses, because Dart doesn't report the real size.
   Future<List<String>> scan() async {
     final hosts = <String>{};
-    for (final interface in await NetworkInterface.list(
-      type: InternetAddressType.IPv4,
-    )) {
-      for (final own in interface.addresses.where(_isPrivate)) {
-        final prefix = own.address.substring(0, own.address.lastIndexOf('.'));
-        for (var last = 1; last < 255; last++) {
-          if ('$prefix.$last' != own.address) hosts.add('$prefix.$last');
-        }
+    for (final own in await homeAddresses()) {
+      final prefix = own.substring(0, own.lastIndexOf('.'));
+      for (var last = 1; last < 255; last++) {
+        if ('$prefix.$last' != own) hosts.add('$prefix.$last');
       }
     }
     final found = <String>[];
@@ -264,12 +260,5 @@ class LineupSender {
 
     await Future.wait(List.generate(64, (_) => next()));
     return found;
-  }
-
-  static bool _isPrivate(InternetAddress address) {
-    final [first, second, ...] = address.rawAddress;
-    return first == 10 ||
-        (first == 172 && second >= 16 && second < 32) ||
-        (first == 192 && second == 168);
   }
 }
