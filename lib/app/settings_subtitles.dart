@@ -3,7 +3,34 @@ part of 'settings_view.dart';
 bool _subtitleUsesColumns(BuildContext context, double detailWidth) =>
     detailWidth >= 1212;
 
+const _previewCaption =
+    'Preview. Applies to text subtitles; image subtitles follow Size and Position only.';
+
 extension _SubtitleSettingsPage on SettingsViewState {
+  /// The tallest preview that leaves two whole settings rows below it.
+  double _subtitlePreviewHeight(
+    BuildContext context, {
+    required TextStyle captionStyle,
+    required double columnWidth,
+    required double viewportHeight,
+  }) {
+    double text(String value, TextStyle style) => TextMeasure.size(
+      text: value,
+      style: DefaultTextStyle.of(context).style.merge(style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxWidth: columnWidth,
+    ).height;
+    // A dropdown row: its padding, field insets and one line of text.
+    final row = 24 + 36 + text('M', const TextStyle(fontSize: 18, height: 1.4));
+    final caption = 12 + text(_previewCaption, captionStyle) + 24;
+    final group = _subtitleCustomising
+        ? 32 + text('TEXT', LineupTypography.small)
+        : 0.0;
+    final below = caption + group + 2 * row + _fadeHeight;
+    return math.max(180, viewportHeight - below);
+  }
+
   FocusNode _subtitleNode(_SettingKey key) =>
       _subtitleFocus.putIfAbsent(key, () => FocusNode(debugLabel: key.name));
 
@@ -257,7 +284,7 @@ extension _SubtitleSettingsPage on SettingsViewState {
         const _SubtitleGroup('TEXT'),
         dropdown(
           _SettingKey.subtitleTextColor,
-          'Color',
+          handheld ? 'Color' : 'Text color',
           'Text Color',
           style.textColor,
           SubtitleColor.values,
@@ -305,7 +332,7 @@ extension _SubtitleSettingsPage on SettingsViewState {
         ),
         dropdown(
           _SettingKey.subtitleEdgeColor,
-          'Color',
+          handheld ? 'Color' : 'Edge color',
           'Edge Color',
           style.edgeColor,
           SubtitleColor.values,
@@ -392,42 +419,66 @@ extension _SubtitleSettingsPage on SettingsViewState {
       56.0,
       LineupCanvas.minimumTouchExtentOf(context),
     );
+    final customisePage = _subtitleCustomising && !handheld;
     final heading = _SettingsSection(
-      title: handheldPage ? null : 'Subtitles',
+      title: handheldPage
+          ? null
+          : customisePage
+          ? 'Customize'
+          : 'Subtitles',
       trailingGap: 16,
-      description: 'How subtitles look over the picture.',
+      description: customisePage
+          ? 'Text, edges, background and window.'
+          : 'How subtitles look over the picture.',
       children: [
-        if (_subtitleCustomising)
+        if (_subtitleCustomising && handheld)
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton(
               key: const ValueKey('subtitle-customise-back'),
-              style: handheld
-                  ? TextButton.styleFrom(minimumSize: Size(0, backHeight))
-                  : null,
+              style: TextButton.styleFrom(minimumSize: Size(0, backHeight)),
               onPressed: _closeSubtitleCustomise,
               child: const Text('Back'),
             ),
           ),
       ],
     );
-    Widget preview(double width) => Column(
+    final backLink = customisePage
+        ? Align(
+            alignment: Alignment.centerLeft,
+            child: LineupBackLink(
+              key: const ValueKey('subtitle-customise-back'),
+              onPressed: _closeSubtitleCustomise,
+              child: Text(
+                '‹ Subtitles',
+                style: LineupTypography.tvLabelStyle(context),
+              ),
+            ),
+          )
+        : null;
+    final captionStyle = TextStyle(
+      color: LineupTheme.of(context).secondaryText,
+      fontSize: 16,
+      height: 1.4,
+    );
+    // A capped preview is small enough for its border to show in the picture's
+    // shape, so [capped] measures 16:9 inside the border.
+    Widget preview(double width, {bool capped = false}) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SubtitlePreview(
-          height: width * 9 / 16,
-          frameHeight: width * 9 / 16,
-          appearance: appearance,
-        ),
-        const SizedBox(height: 12),
-        Text(
-          'Preview. Applies to text subtitles; image subtitles follow Size and Position only.',
-          style: TextStyle(
-            color: LineupTheme.of(context).secondaryText,
-            fontSize: 16,
-            height: 1.4,
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SizedBox(
+            width: width,
+            child: _SubtitlePreview(
+              height: capped ? (width - 2) * 9 / 16 + 2 : width * 9 / 16,
+              frameHeight: (capped ? width - 2 : width) * 9 / 16,
+              appearance: appearance,
+            ),
           ),
         ),
+        const SizedBox(height: 12),
+        Text(_previewCaption, style: captionStyle),
       ],
     );
     final frame = LineupTheme.of(context).largeFocusIndicators
@@ -440,6 +491,7 @@ extension _SubtitleSettingsPage on SettingsViewState {
         height: scrollHeading ? 0 : _fadeHeight,
         child: SingleChildScrollView(
           key: const ValueKey('subtitle-rows'),
+          controller: handheld ? null : _subtitleScroll,
           padding: EdgeInsets.only(
             left: handheld ? _switchInset : 0,
             right: handheld ? _switchInset : 0,
@@ -510,6 +562,7 @@ extension _SubtitleSettingsPage on SettingsViewState {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              ?backLink,
               if (!scrollHeading) heading,
               Expanded(
                 child: LayoutBuilder(
@@ -537,13 +590,29 @@ extension _SubtitleSettingsPage on SettingsViewState {
                         ],
                       );
                     }
+                    final columnWidth = math.min(800.0, constraints.maxWidth);
                     return rows(
                       scrollHeading: scrollHeading,
                       before: Align(
                         alignment: Alignment.centerLeft,
                         child: SizedBox(
-                          width: math.min(800.0, constraints.maxWidth),
-                          child: preview(math.min(800.0, constraints.maxWidth)),
+                          width: columnWidth,
+                          child: preview(
+                            handheld
+                                ? columnWidth
+                                : math.min(
+                                    columnWidth,
+                                    _subtitlePreviewHeight(
+                                          context,
+                                          captionStyle: captionStyle,
+                                          columnWidth: columnWidth,
+                                          viewportHeight: constraints.maxHeight,
+                                        ) *
+                                        16 /
+                                        9,
+                                  ),
+                            capped: !handheld,
+                          ),
                         ),
                       ),
                     );
@@ -570,7 +639,12 @@ class _SubtitleCustomiseLabel extends StatelessWidget {
       children: [
         Text(
           'Customize',
-          style: LineupTypography.control.copyWith(height: 1.2),
+          style: LineupTypography.control.copyWith(
+            height: 1.2,
+            color: DeviceProfile.of(context).isHandheld
+                ? null
+                : roles.primaryText,
+          ),
         ),
         const SizedBox(height: 4),
         Text(

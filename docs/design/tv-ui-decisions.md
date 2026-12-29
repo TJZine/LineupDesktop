@@ -623,3 +623,9 @@ The reconciliation §5 (local evidence, not tracked) is the revised acceptance m
 - Add custom observes actual Studio `createCustom` state.
 
 **Standing.** A1/B2 deferred; B3, O1–O5 and the O5 Studio exclusion keep their dispositions.
+
+**December 22 review leftovers (approved December 29, 2026).** The TV changes to
+Manage channels, Review, sign-in, Libraries, Diagnostics and Subtitles are recorded with
+their desktop versions in [the desktop second pass](../desktop-ui-second-pass.md),
+[the desktop spec](../desktop-ui-design-spec.md) and
+[the subtitle record](subtitle-ui-decisions.md).
