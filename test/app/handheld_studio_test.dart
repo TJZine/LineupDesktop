@@ -528,7 +528,12 @@ void main() {
       final controller = _StudioController(scenario: _studioScenario());
       addTearDown(controller.dispose);
       await tester.pumpWidget(
-        UiFixture(controller: controller, profile: _handheld).build(),
+        UiFixture(
+          controller: controller,
+          profile: _handheld,
+          // Only the first program has a synopsis.
+          guideClock: () => DateTime.utc(2026),
+        ).build(),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Channels'));
