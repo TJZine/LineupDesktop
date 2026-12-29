@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:lineup_desktop/platform/device_profile.dart';
 
 import 'app_theme.dart';
+import 'handheld_sheet.dart';
 import 'handheld_text.dart';
 import 'lineup_canvas.dart';
 import 'lineup_controls.dart';
@@ -1170,7 +1171,6 @@ class HandheldChoiceSheet<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final roles = LineupTheme.of(context);
     final enabled = choices.where((choice) => choice.enabled);
     final initial =
         enabled.where((choice) => choice.value == selected).firstOrNull ??
@@ -1187,50 +1187,7 @@ class HandheldChoiceSheet<T> extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Semantics(
-            header: true,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                handheldGutter + 4,
-                0,
-                handheldGutter,
-                8,
-              ),
-              child: Column(
-                children: [
-                  SizedBox(
-                    height: 43,
-                    child: Center(
-                      child: SizedBox(
-                        width: 36,
-                        height: 4,
-                        child: DecoratedBox(
-                          decoration: ShapeDecoration(
-                            color: roles.mutedText,
-                            shape: const StadiumBorder(),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: MediaQuery.withClampedTextScaling(
-                      maxScaleFactor: 1.3,
-                      child: HandheldWordText(
-                        title,
-                        style: LineupTypography.title(
-                          24,
-                          90,
-                        ).copyWith(color: roles.primaryText),
-                        maxLines: 2,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+          HandheldSheetHeader(title: title),
           Flexible(
             child: ListView(
               shrinkWrap: true,
@@ -1272,16 +1229,9 @@ class _HandheldChoiceRow<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final roles = LineupTheme.of(context);
-    final color = !choice.enabled
-        ? roles.mutedText
-        : choice.destructive
-        ? Theme.of(context).colorScheme.error
-        : roles.primaryText;
     final label = choice.detail == null
         ? choice.label
         : '${choice.label}, ${choice.detail}';
-    final extent = _minimumTouchExtent(context, designExtent: 64);
     final choose = choice.enabled
         ? () => Navigator.of(context).pop(choice.value)
         : null;
@@ -1309,49 +1259,13 @@ class _HandheldChoiceRow<T> extends StatelessWidget {
           },
           onTap: choose,
           excludeFromSemantics: true,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: extent),
-            child: Padding(
-              padding: const EdgeInsets.only(
-                left:
-                    handheldGutter + 4 - LineupRowSurface.selectionBorderWidth,
-                right: handheldGutter + 4,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        choice.labelWidget == null
-                            ? HandheldWordText(
-                                choice.label,
-                                style: _controlStyle(context, color: color),
-                              )
-                            : DefaultTextStyle.merge(
-                                style: _controlStyle(context, color: color),
-                                child: choice.labelWidget!,
-                              ),
-                        if (choice.detail != null)
-                          HandheldWordText(
-                            choice.detail!,
-                            style: LineupTypography.small.copyWith(
-                              color: choice.enabled
-                                  ? roles.secondaryText
-                                  : roles.mutedText,
-                              fontSize: 15,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (showSelection && selected)
-                    Icon(Icons.check, color: roles.progressFill),
-                ],
-              ),
-            ),
+          child: HandheldSheetRow(
+            label: choice.label,
+            detail: choice.detail,
+            selected: showSelection && selected,
+            enabled: choice.enabled,
+            destructive: choice.destructive,
+            labelWidget: choice.labelWidget,
           ),
         ),
       ),
