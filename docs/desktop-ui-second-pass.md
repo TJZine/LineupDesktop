@@ -386,7 +386,8 @@ Reference mocks: `build/design-review/s1-onboarding.html` (round one),
 - Who's watching: Plex profile photos when available, otherwise initials on a
   distinct warm tone per profile; PIN shown as a lock on the avatar; Admin and
   Restricted as quiet chips; the active profile as an amber "Current" chip;
-  equal cards with names clamped to two lines (full name on focus); focus is
+  equal cards with names clamped to two lines (full name on focus; on desktop it
+  grows upward from the name, inside the window, so the chips stay readable); focus is
   the pale-gold ring only; Sign out becomes a quiet text button.
 - Profile PIN: a full-screen step replaces the dialog: "‹ Profiles" back link,
   large avatar and name, 24px PIN dots, a 104×76 keypad with a ⌫ key, and an
