@@ -175,7 +175,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (stacked)
-                HandheldColumnWidth(
+                HandheldPageWidth(
                   child: HandheldPageBar(
                     title: 'Diagnostics',
                     onBack: widget.onBack,

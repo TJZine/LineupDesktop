@@ -153,7 +153,7 @@ class LicensesViewState extends State<LicensesView> {
       child: Column(
         children: [
           if (stacked)
-            HandheldColumnWidth(
+            HandheldPageWidth(
               child: HandheldPageBar(
                 title: item?.title ?? 'Licenses',
                 titleBreakAfter: _licenseNameBreakAfter,

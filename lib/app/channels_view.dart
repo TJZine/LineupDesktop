@@ -1147,6 +1147,7 @@ class ChannelsViewState extends State<ChannelsView> {
       _DirectoryMode.selection => HandheldPageBar(
         title: '${_selectedIds.length} selected',
         onBack: _saving ? null : _cancelSelection,
+        reserveBack: true,
         backIcon: Icons.close,
         backTooltip: 'Cancel selection',
         actions: [
@@ -1173,6 +1174,7 @@ class ChannelsViewState extends State<ChannelsView> {
       _DirectoryMode.reorder => HandheldPageBar(
         title: 'Reorder channels',
         onBack: _saving ? null : handleBack,
+        reserveBack: true,
         backIcon: Icons.close,
         backTooltip: 'Cancel reorder',
         actions: [
@@ -1203,11 +1205,15 @@ class ChannelsViewState extends State<ChannelsView> {
                   ),
           )
         : null;
+    Widget inset(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: handheldGutter),
+      child: child,
+    );
     Widget page(List<Widget> content, {bool pinNavigation = true}) => Column(
       children: [
         if (pinNavigation && navigation != null) navigation,
         Expanded(
-          child: HandheldColumnWidth(
+          child: HandheldPageWidth(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: content,
@@ -1221,11 +1227,13 @@ class ChannelsViewState extends State<ChannelsView> {
         child: page([
           bar,
           Expanded(
-            child: reordering
-                ? _reorderList(channels, stacked: true)
-                : _stackedEmptyDirectory(),
+            child: inset(
+              reordering
+                  ? _reorderList(channels, stacked: true)
+                  : _stackedEmptyDirectory(),
+            ),
           ),
-          if (_error != null) LineupNotice(message: _error!),
+          if (_error != null) inset(LineupNotice(message: _error!)),
         ]),
       );
     }
@@ -1234,8 +1242,8 @@ class ChannelsViewState extends State<ChannelsView> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final width = math.min(
-            handheldMaxContent,
-            constraints.maxWidth - 2 * handheldGutter,
+            handheldMaxContent + 2 * handheldGutter,
+            constraints.maxWidth,
           );
           var notice = _error == null ? null : LineupNotice(message: _error!);
           HandheldListRoom resolve() => HandheldListRoom.resolve(
@@ -1245,7 +1253,8 @@ class ChannelsViewState extends State<ChannelsView> {
             pageBarHeight:
                 (navigation?.height ?? 0) + bar.naturalHeight(context, width),
             chipsHeight: 10 + HandheldFilterChip.heightOf(context) + 8,
-            overviewHeight: notice?.naturalHeight(context, width) ?? 0,
+            overviewHeight:
+                notice?.naturalHeight(context, width - 2 * handheldGutter) ?? 0,
           );
           var room = resolve();
           final keyboard = View.of(context).viewInsets.bottom > 0;
@@ -1259,8 +1268,8 @@ class ChannelsViewState extends State<ChannelsView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SizedBox(height: 10),
-              _stackedFilters(channels),
-              const Divider(height: 8),
+              inset(_stackedFilters(channels)),
+              inset(const Divider(height: 8)),
             ],
           );
           final short = !room.pinOverview;
@@ -1268,7 +1277,9 @@ class ChannelsViewState extends State<ChannelsView> {
           final search = SizedBox(
             key: _searchSlot,
             height: room.searchHeight,
-            child: _stackedSearch(compact: room.searchOnly, pinned: short),
+            child: inset(
+              _stackedSearch(compact: room.searchOnly, pinned: short),
+            ),
           );
           final directory = CustomScrollView(
             key: const PageStorageKey('channels-directory'),
@@ -1289,7 +1300,10 @@ class ChannelsViewState extends State<ChannelsView> {
               ],
               if (short && notice != null)
                 SliverToBoxAdapter(
-                  child: KeyedSubtree(key: _scrollingError, child: notice),
+                  child: KeyedSubtree(
+                    key: _scrollingError,
+                    child: inset(notice),
+                  ),
                 ),
               HandheldRowsOrigin(
                 key: const ValueKey('channel-rows-origin'),
@@ -1311,14 +1325,14 @@ class ChannelsViewState extends State<ChannelsView> {
                 SliverList.builder(
                   itemCount: visible.length,
                   itemBuilder: (context, index) =>
-                      _stackedChannelRow(visible[index], selecting),
+                      inset(_stackedChannelRow(visible[index], selecting)),
                 ),
             ],
           );
           return page([
             if (!short) ...[bar, search, filters],
             Expanded(key: const ValueKey('directory-rows'), child: directory),
-            if (!short) ?notice,
+            if (!short && notice != null) inset(notice),
           ], pinNavigation: !short);
         },
       ),

@@ -148,6 +148,7 @@ class _StudioTitleState extends State<_StudioTitle> {
             header: true,
             child: HandheldPageBar(
               title: name,
+              reserveBack: true,
               subtitle: '$mode · $status',
               onBack: widget.busy ? null : () => unawaited(widget.onLeave()),
               backTooltip: 'Back to Channels',

@@ -27,6 +27,57 @@ const _tv = DeviceProfile(
 
 void main() {
   setUpAll(loadPinnedTestFonts);
+  androidWidgetTest('Root counts and disabled arrows keep the title baseline', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        profile: _handheld,
+        canvas: false,
+        child: const Scaffold(
+          body: Column(
+            children: [
+              HandheldPageBar(title: 'Guide', tabRoot: true),
+              HandheldPageBar(
+                title: 'Channels',
+                subtitle: '2 channels',
+                tabRoot: true,
+              ),
+              HandheldPageBar(
+                title: 'Setup',
+                reserveBack: true,
+                backIcon: Icons.close,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final bars = find.byType(HandheldPageBar);
+    final titles = find.descendant(
+      of: find.byKey(const ValueKey('handheld-page-bar-title')),
+      matching: find.byType(RichText),
+    );
+    double baseline(int index) {
+      final text = tester.renderObject<RenderParagraph>(titles.at(index));
+      final painter = TextPainter(
+        text: text.text,
+        textDirection: text.textDirection,
+        textScaler: text.textScaler,
+      )..layout(maxWidth: text.size.width);
+      final baseline = painter.computeLineMetrics().first.baseline;
+      painter.dispose();
+      return tester.getTopLeft(titles.at(index)).dy +
+          baseline -
+          tester.getTopLeft(bars.at(index)).dy;
+    }
+
+    expect(find.byIcon(Icons.close), findsOneWidget);
+    for (var i = 0; i < 3; i++) {
+      expect(tester.getTopLeft(titles.at(i)).dx, i == 2 ? 60 : 64);
+      expect(baseline(i), closeTo(baseline(0), .1));
+    }
+  });
 
   androidWidgetTest('B0 keeps profile and canvas composition boundaries', (
     tester,

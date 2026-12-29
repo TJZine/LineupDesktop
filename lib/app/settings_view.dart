@@ -214,7 +214,7 @@ class SettingsViewState extends State<SettingsView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        HandheldColumnWidth(
+        HandheldPageWidth(
           child: HandheldPageBar(
             title: showCategory ? _categoryLabel(_category) : 'Settings',
             tabRoot: !showCategory && onBack == null,
