@@ -398,26 +398,61 @@ void main() {
     },
   );
 
-  for (final closeSearch in [false, true]) {
+  // Large text, the consent card and a status bar leave no room for the page
+  // bar beside an open search, with or without the keyboard.
+  for (final (closeSearch, tight) in [
+    (false, false),
+    (true, false),
+    (false, true),
+    (true, true),
+  ]) {
     _handheldTest(
-      'Review long roster keeps aligned and scrolled rows when closing ${closeSearch ? 'search' : 'keyboard'}',
+      'Review long roster keeps aligned and scrolled rows when closing ${closeSearch ? 'search' : 'keyboard'}${tight ? ' without room for the page bar' : ''}',
       (tester) async {
         _window(tester, const Size(800, 360), 3);
         await tester.runAsync(loadPinnedTestFonts);
+        if (tight) {
+          tester.view.padding = tester.view.viewPadding = const FakeViewPadding(
+            top: 72,
+          );
+        }
         final controller = _SetupController(
           channels: [for (var i = 1; i <= 80; i++) _channel(i)],
         );
         addTearDown(controller.dispose);
-        await _pumpSetup(tester, controller, scale: 1);
+        await _pumpSetup(tester, controller, scale: tight ? 2 : 1);
         await _tap(tester, _key('scan-selected-libraries'));
         await _tap(tester, _key('continue-ready-libraries'));
         await _tap(tester, _key('review-channels'));
+        if (tight) {
+          final replace = find.text('Replace generated channels');
+          await tester.scrollUntilVisible(
+            replace,
+            60,
+            scrollable: find
+                .descendant(of: _roster, matching: find.byType(Scrollable))
+                .first,
+          );
+          await tester.ensureVisible(replace);
+          await tester.pumpAndSettle();
+          await tester.tap(replace);
+          await tester.pumpAndSettle();
+          expect(_consent, findsOneWidget);
+          // The same rows with and without a query.
+          await _tap(tester, find.text('Review 80 removals'));
+        }
         final roster = tester.element(_roster);
         for (final scrolled in [false, true]) {
           await _tap(tester, _openSearch);
+          if (tight) expect(find.byType(HandheldPageBar), findsNothing);
           await tester.tap(_search);
           tester.view.viewInsets = const FakeViewPadding(bottom: 720);
           await tester.pumpAndSettle();
+          final opened = _topRow(tester);
+          expect(
+            tester.getTopLeft(_key(opened)).dy,
+            closeTo(tester.getTopLeft(_roster).dy, 2),
+          );
           await tester.enterText(_search, 'Test channel');
           await tester.pumpAndSettle();
           expect(tester.element(_roster), same(roster));
@@ -442,7 +477,10 @@ void main() {
           tester.view.resetViewInsets();
           await tester.pumpAndSettle();
           expect(tester.element(_roster), same(roster));
-          expect(find.byType(HandheldPageBar), findsOneWidget);
+          expect(
+            find.byType(HandheldPageBar),
+            tight && !closeSearch ? findsNothing : findsOneWidget,
+          );
           expect(_topRow(tester), anchor);
           expect(offset(), closeTo(before, 1));
           if (!closeSearch) await _tap(tester, _closeSearch);
@@ -450,6 +488,26 @@ void main() {
       },
     );
   }
+  _handheldTest('wide Review shows a result once the keyboard is up', (
+    tester,
+  ) async {
+    _window(tester, const Size(1280, 800), 2);
+    await tester.runAsync(loadPinnedTestFonts);
+    await tester.pumpWidget(_host(1, const _ReviewFixture()));
+    await tester.pumpAndSettle();
+    expect(find.byType(HandheldChipRow), findsNothing);
+    tester
+        .state<SetupReviewStepState>(find.byType(SetupReviewStep))
+        .openSearch();
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+    await tester.pumpAndSettle();
+    final viewport = tester.getRect(_roster);
+    final row = tester.getRect(_key('review-channel-channel-1'));
+    // The shorter page also gets a shorter overview, which moves the results.
+    expect(row.top, greaterThanOrEqualTo(viewport.top - .1));
+    expect(row.bottom, lessThanOrEqualTo(viewport.bottom + .1));
+  });
   for (final (size, dpr, side) in [
     (const Size(800, 360), 3.0, 28.0),
     (const Size(915, 412), 2.625, 36.0),

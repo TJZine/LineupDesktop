@@ -116,7 +116,8 @@ class HandheldRosterAnchor {
     if (!scroll.hasClients) return null;
     final sliver = rows();
     if (sliver == null || sliver.geometry == null) return null;
-    final top = sliver.constraints.scrollOffset;
+    // A pinned header covers the rows it overlaps.
+    final top = sliver.constraints.scrollOffset + sliver.constraints.overlap;
     // After a removal jump the first row can still be below the leading
     // filters. Anchor that row rather than resetting to the overview.
     if (top <= 0 && (scroll.offset <= 0 || !sliver.geometry!.visible)) {
@@ -625,6 +626,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final isTv = DeviceProfile.of(context).isTv;
+          if (profile.isHandheld) _recheckSearchJump();
           final short = constraints.maxHeight < 650;
           // Replacing asks for consent, whose notice takes height from a short
           // review. The overview gives it back to the rows in question.
@@ -1375,6 +1377,21 @@ class SetupReviewStepState extends State<SetupReviewStep> {
 
   double _keyboardInset = 0;
 
+  // Opening the keyboard can shrink the results after the first search
+  // jump. Recheck an aligned jump only while the keyboard is growing.
+  // Closing it or scrolling the list never moves content inside the list.
+  void _recheckSearchJump() {
+    final inset = View.of(context).viewInsets.bottom;
+    if (inset > _keyboardInset &&
+        _searchOpen &&
+        _rosterScroll.hasClients &&
+        _filtersKey.currentContext != null &&
+        (_rosterScroll.offset - _filtersOffset).abs() < 1) {
+      _jumpToFilters();
+    }
+    _keyboardInset = inset;
+  }
+
   Widget _stackedRoster(List<Widget> intro, BoxConstraints constraints) {
     final review = widget.review;
     final roles = LineupTheme.of(context);
@@ -1397,18 +1414,6 @@ class SetupReviewStepState extends State<SetupReviewStep> {
           ? HandheldListRoom.searchFieldHeight(context) + gap
           : 0,
     );
-    // Opening the keyboard can shrink the results after the first search
-    // jump. Recheck an aligned jump only while the keyboard is growing.
-    // Closing it or scrolling the list never moves content inside the list.
-    final inset = View.of(context).viewInsets.bottom;
-    if (inset > _keyboardInset &&
-        _searchOpen &&
-        _rosterScroll.hasClients &&
-        _filtersKey.currentContext != null &&
-        (_rosterScroll.offset - _filtersOffset).abs() < 1) {
-      _jumpToFilters();
-    }
-    _keyboardInset = inset;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1427,7 +1432,9 @@ class SetupReviewStepState extends State<SetupReviewStep> {
             key: const ValueKey('channel-setup-review-roster'),
             slivers: [
               _reviewIntro([
-                if (bar != null && !room.pinPageBar && inset == 0) bar,
+                // While search is open, a bar without room stays out. Its
+                // coming and going with the keyboard would move the results.
+                if (bar != null && !room.pinPageBar && !_searchOpen) bar,
                 const HandheldStepProgress(step: 3, label: 'Review'),
                 for (final child in intro) gutter(child),
               ]),
