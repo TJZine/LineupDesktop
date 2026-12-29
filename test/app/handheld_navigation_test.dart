@@ -610,6 +610,106 @@ void main() {
     },
   );
 
+  navigationTest(
+    'mini progress follows only watched playback without rebuilding the row',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(360, 800);
+      addTearDown(tester.view.reset);
+      var now = _now;
+      final lineup = _TwoChannelController();
+      final native = FixturePlayer();
+      final guide = GuideController(lineup: lineup, clock: () => now);
+      final player = PlayerCoordinator(
+        player: native,
+        lineup: lineup,
+        guide: guide,
+        clock: () => now,
+      );
+      addTearDown(() async {
+        player.dispose();
+        guide.dispose();
+        await native.dispose();
+        lineup.dispose();
+      });
+      await tester.pumpWidget(
+        DeviceProfileScope(
+          profile: _handheld,
+          child: MaterialApp(
+            builder: LineupCanvas.builder,
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: HandheldMiniPlayer(
+                  controller: player,
+                  onOpenPlayer: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final line = find.byKey(const Key('handheld-mini-progress'));
+      Future<void> report(
+        PlayerState state,
+        int seconds, {
+        int duration = 100,
+      }) async {
+        native.emit(
+          PlayerStatus(state: state, message: state.name),
+          position: Duration(seconds: seconds),
+          duration: Duration(seconds: duration),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+
+      await report(PlayerState.playing, 25);
+      expect(line, findsNothing);
+      await player.tune('A');
+      await report(PlayerState.loading, 25);
+      expect(line, findsNothing);
+      await report(PlayerState.playing, 0, duration: 0);
+      expect(line, findsNothing);
+      await report(PlayerState.playing, 25);
+      await tester.pumpAndSettle();
+      final row = tester.getRect(find.byKey(const Key('handheld-mini-player')));
+      final video = tester.getRect(find.byType(NativeVideoSurface));
+      void check(double fraction) {
+        final rect = tester.getRect(line);
+        expect(rect.left, closeTo(video.right, .01));
+        expect(rect.top, closeTo(row.top, .01));
+        expect(rect.height, closeTo(1.8, .01));
+        expect(rect.width, closeTo((row.right - video.right) * fraction, .01));
+      }
+
+      check(.25);
+      var builds = 0;
+      final previous = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (element, builtOnce) {
+        if (element.widget.key == const Key('handheld-mini-open')) builds++;
+        previous?.call(element, builtOnce);
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = previous);
+      await report(PlayerState.playing, 50);
+      check(.5);
+      await report(PlayerState.playing, 99);
+      check(.99);
+      expect(builds, 0);
+      await report(PlayerState.paused, 99);
+      expect(builds, isPositive);
+      now = now.add(const Duration(hours: 25));
+      await tester.pump(const Duration(minutes: 1));
+      check(.99);
+      await report(PlayerState.error, 99);
+      expect(line, findsNothing);
+      await player.stop();
+      await tester.pump();
+      expect(line, findsNothing);
+    },
+  );
+
   for (final scale in [1.0, 1.3, 2.0]) {
     navigationTest(
       'phone mini player keeps one 16:9 output and accessible separate actions at text $scale',
