@@ -801,13 +801,46 @@ class _HandheldPlayerPicker extends StatelessWidget {
     final subtitles = controller.overlay == PlayerOverlay.subtitleTracks;
     final type = subtitles ? PlayerTrackType.subtitle : PlayerTrackType.audio;
     final displays = trackDisplays.forTracks(controller.tracks);
-    final tracks = controller.tracks.where((track) => track.type == type);
+    final tracks = controller.tracks
+        .where((track) => track.type == type)
+        .toList();
     final insets = LineupCanvas.contentInsets(context);
     final title = sleep
         ? 'Sleep timer'
         : subtitles
         ? 'Subtitles'
         : 'Audio';
+    Widget buildOption(int option) {
+      if (sleep) {
+        final (label, duration) = _sleepChoices[option];
+        return _option(
+          label: label,
+          selected: duration == controller.sleepDuration,
+          onTap: () {
+            controller.setSleepTimer(duration);
+            restoreSleepFocus?.call();
+          },
+        );
+      }
+      if (subtitles && option == 0) {
+        return _option(
+          label: 'Off',
+          selected: !tracks.any((t) => t.selected),
+          onTap: () => unawaited(controller.selectTrack(type, null)),
+        );
+      }
+      final track = tracks[option - (subtitles ? 1 : 0)];
+      final display = displays.displayFor(track);
+      return _option(
+        label: display.primaryText,
+        detail: display.secondaryFacts.isEmpty
+            ? null
+            : display.secondaryFacts.join(' · '),
+        selected: track.selected,
+        onTap: () => unawaited(controller.selectTrack(type, track.id)),
+      );
+    }
+
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -819,147 +852,128 @@ class _HandheldPlayerPicker extends StatelessWidget {
         ),
         Align(
           alignment: Alignment.bottomCenter,
-          child: FractionallySizedBox(
-            widthFactor: 1,
-            heightFactor: .62,
-            child: Material(
-              key: const Key('handheld-player-sheet'),
-              color: roles.primarySurface,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(20),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: _pickerFocus(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        24 + insets.left,
-                        12,
-                        12 + insets.right,
-                        8,
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              final cap = bounds.maxHeight * .62;
+              final error = sleep ? null : controller.trackSelectionError;
+              final errorStyle = LineupTypography.body.copyWith(
+                color: Theme.of(context).colorScheme.error,
+              );
+              final errorHeight = error == null
+                  ? 0.0
+                  : TextMeasure.size(
+                      text: error,
+                      style: errorStyle,
+                      textDirection: Directionality.of(context),
+                      textScaler: MediaQuery.textScalerOf(context),
+                      maxWidth: math.max(
+                        1,
+                        bounds.maxWidth - insets.horizontal - 44,
                       ),
-                      child: Row(
+                    ).height;
+              final doneExtent = math.max(
+                54.0,
+                LineupCanvas.minimumTouchExtentOf(context),
+              );
+              final header = Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  HandheldSheetHeader(
+                    title: title,
+                    onDragDown: dismiss,
+                    trailing: TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: Size.square(doneExtent),
+                      ),
+                      autofocus: true,
+                      onPressed: dismiss,
+                      child: const Text('Done'),
+                    ),
+                  ),
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 22),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: HandheldWordText(error, style: errorStyle),
+                      ),
+                    ),
+                ],
+              );
+              final headerHeight =
+                  HandheldSheetHeader.handleHeight +
+                  doneExtent +
+                  HandheldSheetHeader.bottomPadding +
+                  errorHeight;
+              final scrollHeader =
+                  cap - insets.bottom <
+                  headerHeight + HandheldSheetRow.minimumHeight;
+              final count = sleep
+                  ? _sleepChoices.length
+                  : tracks.length + (subtitles ? 1 : 0);
+              final list = ListView.builder(
+                shrinkWrap: true,
+                primary: false,
+                padding: const EdgeInsets.only(bottom: 12),
+                itemCount: count + (scrollHeader ? 1 : 0),
+                itemBuilder: (context, index) {
+                  if (scrollHeader && index == 0) return header;
+                  final option = index - (scrollHeader ? 1 : 0);
+                  return buildOption(option);
+                },
+              );
+              return ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: cap),
+                child: Material(
+                  key: const Key('handheld-player-sheet'),
+                  color: roles.elevatedSurface,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(20),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: _pickerFocus(
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        left: insets.left,
+                        right: insets.right,
+                        bottom: insets.bottom,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Expanded(
-                            child: HandheldWordText(
-                              title,
-                              style: LineupTypography.title(
-                                26,
-                                90,
-                              ).copyWith(color: roles.primaryText),
-                            ),
-                          ),
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(54, 54),
-                            ),
-                            autofocus: true,
-                            onPressed: dismiss,
-                            child: const Text('Done'),
-                          ),
+                          if (!scrollHeader) header,
+                          Flexible(child: list),
                         ],
                       ),
                     ),
-                    if (controller.trackSelectionError case final error?
-                        when !sleep)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        child: Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            error,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                            ),
-                          ),
-                        ),
-                      ),
-                    Expanded(
-                      child: ListView(
-                        padding: EdgeInsets.fromLTRB(
-                          12 + insets.left,
-                          0,
-                          12 + insets.right,
-                          24 + insets.bottom,
-                        ),
-                        children: sleep
-                            ? [
-                                for (final (label, duration) in _sleepChoices)
-                                  _option(
-                                    roles,
-                                    title: label,
-                                    selected:
-                                        duration == controller.sleepDuration,
-                                    onTap: () {
-                                      controller.setSleepTimer(duration);
-                                      restoreSleepFocus?.call();
-                                    },
-                                  ),
-                              ]
-                            : [
-                                if (subtitles)
-                                  _option(
-                                    roles,
-                                    title: 'Off',
-                                    selected: !tracks.any(
-                                      (track) => track.selected,
-                                    ),
-                                    onTap: () => unawaited(
-                                      controller.selectTrack(type, null),
-                                    ),
-                                  ),
-                                for (final track in tracks)
-                                  _option(
-                                    roles,
-                                    title: displays
-                                        .displayFor(track)
-                                        .primaryText,
-                                    detail: displays
-                                        .displayFor(track)
-                                        .secondaryFacts
-                                        .join(' · '),
-                                    selected: track.selected,
-                                    onTap: () => unawaited(
-                                      controller.selectTrack(type, track.id),
-                                    ),
-                                  ),
-                              ],
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ],
     );
   }
 
-  Widget _option(
-    LineupThemeRoles roles, {
-    required String title,
+  Widget _option({
+    required String label,
     String? detail,
     required bool selected,
     required VoidCallback onTap,
-  }) => ListTile(
-    minTileHeight: 64,
+  }) => Semantics(
+    enabled: true,
+    label: detail == null ? label : '$label, $detail',
     selected: selected,
-    selectedColor: roles.primaryText,
-    selectedTileColor: roles.selectedSurface,
-    title: Text(title),
-    subtitle: detail == null || detail.isEmpty
-        ? null
-        : Text(
-            detail,
-            style: LineupTypography.body.copyWith(
-              fontSize: 15,
-              color: roles.secondaryText,
-            ),
-          ),
-    trailing: selected ? const Icon(Icons.check) : null,
+    button: true,
     onTap: onTap,
+    excludeSemantics: true,
+    child: InkWell(
+      onTap: onTap,
+      excludeFromSemantics: true,
+      child: HandheldSheetRow(label: label, detail: detail, selected: selected),
+    ),
   );
 }

@@ -1783,10 +1783,7 @@ void main() {
               await tester.tap(sleep);
               await tester.pumpAndSettle();
               final sheet = find.byKey(const Key('handheld-player-sheet'));
-              expect(
-                tester.getRect(sheet).height,
-                closeTo(size.height * .62, .01),
-              );
+              expect(tester.getRect(sheet).height, lessThan(size.height * .62));
               final done = find.widgetWithText(TextButton, 'Done');
               await _handheldPlayerTarget(tester, done, 'Done');
               await tester.tap(find.text('30 minutes'));

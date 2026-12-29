@@ -19,6 +19,100 @@ void _portraitPlayerCases(
     await _pumpHandheldPlayer(tester, f, scaler: AndroidFontScale(scale));
   }
 
+  handheldTest(
+    'track sheet grows lazily, keeps confirmation and dismisses from the header',
+    (tester) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        tracks: [
+          for (var i = 1; i <= 80; i++)
+            PlayerTrack(
+              id: i,
+              type: PlayerTrackType.subtitle,
+              title: 'Caption $i',
+              selected: i == 1,
+            ),
+        ],
+      );
+      await show(tester, f, scale: 2);
+      await f.player.tune('channel');
+      f.native.emitState(PlayerState.playing);
+      f.player.showTracks(PlayerTrackType.subtitle);
+      await tester.pumpAndSettle();
+      final sheet = control('sheet');
+      expect(tester.getRect(sheet).height, closeTo(800 * .62, .01));
+      final done = find.widgetWithText(TextButton, 'Done');
+      final header = tester.getRect(done);
+      expect(Focus.of(tester.element(find.text('Done'))).hasFocus, isTrue);
+      final off = find.descendant(of: sheet, matching: find.text('Off'));
+      expect(
+        tester.getCenter(off).dy,
+        lessThan(
+          tester
+              .getCenter(
+                find.descendant(of: sheet, matching: find.text('Caption 1')),
+              )
+              .dy,
+        ),
+      );
+      expect(find.text('Caption 80'), findsNothing);
+      await tester.tap(off);
+      await tester.pump();
+      expect(f.native.selectedTracks, [(PlayerTrackType.subtitle, null)]);
+      expect(f.player.tracks.first.selected, isTrue);
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      final error = find.text('Could not change this track. Try again.');
+      expect(
+        find.ancestor(
+          of: error,
+          matching: find.byWidgetPredicate(
+            (w) => w is Semantics && w.properties.liveRegion == true,
+          ),
+        ),
+        findsWidgets,
+      );
+      await tester.dragFrom(
+        tester.getBottomLeft(sheet) + const Offset(140, -65),
+        const Offset(0, -240),
+      );
+      await tester.pumpAndSettle();
+      expect(off.hitTestable(), findsNothing);
+      await tester.dragFrom(tester.getCenter(sheet), const Offset(0, 65));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(done), header);
+      await tester.dragFrom(
+        tester.getRect(sheet).topCenter + const Offset(0, 17),
+        const Offset(0, 90),
+      );
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+    },
+  );
+
+  handheldTest('short stopped landscape lets the sleep header scroll away', (
+    tester,
+  ) async {
+    final f = _Fixture(PlayerState.playing, profile: _handheldPlayerProfile);
+    await show(tester, f, size: const Size(800, 250), scale: 2);
+    await f.player.stop();
+    f.player.showSleepTimer();
+    await tester.pumpAndSettle();
+    final sheet = control('sheet');
+    expect(tester.getRect(sheet).height, lessThanOrEqualTo(250 * .62 + .01));
+    await tester.dragFrom(
+      tester.getRect(sheet).bottomCenter - const Offset(0, 31),
+      const Offset(0, -255),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Done').hitTestable(), findsNothing);
+    await tester.tap(find.text('90 minutes'));
+    await tester.pumpAndSettle();
+    expect(f.player.sleepDuration, const Duration(minutes: 90));
+    expect(sheet, findsNothing);
+  });
+
   for (final scale in [1.0, 1.3, 2.0]) {
     handheldTest('portrait tiles, step direction and return at $scale', (
       tester,
