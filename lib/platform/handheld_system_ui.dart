@@ -7,7 +7,7 @@ import '../playback/native_player.dart';
 import 'platform_events.dart';
 
 /// Application policy uses DISPLAY dimensions for phone detection, the actual
-/// Android multi-window fact, and WINDOW orientation for immersive bars.
+/// native multi-window fact, and WINDOW orientation for immersive bars.
 @immutable
 class HandheldSystemUiPolicy {
   const HandheldSystemUiPolicy({
@@ -47,7 +47,7 @@ class HandheldSystemUiPolicy {
       (fullscreen || !osdVisible || windowSize.width > windowSize.height);
 }
 
-/// Hosted only on Android handheld. It owns and retires one observation and
+/// Hosted only on handheld profiles. It owns and retires one observation and
 /// serializes platform updates so an older destination cannot restore stale UI.
 class HandheldSystemUi extends StatefulWidget {
   const HandheldSystemUi({

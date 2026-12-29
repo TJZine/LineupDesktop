@@ -520,6 +520,33 @@ void main() {
       });
     }
 
+    testWidgets('iOS sends an eligible local file through a session', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false, local: true, eligible: true);
+      f.player.containers = const [];
+      await f.setUp(desktopPlatform: TargetPlatform.iOS);
+      // No variant fetch: AVPlayer loads the playlist itself.
+      f.expected.addAll(['decision', 'start.m3u8', 'stop']);
+      final tune = f.coordinator.tune('one');
+      await f.waitForNativeLoads(tester, 1);
+      expect(f.decisions.single['directPlay'], '0');
+      expect(f.player.kinds, [LoadKind.plexSession]);
+      expect(f.player.loadPlexTokens, [null]);
+      expect(f.player.playlists, [null]);
+      // The adapter reports AVPlayer's timeline as the part's own timeline.
+      f.player.observe(
+        live,
+        state: PlayerState.paused,
+        adjustment: const Duration(seconds: -10),
+      );
+      await tester.pump();
+      expect(await tune, isTrue);
+      expect(f.player.alignments, isEmpty);
+      expect(f.coordinator.position, live);
+      await f.close(tester);
+    });
+
     testWidgets(
       'desktop admits a token-free variant and uses the per-load clock',
       (tester) async {
@@ -15951,6 +15978,7 @@ class _SessionNative extends FakeNativePlayer
   Stream<PlayerEvent> get events => _sessionEvents.stream;
 
   bool unknownCapabilities = false;
+  List<String> containers = const ['mp4', 'mkv'];
 
   @override
   Future<MediaCapabilities> mediaCapabilities() async => unknownCapabilities
@@ -15969,7 +15997,7 @@ class _SessionNative extends FakeNativePlayer
           ],
           'audioDecoders': ['aac'],
           'audioPassthrough': <String>[],
-          'containers': ['mp4', 'mkv'],
+          'containers': containers,
         });
 
   @override

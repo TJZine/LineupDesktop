@@ -1899,7 +1899,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   ) async {
     await nativeStop;
     if (!_ownsLoad(load)) throw const _PlaybackSuperseded();
-    final desktop = defaultTargetPlatform != TargetPlatform.android;
+    final desktop = usesDesktopPlayback(defaultTargetPlatform);
     final requested = load.target ?? load.sessionTarget;
     final opening =
         (restart == null

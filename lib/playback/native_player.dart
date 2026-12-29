@@ -116,6 +116,11 @@ abstract interface class NativePlayer {
   Future<void> dispose();
 }
 
+/// Hosts whose native player opens every format and maps sessions with the
+/// desktop clock. Android and iOS report real decoder limits instead.
+bool usesDesktopPlayback(TargetPlatform host) =>
+    host != TargetPlatform.android && host != TargetPlatform.iOS;
+
 enum PlayerFullscreenMode { window, systemBars, fixed }
 
 @immutable

@@ -539,12 +539,17 @@ class KeychainCredentialStore implements CredentialStore {
   final FlutterSecureStorage storage;
   // Keep Keystore failures visible rather than silently deleting credentials.
   static const _androidOptions = AndroidOptions(resetOnError: false);
+  // Like Android's excluded backups, credentials never move to another device.
+  static const _iosOptions = IOSOptions(
+    accessibility: KeychainAccessibility.unlocked_this_device,
+  );
   static const _macosOptions = MacOsOptions(usesDataProtectionKeychain: false);
 
   @override
   Future<String?> readAccountToken() => storage.read(
     key: 'plex.account-token',
     aOptions: _androidOptions,
+    iOptions: _iosOptions,
     mOptions: _macosOptions,
   );
 
@@ -552,6 +557,7 @@ class KeychainCredentialStore implements CredentialStore {
   Future<String?> readProfileToken(String profileId) => storage.read(
     key: 'plex.profile-token.$profileId',
     aOptions: _androidOptions,
+    iOptions: _iosOptions,
     mOptions: _macosOptions,
   );
 
@@ -560,6 +566,7 @@ class KeychainCredentialStore implements CredentialStore {
     key: 'plex.account-token',
     value: token,
     aOptions: _androidOptions,
+    iOptions: _iosOptions,
     mOptions: _macosOptions,
   );
 
@@ -569,6 +576,7 @@ class KeychainCredentialStore implements CredentialStore {
         key: 'plex.profile-token.$profileId',
         value: token,
         aOptions: _androidOptions,
+        iOptions: _iosOptions,
         mOptions: _macosOptions,
       );
 
@@ -576,10 +584,14 @@ class KeychainCredentialStore implements CredentialStore {
   Future<void> deleteProfileToken(String profileId) => storage.delete(
     key: 'plex.profile-token.$profileId',
     aOptions: _androidOptions,
+    iOptions: _iosOptions,
     mOptions: _macosOptions,
   );
 
   @override
-  Future<void> clear() =>
-      storage.deleteAll(aOptions: _androidOptions, mOptions: _macosOptions);
+  Future<void> clear() => storage.deleteAll(
+    aOptions: _androidOptions,
+    iOptions: _iosOptions,
+    mOptions: _macosOptions,
+  );
 }

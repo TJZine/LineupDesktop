@@ -135,9 +135,7 @@ class _LineupShellState extends State<LineupShell> {
       clock: widget.guideClock,
       suspendInBackground: widget.profile.isTv || widget.profile.isHandheld,
       resumeOnInactive: widget.profile.isHandheld,
-      controlsHandheldPresentation:
-          widget.profile.host == TargetPlatform.android &&
-          widget.profile.isHandheld,
+      controlsHandheldPresentation: widget.profile.isHandheld,
     );
     _player.setPlayerDestinationVisible(
       _destination == ShellDestination.player,
@@ -1502,9 +1500,7 @@ class _LineupShellState extends State<LineupShell> {
             child: child,
           )
         : child;
-    final managed =
-        widget.profile.host == TargetPlatform.android &&
-            widget.profile.isHandheld
+    final managed = widget.profile.isHandheld
         ? ListenableBuilder(
             listenable: _player,
             child: rooted,

@@ -2265,6 +2265,28 @@ void main() {
     },
   );
 
+  test('iOS asks the native player for its capabilities', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => {
+        'videoDecoders': [
+          {'codec': 'h264'},
+        ],
+        'audioDecoders': ['aac'],
+        'audioPassthrough': <String>[],
+        'containers': <String>[],
+      },
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final player = MethodChannelNativePlayer();
+    final capabilities = await player.mediaCapabilities();
+    expect(capabilities.known, isTrue);
+    expect(capabilities.containers, isEmpty);
+    await player.dispose();
+  });
+
   test(
     'failed capabilities and a reply retired by dispose remain unknown',
     () async {

@@ -208,7 +208,7 @@ class MethodChannelNativePlayer
 
   @override
   Future<MediaCapabilities> mediaCapabilities() async {
-    if (defaultTargetPlatform != TargetPlatform.android) {
+    if (usesDesktopPlayback(defaultTargetPlatform)) {
       return MediaCapabilities.desktop;
     }
     final now = DateTime.now();

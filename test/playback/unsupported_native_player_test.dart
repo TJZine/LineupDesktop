@@ -50,6 +50,14 @@ void main() {
         ),
         isA<MethodChannelNativePlayer>(),
       );
+      expect(
+        createPlatformNativePlayer(
+          isWindows: false,
+          isMacOS: false,
+          isIOS: true,
+        ),
+        isA<MethodChannelNativePlayer>(),
+      );
 
       final other = createPlatformNativePlayer(
         isWindows: false,

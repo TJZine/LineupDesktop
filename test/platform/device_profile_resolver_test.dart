@@ -41,26 +41,23 @@ void main() {
     expect(errors, isEmpty);
   });
 
-  test(
-    'non-Android hosts retain desktop without requiring native arguments',
-    () {
-      for (final host in TargetPlatform.values.where(
-        (host) => host != TargetPlatform.android,
-      )) {
-        for (final arguments in [
-          <String>[],
-          ['--form-factor=invalid'],
-          ['--form-factor=tv'],
-        ]) {
-          expect(
-            resolveDeviceProfile(host: host, arguments: arguments),
-            DeviceProfile.fallbackFor(host),
-          );
-        }
+  test('non-Android hosts keep their profile without native arguments', () {
+    for (final host in TargetPlatform.values.where(
+      (host) => host != TargetPlatform.android,
+    )) {
+      for (final arguments in [
+        <String>[],
+        ['--form-factor=invalid'],
+        ['--form-factor=tv'],
+      ]) {
+        expect(
+          resolveDeviceProfile(host: host, arguments: arguments).formFactor,
+          host == TargetPlatform.iOS ? FormFactor.handheld : FormFactor.desktop,
+        );
       }
-      expect(errors, isEmpty);
-    },
-  );
+    }
+    expect(errors, isEmpty);
+  });
 
   final malformed = [
     <String>[],
