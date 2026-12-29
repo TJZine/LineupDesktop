@@ -12,6 +12,7 @@ import '../guide/guide_playback_placeholder.dart';
 import '../guide/guide_view.dart';
 import '../guide/handheld_program.dart';
 import '../playback/native_player.dart';
+import '../playback/now_playing.dart';
 import '../playback/player_coordinator.dart';
 import '../playback/player_view.dart';
 import '../platform/device_profile.dart';
@@ -106,6 +107,7 @@ class _LineupShellState extends State<LineupShell> {
   bool _selectionPending = false;
   bool _keyboardInput = false;
   ({Object id, Rect anchor, FocusNode invokerFocus})? _appMenu;
+  NowPlaying? _nowPlaying;
   static const _appMenuChannel = MethodChannel('lineup/app_menu');
   bool _onboardingFromAccount = false;
   SettingsCategory _settingsCategory = SettingsCategory.appearance;
@@ -137,6 +139,9 @@ class _LineupShellState extends State<LineupShell> {
       resumeOnInactive: widget.profile.isHandheld,
       controlsHandheldPresentation: widget.profile.isHandheld,
     );
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      _nowPlaying = NowPlaying(_player);
+    }
     _player.setPlayerDestinationVisible(
       _destination == ShellDestination.player,
     );
@@ -263,6 +268,7 @@ class _LineupShellState extends State<LineupShell> {
     }
     widget.controller.removeListener(_changed);
     _player.removeListener(_playerChanged);
+    _nowPlaying?.dispose();
     _player.dispose();
     _guide.dispose();
     _shellFocus.dispose();

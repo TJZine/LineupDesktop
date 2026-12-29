@@ -21,6 +21,7 @@ import 'package:lineup_desktop/diagnostics/diagnostics.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/playback/native_player.dart';
 import 'package:lineup_desktop/playback/native_video_surface.dart';
+import 'package:lineup_desktop/playback/now_playing.dart';
 import 'package:lineup_desktop/playback/player_view.dart';
 import 'package:lineup_desktop/playback/plex_session_clock.dart';
 import 'package:lineup_desktop/playback/subtitle_layer.dart';
@@ -1242,6 +1243,54 @@ void main() {
         await f.close(tester);
       },
     );
+
+    testWidgets('the lock screen follows the channel and its buttons work', (
+      tester,
+    ) async {
+      const channel = MethodChannel('lineup/now_playing');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final shown = <Object?>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expectSync(call.method, 'show');
+        shown.add(call.arguments);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      Future<void> press(String button) => messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(MethodCall(button)),
+        null,
+      );
+
+      final f = _SessionFixture(android: false);
+      await f.setUp();
+      final nowPlaying = NowPlaying(f.coordinator);
+      f.expectSession();
+      expect(await f.tune(tester), isTrue);
+      final playing = shown.last! as Map<Object?, Object?>;
+      expect(
+        playing['title'],
+        f.coordinator.currentProgram!.scheduled.item.title,
+      );
+      expect(playing['channel'], '1 Fixture 1');
+      expect(playing['playing'], isTrue);
+
+      await press('pause');
+      f.player.observe(f.coordinator.position, state: PlayerState.paused);
+      await tester.pump();
+      expect((shown.last! as Map<Object?, Object?>)['playing'], isFalse);
+
+      f.expectSession();
+      final next = press('nextChannel');
+      await tester.pump(const Duration(seconds: 1));
+      await next;
+      expect(f.coordinator.currentChannel!.id, 'two');
+      expect((shown.last! as Map<Object?, Object?>)['channel'], '2 Fixture 2');
+
+      await f.close(tester);
+      expect(shown.last, isNull);
+      nowPlaying.dispose();
+    });
 
     testWidgets('Picture in Picture plays on until it closes while away', (
       tester,
