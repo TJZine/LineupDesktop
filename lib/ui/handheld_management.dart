@@ -1156,9 +1156,8 @@ class HandheldChoiceSheet<T> extends StatelessWidget {
         const SingleActivator(LogicalKeyboardKey.goBack): () =>
             Navigator.of(context).pop(),
       },
-      child: ListView(
-        shrinkWrap: true,
-        padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Semantics(
             header: true,
@@ -1204,17 +1203,25 @@ class HandheldChoiceSheet<T> extends StatelessWidget {
               ),
             ),
           ),
-          // Build the entire focus order, including off-screen selections.
-          Column(
-            children: [
-              for (final choice in choices)
-                _HandheldChoiceRow<T>(
-                  autofocus: identical(choice, initial),
-                  choice: choice,
-                  selected: choice.enabled && choice.value == selected,
-                  showSelection: showSelection,
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.only(bottom: 12),
+              children: [
+                // Build the entire focus order, including off-screen selections.
+                Column(
+                  children: [
+                    for (final choice in choices)
+                      _HandheldChoiceRow<T>(
+                        autofocus: identical(choice, initial),
+                        choice: choice,
+                        selected: choice.enabled && choice.value == selected,
+                        showSelection: showSelection,
+                      ),
+                  ],
                 ),
-            ],
+              ],
+            ),
           ),
         ],
       ),

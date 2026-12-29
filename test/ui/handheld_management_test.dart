@@ -458,6 +458,28 @@ void main() {
       await tester.tap(find.text('Manual').last);
       await tester.pumpAndSettle();
       expect(picked, 'manual');
+      for (final handle in [false, true]) {
+        await tester.tap(find.byKey(const Key('select')));
+        await tester.pumpAndSettle();
+        await tester.drag(list, const Offset(0, -400));
+        await tester.pumpAndSettle();
+        final position = tester
+            .state<ScrollableState>(
+              find.descendant(of: list, matching: find.byType(Scrollable)),
+            )
+            .position;
+        final offset = position.pixels;
+        await tester.drag(list, const Offset(0, 100));
+        await tester.pumpAndSettle();
+        expect(position.pixels, inExclusiveRange(0, offset));
+        final start = handle
+            ? tester.getRect(sheet).topCenter + const Offset(0, 18)
+            : tester.getCenter(find.text('Playback mode'));
+        await tester.flingFrom(start, const Offset(0, 240), 1200);
+        await tester.pumpAndSettle();
+        expect(sheet, findsNothing);
+        expect(picked, 'manual');
+      }
       expect(find.text('Playback mode'), findsNothing);
       semantics.dispose();
     },
