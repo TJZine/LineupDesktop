@@ -151,7 +151,7 @@ Future<void> _openHandheldChannelSearch(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const _GuideSearchDragHandle(),
+              const HandheldSheetHandle(),
               Semantics(
                 header: true,
                 child: Text(
@@ -205,26 +205,6 @@ Future<void> _openHandheldChannelSearch(
     );
   },
 );
-
-class _GuideSearchDragHandle extends StatelessWidget {
-  const _GuideSearchDragHandle();
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 48,
-    child: Center(
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color:
-              Theme.of(context).bottomSheetTheme.dragHandleColor ??
-              Theme.of(context).colorScheme.onSurfaceVariant,
-          shape: const StadiumBorder(),
-        ),
-        child: const SizedBox(width: 32, height: 4),
-      ),
-    ),
-  );
-}
 
 const _handheldTimelineStorageKey = 'handheld-guide-timeline-start';
 

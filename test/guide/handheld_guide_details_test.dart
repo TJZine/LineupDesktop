@@ -33,6 +33,39 @@ final _items = [
 void main() {
   setUpAll(loadPinnedTestFonts);
 
+  testWidgets('Sheets draw their handles in one dim color', (tester) async {
+    await _mount(tester);
+    Color? handle(Finder sheet) => tester
+        .widgetList<DecoratedBox>(
+          find.descendant(of: sheet, matching: find.byType(DecoratedBox)),
+        )
+        .where((box) {
+          final size = tester.getSize(find.byWidget(box));
+          return size.height <= 5 && size.width >= 32 && size.width <= 44;
+        })
+        .map(
+          (box) => switch (box.decoration) {
+            ShapeDecoration(:final color) => color,
+            BoxDecoration(:final color) => color,
+            _ => null,
+          },
+        )
+        .single;
+    final muted = LineupTheme.of(
+      tester.element(materialTooltip('Search channels')),
+    ).mutedText;
+    await tester.tap(materialTooltip('Search channels'));
+    await tester.pumpAndSettle();
+    expect(handle(find.byType(BottomSheet)), muted);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await tester.longPress(
+      find.bySemanticsLabel(RegExp(r'^Program 0, channel 1\.')),
+    );
+    await tester.pumpAndSettle();
+    expect(handle(find.byKey(const Key('handheld-program-sheet'))), muted);
+  });
+
   testWidgets('Clear filter preserves the search and its original spelling', (
     tester,
   ) async {

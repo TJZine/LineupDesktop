@@ -22,6 +22,7 @@ import '../ui/channel_facts.dart' show handheldChannelFacts;
 import '../ui/channel_identity.dart';
 import '../ui/handheld_management.dart';
 import '../ui/handheld_list_room.dart';
+import '../ui/handheld_sheet.dart' show HandheldSheetHandle;
 import '../ui/lineup_canvas.dart';
 import '../ui/program_text.dart';
 import '../ui/text_measure.dart';

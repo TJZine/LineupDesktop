@@ -10,6 +10,7 @@ import '../playback/player_coordinator.dart';
 import '../settings/lineup_settings.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
+import '../ui/handheld_sheet.dart' show HandheldSheetHandle;
 import '../ui/lineup_canvas.dart';
 import '../ui/media_badges.dart';
 import '../ui/program_text.dart';
@@ -642,7 +643,7 @@ class _HandheldProgramSheet extends StatelessWidget {
                       width: 44,
                       height: 5,
                       decoration: BoxDecoration(
-                        color: roles.defaultBorder,
+                        color: HandheldSheetHandle.colorOf(context),
                         borderRadius: BorderRadius.circular(3),
                       ),
                     ),

@@ -11,6 +11,31 @@ import 'lineup_controls.dart' show LineupRowSurface;
 /// Edge of the title, labels and checks.
 const handheldSheetInset = 22.0;
 
+/// The mark at the top of a sheet that a drag can close.
+class HandheldSheetHandle extends StatelessWidget {
+  const HandheldSheetHandle({super.key});
+
+  static Color colorOf(BuildContext context) =>
+      LineupTheme.of(context).mutedText;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: HandheldSheetHeader.handleHeight,
+    child: Center(
+      child: SizedBox(
+        width: 36,
+        height: 4,
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: colorOf(context),
+            shape: const StadiumBorder(),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 /// The sheet owner supplies any dismissal action and trailing control.
 class HandheldSheetHeader extends StatefulWidget {
   const HandheldSheetHeader({
@@ -68,21 +93,7 @@ class _HandheldSheetHeaderState extends State<HandheldSheetHeader> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            height: HandheldSheetHeader.handleHeight,
-            child: Center(
-              child: SizedBox(
-                width: 36,
-                height: 4,
-                child: DecoratedBox(
-                  decoration: ShapeDecoration(
-                    color: roles.mutedText,
-                    shape: const StadiumBorder(),
-                  ),
-                ),
-              ),
-            ),
-          ),
+          const HandheldSheetHandle(),
           if (widget.trailing case final control?)
             Row(
               children: [
