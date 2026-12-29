@@ -596,7 +596,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     return widget.controller.pinUsable;
   }
 
-  bool get _hideLinkQr {
+  bool get _phoneDisplay {
     if (!DeviceProfile.of(context).isHandheld) return false;
     final display = View.of(context).display;
     return (display.size / display.devicePixelRatio).shortestSide < 600;
@@ -617,11 +617,12 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
   Future<void> _openBrowser() async {
     if (!_usableLink || _openingBrowser) return;
     final pin = widget.controller.activePin!;
-    final phone = _hideLinkQr;
+    final phone = _phoneDisplay;
     setState(() => _browserPin = pin);
+    var copyFailed = false;
     try {
       if (phone) {
-        final copied = await _writeCode(pin);
+        copyFailed = !await _writeCode(pin);
         if (!mounted ||
             widget.controller.stage != SetupStage.linking ||
             !identical(widget.controller.activePin, pin) ||
@@ -629,7 +630,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
             widget.controller.error != null) {
           return;
         }
-        if (!copied) _showLinkFeedback(_copyFailure);
+        if (copyFailed) _showLinkFeedback(_copyFailure);
       }
       try {
         await widget.openBrowser();
@@ -639,6 +640,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
             phone
                 ? "Couldn't open your browser. Copy the code, then visit plex.tv/link on any device."
                 : 'Couldn’t open your browser. Scan the QR code or visit plex.tv/link and enter the code.',
+            queue: copyFailed,
           );
         }
       }
@@ -657,17 +659,16 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     _showLinkFeedback(copied ? 'Code copied' : _copyFailure);
   }
 
-  void _showLinkFeedback(String message) {
+  void _showLinkFeedback(String message, {bool queue = false}) {
     if (!mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Semantics(liveRegion: true, child: Text(message)),
-        ),
-      );
+    if (!queue) messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Semantics(liveRegion: true, child: Text(message)),
+      ),
+    );
   }
 
   Widget _linking(BuildContext context) => LayoutBuilder(
@@ -678,6 +679,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
   Widget _linkingContent(BuildContext context, double contentWidth) {
     final controller = widget.controller;
     final pin = controller.activePin;
+    final isPhone = _phoneDisplay;
     final isTv = DeviceProfile.of(context).isTv;
     final usable = _usableLink && controller.error == null;
     final expired =
@@ -695,7 +697,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                 : null,
             button: true,
             child: FilledButton.icon(
-              style: _hideLinkQr
+              style: isPhone
                   ? FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 14,
@@ -709,10 +711,10 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
               label: Text(
                 isTv
                     ? 'Open on this TV'
-                    : _hideLinkQr
+                    : isPhone
                     ? 'Copy code and open Plex'
                     : 'Open browser',
-                textAlign: _hideLinkQr ? TextAlign.center : null,
+                textAlign: isPhone ? TextAlign.center : null,
                 style: LineupTypography.tvLabelStyle(context),
               ),
             ),
@@ -731,11 +733,13 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                   : 'Get a new code',
             ),
           );
-    if (LineupCanvas.compositionOf(context) == LineupComposition.handheld) {
+    if (isPhone ||
+        LineupCanvas.compositionOf(context) == LineupComposition.handheld) {
       return _handheldLinking(
         context,
         contentWidth,
         action: action,
+        hideQr: isPhone,
         usable: usable,
         expired: expired,
         message: message,
@@ -1019,6 +1023,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     BuildContext context,
     double contentWidth, {
     required Widget action,
+    required bool hideQr,
     required bool usable,
     required bool expired,
     required String? message,
@@ -1028,7 +1033,6 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     final pin = controller.activePin;
     final roles = LineupTheme.of(context);
     final textScaler = MediaQuery.textScalerOf(context);
-    final hideQr = _hideLinkQr;
     final narrow = contentWidth <= 720 || textScaler.scale(1) >= 1.6;
     final theme = Theme.of(context);
     final bodyStyle = theme.textTheme.bodyMedium?.copyWith(

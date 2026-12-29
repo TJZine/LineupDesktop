@@ -603,6 +603,7 @@ void main() {
   for (final outcome in [
     'success',
     'copy failure',
+    'both fail',
     'cancel',
     'renew',
     'expire',
@@ -623,6 +624,7 @@ void main() {
         ),
       );
       final messenger = tester.binding.defaultBinaryMessenger;
+      final copyFailed = outcome == 'copy failure' || outcome == 'both fail';
       final pending = Completer<void>();
       final calls = <String>[];
       messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -630,7 +632,7 @@ void main() {
           calls.add('copy');
           expect(call.arguments, {'text': 'ABCD'});
           await pending.future;
-          if (outcome == 'copy failure') {
+          if (copyFailed) {
             throw PlatformException(code: 'unavailable');
           }
         }
@@ -641,6 +643,7 @@ void main() {
         if (call.method == 'openPlexLink') {
           expect(call.arguments, isNull);
           calls.add('open');
+          return outcome != 'both fail';
         }
         return true;
       });
@@ -688,7 +691,7 @@ void main() {
       }
       pending.complete();
       await tester.pumpAndSettle();
-      final valid = outcome == 'success' || outcome == 'copy failure';
+      final valid = outcome == 'success' || copyFailed;
       expect(calls, valid ? ['copy', 'open'] : ['copy']);
       if (outcome == 'error') {
         _checkParagraphWords(
@@ -701,20 +704,32 @@ void main() {
               .first,
         );
       }
-      if (outcome == 'copy failure') {
+      if (copyFailed) {
         expect(
           find.text('Couldn’t copy the code. Enter the code shown here.'),
           findsOneWidget,
         );
         expect(find.text('Code copied'), findsNothing);
+        if (outcome == 'both fail') {
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pumpAndSettle();
+          expect(
+            find.textContaining("Couldn't open your browser."),
+            findsOneWidget,
+          );
+        }
       }
     });
   }
-  for (final display in const [Size(412, 915), Size(800, 1280)]) {
-    _h4Test('browser failure follows QR visibility on $display', (
+  for (final (window, display) in const [
+    (Size(412, 915), Size(412, 915)),
+    (Size(412, 915), Size(800, 1280)),
+    (Size(1280, 800), Size(412, 915)),
+  ]) {
+    _h4Test('browser failure follows QR visibility on $display in $window', (
       tester,
     ) async {
-      _window(tester, const Size(412, 915), 1, 1);
+      _window(tester, window, 1, 1);
       tester.view.display.size = display;
       const channel = MethodChannel('lineup/platform');
       final messenger = tester.binding.defaultBinaryMessenger;
