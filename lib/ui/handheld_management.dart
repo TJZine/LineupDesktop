@@ -472,6 +472,7 @@ class _HandheldRowLayout extends MultiChildRenderObjectWidget {
     required this.text,
     required this.trailing,
     required this.name,
+    required this.nameInset,
     required this.facts,
     required this.warning,
     required this.nameStyle,
@@ -502,6 +503,7 @@ class _HandheldRowLayout extends MultiChildRenderObjectWidget {
   final Widget text;
   final Widget? trailing;
   final String name;
+  final double nameInset;
   final String facts;
   final String? warning;
   final TextStyle nameStyle;
@@ -514,6 +516,7 @@ class _HandheldRowLayout extends MultiChildRenderObjectWidget {
   @override
   RenderObject createRenderObject(BuildContext context) => _RenderHandheldRow(
     name: name,
+    nameInset: nameInset,
     facts: facts,
     warning: warning,
     nameStyle: nameStyle,
@@ -530,6 +533,7 @@ class _HandheldRowLayout extends MultiChildRenderObjectWidget {
     _RenderHandheldRow renderObject,
   ) {
     renderObject
+      ..nameInset = nameInset
       ..name = name
       ..facts = facts
       ..warning = warning
@@ -549,6 +553,7 @@ class _RenderHandheldRow extends RenderBox
         RenderBoxContainerDefaultsMixin<RenderBox, _HandheldRowParentData> {
   _RenderHandheldRow({
     required this.name,
+    required this.nameInset,
     required this.facts,
     required this.warning,
     required this.nameStyle,
@@ -560,6 +565,7 @@ class _RenderHandheldRow extends RenderBox
   });
 
   String name;
+  double nameInset;
   String facts;
   String? warning;
   TextStyle nameStyle;
@@ -644,7 +650,7 @@ class _RenderHandheldRow extends RenderBox
     final listStacked = nameScale <= 0 || width / nameScale < 280;
     final stacked =
         listStacked ||
-        _wordTooWide(name, nameStyle, sideWidth) ||
+        _wordTooWide(name, nameStyle, sideWidth - nameInset) ||
         _wordTooWide(facts, factsStyle, sideWidth) ||
         (warning != null && _wordTooWide(warning!, warningStyle, sideWidth));
 
@@ -729,6 +735,7 @@ class HandheldStackedRow extends StatelessWidget {
     required this.name,
     required this.facts,
     this.fitFacts,
+    this.favorite = false,
     this.next,
     this.leading,
     this.badge,
@@ -745,6 +752,7 @@ class HandheldStackedRow extends StatelessWidget {
   final int? next;
   final String name;
   final String facts;
+  final bool favorite;
   final String Function(bool Function(String) fits)? fitFacts;
   final Widget? leading;
   final Widget? badge;
@@ -778,15 +786,35 @@ class HandheldStackedRow extends StatelessWidget {
         fontSize: 15,
       ),
     );
+    const starSize = 18.0;
+    const starGap = 8.0;
+    final title = HandheldWordText(
+      name,
+      style: nameStyle,
+      unfitWord: HandheldUnfitWord.lastResortBreak,
+      semanticsLabel: favorite ? '$name, Favorite' : null,
+    );
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        HandheldWordText(
-          name,
-          style: nameStyle,
-          unfitWord: HandheldUnfitWord.lastResortBreak,
-        ),
+        if (favorite)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(child: title),
+              const SizedBox(width: starGap),
+              ExcludeSemantics(
+                child: Icon(
+                  Icons.star,
+                  size: starSize,
+                  color: roles.progressFill,
+                ),
+              ),
+            ],
+          )
+        else
+          title,
         if (facts.isNotEmpty) ...[
           const SizedBox(height: 2),
           if (fitFacts case final fit?)
@@ -850,6 +878,7 @@ class HandheldStackedRow extends StatelessWidget {
         text: text,
         trailing: trailingWidget,
         name: name,
+        nameInset: favorite ? starGap + starSize : 0,
         facts: fitFacts == null ? facts : '',
         warning: warning,
         nameStyle: nameStyle,

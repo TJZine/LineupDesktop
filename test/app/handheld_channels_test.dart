@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show CheckedState, SemanticsAction;
 
 import 'package:flutter/foundation.dart';
@@ -9,6 +10,7 @@ import 'package:lineup_desktop/app/channels_view.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/channels/channel.dart';
 import 'package:lineup_desktop/channels/channel_filter.dart';
+import 'package:lineup_desktop/channels/scheduler.dart';
 import 'package:lineup_desktop/playback/player_coordinator.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
@@ -571,6 +573,147 @@ void main() {
     );
   });
 
+  _handheldTest(
+    'row actions watch live and mark favorites in normal and selection rows',
+    (tester) async {
+      _window(tester, const Size(412, 915), 2);
+      await tester.runAsync(loadPinnedTestFonts);
+      final fixture = _DirectoryFixture();
+      await fixture.pump(tester, 1);
+      final actions = find.byTooltip('Actions for Documentaries');
+      for (var tunes = 1; tunes <= 2; tunes++) {
+        await _tap(tester, actions);
+        final labels = ['Watch', 'Favorite', 'Duplicate as custom', 'Delete…'];
+        final positions = labels
+            .map(
+              (label) =>
+                  tester.getCenter(find.text(label, findRichText: true)).dy,
+            )
+            .toList();
+        expect(positions, orderedEquals([...positions]..sort()));
+        await _tap(tester, find.text('Watch'));
+        expect(fixture.opened, tunes);
+        expect(fixture.native.loads, hasLength(tunes));
+      }
+      await _tap(tester, actions);
+      await _tap(tester, find.text('Favorite'));
+      expect(fixture.controller.channels.first.favorite, isTrue);
+      expect(find.text('Favorites (1)'), findsOneWidget);
+      final row = _key('channel-row-channel-1');
+      void marker() {
+        final icon = find.descendant(
+          of: row,
+          matching: find.byIcon(Icons.star),
+        );
+        expect(tester.widget<Icon>(icon).size, 18);
+        expect(
+          RegExp('Favorite').allMatches(tester.getSemantics(row).label),
+          hasLength(1),
+        );
+      }
+
+      marker();
+      await tester.longPress(row);
+      await tester.pumpAndSettle();
+      marker();
+      await _tap(tester, find.byTooltip('Cancel selection').last);
+      await _tap(tester, find.byTooltip('Actions for Late Night News'));
+      expect(find.text('Duplicate as custom'), findsNothing);
+      await _back(tester);
+      await _startReorder(tester);
+      expect(find.byIcon(Icons.star), findsNothing);
+    },
+  );
+
+  _handheldTest(
+    'favorite removal keeps failed choice and restores next, previous, then search',
+    (tester) async {
+      _window(tester, const Size(412, 915), 2);
+      await tester.runAsync(loadPinnedTestFonts);
+      final fixture = _DirectoryFixture();
+      final controller = fixture.controller;
+      controller.fixtureActor.replaceChannels([
+        for (final c in controller.channels) c.copyWith(favorite: true),
+      ]);
+      await fixture.pump(tester, 1);
+      await _tap(tester, find.text('Favorites (3)'));
+      Future<void> remove(String name) async {
+        await _tap(tester, find.byTooltip('Actions for $name'));
+        await _tap(tester, find.text('Remove from favorites'));
+      }
+
+      controller.fail = true;
+      await remove('Late Night News');
+      expect(find.text('The favorite could not be saved.'), findsOneWidget);
+      expect(find.text('Favorites (3)'), findsOneWidget);
+      expect(_key('channel-row-channel-2'), findsOneWidget);
+      controller.fail = false;
+      await remove('Late Night News');
+      expect(_key('channel-row-channel-2'), findsNothing);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'Actions for Weihnachtsfilmklassiker',
+      );
+      await remove('Weihnachtsfilmklassiker');
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'Actions for Documentaries',
+      );
+      await remove('Documentaries');
+      expect(find.textContaining('Favorites ('), findsNothing);
+      expect(
+        tester
+            .widget<HandheldFilterChip>(find.byType(HandheldFilterChip).first)
+            .selected,
+        isTrue,
+      );
+      expect(_key('channel-row-channel-2'), findsOneWidget);
+      expect(tester.widget<TextField>(_search).focusNode!.hasFocus, isTrue);
+    },
+  );
+
+  _handheldTest(
+    'favorite save respects newer focus and outside changes reset both filters',
+    (tester) async {
+      _window(tester, const Size(1280, 800), 2);
+      await tester.runAsync(loadPinnedTestFonts);
+      final fixture = _DirectoryFixture();
+      final controller = fixture.controller;
+      final original = controller.channels;
+      controller.fixtureActor.replaceChannels([
+        for (final c in original) c.copyWith(favorite: true),
+      ]);
+      await fixture.pump(tester, 2);
+      await _tap(tester, find.text('Favorites (3)'));
+      controller.pending = Completer<void>();
+      await _tap(tester, find.byTooltip('Actions for Late Night News'));
+      await _tap(tester, find.text('Remove from favorites'));
+      final search = tester.widget<TextField>(_search).focusNode!;
+      search.requestFocus();
+      await tester.pump();
+      controller.pending!.complete();
+      await tester.pumpAndSettle();
+      expect(search.hasFocus, isTrue);
+      expect(_key('channel-row-channel-2'), findsNothing);
+      controller.fixtureActor.replaceChannels(original);
+      await tester.pumpAndSettle();
+      expect(_key('channel-row-channel-2'), findsOneWidget);
+      expect(
+        tester
+            .widget<HandheldFilterChip>(find.byType(HandheldFilterChip).first)
+            .selected,
+        isTrue,
+      );
+      await fixture.pump(tester, 1);
+      expect(
+        tester
+            .widget<DropdownButton<ChannelFilterKey>>(_key('channels-filter'))
+            .value,
+        ChannelFilter.all,
+      );
+    },
+  );
+
   _handheldTest('B0 remembers layout-specific filters until another choice', (
     tester,
   ) async {
@@ -602,7 +745,10 @@ void main() {
     await _tap(tester, filter);
     await _tap(tester, find.text('Favorites').last);
     await fixture.pump(tester, 2);
-    expect(selected('All'), isTrue);
+    expect(selected('Favorites'), isTrue);
+    expect(_key('channel-row-channel-1'), findsNothing);
+    await _tap(tester, chip('All'));
+    await _tap(tester, chip('Favorites'));
     await fixture.pump(tester, 1);
     expect(wideSelection(), ChannelFilter.favourites);
     expect(_key('channel-row-channel-1'), findsNothing);
@@ -847,13 +993,41 @@ LineupScenario _scenario(int count) => LineupScenario(
   ],
 );
 
+class _DirectoryController extends FixtureController {
+  _DirectoryController(int count) : super(scenario: _scenario(count));
+  bool fail = false;
+  Completer<void>? pending;
+  @override
+  Future<void> setFavorite(String channelId, bool favorite) async {
+    if (fail) throw StateError('save failed');
+    await pending?.future;
+    await super.setFavorite(channelId, favorite);
+  }
+
+  @override
+  Future<ScheduleIndex> loadScheduleFor(Channel channel) async {
+    if (channel.source case ManualSource(:final items)) {
+      return buildChannelSchedule(channel, items);
+    }
+    return super.loadScheduleFor(channel);
+  }
+
+  @override
+  LineupPlaybackRequest playbackFor(String itemId) =>
+      LineupPlaybackRequest.parts([
+        LineupPlaybackPart(uri: Uri.parse('test://media/$itemId')),
+      ]);
+}
+
 class _DirectoryFixture {
+  final native = FixturePlayer();
+  int opened = 0;
   _DirectoryFixture({int count = 3})
-    : controller = FixtureController(scenario: _scenario(count)) {
+    : controller = _DirectoryController(count) {
     DateTime clock() => DateTime.utc(2026, 11, 3, 12);
     final guide = GuideController(lineup: controller, clock: clock);
     player = PlayerCoordinator(
-      player: FixturePlayer(),
+      player: native,
       lineup: controller,
       guide: guide,
       clock: clock,
@@ -864,7 +1038,7 @@ class _DirectoryFixture {
     addTearDown(menuFocus.dispose);
   }
 
-  final FixtureController controller;
+  final _DirectoryController controller;
   final menuFocus = FocusNode();
   late final PlayerCoordinator player;
 
@@ -878,7 +1052,7 @@ class _DirectoryFixture {
             builder: (context, _) => ChannelsView(
               controller: controller,
               player: player,
-              onOpenPlayer: () {},
+              onOpenPlayer: () => opened++,
               onOpenMenu: (_, _) {},
               menuFocusNode: menuFocus,
               showNavigationMenu: !LineupCanvas.usesPortraitCompositionOf(

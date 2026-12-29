@@ -33,7 +33,15 @@ typedef _DirectoryGroupHeader = ({String key, String label, int count});
 
 enum _RowAction { watch, favourite, edit, duplicate, delete }
 
-enum _StackedFilter { all, custom, generated }
+enum _StackedFilter {
+  all(ChannelFilter.all),
+  favourites(ChannelFilter.favourites),
+  custom(_customFilter),
+  generated(null);
+
+  const _StackedFilter(this.wideKey);
+  final ChannelFilterKey? wideKey;
+}
 
 const ChannelFilterKey _customFilter = (
   group: ChannelFilterGroup.sourceType,
@@ -108,7 +116,7 @@ class ChannelsViewState extends State<ChannelsView> {
   final _directoryScroll = ScrollController();
   final _searchFocus = FocusNode(debugLabel: 'Search channels');
   // A selection stays with its layout until the user explicitly picks another
-  // filter. Only All and Custom have equivalents across the B0 boundary.
+  // filter. Only All, Favorites and Custom have equivalents across the B0 boundary.
   ChannelFilterKey _filter = ChannelFilter.all;
   _StackedFilter _stackedFilter = _StackedFilter.all;
 
@@ -485,7 +493,7 @@ class ChannelsViewState extends State<ChannelsView> {
     final liveIds = channels.map((channel) => channel.id).toSet();
     _selectedIds.removeWhere((id) => !liveIds.contains(id));
     final matching = _matchingChannels(channels);
-    final filter = _filterFor(channels);
+    final filter = _channelFilter;
     final visible = _showSelected
         ? channels
               .where((channel) => _selectedIds.contains(channel.id))
@@ -1294,10 +1302,13 @@ class ChannelsViewState extends State<ChannelsView> {
     final custom = channels
         .where((channel) => channel.builderKey == null)
         .length;
+    final favourites = channels.where((channel) => channel.favorite).length;
     return HandheldChipRow(
       children: [
         for (final (filter, label, count) in [
           (_StackedFilter.all, 'All', channels.length),
+          if (favourites > 0)
+            (_StackedFilter.favourites, 'Favorites', favourites),
           (_StackedFilter.custom, 'Custom', custom),
           (_StackedFilter.generated, 'Generated', channels.length - custom),
         ])
@@ -1309,9 +1320,7 @@ class ChannelsViewState extends State<ChannelsView> {
                 ? null
                 : () => setState(() {
                     _stackedFilter = filter;
-                    _filter = filter == _StackedFilter.custom
-                        ? _customFilter
-                        : ChannelFilter.all;
+                    _filter = filter.wideKey ?? ChannelFilter.all;
                     _showSelected = false;
                   }),
           ),
@@ -1357,6 +1366,7 @@ class ChannelsViewState extends State<ChannelsView> {
         name: channel.name,
         facts: facts.line,
         fitFacts: facts.fit,
+        favorite: channel.favorite,
         warning: _healthMonitor.issueFor(channel.id) == true
             ? 'Schedule issue — open this channel to recover'
             : null,
@@ -1471,11 +1481,17 @@ class ChannelsViewState extends State<ChannelsView> {
   }
 
   Future<void> _stackedRowActions(Channel channel, FocusNode invoker) async {
+    invoker.requestFocus();
     final action = await showHandheldChoiceSheet(
       context,
       title: '${channel.number} · ${channel.name}',
       showSelection: false,
       choices: [
+        const HandheldChoice(value: _RowAction.watch, label: 'Watch'),
+        HandheldChoice(
+          value: _RowAction.favourite,
+          label: channel.favorite ? 'Remove from favorites' : 'Favorite',
+        ),
         if (channel.builderKey != null)
           const HandheldChoice(
             value: _RowAction.duplicate,
@@ -1546,7 +1562,7 @@ class ChannelsViewState extends State<ChannelsView> {
       [...widget.controller.channels]
         ..sort((left, right) => left.number.compareTo(right.number));
 
-  ChannelFilter _filterFor(List<Channel> channels) {
+  List<Channel> _matchingChannels(List<Channel> channels) {
     final lineup = widget.controller.channels;
     if (!identical(_filterLineup, lineup)) {
       _filterLineup = lineup;
@@ -1554,23 +1570,13 @@ class ChannelsViewState extends State<ChannelsView> {
     }
     if (!_channelFilter.entries.any((entry) => entry.key == _filter)) {
       _filter = ChannelFilter.all;
+      _stackedFilter = _StackedFilter.all;
     }
-    return _channelFilter;
-  }
-
-  List<Channel> _matchingChannels(List<Channel> channels) {
     final query = _searchQuery;
-    final matching = handheldStacked(context)
-        ? switch (_stackedFilter) {
-            _StackedFilter.all => channels,
-            _StackedFilter.custom => channels.where(
-              (c) => c.builderKey == null,
-            ),
-            _StackedFilter.generated => channels.where(
-              (c) => c.builderKey != null,
-            ),
-          }
-        : _filterFor(channels).channelsFor(_filter);
+    final key = handheldStacked(context) ? _stackedFilter.wideKey : _filter;
+    final matching = key == null
+        ? channels.where((channel) => channel.builderKey != null)
+        : _channelFilter.channelsFor(key);
     return matching
         .where(
           (channel) =>
@@ -1591,7 +1597,12 @@ class ChannelsViewState extends State<ChannelsView> {
         unawaited(widget.player.tune(channel.id));
         widget.onOpenPlayer();
       case _RowAction.favourite:
-        final row = _openFocus[channel.id];
+        final stacked = handheldStacked(context);
+        final leavingFavorites =
+            stacked &&
+            channel.favorite &&
+            _stackedFilter == _StackedFilter.favourites;
+        final row = stacked ? invoker : _openFocus[channel.id];
         final rowScope = row?.enclosingScope;
         final index = _visibleChannels().indexWhere(
           (row) => row.id == channel.id,
@@ -1600,7 +1611,9 @@ class ChannelsViewState extends State<ChannelsView> {
           await widget.controller.setFavorite(channel.id, !channel.favorite);
           if (!mounted) return;
           setState(() => _error = null);
-          if (channel.favorite) {
+          if (leavingFavorites) {
+            _focusAfterFavoriteRemoval(invoker, rowScope, index);
+          } else if (!stacked && channel.favorite) {
             _restoreNavigationFocus(
               preferredId: channel.id,
               preferredIndex: index,
@@ -1628,6 +1641,44 @@ class ChannelsViewState extends State<ChannelsView> {
       case _RowAction.delete:
         await _delete(channel, invoker: invoker);
     }
+  }
+
+  void _focusAfterFavoriteRemoval(
+    FocusNode invoker,
+    FocusScopeNode? scope,
+    int index,
+  ) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _studioOpen ||
+          !handheldStacked(context) ||
+          _mode != _DirectoryMode.normal) {
+        return;
+      }
+      final primary = FocusManager.instance.primaryFocus;
+      if (primary != null &&
+          primary != scope &&
+          primary != FocusManager.instance.rootScope &&
+          primary != invoker) {
+        return;
+      }
+      // All may already be selected. The former favorites list has no
+      // successor in that case, even if the removed row is still mounted.
+      final visible = _visibleChannels();
+      if (_stackedFilter == _StackedFilter.favourites &&
+          visible.isNotEmpty &&
+          index >= 0) {
+        for (final candidate in [index, index - 1]) {
+          if (candidate < 0 || candidate >= visible.length) continue;
+          final actions = _stackedActionsFocus[visible[candidate].id];
+          if (_usableFocus(actions)) {
+            actions!.requestFocus();
+            return;
+          }
+        }
+      }
+      if (_usableFocus(_searchFocus)) _searchFocus.requestFocus();
+    });
   }
 
   Widget _directorySource(Channel channel, TextStyle? style) {
@@ -2062,9 +2113,10 @@ class ChannelsViewState extends State<ChannelsView> {
                     if (value == null) return;
                     setState(() {
                       _filter = value;
-                      _stackedFilter = value == _customFilter
-                          ? _StackedFilter.custom
-                          : _StackedFilter.all;
+                      _stackedFilter = _StackedFilter.values.firstWhere(
+                        (filter) => filter.wideKey == value,
+                        orElse: () => _StackedFilter.all,
+                      );
                       _showSelected = false;
                     });
                   },
