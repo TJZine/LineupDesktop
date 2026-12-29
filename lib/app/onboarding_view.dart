@@ -2197,10 +2197,11 @@ class _FocusedProfileName extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
-    final bottom = math.min(
-      anchor.bottom + _belowName,
-      window.height - _margin,
-    );
+    final below = anchor.bottom + _belowName;
+    // A tile scrolled out of the window takes its name along.
+    final bottom = anchor.top >= window.height
+        ? below
+        : math.min(below, window.height - _margin);
     final widest = math.max(0.0, window.width - 2 * _margin);
     final inset = _padding.horizontal + 2 * _border;
     double height(double width) =>

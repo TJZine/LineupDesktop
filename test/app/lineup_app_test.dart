@@ -1650,6 +1650,49 @@ void main() {
     );
   }
 
+  testWidgets('a focused long name leaves the window with its tile', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1280, 720)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const name = 'A very long profile name that needs the focused treatment';
+    final controller = FixtureController(
+      scenario: LineupScenario(
+        stage: SetupStage.profiles,
+        profiles: [
+          for (var i = 0; i < 40; i++)
+            PlexHomeUser(id: '$i', name: 'Profile $i', protected: false),
+          const PlexHomeUser(id: 'long', name: name, protected: false),
+        ],
+      ),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      LineupBootstrap(
+        player: _FakePlayer(),
+        controller: controller,
+        profile: desktopProfile,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final card = find.byKey(
+      const ValueKey('profile-card-long'),
+      skipOffstage: false,
+    );
+    await tester.ensureVisible(card);
+    await tester.pumpAndSettle();
+    Focus.of(tester.element(find.text(name))).requestFocus();
+    await tester.pumpAndSettle();
+    final full = find.byKey(const ValueKey('profile-name-full-long'));
+    expect(tester.getRect(full).bottom, lessThan(720));
+    Scrollable.of(tester.element(card)).position.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(card).top, greaterThan(720));
+    expect(tester.getRect(full).bottom, greaterThan(tester.getRect(card).top));
+  });
+
   testWidgets('unprotected profile failure remains visible in onboarding', (
     tester,
   ) async {
