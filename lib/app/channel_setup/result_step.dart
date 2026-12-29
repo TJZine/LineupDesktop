@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:lineup_desktop/platform/device_profile.dart';
 
 import '../../ui/app_theme.dart';
+import '../../ui/handheld_text.dart';
 import '../setup_review.dart';
 
 class SetupResultStep extends StatefulWidget {
@@ -121,7 +122,7 @@ class _SetupResultStepState extends State<SetupResultStep> {
               ),
               if (!_firstSetup && changeSummary.isNotEmpty) ...[
                 const SizedBox(height: 4),
-                Text(
+                FactsText(
                   changeSummary,
                   textAlign: TextAlign.center,
                   style: detailStyle,

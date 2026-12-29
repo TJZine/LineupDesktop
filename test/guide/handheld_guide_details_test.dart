@@ -258,6 +258,29 @@ void main() {
     expect(find.byKey(const Key('handheld-program-sheet')), findsNothing);
   });
 
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('No line of the sheet begins with a dot at text $scale', (
+      tester,
+    ) async {
+      await _mount(tester, scale: scale);
+      await tester.longPress(
+        find.bySemanticsLabel(RegExp(r'^Program 0, channel 1\.')),
+      );
+      await tester.pumpAndSettle();
+      final facts = find.descendant(
+        of: find.byKey(const Key('handheld-program-sheet')),
+        matching: find.textContaining('·', findRichText: true),
+      );
+      expect(facts, findsWidgets);
+      for (final fact in facts.evaluate()) {
+        if (fact.renderObject case final RenderParagraph paragraph) {
+          expectTiedDots(paragraph);
+        }
+      }
+      expect(find.bySemanticsLabel(RegExp(r'AM · 1h\sleft')), findsOneWidget);
+    });
+  }
+
   testWidgets('A long synopsis is whole above pinned buttons', (tester) async {
     await _mount(tester);
     final horizontal = tester

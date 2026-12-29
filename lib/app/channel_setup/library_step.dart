@@ -436,7 +436,7 @@ class SetupLibraryStep extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 16),
                 child: Semantics(
                   liveRegion: true,
-                  child: Text(
+                  child: FactsText(
                     scanError != null && (retry.isEmpty || error != null)
                         ? [
                             scanError,
@@ -547,7 +547,7 @@ class SetupLibraryStep extends StatelessWidget {
       ),
       if (subtitle != '') ...[
         const SizedBox(height: 10),
-        Text(
+        FactsText(
           subtitle,
           style: LineupTypography.body.copyWith(
             height: 1.4,
@@ -715,7 +715,7 @@ class SetupLibraryStep extends StatelessWidget {
                 spacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text(
+                  FactsText(
                     _scanDetail(fact, blocked: _settled && unavailable),
                     style: statusStyle.copyWith(
                       color: _scanColor(context, fact.status),

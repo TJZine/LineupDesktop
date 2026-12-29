@@ -240,7 +240,7 @@ mixin _StudioFilterControls<T extends StatefulWidget> on State<T> {
                     double.infinity,
                   ),
                 ),
-                child: Text(
+                child: FactsText(
                   '${_facetLabel(entry.key.name)}: ${entry.value.take(3).map((value) => facets.labels[entry.key.name]?[value] ?? value).join(', ')}${entry.value.length > 3 ? ' · +${entry.value.length - 3} more' : ''}',
                   style: _studioSupportStyle(context),
                 ),

@@ -2104,7 +2104,7 @@ void main() {
           Finder inside(String text) =>
               find.descendant(of: sheet, matching: find.text(text));
           expect(sheet, findsOneWidget);
-          expect(inside('7 · Channel'), findsOneWidget);
+          expect(inside(tieFactDots('7 · Channel')), findsOneWidget);
           expect(find.byKey(const Key('handheld-program-watch')), findsNothing);
           expect(inside('Close'), findsOneWidget);
           expect(inside('Later on this channel'), findsOneWidget);
@@ -2120,7 +2120,7 @@ void main() {
             PlexCastMember(name: 'Guest', role: 'Agent'),
           ]);
           await tester.pumpAndSettle();
-          expect(inside('7 · Channel'), findsOneWidget);
+          expect(inside(tieFactDots('7 · Channel')), findsOneWidget);
           expect(inside('Cast'), findsOneWidget);
           expect(inside('Guest'), findsOneWidget);
           expect(inside('Agent'), findsOneWidget);
@@ -2130,7 +2130,7 @@ void main() {
           );
           f.lineup.removeFirstChannel();
           await tester.pumpAndSettle();
-          expect(inside('7 · Channel'), findsOneWidget);
+          expect(inside(tieFactDots('7 · Channel')), findsOneWidget);
           expect(inside('Later on this channel'), findsNothing);
           if (scope == 'content') {
             f.lineup.bumpContentGeneration();
@@ -2401,7 +2401,10 @@ void main() {
               isTrue,
             );
             expect(
-              find.descendant(of: strip, matching: find.text('8 · Channel 1')),
+              find.descendant(
+                of: strip,
+                matching: find.text(tieFactDots('8 · Channel 1')),
+              ),
               findsOneWidget,
             );
             expect(

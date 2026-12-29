@@ -462,7 +462,7 @@ class HandheldStepProgress extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              FactsText(
                 'Step $step of 3 · $label',
                 style: LineupTypography.small.copyWith(
                   color: roles.secondaryText,

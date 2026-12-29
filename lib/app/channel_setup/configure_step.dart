@@ -583,7 +583,11 @@ class _SetupConfigureStepState extends State<SetupConfigureStep> {
                 fontWeight: FontWeight.w600,
               ),
             ),
-            if (details.isNotEmpty) TextSpan(text: ' · ${details.join(' · ')}'),
+            if (details.isNotEmpty)
+              TextSpan(
+                text: tieFactDots(' · ${details.join(' · ')}'),
+                semanticsLabel: ' · ${details.join(' · ')}',
+              ),
           ],
         ),
         style: secondaryStyle.copyWith(fontSize: 16),
@@ -876,7 +880,7 @@ class _SetupConfigureStepState extends State<SetupConfigureStep> {
                     ? null
                     : () => widget.onRetryDiscovery(strategy),
                 icon: const Icon(Icons.refresh, size: 18),
-                label: Text(
+                label: FactsText(
                   '$discoveryFailure · ${collectionRecovery != null ? 'Rescan' : 'Retry'}',
                 ),
               ),
@@ -1461,7 +1465,7 @@ class _SetupConfigureStepState extends State<SetupConfigureStep> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
+              FactsText(
                 'Illustrative schedule · Each tile is one episode',
                 style: TextStyle(
                   color: roles.secondaryText,

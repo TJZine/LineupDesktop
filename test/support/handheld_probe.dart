@@ -92,6 +92,24 @@ void expectHandheldWords(Iterable<RenderParagraph> paragraphs) {
   }
 }
 
+/// Verifies that every "·" is drawn on the line of the fact before it.
+void expectTiedDots(RenderParagraph paragraph) {
+  final content = paragraph.text.toPlainText();
+  double line(int index) => paragraph
+      .getBoxesForSelection(
+        TextSelection(baseOffset: index, extentOffset: index + 1),
+      )
+      .first
+      .bottom;
+  for (final dot in RegExp(r'\S(\s+)·').allMatches(content)) {
+    expect(
+      line(dot.end - 1),
+      closeTo(line(dot.start), .01),
+      reason: 'The dot at ${dot.end - 1} of "$content"',
+    );
+  }
+}
+
 /// Android nonlinear font curves used in the December audit.
 class AndroidFontScale extends TextScaler {
   const AndroidFontScale(this.factor);

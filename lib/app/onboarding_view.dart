@@ -1041,7 +1041,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(
+                child: FactsText(
                   usable
                       ? 'Waiting for sign-in · the code expires in $time'
                       : expired && controller.canRenewPin
@@ -1365,7 +1365,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                 Expanded(
                   child: hideQr
                       ? HandheldWordText(status, style: statusStyle)
-                      : Text(status, style: statusStyle),
+                      : FactsText(status, style: statusStyle),
                 ),
                 if (!controller.secureCancellationRequired)
                   TextButton(

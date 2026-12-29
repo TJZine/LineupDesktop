@@ -1117,3 +1117,6 @@ where they differ.
   disabled color with its label. Enabled values are unchanged.
 - **B5, sheet rows with a detail line:** above text size 1.0 they get 8 cu above and below,
   so a detail reads as part of its own label. At 1.0 the rows keep their size.
+- **Joined facts** (final review, December 29, 2026): a line never begins with "·". The dot
+  ends the line before it, or is dropped where that line has no room for it.
+  Spoken text and search keep the plain string, as do TV and desktop.

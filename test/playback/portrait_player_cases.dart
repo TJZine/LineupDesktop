@@ -630,7 +630,7 @@ void _portraitPlayerCases(
         final sheet = timing(find.byKey(const Key('handheld-program-sheet')));
         expect((lines(details, label), lines(sheet, label)), (1, 1));
         expect(lines(sheet, '12:15 AM'), 1);
-        expect(lines(sheet, '· $label'), 1);
+        expectTiedDots(sheet);
       },
     );
   }

@@ -2,8 +2,48 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../platform/device_profile.dart';
 import 'resolved_text_style.dart';
 import 'text_measure.dart';
+
+/// Ties each "·" to the text before it, so that a wrapped line can end with a
+/// dot but never begin with one. For display only: spoken text and search keep
+/// the ordinary space.
+String tieFactDots(String text) => text.replaceAll(' ·', _tiedDot);
+
+const _tiedDot = '\u00a0·';
+
+/// Facts joined by " · " in a [Text] shared with TV and desktop, which draw
+/// them unchanged. Handheld-only text uses [HandheldWordText] instead.
+class FactsText extends StatelessWidget {
+  const FactsText(
+    this.text, {
+    this.style,
+    this.textAlign,
+    this.maxLines,
+    this.overflow,
+    super.key,
+  });
+
+  final String text;
+  final TextStyle? style;
+  final TextAlign? textAlign;
+  final int? maxLines;
+  final TextOverflow? overflow;
+
+  @override
+  Widget build(BuildContext context) {
+    final handheld = DeviceProfile.of(context).isHandheld;
+    return Text(
+      handheld ? tieFactDots(text) : text,
+      semanticsLabel: handheld ? text : null,
+      style: style,
+      textAlign: textAlign,
+      maxLines: maxLines,
+      overflow: overflow,
+    );
+  }
+}
 
 enum HandheldUnfitWord { ellipsis, lastResortBreak }
 
@@ -19,7 +59,7 @@ typedef _Piece = ({
 
 /// Keeps every word on one line using the inherited scaler. The whole text takes
 /// the size its longest visible word needs, but never less than its unscaled
-/// size.
+/// size. A line never begins with the "·" between two facts.
 class HandheldWordText extends StatelessWidget {
   const HandheldWordText(
     this.text, {
@@ -132,7 +172,8 @@ class HandheldWordText extends StatelessWidget {
       return floor + low * step;
     }
 
-    final content = trailing == null ? text : text.trimRight();
+    final trimmed = trailing == null ? text : text.trimRight();
+    final content = maxLines == 1 ? trimmed : tieFactDots(trimmed);
     final pieces = <_Piece>[];
     final smallest = math.min(requested, floor);
     var size = requested;
@@ -173,6 +214,12 @@ class HandheldWordText extends StatelessWidget {
       }
       if (!hidden) {
         fitted = fittingSize(display, room);
+        // Where the word fits but not with its dot, the line break is enough.
+        if (fitted == null && word.endsWith(_tiedDot)) {
+          word = word.substring(0, word.length - _tiedDot.length);
+          display = keepTogether(word);
+          fitted = fittingSize(display, room);
+        }
         size = math.min(size, fitted ?? smallest);
         before = '$before$gap$display';
       }

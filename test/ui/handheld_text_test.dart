@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lineup_desktop/platform/device_profile.dart';
+import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/handheld_text.dart';
 
@@ -164,6 +166,78 @@ void main() {
     );
     expectHandheldWords([_paragraph(tester)]);
     expect(_paragraph(tester).size.width, lessThanOrEqualTo(width * 1.4));
+  });
+
+  const facts = 'Harbor Lights · S2 E2 · 24m · Newest first · Shuffle';
+  for (final factor in [1.0, 2.0]) {
+    testWidgets('no line begins with a dot at text $factor', (tester) async {
+      await tester.runAsync(loadPinnedTestFonts);
+      final semantics = tester.ensureSemantics();
+      var wrapped = 0;
+      for (var width = 120.0; width <= 420; width += 7) {
+        for (final text in const [HandheldWordText(facts), FactsText(facts)]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LineupTheme.forName(LineupThemeName.emberSteel),
+              home: DeviceProfileScope(
+                profile: const DeviceProfile(
+                  host: TargetPlatform.android,
+                  formFactor: FormFactor.handheld,
+                ),
+                child: MediaQuery(
+                  data: MediaQueryData(textScaler: AndroidFontScale(factor)),
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: DefaultTextStyle(
+                      style: LineupTypography.body,
+                      child: SizedBox(width: width, child: text),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          final paragraph = _paragraph(tester);
+          expectTiedDots(paragraph);
+          if (paragraph.size.height > 80) wrapped++;
+          expect(find.bySemanticsLabel(facts), findsOneWidget);
+        }
+      }
+      expect(wrapped, greaterThan(0));
+      semantics.dispose();
+    });
+  }
+
+  testWidgets('facts shared with TV and desktop keep their string there', (
+    tester,
+  ) async {
+    for (final formFactor in [FormFactor.tv, FormFactor.desktop]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DeviceProfileScope(
+            profile: DeviceProfile(
+              host: TargetPlatform.android,
+              formFactor: formFactor,
+            ),
+            child: const FactsText(facts),
+          ),
+        ),
+      );
+      final text = tester.widget<Text>(find.text(facts));
+      expect(text.semanticsLabel, isNull);
+    }
+  });
+
+  testWidgets('a word without room for its dot stays whole', (tester) async {
+    // Five 14-unit glyphs fit; the space and the dot after them don't.
+    await _pump(
+      tester,
+      80,
+      const HandheldWordText('MMMMM · M', style: TextStyle(fontSize: 14)),
+    );
+    final content = _paragraph(tester).text.toPlainText();
+    expect(content, isNot(contains('…')));
+    expect(content.replaceAll('\u2060', ''), 'MMMMM M');
   });
 
   testWidgets('last resort breaks an unfit word at its unscaled size', (

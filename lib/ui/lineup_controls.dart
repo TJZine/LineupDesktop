@@ -4,6 +4,7 @@ import 'package:lineup_desktop/platform/device_profile.dart';
 
 import '../plex/plex_models.dart';
 import 'app_theme.dart';
+import 'handheld_text.dart';
 import 'lineup_focus.dart';
 import 'lineup_scroll_edge_fade.dart';
 import 'lineup_canvas.dart';
@@ -1191,7 +1192,7 @@ class LineupFieldButton extends StatelessWidget {
                   children: [
                     Expanded(
                       child: ExcludeSemantics(
-                        child: Text(
+                        child: FactsText(
                           value,
                           style: LineupTypography.control.copyWith(
                             color: onPressed == null

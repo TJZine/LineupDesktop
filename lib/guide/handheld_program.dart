@@ -554,6 +554,35 @@ Future<bool> showHandheldProgram(
   return watch == true;
 }
 
+/// "10:05–10:51 PM · 34m left", on as many lines as it needs. The range breaks
+/// at its dash only when it doesn't fit one line without the dot.
+class _AiringFacts extends StatelessWidget {
+  const _AiringFacts({
+    required this.range,
+    required this.duration,
+    required this.style,
+  });
+
+  final String range;
+  final String duration;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      bool fits(String text) =>
+          guideLabelWidth(context, style, text) <= box.maxWidth;
+      final facts = '$range · $duration';
+      final closed = tieFactDots('$range ·');
+      return Text(
+        !fits(closed) && fits(range) ? '$range\n$duration' : tieFactDots(facts),
+        semanticsLabel: facts,
+        style: style,
+      );
+    },
+  );
+}
+
 class _HandheldProgramSheet extends StatelessWidget {
   const _HandheldProgramSheet({
     required this.channel,
@@ -691,8 +720,9 @@ class _HandheldProgramSheet extends StatelessWidget {
                                     HandheldWordText(episode, style: secondary),
                                   ],
                                   const SizedBox(height: 6),
-                                  Text(
-                                    '$range ·\u00a0$duration',
+                                  _AiringFacts(
+                                    range: range,
+                                    duration: duration,
                                     style: secondary,
                                   ),
                                 ],

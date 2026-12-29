@@ -1048,7 +1048,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
             ),
             if (!_firstSetup && !compact) ...[
               const SizedBox(height: 24),
-              Text(
+              FactsText(
                 'Changes in this review${review.counts.removed > 0 && !handheldStacked(context) ? ' · Includes channels being removed' : ''}',
                 style: supportingStyle,
               ),
@@ -1091,7 +1091,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
               Divider(height: 1, color: roles.subtleBorder),
               const SizedBox(height: 16),
             ],
-            Text(
+            FactsText(
               'By source: ${sourceCounts.join(' · ')}',
               style: supportingStyle,
             ),
@@ -1949,12 +1949,12 @@ class SetupReviewStepState extends State<SetupReviewStep> {
               padding: EdgeInsetsDirectional.only(
                 end: widget.channelSource == null ? 0 : 16,
               ),
-              child: Text(_columnSource(entry.channel), style: metaStyle),
+              child: FactsText(_columnSource(entry.channel), style: metaStyle),
             ),
           ),
           Expanded(
             flex: 16,
-            child: Text(_playbackLabel(entry.channel), style: metaStyle),
+            child: FactsText(_playbackLabel(entry.channel), style: metaStyle),
           ),
           if (changeWidth > 0)
             SizedBox(
@@ -1987,7 +1987,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                 for (final change in changes)
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: Text(
+                    child: FactsText(
                       change,
                       style: metaStyle.copyWith(
                         fontFamilyFallback: const ['Arial'],

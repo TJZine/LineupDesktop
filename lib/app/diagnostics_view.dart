@@ -248,7 +248,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                             for (final event in _visibleEvents)
                               _eventTile(event),
                           SizedBox(height: 12),
-                          Text(
+                          FactsText(
                             'This session only · Up to 250 recent events retained',
                             style: noticeStyle,
                           ),
@@ -732,7 +732,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
           style: TextStyle(fontSize: 24, fontWeight: FontWeight.w500),
         ),
         SizedBox(height: 4),
-        Text(
+        FactsText(
           '${_visibleEvents.length} ${_visibleEvents.length == 1 ? 'event' : 'events'} · newest first',
           style: TextStyle(color: roles.secondaryText, fontSize: 14),
         ),
@@ -1062,7 +1062,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
         ),
         if (supporting != null && supporting.isNotEmpty) ...[
           const SizedBox(height: 8),
-          Text(
+          FactsText(
             supporting,
             style: TextStyle(
               color: LineupTheme.of(context).secondaryText,
