@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/app/channel_studio_view.dart';
 import 'package:lineup_desktop/app/channels_view.dart';
@@ -96,6 +97,53 @@ void main() {
     }
   }
 
+  testWidgets(
+    'Large focus indicators do not resize hours across layout changes',
+    (t) async {
+      final f = _Fixture(t, const Size(1280, 800), 1, largeFocus: true);
+      await f.pump(
+        GuideView(
+          controller: f.guide,
+          watchingChannelId: 'synthetic-guide',
+          onClose: (_, _) {},
+          onOpenMenu: (_, _) {},
+          onTune: (_) async {},
+        ),
+      );
+      final hours = _key('guide-hours');
+      final box = find.ancestor(
+        of: hours,
+        matching: find.byType(LineupDropdownBox),
+      );
+      final later = _key('guide-later');
+      final search = _key('guide-channel-search');
+      final layouts = <String>{};
+      for (final width in [1280, 1100, 960, 915, 880]) {
+        t.view.physicalSize =
+            Size(width.toDouble(), width == 1280 ? 800 : 600) * 2;
+        await t.pumpAndSettle();
+        final focus = t.widget<DropdownButton<int>>(hours).focusNode!;
+        t.widget<IconButton>(later).focusNode!.requestFocus();
+        await t.pumpAndSettle();
+        final before = f.transformedBounds(box);
+        await t.sendKeyEvent(LogicalKeyboardKey.tab);
+        await t.pumpAndSettle();
+        expect(focus.hasPrimaryFocus, isTrue);
+        expect(f.transformedBounds(box), before);
+        layouts.add(
+          search.evaluate().isEmpty
+              ? 'merged'
+              : f.bounds(_key('guide-channel-filter')).bottom <=
+                    f.bounds(search).top
+              ? 'wrapped'
+              : 'single',
+        );
+      }
+      expect(layouts, {'merged', 'single', 'wrapped'});
+      await t.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   for (final empty in [false, true]) {
     testWidgets('Wide Channels header, empty $empty', (t) async {
       final f = _Fixture(t, const Size(1280, 800), 1, empty: empty);
@@ -152,7 +200,13 @@ void main() {
 }
 
 class _Fixture {
-  _Fixture(this.t, this.size, this.scale, {bool empty = false}) {
+  _Fixture(
+    this.t,
+    this.size,
+    this.scale, {
+    bool empty = false,
+    this.largeFocus = false,
+  }) {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     t.view
@@ -176,6 +230,7 @@ class _Fixture {
   final WidgetTester t;
   final Size size;
   final double scale;
+  final bool largeFocus;
   late final FixtureController lineup;
   late final GuideController guide;
   DateTime clock() => DateTime.utc(2026, 1, 15, 9);
@@ -186,6 +241,7 @@ class _Fixture {
         theme: LineupTheme.forName(
           LineupThemeName.emberSteel,
           formFactor: FormFactor.handheld,
+          largeFocusIndicators: largeFocus,
         ),
         builder: (context, navigator) => DeviceProfileScope(
           profile: _profile,
@@ -251,7 +307,9 @@ class _Fixture {
     final box = t.renderObject<RenderBox>(target);
     expect(
       box.size.shortestSide,
-      greaterThanOrEqualTo(size.width == 960 ? 54 : 60),
+      greaterThanOrEqualTo(
+        t.view.physicalSize.width / t.view.devicePixelRatio < 1280 ? 54 : 60,
+      ),
     );
     return transformedBounds(target);
   }

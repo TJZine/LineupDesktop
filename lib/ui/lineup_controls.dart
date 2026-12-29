@@ -1057,11 +1057,16 @@ class LineupDropdownBox extends StatefulWidget {
     required this.child,
     required this.enabled,
     this.compact = false,
+    this.insetFocusRing = false,
     super.key,
   });
   final Widget child;
   final bool enabled;
   final bool compact;
+
+  /// Paint the thicker ring over the inside edge so the layout border
+  /// always contributes [borderWidth] on each side.
+  final bool insetFocusRing;
   @override
   State<LineupDropdownBox> createState() => _LineupDropdownBoxState();
 }
@@ -1088,6 +1093,15 @@ class _LineupDropdownBoxState extends State<LineupDropdownBox> {
         curve: Curves.easeOut,
         constraints: BoxConstraints(minHeight: widget.compact ? 44 : 56),
         padding: LineupDropdownBox.contentPadding(compact: widget.compact),
+        foregroundDecoration: widget.insetFocusRing
+            ? BoxDecoration(
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: focusRing ? roles.focusBorder : Colors.transparent,
+                  width: roles.focusBorderWidth,
+                ),
+              )
+            : null,
         decoration: BoxDecoration(
           color: focusFill ? roles.focusedSurface : roles.onFocus,
           borderRadius: BorderRadius.circular(8),
@@ -1097,7 +1111,7 @@ class _LineupDropdownBoxState extends State<LineupDropdownBox> {
                 : widget.enabled
                 ? roles.defaultBorder
                 : roles.defaultBorder.withValues(alpha: .5),
-            width: focusRing
+            width: focusRing && !widget.insetFocusRing
                 ? roles.focusBorderWidth
                 : LineupDropdownBox.borderWidth,
           ),

@@ -2658,6 +2658,7 @@ class _GuideControls extends StatelessWidget {
           focusNode: hoursFocus,
           child: DropdownButtonHideUnderline(
             child: LineupDropdownBox(
+              insetFocusRing: handheld,
               compact: true,
               enabled: true,
               child: Builder(
