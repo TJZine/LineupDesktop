@@ -511,6 +511,7 @@ F7.
   and the actions take the full width. Track values stay while they fit there;
   otherwise both are dropped together and remain in the tooltips and spoken
   labels. Full screen always shares a line with the action before it.
+  The episode line reads "S3 E3 — Rota" (polish C5).
 - Now Playing (the OSD's expanded state, per F7): HEVC joins the format chips
   (rating · resolution · HDR · video codec · audio codec · channels) and the
   lone "Playback • HEVC" line is removed. Its runtime facts (decoded size when
@@ -518,6 +519,8 @@ F7.
   which already shows them; the "Source • CODEC" fallback becomes the codec
   chip. Cast shows the role under each name,
   at most four people in one row so it never wraps.
+  Its spoken text names the season and episode once, in full, without
+  repeating the abbreviation (polish C5, December 29; desktop and TV).
 - Track drawers: the list scrolls in its own area below the header (never
   beneath the title), with short fades at its top and bottom edges. "Off" is
   the first subtitle row; the focused row is always scrolled fully into view.

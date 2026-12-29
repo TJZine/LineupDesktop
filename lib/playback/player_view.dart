@@ -3190,7 +3190,13 @@ class _NowPlaying extends StatelessWidget {
     final posterPath = _artworkPath(item, GuideArtworkKind.poster);
     final logoPath = _artworkPath(item, GuideArtworkKind.clearLogo);
     final episode = _episodeLabel(item);
-    final (:editorial, :badges) = _nowPlayingFacts(controller, program);
+    final (:editorial, :spokenEditorial, :badges) = _nowPlayingFacts(
+      controller,
+      program,
+    );
+    final spokenFacts = DeviceProfile.of(context).isHandheld
+        ? editorial
+        : spokenEditorial;
     final castFacts = cast
         .map(
           (member) => member.role == null
@@ -3203,7 +3209,7 @@ class _NowPlaying extends StatelessWidget {
       ?item.showTitle,
       item.title,
       ?episode,
-      if (editorial.isNotEmpty) editorial,
+      if (spokenFacts.isNotEmpty) spokenFacts,
       ...badges,
       ?item.summary,
       if (castFacts.isNotEmpty) 'Cast: $castFacts',
@@ -3443,10 +3449,10 @@ class _NowPlaying extends StatelessWidget {
   }
 }
 
-({String editorial, List<String> badges}) _nowPlayingFacts(
-  PlayerCoordinator controller,
-  GuideProgram program,
-) {
+/// Speech names the season and episode in full, so [spokenEditorial] leaves
+/// their abbreviation out.
+({String editorial, String spokenEditorial, List<String> badges})
+_nowPlayingFacts(PlayerCoordinator controller, GuideProgram program) {
   final item = program.scheduled.item;
   final duration = controller.duration > Duration.zero
       ? controller.duration
@@ -3455,11 +3461,14 @@ class _NowPlaying extends StatelessWidget {
     if (item.seasonNumber != null) 'S${item.seasonNumber}',
     if (item.episodeNumber != null) 'E${item.episodeNumber}',
   ].join(' ');
-  final editorial = [
-    if (numberedEpisode.isNotEmpty) numberedEpisode,
+  final spokenEditorial = [
     if (duration > Duration.zero) durationLabel(duration),
     if (item.year != null) '${item.year}',
     ...item.genres.where((genre) => genre.trim().isNotEmpty).take(3),
+  ].join(' · ');
+  final editorial = [
+    if (numberedEpisode.isNotEmpty) numberedEpisode,
+    if (spokenEditorial.isNotEmpty) spokenEditorial,
   ].join(' · ');
   final videoCodec =
       formatPlayerVideoCodec(controller.telemetry.videoFormat) ??
@@ -3471,7 +3480,11 @@ class _NowPlaying extends StatelessWidget {
     runtimeHdr: controller.telemetry.isHdr,
     effectiveVideoCodec: videoCodec,
   );
-  return (editorial: editorial, badges: badges);
+  return (
+    editorial: editorial,
+    spokenEditorial: spokenEditorial,
+    badges: badges,
+  );
 }
 
 TextStyle? _nowPlayingSecondaryStyle(
@@ -5881,7 +5894,7 @@ class _NowPlayingInfoState extends State<_NowPlayingInfo> {
   Widget build(BuildContext context) {
     final item = widget.program.scheduled.item;
     final cast = widget.controller.guide.castFor(widget.program).cast;
-    final (:editorial, :badges) = _nowPlayingFacts(
+    final (:editorial, spokenEditorial: _, :badges) = _nowPlayingFacts(
       widget.controller,
       widget.program,
     );
@@ -6735,7 +6748,7 @@ String? _osdEpisodeFacts(ChannelItem item, {required bool handheld}) {
   final numbered = [
     if (item.seasonNumber != null) 'S${item.seasonNumber}',
     if (item.episodeNumber != null) 'E${item.episodeNumber}',
-  ].join(handheld ? ' ' : ' · ');
+  ].join(' ');
   final showTitle = item.showTitle?.trim();
   if (showTitle?.isNotEmpty != true) return numbered.isEmpty ? null : numbered;
 

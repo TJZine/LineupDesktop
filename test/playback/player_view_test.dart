@@ -9261,7 +9261,7 @@ void main() {
     final status = tester.widget<Text>(
       find.byKey(const Key('player-osd-status')),
     );
-    expect(status.data, 'S2 · E6 — Program');
+    expect(status.data, 'S2 E6 — Program');
     expect(status.data, isNot(contains('Playing')));
     expect(find.text('1080p'), findsNothing);
     expect(find.text('1920×1080'), findsNothing);
@@ -9509,7 +9509,7 @@ void main() {
       );
       expect(
         tester.widget<Text>(find.byKey(const Key('player-osd-status'))).data,
-        'S2 · E6 — Program',
+        'S2 E6 — Program',
         reason: item.description,
       );
       if (item.logo) {
@@ -9534,7 +9534,7 @@ void main() {
           duration: const Duration(hours: 1),
         ),
         primary: 'Lineup Stories',
-        facts: 'S2 · E6 — Episode title',
+        facts: 'S2 E6 — Episode title',
       ),
       (
         item: const ChannelItem(
@@ -9578,7 +9578,7 @@ void main() {
           episodeNumber: 0,
         ),
         primary: 'Same Show',
-        facts: 'S0 · E0',
+        facts: 'S0 E0',
       ),
       (
         item: const ChannelItem(
@@ -9589,7 +9589,7 @@ void main() {
           episodeNumber: 0,
         ),
         primary: 'Movie',
-        facts: 'S0 · E0',
+        facts: 'S0 E0',
       ),
       (
         item: const ChannelItem(
@@ -14477,6 +14477,52 @@ void main() {
       }
       if (size.width < 1280) expect(valuesHidden, greaterThan(0));
     });
+  }
+
+  for (final profile in [desktopProfile, tvProfile, _handheldPlayerProfile]) {
+    testWidgets(
+      'Now playing speaks the season and episode once on ${profile.formFactor.name}',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final fixture = _Fixture(
+          PlayerState.playing,
+          profile: profile,
+          richProgram: true,
+        );
+        await fixture.player.tune('channel');
+        fixture.player.showNowPlaying();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: LineupTheme.forName(
+              LineupThemeName.emberSteel,
+              formFactor: profile.formFactor,
+            ),
+            builder: (context, child) => DeviceProfileScope(
+              profile: profile,
+              child: LineupCanvas(child: child!),
+            ),
+            home: PlayerView(controller: fixture.player, openGuide: () {}),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final label = tester
+            .widgetList<Semantics>(find.byType(Semantics))
+            .map((widget) => widget.properties.label)
+            .nonNulls
+            .singleWhere((label) => label.startsWith('Now playing. '));
+        expect('Season 2 · Episode 6'.allMatches(label), hasLength(1));
+        // Handheld speech keeps the wording it shipped with.
+        expect(
+          'S2 E6'.allMatches(label),
+          hasLength(profile.isHandheld ? 1 : 0),
+        );
+        expect(label, contains('2026 · Drama · Adventure'));
+        expect(label, contains(RegExp(r'\d+h · 2026')));
+        await tester.pumpWidget(const SizedBox.shrink());
+        fixture.dispose();
+      },
+    );
   }
 }
 

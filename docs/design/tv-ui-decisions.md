@@ -405,6 +405,11 @@ lists retain the side panel. The selected choice takes focus in either form,
 and closing returns focus to the invoking OSD action. The Sleep popover
 measures its choices, heading and Close button, up to 720 canvas pixels.
 
+Player polish, approved 2026-12-29 (shared with desktop):
+
+- The episode line reads "S3 E3 — Rota". Expanded details speak the season and
+  episode once, in full.
+
 ### Option M1 (recommended): one meaning per key
 
 | Key | Hidden Player | Compact OSD visible | Expanded details | No current program |
