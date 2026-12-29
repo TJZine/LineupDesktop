@@ -1650,48 +1650,62 @@ void main() {
     );
   }
 
-  testWidgets('a focused long name leaves the window with its tile', (
-    tester,
-  ) async {
-    tester.view
-      ..physicalSize = const Size(1280, 720)
-      ..devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    const name = 'A very long profile name that needs the focused treatment';
-    final controller = FixtureController(
-      scenario: LineupScenario(
-        stage: SetupStage.profiles,
-        profiles: [
-          for (var i = 0; i < 40; i++)
-            PlexHomeUser(id: '$i', name: 'Profile $i', protected: false),
-          const PlexHomeUser(id: 'long', name: name, protected: false),
-        ],
-      ),
-    );
-    addTearDown(controller.dispose);
-    await tester.pumpWidget(
-      LineupBootstrap(
-        player: _FakePlayer(),
-        controller: controller,
-        profile: desktopProfile,
-      ),
-    );
-    await tester.pumpAndSettle();
-    final card = find.byKey(
-      const ValueKey('profile-card-long'),
-      skipOffstage: false,
-    );
-    await tester.ensureVisible(card);
-    await tester.pumpAndSettle();
-    Focus.of(tester.element(find.text(name))).requestFocus();
-    await tester.pumpAndSettle();
-    final full = find.byKey(const ValueKey('profile-name-full-long'));
-    expect(tester.getRect(full).bottom, lessThan(720));
-    Scrollable.of(tester.element(card)).position.jumpTo(0);
-    await tester.pumpAndSettle();
-    expect(tester.getRect(card).top, greaterThan(720));
-    expect(tester.getRect(full).bottom, greaterThan(tester.getRect(card).top));
-  });
+  for (final last in [true, false]) {
+    testWidgets('a focused long name leaves with its tile, last $last', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(1280, 720)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const name = 'A very long profile name that needs the focused treatment';
+      const long = PlexHomeUser(id: 'long', name: name, protected: false);
+      final controller = FixtureController(
+        scenario: LineupScenario(
+          stage: SetupStage.profiles,
+          profiles: [
+            if (!last) long,
+            for (var i = 0; i < 40; i++)
+              PlexHomeUser(id: '$i', name: 'Profile $i', protected: false),
+            if (last) long,
+          ],
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        LineupBootstrap(
+          player: _FakePlayer(),
+          controller: controller,
+          profile: desktopProfile,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final card = find.byKey(
+        const ValueKey('profile-card-long'),
+        skipOffstage: false,
+      );
+      await tester.ensureVisible(card);
+      await tester.pumpAndSettle();
+      Focus.of(tester.element(find.text(name).first)).requestFocus();
+      await tester.pumpAndSettle();
+      final full = find.byKey(const ValueKey('profile-name-full-long'));
+      final shown = tester.getRect(full);
+      expect(shown.bottom, lessThan(720));
+      final position = Scrollable.of(tester.element(card)).position;
+      position.jumpTo(last ? 0 : position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      final tile = tester.getRect(card);
+      final left = tester.getRect(full);
+      if (last) {
+        expect(tile.top, greaterThan(720));
+        expect(left.bottom, greaterThan(tile.top));
+      } else {
+        expect(tile.bottom, lessThan(0));
+        expect(left.bottom, lessThan(tile.bottom));
+      }
+      expect(left.width, shown.width);
+    });
+  }
 
   testWidgets('unprotected profile failure remains visible in onboarding', (
     tester,

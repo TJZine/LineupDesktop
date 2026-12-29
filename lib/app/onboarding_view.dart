@@ -2214,9 +2214,11 @@ class _FocusedProfileName extends StatelessWidget {
         ).height +
         _padding.vertical +
         2 * _border;
-    // Widen only a name too long to fit above its badges at the tile's width.
+    // Widen only a name too long to fit above its badges at the tile's width,
+    // and not once the tile itself leaves at the top.
+    final room = bottom - _margin;
     var width = math.min(anchor.width + inset, widest);
-    while (width < widest && height(width) > bottom - _margin) {
+    while (room > anchor.height && width < widest && height(width) > room) {
       width = math.min(width * 1.25, widest);
     }
     final left = math.max(

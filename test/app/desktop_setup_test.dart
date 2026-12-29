@@ -4868,6 +4868,29 @@ void main() {
       );
     });
 
+    testWidgets('$device Review never cuts a source off', (tester) async {
+      final controller = _SetupController();
+      addTearDown(controller.dispose);
+      await _pump(tester, controller, isTv: tv);
+      await _advanceToReview(tester);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      final step = tester.widget<SetupReviewStep>(find.byType(SetupReviewStep));
+      final channel = step.review.finalChannels.first;
+      final label = find.descendant(
+        of: find.byKey(ValueKey('review-channel-${channel.id}')),
+        matching: find.text(
+          channelSourceColumnLabel(channel, controller.libraries),
+        ),
+      );
+      final text = tester.renderObject<RenderParagraph>(
+        find.descendant(of: label, matching: find.byType(RichText)),
+      );
+      expect(text.maxLines, isNull);
+      expect(text.didExceedMaxLines, isFalse);
+    });
+
     testWidgets('$device Review tells changed sources apart', (tester) async {
       const genre = {
         LibraryFilter.genre: ['Drama'],

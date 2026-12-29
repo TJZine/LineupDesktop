@@ -43,7 +43,10 @@ Now Playing stays open when the pointer moves. You still see the usual actions, 
 
 When Plex supplies cast details, up to four portraits appear with names and roles. Assistive technology can read the full cast details. Missing or failed portraits use a person silhouette. With no cast details, the layout leaves the space available for the rest of the panel.
 
-On TV, choose **More info** when the synopsis is cut short or there are more than four cast members. If the details don't fit, a hint tells you to scroll with Up and Down. Press Back to return to Now Playing.
+On desktop and TV, choose **More info** when the synopsis is cut short or there are more than four cast members.
+
+- On desktop, scroll with the mouse wheel, the scroll bar, or the arrow keys. Press ++escape++, choose **Close**, or click the picture to return to Now Playing.
+- On TV, a hint tells you to scroll with Up and Down if the details don't fit. Press Back to return to Now Playing.
 
 Press ++i++, ++enter++, ++escape++, Back, or **Close** to return to the compact controls. Use [Audio, subtitles and sleep](tracks-and-sleep.md) to go directly to a track list.
 
