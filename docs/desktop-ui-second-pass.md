@@ -377,7 +377,10 @@ Reference mocks: `build/design-review/s1-onboarding.html` (round one),
     (Open browser, then Get a new code after expiry or failure). One message
     slot: the code row shows the problem instead ("That code expired before
     sign-in finished." or the connection error); the title never moves and the
-    footer never repeats it. The QR slot keeps its size, with a placeholder
+    footer never repeats it. On desktop and TV the button is the only prompt to
+    renew: a failure keeps its problem and any connection or wait advice, and
+    the QR caption and instruction slots stay empty but keep their room
+    (December 29). The QR slot keeps its size, with a placeholder
     when expired or unavailable; the "or" divider appears only in the code
     state.
 - Who's watching: Plex profile photos when available, otherwise initials on a

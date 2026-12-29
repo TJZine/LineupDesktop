@@ -715,6 +715,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     final pin = controller.activePin;
     final isPhone = _phoneDisplay;
     final isTv = DeviceProfile.of(context).isTv;
+    final handheld = DeviceProfile.of(context).isHandheld;
     final usable = _usableLink && controller.error == null;
     final expired =
         controller.pinExpired && !controller.secureCancellationRequired;
@@ -722,8 +723,17 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     final time =
         '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
     final roles = LineupTheme.of(context);
-    const expiredMessage = 'Get a new code to continue signing in.';
-    final message = expired ? expiredMessage : controller.error;
+    final expiredMessage = handheld
+        ? 'Get a new code to continue signing in.'
+        : 'That code expired before sign-in finished.';
+    final message = expired
+        ? expiredMessage
+        : handheld
+        ? controller.error
+        : controller.linkProblem;
+    // Elsewhere the button alone asks for a new code. The slots below keep
+    // the room these sentences take.
+    final asksForCode = handheld && !expired;
     final action = usable
         ? Semantics(
             label: isTv
@@ -897,7 +907,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
               textHeight('Scan with your camera', bodyStyle),
               textHeight('Request a new code', bodyStyle),
             ),
-            child: expired
+            child: !usable && !asksForCode
                 ? null
                 : Text(
                     usable ? 'Scan with your camera' : 'Request a new code',
@@ -916,7 +926,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         children: [
           SizedBox(
             height: instructionHeight,
-            child: expired
+            child: !usable && !asksForCode
                 ? null
                 : RichText(
                     textScaler: scaler,

@@ -821,15 +821,46 @@ class LineupController extends ChangeNotifier {
     return 'unexpected';
   }
 
-  static String _linkFailureMessage(String code) => switch (code) {
-    'network-timeout' => 'Plex did not respond in time. Check your connection and request a new code.',
-    'network-unavailable' => 'Lineup could not connect to Plex. Check your connection and request a new code.',
-    'rate-limited' => 'Plex is receiving too many requests. Wait a moment, then request a new code.',
-    'auth-denied' =>
-      'Plex did not accept this sign-in. Request a new code and try again.',
-    'response-unavailable' => 'Plex returned an unavailable or malformed response. Request a new code and try again.',
-    _ => 'Lineup could not complete Plex sign-in. Request a new code and try again.',
+  static const _otherLinkFailure = (
+    message: 'Lineup could not complete Plex sign-in. Request a new code and try again.',
+    problem: 'Lineup could not complete Plex sign-in.',
+  );
+  static const _linkFailures = {
+    'network-timeout': (
+      message: 'Plex did not respond in time. Check your connection and request a new code.',
+      problem: 'Plex did not respond in time. Check your connection.',
+    ),
+    'network-unavailable': (
+      message: 'Lineup could not connect to Plex. Check your connection and request a new code.',
+      problem: 'Lineup could not connect to Plex. Check your connection.',
+    ),
+    'rate-limited': (
+      message: 'Plex is receiving too many requests. Wait a moment, then request a new code.',
+      problem: 'Plex is receiving too many requests. Wait a moment.',
+    ),
+    'auth-denied': (
+      message:
+          'Plex did not accept this sign-in. Request a new code and try again.',
+      problem: 'Plex did not accept this sign-in.',
+    ),
+    'response-unavailable': (
+      message: 'Plex returned an unavailable or malformed response. Request a new code and try again.',
+      problem: 'Plex returned an unavailable or malformed response.',
+    ),
   };
+
+  static String _linkFailureMessage(String code) =>
+      (_linkFailures[code] ?? _otherLinkFailure).message;
+
+  /// [error] without its advice to request a new code, for a page whose button
+  /// already offers one.
+  String? get linkProblem =>
+      _linkFailures.values
+          .followedBy(const [_otherLinkFailure])
+          .where((failure) => failure.message == error)
+          .firstOrNull
+          ?.problem ??
+      error;
 
   /// Returns whether the profile was durably accepted, independently of any
   /// subsequent server discovery or saved-server reconnect outcome.
