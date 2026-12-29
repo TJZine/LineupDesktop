@@ -607,6 +607,17 @@ and confirmation remain explicit despite a tiny bar segment. Use singular/plural
 copy correctly. Approved enlarged-text fallback: allow the page to scroll at 720p when needed
 to keep every detail and action accessible. Normal-size layouts retain the fixed
 overview and footer. Production focus/scroll checks remain required.
+
+UI review decision, 2026-12-29 (final review R1, desktop): Review measures its panels
+instead of going by window height or text size. The overview and Source not found stay above
+the scrolling roster only while the roster still shows its header and two whole rows. When
+sources are missing or channels are being removed and the full panels leave less, both take
+a compact form: no change bar, tighter spacing, and the Source not found title beside its
+explanation. When even that leaves less, the panels scroll with the roster. The removal
+confirmation always stays whole above the footer. Going back to a roomier layout takes a
+little more height than leaving it, so small changes don't switch the layout. A switch keeps
+focus, search, tab and confirmation.
+
 Synthetic reference: `review-edge-cases.html`. These checks are not Flutter or
 physical Windows validation.
 

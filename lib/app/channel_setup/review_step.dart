@@ -250,6 +250,8 @@ class SetupReviewStepState extends State<SetupReviewStep> {
   final _searchFocus = FocusNode(debugLabel: 'Setup review search');
 
   late bool _searchOpen = widget.initialSearch.isNotEmpty;
+  final _panelsKey = GlobalKey();
+  _DesktopReviewLayout? _desktopLayout;
   final _filtersKey = GlobalKey();
   final _chipKeys = {
     for (final filter in SetupReviewFilter.values) filter: GlobalKey(),
@@ -623,75 +625,29 @@ class SetupReviewStepState extends State<SetupReviewStep> {
         builder: (context, constraints) {
           final isTv = DeviceProfile.of(context).isTv;
           if (profile.isHandheld) _recheckSearchJump();
-          final short = constraints.maxHeight < 650;
+          if (!isTv && !profile.isHandheld) {
+            return _desktopReview(constraints, noChanges: noChanges);
+          }
           // Replacing asks for consent, whose notice takes height from a short
           // review. The overview gives it back to the rows in question.
           final compact =
               !isTv &&
               !handheldStacked(context) &&
-              short &&
+              constraints.maxHeight < 650 &&
               review.mode == ChannelBuildMode.replace &&
               review.counts.removed > 0;
-          final intro = <Widget>[
-            if (widget.error != null) ...[
-              LineupNotice(message: widget.error!),
-              const SizedBox(height: 12),
-            ],
-            if (widget.notice != null &&
-                widget.notice != 'Updating review…') ...[
-              LineupNotice(message: widget.notice!),
-              const SizedBox(height: 8),
-            ],
-            if (noChanges) ...[
-              Text(
-                'Your lineup is already up to date',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const Text('No changes needed.'),
-              const SizedBox(height: 8),
-            ],
-            _reviewOverview(compact: compact),
-            if (handheldStacked(context) && !_firstSetup) ...[
-              const SizedBox(height: 16),
-              _stackedMethod(),
-            ],
-            if (_missingSources.isNotEmpty &&
-                !DeviceProfile.of(context).isTv) ...[
-              const SizedBox(height: 16),
-              _missingSourceReview(),
-            ],
-            SizedBox(height: compact ? 12 : 24),
-          ];
-          final orderedIntro = [
-            for (final child in intro)
-              FocusTraversalOrder(
-                order: const NumericFocusOrder(-1),
-                child: child,
-              ),
-          ];
+          final intro = _introPanels(compact: compact, noChanges: noChanges);
+          final orderedIntro = _beforeRoster(intro);
           if (isTv) {
             return _roster(leading: orderedIntro, includeRemoval: true);
           }
           if (handheldStacked(context)) {
             return _stackedRoster(intro, constraints);
           }
-          if (profile.isHandheld ||
-              short ||
-              MediaQuery.textScalerOf(context).scale(1) >= 1.5) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: _roster(leading: orderedIntro)),
-                if (review.counts.removed > 0)
-                  _removalNotice(review.counts.removed),
-              ],
-            );
-          }
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ...orderedIntro,
-              Expanded(child: _roster()),
+              Expanded(child: _roster(leading: orderedIntro)),
               if (review.counts.removed > 0)
                 _removalNotice(review.counts.removed),
             ],
@@ -721,6 +677,168 @@ class SetupReviewStepState extends State<SetupReviewStep> {
         : body;
   }
 
+  List<Widget> _introPanels({required bool compact, required bool noChanges}) =>
+      [
+        if (widget.error != null) ...[
+          LineupNotice(message: widget.error!),
+          const SizedBox(height: 12),
+        ],
+        if (widget.notice != null && widget.notice != 'Updating review…') ...[
+          LineupNotice(message: widget.notice!),
+          const SizedBox(height: 8),
+        ],
+        if (noChanges) ...[
+          Text(
+            'Your lineup is already up to date',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const Text('No changes needed.'),
+          const SizedBox(height: 8),
+        ],
+        _reviewOverview(compact: compact),
+        if (handheldStacked(context) && !_firstSetup) ...[
+          const SizedBox(height: 16),
+          _stackedMethod(),
+        ],
+        if (_missingSources.isNotEmpty && !DeviceProfile.of(context).isTv) ...[
+          SizedBox(height: compact ? 8 : 16),
+          _missingSourceReview(compact: compact),
+        ],
+        SizedBox(height: compact ? 12 : 24),
+      ];
+
+  List<Widget> _beforeRoster(List<Widget> children) => [
+    for (final child in children)
+      FocusTraversalOrder(order: const NumericFocusOrder(-1), child: child),
+  ];
+
+  /// Keeps the panels still above a scrolling table while the table has room
+  /// for its header and two rows. Otherwise everything but the consent scrolls.
+  Widget _desktopReview(BoxConstraints constraints, {required bool noChanges}) {
+    final removed = widget.review.counts.removed;
+    final missing = _missingSources.isNotEmpty;
+    Widget panels({required bool compact}) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: _beforeRoster(
+        _introPanels(compact: compact, noChanges: noChanges),
+      ),
+    );
+    final changeWidth = _rosterChangeWidth;
+    return _MeasuredLayoutBuilder(
+      probes: {
+        _ReviewPart.panels: panels(compact: false),
+        // Channels that go, or may go, are what the rows are needed for.
+        if (missing || removed > 0)
+          _ReviewPart.compactPanels: panels(compact: true),
+        _ReviewPart.tableTop: LineupCompactControls(
+          child: _rosterTop(changeWidth, probe: true),
+        ),
+        for (final (index, pair) in _firstRows.indexed)
+          (_ReviewPart.rows, index): LineupCompactControls(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final entry in pair) _reviewRow(entry, 0, changeWidth),
+              ],
+            ),
+          ),
+        // Kept sources can still ask for it.
+        if (missing || removed > 0)
+          _ReviewPart.consent: _removalNotice(math.max(1, removed)),
+      },
+      builder: (context, heights) {
+        final layout = _resolveDesktopLayout(constraints.biggest, heights);
+        final panelsBox = KeyedSubtree(
+          key: _panelsKey,
+          child: panels(compact: layout.compact),
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (layout.fixed) panelsBox,
+            Expanded(
+              key: const ValueKey('review-table'),
+              child: _roster(leading: [if (!layout.fixed) panelsBox]),
+            ),
+            if (removed > 0) _removalNotice(removed),
+          ],
+        );
+      },
+    );
+  }
+
+  /// The first two rows of every tab, so that neither a tab nor a search
+  /// changes the layout.
+  List<List<SetupReviewEntry>> get _firstRows => [
+    if (_firstSetup)
+      widget.review.entries.take(2).toList()
+    else
+      for (final (filter, _) in _tabs)
+        widget.review.entries
+            .where((entry) => entry.kind.name == filter.name)
+            .take(2)
+            .toList(),
+  ];
+
+  _DesktopReviewLayout _resolveDesktopLayout(
+    Size size,
+    Map<Object, double> heights,
+  ) {
+    final review = widget.review;
+    final previous = _desktopLayout;
+    final updating = widget.notice == 'Updating review…';
+    final rows = heights.entries
+        .where((entry) => entry.key is (_ReviewPart, int))
+        .fold(0.0, (height, entry) => math.max(height, entry.value));
+    final consent = heights[_ReviewPart.consent] ?? 0;
+    final below =
+        heights[_ReviewPart.tableTop]! +
+        rows +
+        (review.counts.removed > 0 ? consent : 0);
+    // Going back to a roomier layout takes a quarter row more than leaving
+    // it, and the consent that a removal would bring. A new method starts afresh.
+    final slack =
+        previous == null || (previous.mode != review.mode && !updating)
+        ? 0.0
+        : updating
+        ? double.infinity
+        : rows / 8 + (review.counts.removed > 0 ? 0 : consent);
+    final compactPanels = heights[_ReviewPart.compactPanels];
+    bool fits(double panels, {required bool roomier}) =>
+        panels + below + (roomier ? slack : 0) <= size.height;
+    final full = heights[_ReviewPart.panels]!;
+    final keepsFull = previous == null || (previous.fixed && !previous.compact);
+    final fullFits = fits(full, roomier: !keepsFull);
+    final compact = !fullFits && compactPanels != null;
+    final layout = (
+      fixed:
+          fullFits ||
+          fits(
+            compactPanels ?? full,
+            roomier: previous != null && !previous.fixed,
+          ),
+      compact: compact,
+      mode: updating && previous != null ? previous.mode : review.mode,
+      size: size,
+    );
+    if (previous != null &&
+        previous.fixed != layout.fixed &&
+        _rosterScroll.hasClients) {
+      // The panels join or leave the scrolled content. A new window size keeps
+      // the rows in place, a choice in the panels keeps the panels in view.
+      final panels = layout.compact ? compactPanels! : full;
+      final offset = _rosterScroll.offset;
+      _rosterScroll.position.correctPixels(
+        layout.fixed
+            ? math.max(0, offset - panels)
+            : offset > 0 && previous.size != size
+            ? offset + panels
+            : 0,
+      );
+    }
+    return _desktopLayout = layout;
+  }
+
   List<Channel> get _missingSources =>
       widget.review.mode == ChannelBuildMode.merge
       ? widget.review.unmatchedGenerated
@@ -728,8 +846,16 @@ class SetupReviewStepState extends State<SetupReviewStep> {
             .toList()
       : const [];
 
-  Widget _missingSourceReview() {
+  Widget _missingSourceReview({bool compact = false}) {
     final roles = LineupTheme.of(context);
+    final title = Text(
+      'Source not found',
+      style: Theme.of(context).textTheme.titleLarge,
+    );
+    final explanation = Text(
+      'These generated channels have no playable items after a complete scan. Keep them or remove them from your lineup.',
+      style: TextStyle(color: roles.secondaryText, fontSize: 18, height: 1.4),
+    );
     return DecoratedBox(
       key: const ValueKey('source-not-found'),
       decoration: BoxDecoration(
@@ -738,26 +864,27 @@ class SetupReviewStepState extends State<SetupReviewStep> {
         borderRadius: BorderRadius.circular(8),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(28),
+        padding: compact
+            ? const EdgeInsets.symmetric(horizontal: 28, vertical: 8)
+            : const EdgeInsets.all(28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              'Source not found',
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'These generated channels have no playable items after a complete scan. Keep them or remove them from your lineup.',
-              style: TextStyle(
-                color: roles.secondaryText,
-                fontSize: 18,
-                height: 1.4,
-              ),
-            ),
+            if (compact)
+              Wrap(
+                spacing: 16,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [title, explanation],
+              )
+            else ...[
+              title,
+              const SizedBox(height: 8),
+              explanation,
+            ],
             for (final channel in _missingSources)
               Padding(
-                padding: const EdgeInsets.only(top: 16),
+                padding: EdgeInsets.only(top: compact ? 6 : 16),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final choice = LineupSegmentedControl<bool>(
@@ -1593,24 +1720,104 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     );
   }
 
-  Widget _roster({
-    List<Widget> leading = const [],
-    bool includeRemoval = false,
-  }) {
-    final review = widget.review;
+  // Unlike a single-kind tab, Show all can mix removals with kept rows.
+  double get _rosterChangeWidth =>
+      _firstSetup ||
+          (_selectedFilter == SetupReviewFilter.all && _tabs.length > 1)
+      ? _reviewChangeWidth()
+      : 0;
+
+  Widget _rosterTop(double changeWidth, {bool probe = false}) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: _rosterTopChildren(changeWidth, probe: probe),
+  );
+
+  /// [probe] leaves out the search field's own focus and text.
+  List<Widget> _rosterTopChildren(double changeWidth, {bool probe = false}) {
     final roles = LineupTheme.of(context);
     final textStyle = Theme.of(context).textTheme.bodyMedium!
         .copyWith(color: roles.secondaryText, fontSize: 18, height: 1.4);
     final searchStyle = Theme.of(context).textTheme.bodyMedium!
         .copyWith(color: roles.primaryText, fontSize: 18, height: 1.4);
+    final entries = _visibleEntries;
+    final pinned = DeviceProfile.of(context).isHandheld;
+    return [
+      if (!pinned || !_firstSetup)
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (!_firstSetup) ...[
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    // Keep tabs after the intro (-1) and before search
+                    // (0), so vertical remote traversal reaches rows.
+                    for (final (index, tab) in _tabs.indexed)
+                      FocusTraversalOrder(
+                        order: NumericFocusOrder(-0.5 + index * 0.1),
+                        child: _filterChip(tab.$1, tab.$2),
+                      ),
+                  ],
+                ),
+              ),
+              if (!pinned) const SizedBox(width: 16),
+            ],
+            if (!pinned)
+              Expanded(
+                child: FocusTraversalOrder(
+                  order: const NumericFocusOrder(0),
+                  child: LineupTextFieldActivation(
+                    focusNode: probe ? null : _searchFocus,
+                    builder: (fieldContext, fieldFocus, finishEditing) =>
+                        TextField(
+                          onEditingComplete: finishEditing,
+                          focusNode: fieldFocus,
+                          key: const ValueKey('channel-setup-review-search'),
+                          controller: probe ? null : _search,
+                          style: searchStyle.copyWith(
+                            color: LineupTheme.of(fieldContext).primaryText,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: 'Search channels by name or number',
+                            hintStyle: searchStyle.copyWith(
+                              color: LineupTheme.of(fieldContext).primaryText,
+                            ),
+                          ),
+                          onChanged: (value) {
+                            setState(() {});
+                            widget.onSearchChanged(value);
+                          },
+                        ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      if (_firstSetup) ...[
+        const SizedBox(height: 8),
+        Text(
+          '${entries.length} ${entries.length == 1 ? 'channel' : 'channels'}',
+          style: textStyle,
+        ),
+      ],
+      const SizedBox(height: 12),
+      _rosterHeader(changeWidth),
+    ];
+  }
+
+  Widget _roster({
+    List<Widget> leading = const [],
+    bool includeRemoval = false,
+  }) {
+    final review = widget.review;
     final query = _search.text.trim().toLowerCase();
     final entries = _visibleEntries;
     final filtered = _selectedFilter != SetupReviewFilter.all;
     final pinned = DeviceProfile.of(context).isHandheld;
-    // Unlike a single-kind tab, Show all can mix removals with kept rows.
-    final changeWidth = _firstSetup || (!filtered && _tabs.length > 1)
-        ? _reviewChangeWidth()
-        : 0.0;
+    final desktop = !pinned && !DeviceProfile.of(context).isTv;
+    final changeWidth = _rosterChangeWidth;
     final roster = LineupCompactControls(
       child: Focus(
         canRequestFocus: false,
@@ -1625,88 +1832,22 @@ class SetupReviewStepState extends State<SetupReviewStep> {
           key: const ValueKey('channel-setup-review-roster'),
           slivers: [
             if (leading.isNotEmpty)
-              pinned
+              pinned || desktop
                   ? _reviewIntro(leading)
                   : SliverList.list(children: leading),
             // The overview gets shorter while the keyboard is open.
             if (pinned && leading.isNotEmpty)
               const HandheldRowsOrigin(pinnedExtent: 0, keepAligned: true),
-            SliverList.list(
-              key: pinned ? _filtersKey : null,
-              children: [
-                if (!pinned || !_firstSetup)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      if (!_firstSetup) ...[
-                        Expanded(
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 4,
-                            children: [
-                              // Keep tabs after the intro (-1) and before search
-                              // (0), so vertical remote traversal reaches rows.
-                              for (final (index, tab) in _tabs.indexed)
-                                FocusTraversalOrder(
-                                  order: NumericFocusOrder(-0.5 + index * 0.1),
-                                  child: _filterChip(tab.$1, tab.$2),
-                                ),
-                            ],
-                          ),
-                        ),
-                        if (!pinned) const SizedBox(width: 16),
-                      ],
-                      if (!pinned)
-                        Expanded(
-                          child: FocusTraversalOrder(
-                            order: const NumericFocusOrder(0),
-                            child: LineupTextFieldActivation(
-                              focusNode: _searchFocus,
-                              builder:
-                                  (
-                                    fieldContext,
-                                    fieldFocus,
-                                    finishEditing,
-                                  ) => TextField(
-                                    onEditingComplete: finishEditing,
-                                    focusNode: fieldFocus,
-                                    key: const ValueKey(
-                                      'channel-setup-review-search',
-                                    ),
-                                    controller: _search,
-                                    style: searchStyle.copyWith(
-                                      color: LineupTheme.of(fieldContext)
-                                          .primaryText,
-                                    ),
-                                    decoration: InputDecoration(
-                                      hintText:
-                                          'Search channels by name or number',
-                                      hintStyle: searchStyle.copyWith(
-                                        color: LineupTheme.of(fieldContext)
-                                            .primaryText,
-                                      ),
-                                    ),
-                                    onChanged: (value) {
-                                      setState(() {});
-                                      widget.onSearchChanged(value);
-                                    },
-                                  ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                if (_firstSetup) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    '${entries.length} ${entries.length == 1 ? 'channel' : 'channels'}',
-                    style: textStyle,
-                  ),
-                ],
-                const SizedBox(height: 12),
-                _rosterHeader(changeWidth),
-              ],
-            ),
+            if (desktop)
+              SliverToBoxAdapter(
+                key: const ValueKey('review-table-top'),
+                child: _rosterTop(changeWidth),
+              )
+            else
+              SliverList.list(
+                key: pinned ? _filtersKey : null,
+                children: _rosterTopChildren(changeWidth),
+              ),
             if (entries.isEmpty)
               SliverToBoxAdapter(child: _emptyRoster(query, filtered))
             else
@@ -2073,3 +2214,102 @@ String _playbackLabel(Channel channel) => switch (channel.playbackMode) {
 
 String _capitalized(String value) =>
     '${value[0].toUpperCase()}${value.substring(1)}';
+
+typedef _DesktopReviewLayout = ({
+  /// The panels stay above the table's scroll view.
+  bool fixed,
+  bool compact,
+  ChannelBuildMode mode,
+  Size size,
+});
+
+enum _ReviewPart { panels, compactPanels, tableTop, rows, consent }
+
+/// Lays out [probes] unseen at the full width, then builds with their heights
+/// in the same frame.
+class _MeasuredLayoutBuilder extends StatelessWidget {
+  const _MeasuredLayoutBuilder({required this.probes, required this.builder});
+
+  final Map<Object, Widget> probes;
+  final Widget Function(BuildContext context, Map<Object, double> heights)
+  builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final heights = <Object, double>{};
+    return CustomMultiChildLayout(
+      delegate: _MeasuredLayoutDelegate(probes.keys.toList(), heights),
+      children: [
+        for (final MapEntry(:key, :value) in probes.entries)
+          LayoutId(
+            id: key,
+            child: _Unseen(
+              child: ExcludeFocus(
+                child: TickerMode(enabled: false, child: value),
+              ),
+            ),
+          ),
+        LayoutId(
+          id: _MeasuredLayoutDelegate.body,
+          child: LayoutBuilder(
+            builder: (context, _) => builder(context, heights),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MeasuredLayoutDelegate extends MultiChildLayoutDelegate {
+  _MeasuredLayoutDelegate(this.probes, this.heights);
+
+  static const body = 'body';
+  final List<Object> probes;
+  final Map<Object, double> heights;
+
+  @override
+  void performLayout(Size size) {
+    for (final id in probes) {
+      heights[id] = layoutChild(
+        id,
+        BoxConstraints.tightFor(width: size.width),
+      ).height;
+    }
+    layoutChild(body, BoxConstraints.tight(size));
+  }
+
+  @override
+  bool shouldRelayout(_MeasuredLayoutDelegate oldDelegate) => true;
+}
+
+/// Unlike [Offstage], this tells its parent the child's size.
+class _Unseen extends SingleChildRenderObjectWidget {
+  const _Unseen({required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderUnseen();
+
+  @override
+  SingleChildRenderObjectElement createElement() => _UnseenElement(this);
+}
+
+class _UnseenElement extends SingleChildRenderObjectElement {
+  _UnseenElement(super.widget);
+
+  @override
+  void debugVisitOnstageChildren(ElementVisitor visitor) {}
+}
+
+class _RenderUnseen extends RenderProxyBox {
+  @override
+  void paint(PaintingContext context, Offset offset) {}
+
+  @override
+  bool paintsChild(RenderBox child) => false;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) => false;
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {}
+}

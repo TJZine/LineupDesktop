@@ -4659,6 +4659,255 @@ void main() {
     );
   }
 
+  for (final size in const [
+    Size(1280, 720),
+    Size(1366, 768),
+    Size(1600, 900),
+    Size(1920, 1080),
+    Size(2560, 1440),
+  ]) {
+    for (final text in [1.0, 1.3]) {
+      testWidgets('Review keeps consent whole and rows in reach at '
+          '${size.width.toInt()}x${size.height.toInt()}, text $text', (
+        tester,
+      ) async {
+        await tester.runAsync(loadPinnedTestFonts);
+        tester.platformDispatcher.textScaleFactorTestValue = text;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        for (final count in [1, 3, 20]) {
+          final controller = _SetupController(
+            channels: [for (var i = 0; i < count; i++) _missingSource(i)],
+          );
+          await _pump(tester, controller);
+          tester.view.physicalSize = size;
+          await _advanceToReview(tester);
+          final reason = '$count missing';
+          expect(tester.takeException(), isNull, reason: reason);
+          expect(
+            find.byKey(const ValueKey('source-not-found')),
+            findsOneWidget,
+          );
+          if (count <= 3 && size.height >= 900) {
+            expect(_wholeReviewRows(tester), greaterThanOrEqualTo(2));
+          }
+
+          for (var i = 0; i < count; i++) {
+            tester
+                .widget<SetupReviewStep>(find.byType(SetupReviewStep))
+                .onRemovalChanged('missing-$i', true);
+            await tester.pumpAndSettle();
+          }
+          expect(tester.takeException(), isNull, reason: reason);
+          if (text == 1 && count <= 3 && size.height >= 900) {
+            expect(_wholeReviewRows(tester), greaterThanOrEqualTo(2));
+          }
+          final window = Offset.zero & size;
+          final confirmation = find.byKey(
+            const ValueKey('channel-setup-replace-confirmation'),
+          );
+          final apply = find.byKey(const ValueKey('apply-reviewed-lineup'));
+          final consent = tester.getRect(confirmation);
+          expect(window.expandToInclude(consent), window, reason: reason);
+          expect(
+            consent.bottom,
+            lessThanOrEqualTo(tester.getRect(apply).top),
+            reason: reason,
+          );
+          await tester.tap(confirmation);
+          await tester.pumpAndSettle();
+          expect(tester.widget<CheckboxListTile>(confirmation).value, isTrue);
+          expect(tester.widget<FilledButton>(apply).onPressed, isNotNull);
+          expect(apply.hitTestable(), findsOneWidget);
+
+          // The rows come into view with the panels when they have no room.
+          final rows = find.byKey(
+            const ValueKey('channel-setup-review-roster'),
+          );
+          for (var i = 0; i < 20 && _wholeReviewRows(tester) < 2; i++) {
+            await tester.drag(rows, const Offset(0, -200));
+            await tester.pumpAndSettle();
+          }
+          expect(
+            _wholeReviewRows(tester),
+            greaterThanOrEqualTo(2),
+            reason: reason,
+          );
+          expect(tester.getRect(confirmation), consent, reason: reason);
+          await tester.pumpWidget(const SizedBox.shrink());
+          controller.dispose();
+        }
+      }, variant: _desktop);
+    }
+  }
+
+  testWidgets(
+    'Review keeps its search, tab, consent and focus as the window changes',
+    (tester) async {
+      await tester.runAsync(loadPinnedTestFonts);
+      final controller = _SetupController(
+        channels: [for (var i = 0; i < 3; i++) _missingSource(i)],
+      );
+      addTearDown(controller.dispose);
+      await _pump(tester, controller);
+      tester.view.physicalSize = const Size(1280, 900);
+      await _advanceToReview(tester);
+      final panels = find.byKey(const ValueKey('source-not-found'));
+      bool scrolls() => find
+          .ancestor(
+            of: panels,
+            matching: find.byKey(const ValueKey('channel-setup-review-roster')),
+          )
+          .evaluate()
+          .isNotEmpty;
+      final choice = find.byKey(
+        const ValueKey('missing-source-choice-missing-1'),
+      );
+      await tester.tap(
+        find.descendant(of: choice, matching: find.text('Remove')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('channel-setup-replace-confirmation')),
+      );
+      await tester.tap(find.textContaining('Unchanged '));
+      await tester.pumpAndSettle();
+      final search = find.byKey(const ValueKey('channel-setup-review-search'));
+      await tester.enterText(search, 'Missing');
+      await tester.pumpAndSettle();
+      final focus = FocusManager.instance.primaryFocus;
+      expect(scrolls(), isFalse);
+
+      void expectKept() {
+        expect(FocusManager.instance.primaryFocus, same(focus));
+        final field = tester.widget<TextField>(
+          find.byKey(
+            const ValueKey('channel-setup-review-search'),
+            skipOffstage: true,
+          ),
+        );
+        expect(field.controller!.text, 'Missing');
+        expect(field.focusNode!.hasPrimaryFocus, isTrue);
+        expect(
+          tester
+              .widget<CheckboxListTile>(
+                find.byKey(
+                  const ValueKey('channel-setup-replace-confirmation'),
+                ),
+              )
+              .value,
+          isTrue,
+        );
+        expect(
+          tester
+              .widget<Semantics>(
+                find
+                    .ancestor(
+                      of: find.textContaining('Unchanged '),
+                      matching: find.byWidgetPredicate(
+                        (widget) =>
+                            widget is Semantics &&
+                            widget.properties.selected != null,
+                      ),
+                    )
+                    .first,
+              )
+              .properties
+              .selected,
+          isTrue,
+        );
+      }
+
+      tester.view.physicalSize = const Size(1280, 760);
+      await tester.pumpAndSettle();
+      expect(scrolls(), isTrue);
+      expectKept();
+      tester.view.physicalSize = const Size(1280, 900);
+      await tester.pumpAndSettle();
+      expectKept();
+
+      // A control inside the panels keeps the focus as they start to scroll.
+      tester.view.physicalSize = const Size(1280, 1000);
+      await tester.pumpAndSettle();
+      expect(scrolls(), isFalse);
+      final keep = Focus.of(
+        tester.element(
+          find.descendant(of: choice, matching: find.text('Keep')),
+        ),
+      )..requestFocus();
+      await tester.pumpAndSettle();
+      expect(keep.hasPrimaryFocus, isTrue);
+      tester.view.physicalSize = const Size(1280, 760);
+      await tester.pumpAndSettle();
+      expect(scrolls(), isTrue);
+      expect(keep.hasPrimaryFocus, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+    variant: _desktop,
+  );
+
+  testWidgets('Review does not flip its layout around the limit', (
+    tester,
+  ) async {
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _SetupController(
+      channels: [for (var i = 0; i < 3; i++) _missingSource(i)],
+    );
+    addTearDown(controller.dispose);
+    await _pump(tester, controller);
+    tester.view.physicalSize = const Size(1280, 900);
+    await _advanceToReview(tester);
+    final caption = find.textContaining('Changes in this review');
+    final panels = find.byKey(const ValueKey('source-not-found'));
+    ({bool compact, bool scrolls}) layout() => (
+      compact: caption.evaluate().isEmpty,
+      scrolls: find
+          .ancestor(
+            of: panels,
+            matching: find.byKey(const ValueKey('channel-setup-review-roster')),
+          )
+          .evaluate()
+          .isNotEmpty,
+    );
+    // Shrink until each layout gives way, then shake the window there.
+    var height = 1100.0;
+    Future<void> resize(double value) async {
+      height = value;
+      tester.view.physicalSize = Size(1280, value);
+      await tester.pumpAndSettle();
+    }
+
+    await resize(height);
+    expect(layout(), (compact: false, scrolls: false));
+    for (final next in [
+      (compact: true, scrolls: false),
+      (compact: true, scrolls: true),
+    ]) {
+      while (layout() != next && height > 720) {
+        await resize(height - 10);
+      }
+      expect(layout(), next);
+      for (final step in [10.0, -10.0, 5.0, -5.0]) {
+        await resize(height + step);
+        expect(layout(), next, reason: 'at $height');
+      }
+    }
+
+    // Choosing Remove and Keep in turn moves nothing in the panels.
+    await resize(1100);
+    await resize(900);
+    final choice = find.byKey(
+      const ValueKey('missing-source-choice-missing-0'),
+    );
+    final place = tester.getRect(choice).top;
+    final before = layout();
+    for (final label in ['Remove', 'Keep', 'Remove', 'Keep']) {
+      await tester.tap(find.descendant(of: choice, matching: find.text(label)));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(choice).top, place, reason: label);
+      expect(layout(), before, reason: label);
+    }
+  }, variant: _desktop);
+
   testWidgets('review search reports and clears an empty result', (
     tester,
   ) async {
@@ -5646,6 +5895,43 @@ Channel _generated(String id, int number, {required String builderKey}) =>
       shuffleSeed: number,
       builderKey: builderKey,
     );
+
+/// The platform sets the height of the segmented controls.
+final _desktop = TargetPlatformVariant.only(TargetPlatform.windows);
+
+Channel _missingSource(int index) => Channel(
+  id: 'missing-$index',
+  number: 90 + index,
+  name: 'Missing collection $index',
+  source: LibrarySource(
+    libraryId: 'movies',
+    libraryType: PlexLibraryType.movie,
+    filters: {
+      LibraryFilter.collection: ['Missing collection $index'],
+    },
+  ),
+  playbackMode: PlaybackMode.shuffle,
+  anchor: DateTime.utc(2026),
+  shuffleSeed: 90 + index,
+  builderKey: 'missing-$index',
+);
+
+int _wholeReviewRows(WidgetTester tester) {
+  final viewport = tester.getRect(
+    find.byKey(const ValueKey('channel-setup-review-roster')),
+  );
+  return find
+      .byWidgetPredicate(
+        (widget) => switch (widget.key) {
+          ValueKey<String>(:final value) => value.startsWith('review-channel-'),
+          _ => false,
+        },
+      )
+      .evaluate()
+      .map((row) => tester.getRect(find.byWidget(row.widget)))
+      .where((row) => row.top >= viewport.top && row.bottom <= viewport.bottom)
+      .length;
+}
 
 final _missingChannel = Channel(
   id: 'missing',
