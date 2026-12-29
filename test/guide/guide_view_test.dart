@@ -373,6 +373,19 @@ void main() {
       );
       expect(GuideLayoutPolicy.snapRowOffset(-row, row, row * 10), 0);
       expect(
+        GuideLayoutPolicy.endSpace(row * 5.25, row),
+        closeTo(row / 4, .001),
+      );
+      for (var rows = 1; rows <= 12; rows++) {
+        // An exact fit divides back with a rounding error now and then.
+        final viewport = row * rows;
+        expect(
+          GuideLayoutPolicy.endSpace(viewport, viewport / rows),
+          closeTo(0, .001),
+        );
+      }
+      expect(GuideLayoutPolicy.endSpace(row * .9, row), 0);
+      expect(
         GuideLayoutPolicy.snapRowOffset(row * 20, row, row * 10),
         closeTo(row * 10, .000001),
       );

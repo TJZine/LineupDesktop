@@ -1218,8 +1218,10 @@ class LineupInlineLink extends StatelessWidget {
     required this.child,
     this.focusNode,
     this.autofocus = false,
+    this.horizontalPadding,
     super.key,
   });
+  final double? horizontalPadding;
   final VoidCallback? onPressed;
   final Widget child;
   final FocusNode? focusNode;
@@ -1232,12 +1234,19 @@ class LineupInlineLink extends StatelessWidget {
       onPressed: onPressed,
       focusNode: focusNode,
       autofocus: autofocus,
-      style: LineupTheme.buttonStyle(
-        LineupTheme.of(context),
-        LineupButtonTier.link,
-        compact: true,
-        focusVisible: LineupFocusScope.visible(context),
-      ),
+      style:
+          LineupTheme.buttonStyle(
+            LineupTheme.of(context),
+            LineupButtonTier.link,
+            compact: true,
+            focusVisible: LineupFocusScope.visible(context),
+          ).copyWith(
+            padding: horizontalPadding == null
+                ? null
+                : WidgetStatePropertyAll(
+                    EdgeInsets.symmetric(horizontal: horizontalPadding!),
+                  ),
+          ),
       child: child,
     ),
   );

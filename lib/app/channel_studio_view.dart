@@ -841,6 +841,19 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
                         },
                         child: Focus(
                           focusNode: _schedulePage,
+                          // It fills the page, so it can't take part in the
+                          // reading order of what is on it.
+                          skipTraversal: true,
+                          onKeyEvent: (node, event) {
+                            if (!node.hasPrimaryFocus ||
+                                event is! KeyDownEvent ||
+                                event.logicalKey !=
+                                    LogicalKeyboardKey.arrowDown) {
+                              return KeyEventResult.ignored;
+                            }
+                            node.nextFocus();
+                            return KeyEventResult.handled;
+                          },
                           child: SafeArea(child: airCheck(compact: true)),
                         ),
                       ),

@@ -566,6 +566,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     style: TextStyle(color: LineupTheme.of(context).secondaryText),
   );
   Widget _extend() => LineupInlineLink(
+    horizontalPadding: _edgePadding,
     onPressed: _stale ? null : widget.verification.extendHorizon,
     child: Text(
       'Show next 6 hours',
@@ -582,8 +583,8 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     style: TextStyle(color: LineupTheme.of(context).mutedText),
   );
 
-  // Horizontal padding of a compact link.
-  static const _linkPadding = 20.0;
+  double? get _edgePadding =>
+      widget.closeSchedule == null ? null : handheldGutter;
 
   /// Puts a link's label on the page's left edge. Its padding and focus shape
   /// reach into the gutter.
@@ -592,7 +593,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
       : Align(
           alignment: Alignment.centerLeft,
           child: Transform.translate(
-            offset: const Offset(-_linkPadding, 0),
+            offset: const Offset(-handheldGutter, 0),
             child: link,
           ),
         );
@@ -643,6 +644,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
             if (_retryableError || _comparisonFailed)
               _edgeLink(
                 LineupInlineLink(
+                  horizontalPadding: _edgePadding,
                   onPressed: retry,
                   child: Text(
                     _retryableError ? 'Retry preview' : 'Retry comparison',
@@ -814,6 +816,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
             if (_retryableError || _comparisonFailed)
               LineupFocusReveal(
                 child: LineupInlineLink(
+                  horizontalPadding: _edgePadding,
                   onPressed: retry,
                   child: Text(
                     _retryableError ? 'Retry preview' : 'Retry comparison',
@@ -1111,6 +1114,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
         : _temporal(selected, now).toUpperCase();
     final synopsisLink = LineupFocusReveal(
       child: LineupInlineLink(
+        horizontalPadding: _edgePadding,
         focusNode: _synopsisFocus,
         onPressed: () {
           setState(() => _synopsisExpanded = !_synopsisExpanded);
@@ -1209,6 +1213,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
           _edgeLink(
             LineupFocusReveal(
               child: LineupInlineLink(
+                horizontalPadding: _edgePadding,
                 focusNode: _backToNowFocus,
                 onPressed: () => _backToNow(current),
                 child: const Text('Back to now'),
