@@ -225,6 +225,10 @@ class ChannelStudioDraft {
     dirty = !canonicalChannelValueEquals(signature, _baseline);
   }
 
+  /// Whether the source choices differ from the version last loaded.
+  bool sourceChanged(Map<String, Object?> signature) =>
+      !canonicalChannelValueEquals(signature['source'], _baseline['source']);
+
   Channel project({
     required String name,
     required String number,

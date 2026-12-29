@@ -2188,6 +2188,258 @@ void main() {
     },
   );
 
+  group('a conflict lists what differs from the saved version', () {
+    final savedLabel = find.text('SAVED NOW');
+    final comparison = find.byKey(const Key('studio-recovery-comparison'));
+    Future<_ExpectedBaseController> openConflict(
+      WidgetTester tester, {
+      required Channel original,
+      required Channel saved,
+      Future<void> Function()? edit,
+      DeviceProfile profile = desktopProfile,
+      TextScaler? textScaler,
+    }) async {
+      final controller = _ExpectedBaseController(
+        scenario: LineupScenario(
+          channels: [original],
+          libraries: const [
+            PlexLibrary(
+              id: 'movies',
+              title: 'Movies',
+              type: PlexLibraryType.movie,
+            ),
+          ],
+          selectedLibraryIds: {'movies'},
+          availableMedia: [
+            for (final id in ['one', 'two', 'three'])
+              _media(
+                id,
+                libraryId: 'movies',
+                type: 'episode',
+                showTitle: 'Show',
+              ),
+          ],
+          availablePlaylists: [_playlist('first'), _playlist('second')],
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(
+          controller,
+          ChannelStudioMode.editCustom,
+          channel: original,
+          profile: profile,
+          textScaler: textScaler,
+        ),
+      );
+      await _settleAirCheck(tester);
+      if (edit == null) {
+        await tester.enterText(find.byKey(const Key('studio-name')), 'Mine');
+      } else {
+        await edit();
+      }
+      await _settleAirCheck(tester);
+      controller.fixtureActor.replaceChannels([saved]);
+      await tester.ensureVisible(find.text('Save changes'));
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+      expect(find.text('Another edit was saved first'), findsOneWidget);
+      return controller;
+    }
+
+    Finder shown(String text) =>
+        find.descendant(of: comparison, matching: find.text(text));
+    void expectFields(List<String> labels) {
+      for (final label in ['Number', 'Name', 'Source', 'Playback order']) {
+        expect(
+          shown(label),
+          labels.contains(label) ? findsOneWidget : findsNothing,
+          reason: label,
+        );
+      }
+    }
+
+    testWidgets('number and name, saved version first', (tester) async {
+      final original = _channel(id: 'c', number: 3, name: 'Original');
+      await openConflict(
+        tester,
+        original: original,
+        saved: original.copyWith(number: 9, name: 'Theirs'),
+      );
+      expectFields(['Number', 'Name']);
+      expect(
+        tester.getTopLeft(shown('Number')).dy,
+        lessThan(tester.getTopLeft(shown('Name')).dy),
+      );
+      expect(
+        tester.getTopLeft(shown('Theirs')).dx,
+        lessThan(tester.getTopLeft(shown('Mine')).dx),
+      );
+      expect(
+        find.text(
+          'Your complete draft is retained. Choose which version to keep.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('should own channel'), findsNothing);
+      expect(tester.widget<Text>(savedLabel).style!.fontSize, 18);
+      expect(
+        find.bySemanticsLabel('Name, saved now Theirs, your draft Mine'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('source by its detailed description', (tester) async {
+      final original = _channel(
+        id: 'c',
+        number: 3,
+        name: 'Mine',
+        source: const PlaylistSource('first'),
+      );
+      await openConflict(
+        tester,
+        original: original,
+        saved: _channel(
+          id: 'c',
+          number: 3,
+          name: 'Mine',
+          source: const PlaylistSource('second'),
+        ),
+        edit: () =>
+            tester.enterText(find.byKey(const Key('studio-number')), '4'),
+      );
+      expectFields(['Number', 'Source']);
+      expect(shown('Playlist: Playlist second'), findsOneWidget);
+      expect(shown('Playlist: Playlist first'), findsOneWidget);
+    });
+
+    testWidgets('playback with its effective block size and specials', (
+      tester,
+    ) async {
+      Channel version({int? blockSize, bool specials = false}) => Channel(
+        id: 'c',
+        number: 3,
+        name: 'Same',
+        source: ManualSource([
+          channelItemFor(_media('one', type: 'episode', showTitle: 'Show')),
+        ]),
+        playbackMode: PlaybackMode.block,
+        anchor: DateTime.utc(2026),
+        shuffleSeed: 3,
+        blockSize: blockSize,
+        includeSpecials: specials,
+      );
+      await openConflict(
+        tester,
+        original: version(blockSize: 2),
+        saved: version(specials: true),
+        edit: () => _chooseDropdown(tester, 'studio-block-size', '5'),
+      );
+      expectFields(['Playback order']);
+      expect(shown('Mini-marathons of 3 · Include specials'), findsOneWidget);
+      expect(shown('Mini-marathons of 5'), findsOneWidget);
+    });
+
+    testWidgets('a playback edit is not also a source difference', (
+      tester,
+    ) async {
+      final original = _channel(
+        id: 'c',
+        number: 3,
+        name: 'Same',
+        source: const LibrarySource(
+          libraryId: 'movies',
+          libraryType: PlexLibraryType.movie,
+          order: LibraryOrder.title,
+        ),
+      );
+      await openConflict(
+        tester,
+        original: original,
+        saved: original.copyWith(favorite: true),
+        edit: () => _choosePlayback(tester, 'Shuffle'),
+      );
+      expectFields(['Playback order']);
+      expect(shown('In order'), findsOneWidget);
+      expect(shown('Shuffle'), findsOneWidget);
+      expect(find.text('Programming is different'), findsNothing);
+    });
+
+    testWidgets('different programs behind the same description', (
+      tester,
+    ) async {
+      ManualSource picked(List<String> ids) => ManualSource([
+        for (final id in ids)
+          channelItemFor(_media(id, type: 'episode', showTitle: 'Show')),
+      ]);
+      await openConflict(
+        tester,
+        original: _channel(
+          id: 'c',
+          number: 3,
+          name: 'Original',
+          source: picked(['one', 'two']),
+        ),
+        saved: _channel(
+          id: 'c',
+          number: 3,
+          name: 'Original',
+          source: picked(['one', 'three']),
+        ),
+      );
+      expectFields(['Name']);
+      expect(shown('Programming is different'), findsOneWidget);
+    });
+
+    for (final (reason, saved, note) in [
+      (
+        'other saved details',
+        _channel(id: 'c', number: 3, name: 'Mine').copyWith(favorite: true),
+        'Other channel details changed',
+      ),
+      (
+        'nothing',
+        _channel(id: 'c', number: 3, name: 'Mine'),
+        'The saved version matches your draft.',
+      ),
+    ]) {
+      testWidgets('$reason left to differ', (tester) async {
+        await openConflict(
+          tester,
+          original: _channel(id: 'c', number: 3, name: 'Original'),
+          saved: saved,
+        );
+        expectFields([]);
+        expect(savedLabel, findsNothing);
+        expect(shown(note), findsOneWidget);
+      });
+    }
+
+    testWidgets('large text stacks both versions on TV', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final original = _channel(id: 'c', number: 3, name: 'Original');
+      await openConflict(
+        tester,
+        original: original,
+        saved: original.copyWith(name: 'Theirs'),
+        profile: tvProfile,
+        textScaler: const TextScaler.linear(3),
+      );
+      expect(
+        tester.getTopLeft(shown('Theirs')).dx,
+        tester.getTopLeft(shown('Mine')).dx,
+      );
+      expect(
+        tester.getTopLeft(shown('Theirs')).dy,
+        lessThan(tester.getTopLeft(shown('Mine')).dy),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   testWidgets('conflict reload refreshes visible recipe fields', (
     tester,
   ) async {

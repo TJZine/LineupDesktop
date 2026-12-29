@@ -477,6 +477,120 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     null => _baseChanged(current),
   };
 
+  /// Compares the saved channel with the retained draft by source identity and
+  /// effective playback settings. Labels only describe a difference.
+  _StudioComparison? _compareWithSaved(_DraftResolution resolution) {
+    final saved = _currentBase;
+    final base = _session.expectedBase;
+    if (saved == null || base == null) return null;
+    final draft = resolution.preview;
+    // A source without a selection falls back to the loaded one in a preview.
+    final incomplete =
+        resolution.sourceError != null &&
+        _session.sourceChanged(_draftSignature);
+    final playbackDiffers =
+        saved.compareProgramming(
+          source: saved.source,
+          mode: draft.playbackMode,
+          blockSize: draft.blockSize,
+          includeSpecials: draft.includeSpecials,
+        ) !=
+        ChannelProgrammingMatch.schedule;
+    final sourceDiffers =
+        incomplete ||
+        !scheduleProgrammingSourceEquals(
+          saved.source,
+          playbackDiffers
+              ? _withOrderFrom(draft.source, saved.source)
+              : draft.source,
+        );
+    final savedSource = _describeSource(saved.source);
+    final draftSource = incomplete
+        ? resolution.sourceError!
+        : _describeSource(draft.source);
+    final name = _name.text.trim();
+    final number = _number.text.trim();
+    final fields = [
+      if ('${saved.number}' != '${int.tryParse(number) ?? number}')
+        (
+          label: 'Number',
+          saved: '${saved.number}',
+          draft: number.isEmpty ? 'No channel number' : number,
+        ),
+      if (saved.name != name)
+        (
+          label: 'Name',
+          saved: saved.name,
+          draft: name.isEmpty ? 'Unnamed channel' : name,
+        ),
+      if (sourceDiffers && savedSource != draftSource)
+        (label: 'Source', saved: savedSource, draft: draftSource),
+      if (playbackDiffers)
+        (
+          label: 'Playback order',
+          saved: _describePlayback(saved),
+          draft: _describePlayback(draft),
+        ),
+    ];
+    return (
+      fields: fields,
+      note: sourceDiffers && savedSource == draftSource
+          ? 'Programming is different'
+          : fields.isNotEmpty
+          ? null
+          : _otherDetailsChanged(saved, base, draft)
+          ? 'Other channel details changed'
+          : 'The saved version matches your draft.',
+    );
+  }
+
+  /// Studio derives a library's order from the playback order, so that order
+  /// alone is not a second difference.
+  ContentSource _withOrderFrom(ContentSource source, ContentSource saved) =>
+      source is LibrarySource &&
+          saved is LibrarySource &&
+          source.order != LibraryOrder.addedDescending &&
+          saved.order != LibraryOrder.addedDescending
+      ? LibrarySource(
+          libraryId: source.libraryId,
+          libraryType: source.libraryType,
+          includeWatched: source.includeWatched,
+          filters: source.filters,
+          order: saved.order,
+        )
+      : source;
+
+  String _describePlayback(Channel channel) => [
+    channelRhythmLabel(channel.playbackMode, channel.blockSize),
+    if (channel.includeSpecials) 'Include specials',
+  ].join(' · ');
+
+  /// Whether the newer saved version changed something Studio doesn't show.
+  bool _otherDetailsChanged(Channel saved, Channel base, Channel draft) {
+    final before = base.toJson();
+    final after = saved.toJson();
+    final programmingUnchanged =
+        base.compareProgramming(
+          source: saved.source,
+          mode: saved.playbackMode,
+          blockSize: saved.blockSize,
+          includeSpecials: saved.includeSpecials,
+        ) ==
+        ChannelProgrammingMatch.schedule;
+    return {...before.keys, ...after.keys}.any((key) {
+      final shown = switch (key) {
+        'number' || 'name' || 'playbackMode' || 'includeSpecials' => true,
+        // Saving new programming refreshes what is derived from it.
+        'favorite' || 'anchor' || 'shuffleSeed' || 'builderKey' => false,
+        'source' =>
+          !programmingUnchanged ||
+              canonicalSourceEquals(saved.source, draft.source),
+        _ => !programmingUnchanged,
+      };
+      return !shown && !canonicalChannelValueEquals(before[key], after[key]);
+    });
+  }
+
   void _checkScheduleBase() {
     if (_saving) return;
     final open = _scheduleOpen.value;
@@ -638,6 +752,9 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
                     name: _name.text,
                     number: _number.text,
                     currentName: _currentBase?.name,
+                    comparison: DeviceProfile.of(context).isHandheld
+                        ? null
+                        : _compareWithSaved(draftResolution),
                     headingStyle: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),

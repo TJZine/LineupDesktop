@@ -41,7 +41,9 @@ Configure and Review keep their footer label sizes because larger text
 disrupts remote focus in their tight 1.3 layouts.
 The residual trials also retain the original scan progress text, copy feedback,
 long Menu account and tuned details, Subtitle values and options, and Studio
-schedule and draft comparison roles where larger type wraps or moves controls.
+schedule roles where larger type wraps or moves controls. Studio's saved and
+draft comparison left this list on 2026-12-29: its labels use the page's
+supporting text size and may wrap (UI review item 13).
 The settled Studio column also retains the unavailable-program notice size
 because the raised text adds a line.
 

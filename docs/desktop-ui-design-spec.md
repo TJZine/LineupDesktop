@@ -1039,6 +1039,14 @@ before the user commits, and recheck availability at save. Do not overwrite an
 occupied number or recreate the deleted identity. On failure retain the recovery
 draft; on success remain in Studio editing the new saved custom channel. Use one
 contextual recovery area consistent with Studio, not a separate recovery page.
+UI review decision, 2026-12-29 (item 13, desktop and TV): the recovery area lists
+only what differs, saved version first: number, name, source and playback order,
+with Studio's detailed source description, the effective block size and Include
+specials. Compare source identity and effective playback settings, not labels.
+When different programming reads the same, say "Programming is different"; when
+only unseen details changed, "Other channel details changed"; when nothing is
+left to differ, "The saved version matches your draft." SAVED NOW and YOUR DRAFT
+use the supporting text size, and each field stacks when columns don't fit.
 Source-availability behavior approved: retain source selection and draft when a
 playlist/library is unavailable or filters match no playable programs. Explain
 the specific condition beside the relevant source controls. Prevent Save and tune
