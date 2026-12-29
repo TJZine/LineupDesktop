@@ -97,6 +97,23 @@ void main() {
     }
   });
 
+  testWidgets('only words that show set the size', (tester) async {
+    double firstWidth() => _glyphs(_paragraph(tester), 0, 1).single.width;
+    // The long word starts on line two.
+    const text = 'Hi MMMMMMMM';
+    await _pump(tester, 110, const HandheldWordText(text, maxLines: 1));
+    expect(firstWidth(), closeTo(27, .01));
+    await _pump(tester, 110, const HandheldWordText(text, maxLines: 2));
+    expect(firstWidth(), closeTo(18, .01));
+    // A word on the last line counts, the ones below it don't.
+    await _pump(
+      tester,
+      _fitWidth,
+      const HandheldWordText('Hi MMMM MMMMMMMM', maxLines: 2),
+    );
+    expect(firstWidth(), closeTo(25, .01));
+  });
+
   testWidgets('a fitted word stays on one line in bold text', (tester) async {
     await tester.runAsync(loadPinnedTestFonts);
     final style = LineupTypography.body.copyWith(fontSize: 24);

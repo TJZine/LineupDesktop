@@ -7,8 +7,19 @@ import 'text_measure.dart';
 
 enum HandheldUnfitWord { ellipsis, lastResortBreak }
 
+/// A word, or a part of one between separators, with the gap before it.
+/// [display] is the word joined so that it can't break inside.
+typedef _Piece = ({
+  String gap,
+  String word,
+  String display,
+  double room,
+  bool fits,
+});
+
 /// Keeps every word on one line using the inherited scaler. The whole text takes
-/// the size its longest word needs, but never less than its unscaled size.
+/// the size its longest visible word needs, but never less than its unscaled
+/// size.
 class HandheldWordText extends StatelessWidget {
   const HandheldWordText(
     this.text, {
@@ -100,8 +111,7 @@ class HandheldWordText extends StatelessWidget {
     }
 
     // The largest size at which the word stays on one line, or null.
-    double? fittingSize(String word, double room) {
-      final display = keepTogether(word);
+    double? fittingSize(String display, double room) {
       if (measure(display, requested) <= room) return requested;
       if (requested <= floor || measure(display, floor) > room) return null;
       // Search whole steps, never the exact edge. The text engine caches
@@ -123,13 +133,52 @@ class HandheldWordText extends StatelessWidget {
     }
 
     final content = trailing == null ? text : text.trimRight();
-    // Words and the pieces between separators, with the gaps before them.
-    final pieces = <({String gap, String word, double room, bool fits})>[];
+    final pieces = <_Piece>[];
+    final smallest = math.min(requested, floor);
     var size = requested;
+    var before = '';
+
+    // Whether the next word starts below the last line. The size never grows
+    // again, so the words after it stay hidden as well and don't set the size.
+    bool startsHidden(String gap, String display) {
+      if (maxLines == null || size <= smallest) return false;
+      final start = before.length + gap.length;
+      painter
+        ..text = TextSpan(
+          text: '$before$gap$display',
+          style: effectiveStyle.copyWith(fontSize: size),
+        )
+        ..maxLines = maxLines
+        ..layout(maxWidth: width);
+      final hidden = painter
+          .getBoxesForSelection(
+            TextSelection(baseOffset: start, extentOffset: start + 1),
+          )
+          .isEmpty;
+      painter.maxLines = null;
+      return hidden;
+    }
+
+    var hidden = false;
     void addPiece(String gap, String word, double room) {
-      final fitted = fittingSize(word, room);
-      size = math.min(size, fitted ?? math.min(requested, floor));
-      pieces.add((gap: gap, word: word, room: room, fits: fitted != null));
+      var display = word;
+      double? fitted;
+      if (!hidden) {
+        display = keepTogether(word);
+        hidden = startsHidden(gap, display);
+      }
+      if (!hidden) {
+        fitted = fittingSize(display, room);
+        size = math.min(size, fitted ?? smallest);
+        before = '$before$gap$display';
+      }
+      pieces.add((
+        gap: gap,
+        word: word,
+        display: display,
+        room: room,
+        fits: hidden || fitted != null,
+      ));
     }
 
     var end = 0;
@@ -153,8 +202,8 @@ class HandheldWordText extends StatelessWidget {
     final fittedStyle = effectiveStyle.copyWith(fontSize: size);
 
     // Only a piece that is too wide even at the unscaled size is shortened.
-    String visible(({String gap, String word, double room, bool fits}) piece) {
-      if (piece.fits) return keepTogether(piece.word);
+    String visible(_Piece piece) {
+      if (piece.fits) return piece.display;
       if (unfitWord == HandheldUnfitWord.lastResortBreak) return piece.word;
       final characters = piece.word.characters.toList();
       String shortened(int count) =>
@@ -173,10 +222,7 @@ class HandheldWordText extends StatelessWidget {
     }
 
     final spans = <InlineSpan>[];
-    void appendMarked(
-      ({String gap, String word, double room, bool fits}) piece,
-      ({double width, Widget child}) marker,
-    ) {
+    void appendMarked(_Piece piece, ({double width, Widget child}) marker) {
       var label = visible(piece);
       // If even the unscaled word wraps, let the text engine pick the
       // final fragment. Keep just that fragment together with the marker.
