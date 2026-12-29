@@ -8,6 +8,7 @@ import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/app_ui.dart';
 import 'package:lineup_desktop/ui/handheld_management.dart';
+import 'package:lineup_desktop/ui/handheld_text.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
 
 import '../../test/support/golden_test_support.dart';
@@ -73,6 +74,7 @@ void main() {
                 reserveBack: true,
                 backIcon: Icons.close,
               ),
+              HandheldPageBar(title: 'Home', tabRoot: true, showMark: false),
             ],
           ),
         ),
@@ -98,8 +100,28 @@ void main() {
     }
 
     expect(find.byIcon(Icons.close), findsOneWidget);
-    for (var i = 0; i < 3; i++) {
-      expect(tester.getTopLeft(titles.at(i)).dx, i == 2 ? 60 : 64);
+    expect(find.byType(Image), findsNWidgets(2));
+    for (final (i, left, size) in const [
+      (0, 64.0, 30.0),
+      (1, 64.0, 30.0),
+      (2, 60.0, 26.0),
+      (3, 18.0, 30.0),
+    ]) {
+      expect(tester.getTopLeft(titles.at(i)).dx, left);
+      expect(
+        tester
+            .widget<HandheldWordText>(
+              find
+                  .ancestor(
+                    of: titles.at(i),
+                    matching: find.byType(HandheldWordText),
+                  )
+                  .first,
+            )
+            .style!
+            .fontSize,
+        size,
+      );
       expect(baseline(i), closeTo(baseline(0), .1));
     }
   });

@@ -1,15 +1,18 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/app/channels_view.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
+import 'package:lineup_desktop/app/diagnostics_view.dart';
 import 'package:lineup_desktop/app/handheld_navigation.dart';
 import 'package:lineup_desktop/app/navigation_shortcuts.dart';
 import 'package:lineup_desktop/app/settings_view.dart';
 import 'package:lineup_desktop/channels/channel.dart';
 import 'package:lineup_desktop/channels/scheduler.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
+import 'package:lineup_desktop/licenses/licenses_view.dart';
 import 'package:lineup_desktop/playback/player_coordinator.dart';
 import 'package:lineup_desktop/playback/native_player.dart';
 import 'package:lineup_desktop/playback/native_video_surface.dart';
@@ -19,6 +22,7 @@ import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
 import 'package:lineup_desktop/ui/lineup_controls.dart';
 
+import '../support/golden_test_support.dart';
 import '../support/ui_fixture.dart';
 
 const _handheld = DeviceProfile(
@@ -298,6 +302,130 @@ void main() {
           expect(channelA, findsOneWidget);
         }
         expect(strip, findsNothing);
+      },
+    );
+  }
+
+  for (final (size, playing) in const [
+    (Size(360, 800), false),
+    (Size(412, 915), true),
+    (Size(690, 840), false),
+    (Size(800, 1280), false),
+  ]) {
+    navigationTest(
+      'page titles share one line and pages run to the bottom bars at $size${playing ? ' while playing' : ''}',
+      (tester) async {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = size
+          ..padding = const FakeViewPadding(top: 32, bottom: 24)
+          ..viewPadding = const FakeViewPadding(top: 32, bottom: 24);
+        addTearDown(tester.view.reset);
+        await tester.runAsync(loadPinnedTestFonts);
+        final fixture = playing
+            ? _ready()
+            : UiFixture(
+                profile: _handheld,
+                controller: _TwoChannelController(),
+                guideClock: () => _now,
+              );
+        await tester.pumpWidget(fixture.build());
+        await tester.pumpAndSettle();
+        final canvas = size.width / .9;
+        final column = canvas > 876 ? (canvas - 876) / 2 : 0.0;
+        final tabs = find.byKey(const Key('handheld-tab-bar'));
+        final mini = find.byType(HandheldMiniPlayer);
+        double? line;
+        void check(String page, {required bool root, Finder? body}) {
+          final text = find.descendant(
+            of: find.byKey(const ValueKey('handheld-page-bar-title')),
+            matching: find.byType(RichText),
+          );
+          expect(text, findsOneWidget, reason: page);
+          final paragraph = tester.renderObject<RenderParagraph>(text);
+          final painter = TextPainter(
+            text: paragraph.text,
+            textDirection: paragraph.textDirection,
+            textScaler: paragraph.textScaler,
+          )..layout(maxWidth: paragraph.size.width);
+          final at = paragraph.localToGlobal(
+            Offset(0, painter.computeLineMetrics().first.baseline),
+          );
+          painter.dispose();
+          expect(
+            at.dx,
+            closeTo((column + (root ? 64 : 60)) * .9, .1),
+            reason: page,
+          );
+          expect(at.dy, closeTo(line ??= at.dy, .1), reason: page);
+          if (body == null) return;
+          final edge = tester
+              .getTopLeft(mini.evaluate().isEmpty ? tabs : mini)
+              .dy;
+          expect(
+            tester.getBottomLeft(body).dy,
+            closeTo(edge, .1),
+            reason: page,
+          );
+        }
+
+        Finder scrolls(Type type) => find.descendant(
+          of: find.byType(type),
+          matching: find.byType(Scrollable),
+        );
+        Future<void> tap(Finder target) async {
+          await tester.ensureVisible(target);
+          await tester.pumpAndSettle();
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+        }
+
+        check('Guide', root: true);
+        await tab(tester, 'channels');
+        expect(mini, playing ? findsOneWidget : findsNothing);
+        final directory = find.byKey(
+          const PageStorageKey('channels-directory'),
+        );
+        check('Channels', root: true, body: directory);
+        for (final (menu, title) in [
+          ('Select channels', 'Selection'),
+          ('Reorder channels', 'Reorder'),
+        ]) {
+          await tap(find.byTooltip('More channel actions'));
+          await tap(find.text(menu).last);
+          check(title, root: false);
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+        }
+        await tap(
+          find.byKey(ValueKey('channel-row-${playing ? 'channel' : 'A'}')),
+        );
+        check(
+          'Studio',
+          root: false,
+          body: find.byKey(const Key('studio-scroll')),
+        );
+        await tap(find.byKey(const Key('studio-schedule-row')));
+        check(
+          'Schedule',
+          root: false,
+          body: find.byKey(const Key('studio-schedule-page')),
+        );
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tab(tester, 'settings');
+        check('Settings', root: true);
+        await tap(find.text('Support'));
+        check('Support', root: false, body: scrolls(SettingsView).first);
+        await tap(find.text('Open Diagnostics'));
+        check('Diagnostics', root: false, body: scrolls(DiagnosticsView).first);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tap(find.text('Open Licenses'));
+        check('Licenses', root: false, body: scrolls(LicensesView).first);
+        expect(tester.takeException(), isNull);
       },
     );
   }

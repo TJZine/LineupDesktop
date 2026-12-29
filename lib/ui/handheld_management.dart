@@ -99,6 +99,7 @@ class HandheldPageBar extends StatelessWidget {
     this.backFocusNode,
     this.subtitle,
     this.tabRoot = false,
+    this.showMark = true,
     this.reserveBack = false,
     this.titleBreakAfter,
     super.key,
@@ -112,14 +113,31 @@ class HandheldPageBar extends StatelessWidget {
   final List<Widget> actions;
   final FocusNode? backFocusNode;
   final bool tabRoot;
+
+  /// Off where the Lineup header above the page already shows the mark.
+  final bool showMark;
   final bool reserveBack;
   bool get _hasBack => onBack != null || reserveBack;
 
   /// Optional separators after which the visual title may wrap.
   final Pattern? titleBreakAfter;
 
-  TextStyle get _titleStyle => LineupTypography.title(30, 90, height: 1.12);
+  static final _rootTitleStyle = LineupTypography.title(30, 90, height: 1.12);
+  TextStyle get _titleStyle =>
+      tabRoot ? _rootTitleStyle : LineupTypography.title(26, 90, height: 1.12);
   TextStyle get _subtitleStyle => LineupTypography.small.copyWith(fontSize: 15);
+
+  /// The space above the title. The smaller page title starts lower, so its
+  /// first baseline is the tab root's.
+  double _titleInset(BuildContext context, TextScaler scaler) {
+    double baseline(TextStyle style) => TextMeasure.firstBaseline(
+      text: title,
+      style: DefaultTextStyle.of(context).style.merge(style),
+      textDirection: Directionality.of(context),
+      textScaler: scaler,
+    );
+    return 7 + baseline(_rootTitleStyle) - baseline(_titleStyle);
+  }
 
   /// Used by short list pages before deciding whether to pin this bar.
   double naturalHeight(BuildContext context, double width) {
@@ -127,7 +145,7 @@ class HandheldPageBar extends StatelessWidget {
     final horizontal =
         (_hasBack ? 4 : handheldGutter) +
         4 +
-        (tabRoot ? 46 : 0) +
+        (tabRoot && showMark ? 46 : 0) +
         (_hasBack ? extent : 0) +
         extent * actions.length;
     final scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3);
@@ -142,7 +160,10 @@ class HandheldPageBar extends StatelessWidget {
     final text =
         height(title, _titleStyle, 2) +
         (subtitle == null ? 0 : height(subtitle!, _subtitleStyle, 1));
-    return math.max(72, 12 + math.max(extent, 4 + text));
+    return math.max(
+      72,
+      12 + math.max(extent, _titleInset(context, scaler) + text),
+    );
   }
 
   Widget _backButton(BuildContext context) {
@@ -174,9 +195,9 @@ class HandheldPageBar extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (_hasBack) _backButton(context),
-              if (tabRoot)
+              if (tabRoot && showMark)
                 Padding(
-                  padding: const EdgeInsets.only(right: 12, top: 4),
+                  padding: const EdgeInsets.only(right: 12, top: 8),
                   child: Image.asset(
                     'assets/branding/lineup-logo-mark.png',
                     width: 34,
@@ -193,7 +214,14 @@ class HandheldPageBar extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const SizedBox(height: 4),
+                      Builder(
+                        builder: (context) => SizedBox(
+                          height: _titleInset(
+                            context,
+                            MediaQuery.textScalerOf(context),
+                          ),
+                        ),
+                      ),
                       KeyedSubtree(
                         key: const ValueKey('handheld-page-bar-title'),
                         child: HandheldWordText(

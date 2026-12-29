@@ -608,6 +608,20 @@ void main() {
         await _tap(tester, _move, touch: true);
         await _tap(tester, find.text('Move to…'));
         _checkWords(tester);
+        final moveTitle = find.ancestor(
+          of: _moveSearch,
+          matching: find.byType(Material),
+        );
+        final heading = find.descendant(
+          of: moveTitle.first,
+          matching: _key('handheld-page-bar-title'),
+        );
+        if (heading.evaluate().isNotEmpty) {
+          expect(
+            tester.getTopLeft(heading).dx,
+            closeTo(tester.getTopLeft(_moveSearch).dx, .1),
+          );
+        }
         await _imeTap(tester, _moveSearch);
         await _tap(
           tester,

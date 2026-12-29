@@ -1127,7 +1127,8 @@ class ChannelsViewState extends State<ChannelsView> {
         title: 'Channels',
         subtitle:
             '${channels.length} ${channels.length == 1 ? 'channel' : 'channels'}',
-        tabRoot: !widget.showNavigationMenu,
+        tabRoot: true,
+        showMark: !widget.showNavigationMenu,
         actions: [
           _channelIcon(
             'Add a custom channel',
@@ -3195,6 +3196,10 @@ class _MoveChannelDialogState extends State<_MoveChannelDialog> {
       onPressed: () => Navigator.pop(context),
       child: const Text('Cancel'),
     );
+    Widget inset(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: handheldGutter),
+      child: child,
+    );
     return Padding(
       padding: EdgeInsets.only(bottom: keyboard),
       child: Material(
@@ -3205,17 +3210,19 @@ class _MoveChannelDialogState extends State<_MoveChannelDialog> {
           height: height,
           child: SafeArea(
             top: false,
-            child: HandheldColumnWidth(
+            child: HandheldPageWidth(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (compact)
-                    Row(
-                      children: [
-                        Expanded(child: search),
-                        const SizedBox(width: 8),
-                        cancel,
-                      ],
+                    inset(
+                      Row(
+                        children: [
+                          Expanded(child: search),
+                          const SizedBox(width: 8),
+                          cancel,
+                        ],
+                      ),
                     )
                   else ...[
                     SizedBox(
@@ -3231,11 +3238,14 @@ class _MoveChannelDialogState extends State<_MoveChannelDialog> {
                       ),
                     ),
                     HandheldPageBar(title: 'Move $name', actions: [cancel]),
-                    search,
+                    inset(search),
                     const SizedBox(height: 8),
                   ],
                   Expanded(
                     child: ListView.builder(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: handheldGutter,
+                      ),
                       itemCount: channels.length,
                       itemBuilder: (context, index) {
                         final channel = channels[index];
