@@ -103,8 +103,10 @@ class _HandheldGuideTimeline extends StatelessWidget {
                                         controller: scroll,
                                         // Rows stop whole. This lets the last one, too.
                                         padding: EdgeInsets.only(
-                                          bottom:
-                                              viewport.maxHeight % rowHeight,
+                                          bottom: GuideLayoutPolicy.endSpace(
+                                            viewport.maxHeight,
+                                            rowHeight,
+                                          ),
                                         ),
                                         itemCount: channels.length,
                                         findChildIndexCallback: (key) =>

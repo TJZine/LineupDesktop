@@ -288,6 +288,13 @@ class GuideLayoutPolicy {
     return (offset / rowHeight).round().clamp(0, lastRow) * rowHeight;
   }
 
+  /// Room below the last row that lets a list of whole rows end with it in
+  /// full view. None where the rows fit exactly or not even one fits.
+  static double endSpace(double viewport, double rowHeight) {
+    final whole = ((viewport + 0.000001) / rowHeight).floor();
+    return whole == 0 ? 0 : math.max(0, viewport - whole * rowHeight);
+  }
+
   final bool compact;
   final double timeHeaderHeight;
   final double padding;
@@ -1712,8 +1719,12 @@ class _GuideViewState extends State<GuideView>
                   : DeviceProfile.of(context).isHandheld
                   // Rows stop whole. This lets the last one, too.
                   ? LayoutBuilder(
-                      builder: (context, viewport) =>
-                          rows(viewport.maxHeight % policy.rowHeight),
+                      builder: (context, viewport) => rows(
+                        GuideLayoutPolicy.endSpace(
+                          viewport.maxHeight,
+                          policy.rowHeight,
+                        ),
+                      ),
                     )
                   : rows();
               return Stack(

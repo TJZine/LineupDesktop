@@ -274,6 +274,7 @@ void main() {
         final unit = viewport.height / position.viewportDimension;
         final end = viewport.top + (32 * row - position.pixels) * unit;
         expect(end, lessThanOrEqualTo(viewport.bottom + .1));
+        expect(viewport.bottom - end, lessThan(row * unit - .1));
         await f.unmount(t);
       });
     }
