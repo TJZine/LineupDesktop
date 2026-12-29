@@ -71,10 +71,17 @@ void main() {
         } else {
           await f.tapEdge(search);
         }
-        expect(t.widget<TextField>(search).focusNode!.hasFocus, isTrue);
+        await f.reopenKeyboard(search);
         await t.enterText(search, 'Synth');
         await t.pumpAndSettle();
         expect(f.guide.searchQuery, isNotEmpty);
+        final focus = t.widget<TextField>(search).focusNode!;
+        focus.unfocus();
+        await t.pumpAndSettle();
+        expect(focus.hasFocus, isFalse);
+        await f.tapEdge(search);
+        expect(focus.hasFocus, isTrue);
+        expect(t.testTextInput.isVisible, isTrue);
         final clear = find.byTooltip('Clear search');
         expect(
           (f.bounds(search).right - f.bounds(clear).left).abs(),
@@ -113,7 +120,7 @@ void main() {
       if (!empty) {
         final search = _key('channels-search');
         await f.tapEdge(search, right: true);
-        expect(t.widget<TextField>(search).focusNode!.hasFocus, isTrue);
+        await f.reopenKeyboard(search);
         await f.tapEdge(_key('channels-filter'));
         await f.choose('All channels', 'Custom');
         expect(find.text('Custom').hitTestable(), findsWidgets);
@@ -194,6 +201,18 @@ class _Fixture {
       ),
     );
     await t.pumpAndSettle();
+  }
+
+  Future<void> reopenKeyboard(Finder search) async {
+    final focus = t.widget<TextField>(search).focusNode!;
+    expect(focus.hasFocus, isTrue);
+    expect(t.testTextInput.isVisible, isTrue);
+    t.testTextInput.hide();
+    await t.pump();
+    expect(focus.hasPrimaryFocus, isTrue);
+    expect(t.testTextInput.isVisible, isFalse);
+    await tapEdge(search);
+    expect(t.testTextInput.isVisible, isTrue);
   }
 
   // The closed trigger and its popup have separate geometry.

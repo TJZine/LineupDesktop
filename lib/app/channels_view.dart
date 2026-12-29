@@ -2332,8 +2332,9 @@ class ChannelsViewState extends State<ChannelsView> {
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
-        final search = LineupTouchTarget.header(
-          onPressed: _saving ? null : _searchFocus.requestFocus,
+        final search = LineupTouchTarget.search(
+          focusNode: _searchFocus,
+          enabled: !_saving,
           child: Semantics(
             container: true,
             label: 'Search channels',

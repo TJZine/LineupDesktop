@@ -2547,8 +2547,8 @@ class _GuideControls extends StatelessWidget {
                       Row(
                         children: [
                           Expanded(
-                            child: LineupTouchTarget.header(
-                              onPressed: searchFocus.requestFocus,
+                            child: LineupTouchTarget.search(
+                              focusNode: searchFocus,
                               child: field,
                             ),
                           ),

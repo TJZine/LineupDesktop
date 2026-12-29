@@ -53,6 +53,29 @@ class LineupTouchTarget extends StatelessWidget {
              : null,
        );
 
+  // Android can hide the IME while the editor keeps primary focus. Use
+  // the same keyboard request as a tap inside the TextField in that case.
+  LineupTouchTarget.search({
+    required FocusNode focusNode,
+    required Widget child,
+    bool enabled = true,
+    Key? key,
+  }) : this.header(
+         key: key,
+         child: child,
+         onPressed: !enabled
+             ? null
+             : () {
+                 final editor = focusNode.context
+                     ?.findAncestorStateOfType<EditableTextState>();
+                 if (editor != null) {
+                   editor.requestKeyboard();
+                 } else {
+                   focusNode.requestFocus();
+                 }
+               },
+       );
+
   static double headerExtentOf(BuildContext context) =>
       LineupCanvas.minimumTouchExtentOf(context).ceilToDouble();
 
