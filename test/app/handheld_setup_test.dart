@@ -367,6 +367,70 @@ void main() {
     },
   );
 
+  for (final (size, dpr, side) in [
+    (const Size(800, 360), 3.0, 28.0),
+    (const Size(915, 412), 2.625, 36.0),
+  ]) {
+    for (final scale in [1.0, 1.3, 2.0]) {
+      _handheldTest('Review landscape keyboard $size at $scale', (
+        tester,
+      ) async {
+        _window(tester, size, dpr);
+        await tester.runAsync(loadPinnedTestFonts);
+        tester.view.padding = tester.view.viewPadding = FakeViewPadding(
+          left: side * dpr,
+          right: side * dpr,
+        );
+        final controller = _SetupController();
+        addTearDown(controller.dispose);
+        final fixture = UiFixture(controller: controller, profile: _handheld);
+        await tester.pumpWidget(
+          Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: AndroidFontScale(scale)),
+              child: fixture.build(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _tap(tester, _key('scan-selected-libraries'));
+        await _tap(tester, _key('continue-ready-libraries'));
+        await _tap(tester, _key('review-channels'));
+        await _tap(tester, _openSearch);
+        final focus = tester.widget<TextField>(_search).focusNode!;
+        for (final height in [240.0, 300.0]) {
+          tester.view.viewInsets = FakeViewPadding(bottom: height * dpr);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(focus.hasFocus, isTrue);
+          expectHandheldTarget(tester, _search, touch: true);
+          final close = find.ancestor(
+            of: _closeSearch,
+            matching: find.byType(LineupTouchTarget),
+          );
+          expectHandheldTarget(tester, close, touch: true);
+          await tester.tap(_search);
+          await tester.pumpAndSettle();
+          expect(focus.hasFocus, isTrue);
+          final roster = tester.getRect(_roster);
+          expect(
+            roster.height,
+            greaterThanOrEqualTo((size.height - height - 48).clamp(0, 48) - .1),
+          );
+          expect(roster.bottom, lessThanOrEqualTo(size.height - height + .1));
+          expect(
+            tester.getTopLeft(find.byType(HandheldChipRow)).dy,
+            closeTo(roster.top, 2),
+          );
+        }
+        await _tap(tester, _closeSearch);
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+        expect(_search, findsNothing);
+      });
+    }
+  }
   _handheldTest(
     'Review touch scroll keeps its row and search across B0 flips',
     (tester) async {
@@ -663,6 +727,24 @@ void main() {
       expect(tester.getTopLeft(removed).dy, closeTo(roster.top, 2));
       expect(row.top, greaterThanOrEqualTo(count.bottom));
       expect(row.bottom, lessThanOrEqualTo(roster.bottom));
+      controller.failApply = true;
+      await _tap(tester, _apply);
+      await _tap(tester, find.widgetWithText(FilledButton, 'Back to review'));
+      final error = find.text('The lineup could not be saved.');
+      expect(find.descendant(of: _roster, matching: error), findsOneWidget);
+      expect(
+        tester
+            .getSemantics(error)
+            .getSemanticsData()
+            .flagsCollection
+            .isLiveRegion,
+        isTrue,
+      );
+      await _tap(tester, shortcut);
+      expect(
+        tester.getRect(_key('review-channel-channel-42')).bottom,
+        lessThanOrEqualTo(tester.getRect(_roster).bottom),
+      );
       await _tap(tester, _openSearch);
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();

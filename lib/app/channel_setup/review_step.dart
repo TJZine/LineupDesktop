@@ -13,6 +13,7 @@ import '../../ui/app_theme.dart';
 import '../../ui/app_ui.dart';
 import '../../ui/channel_identity.dart';
 import '../../ui/handheld_management.dart';
+import '../../ui/handheld_list_room.dart';
 import '../../ui/lineup_canvas.dart';
 import '../setup_review.dart';
 import 'step_scaffold.dart';
@@ -192,6 +193,8 @@ class SetupReviewStep extends StatefulWidget {
     this.restoreInitialFilter = false,
     required this.initialSearch,
     this.searchButton,
+    this.pageBar,
+    this.error,
     required this.onFilterChanged,
     required this.onSearchChanged,
     required this.isGeneratedSourceConfirmedGone,
@@ -214,6 +217,8 @@ class SetupReviewStep extends StatefulWidget {
   final bool restoreInitialFilter;
   final String initialSearch;
   final FocusNode? searchButton;
+  final HandheldPageBar? pageBar;
+  final String? error;
   final ValueChanged<SetupReviewFilter> onFilterChanged;
   final ValueChanged<String> onSearchChanged;
   final bool Function(Channel channel) isGeneratedSourceConfirmedGone;
@@ -628,6 +633,10 @@ class SetupReviewStepState extends State<SetupReviewStep> {
               review.mode == ChannelBuildMode.replace &&
               review.counts.removed > 0;
           final intro = <Widget>[
+            if (widget.error != null) ...[
+              LineupNotice(message: widget.error!),
+              const SizedBox(height: 12),
+            ],
             if (widget.notice != null &&
                 widget.notice != 'Updating review…') ...[
               LineupNotice(message: widget.notice!),
@@ -663,7 +672,9 @@ class SetupReviewStepState extends State<SetupReviewStep> {
           if (isTv) {
             return _roster(leading: orderedIntro, includeRemoval: true);
           }
-          if (handheldStacked(context)) return _stackedRoster(intro);
+          if (handheldStacked(context)) {
+            return _stackedRoster(intro, constraints);
+          }
           if (profile.isHandheld ||
               short ||
               MediaQuery.textScalerOf(context).scale(1) >= 1.5) {
@@ -1305,11 +1316,15 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     ),
   );
 
-  Widget _pinnedSearch() => TextField(
+  Widget _pinnedSearch({bool compact = false}) => TextField(
+    textAlignVertical: compact ? TextAlignVertical.center : null,
     key: const ValueKey('channel-setup-review-search'),
     controller: _search,
     focusNode: _searchFocus,
     decoration: InputDecoration(
+      contentPadding: compact
+          ? const EdgeInsets.symmetric(horizontal: 18)
+          : null,
       prefixIcon: const Icon(Icons.search),
       suffixIconConstraints: BoxConstraints(
         minWidth: LineupCanvas.minimumTouchExtentOf(context) + .001,
@@ -1331,7 +1346,9 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     },
   );
 
-  Widget _stackedRoster(List<Widget> intro) {
+  bool _scrollingBar = false;
+
+  Widget _stackedRoster(List<Widget> intro, BoxConstraints constraints) {
     final review = widget.review;
     final roles = LineupTheme.of(context);
     final entries = _visibleEntries;
@@ -1343,14 +1360,38 @@ class SetupReviewStepState extends State<SetupReviewStep> {
       child: child,
     );
     final kinds = review.entries.map((entry) => entry.kind).toSet().length;
-    // B7/item 2: the search field sits outside the scroll view, so it never
-    // scrolls away under the keyboard and results scroll beneath it.
+    final bar = widget.pageBar;
+    const gap = 8.0;
+    final room = HandheldListRoom.resolve(
+      context,
+      availableHeight: constraints.maxHeight,
+      pageBarHeight: bar?.naturalHeight(context, constraints.maxWidth) ?? 0,
+      searchHeight: _searchOpen
+          ? HandheldListRoom.searchFieldHeight(context) + gap
+          : 0,
+    );
+    final scrollBar = bar != null && !room.pinPageBar && !room.searchOnly;
+    // A keyboard can move the page bar into or out of the scrollable
+    // after search opens. Keep an aligned filter at the top in that frame.
+    if (scrollBar != _scrollingBar &&
+        _searchOpen &&
+        _rosterScroll.hasClients &&
+        _filtersKey.currentContext != null &&
+        (_rosterScroll.offset - _filtersOffset).abs() < 1) {
+      _jumpToFilters();
+    }
+    _scrollingBar = scrollBar;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (room.pinPageBar && bar != null) bar,
         if (_searchOpen) ...[
-          gutter(_pinnedSearch()),
-          const SizedBox(height: 8),
+          SizedBox(
+            key: const ValueKey('review-search-slot'),
+            height: room.searchHeight - (room.searchOnly ? 0 : gap),
+            child: gutter(_pinnedSearch(compact: room.searchOnly)),
+          ),
+          if (!room.searchOnly) SizedBox(height: gap),
         ],
         Expanded(
           child: CustomScrollView(
@@ -1358,6 +1399,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
             key: const ValueKey('channel-setup-review-roster'),
             slivers: [
               _reviewIntro([
+                if (scrollBar) bar,
                 const HandheldStepProgress(step: 3, label: 'Review'),
                 for (final child in intro) gutter(child),
               ]),

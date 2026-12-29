@@ -460,6 +460,8 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
                             const SizedBox(height: 32),
                           ],
                           if (_error != null &&
+                              (_step != _SetupStep.review ||
+                                  !DeviceProfile.of(context).isHandheld) &&
                               phase is! Failed &&
                               _step != _SetupStep.libraries) ...[
                             LineupNotice(message: _error!),
@@ -504,14 +506,14 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
   }
 
   // Keep the active step mounted when the handheld composition changes.
-  Widget _stage() => KeyedSubtree(
+  Widget _stage({HandheldPageBar? reviewBar}) => KeyedSubtree(
     key: _stageKey,
     child: KeyedSubtree(
       key: const ValueKey('channel-setup-stage'),
       child: switch (_step) {
         _SetupStep.libraries => _libraryStep(),
         _SetupStep.configure => _configureStep(),
-        _SetupStep.review => _reviewStep(),
+        _SetupStep.review => _reviewStep(reviewBar),
         _SetupStep.result => _resultStep(),
       },
     ),
@@ -534,6 +536,13 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
         controller.canSwitchServer &&
         !_committingLibraries &&
         controller.libraryScanStatus != LibraryScanStatus.scanning;
+    final bar = HandheldPageBar(
+      title: title,
+      actions: [if (_step == _SetupStep.review) _reviewSearchAction()],
+      onBack: !libraries || canCancel ? handleBack : null,
+      backTooltip: backLabel,
+      backIcon: libraries ? Icons.close : Icons.arrow_back,
+    );
     return SafeArea(
       bottom: false,
       child: Center(
@@ -542,36 +551,29 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
           constraints: const BoxConstraints(
             maxWidth: handheldMaxContent + 2 * handheldGutter,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              HandheldPageBar(
-                title: title,
-                actions: [
-                  if (_step == _SetupStep.review) _reviewSearchAction(),
-                ],
-                onBack: !libraries || canCancel ? handleBack : null,
-                backTooltip: backLabel,
-                backIcon: libraries ? Icons.close : Icons.arrow_back,
-              ),
-              if (_step != _SetupStep.review)
-                HandheldStepProgress(
-                  step: _step.index + 1,
-                  label: libraries ? 'Libraries' : 'Configure',
+          child: _step == _SetupStep.review
+              ? _stage(reviewBar: bar)
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    bar,
+                    HandheldStepProgress(
+                      step: _step.index + 1,
+                      label: libraries ? 'Libraries' : 'Configure',
+                    ),
+                    if (_error != null && !libraries)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          handheldGutter,
+                          0,
+                          handheldGutter,
+                          12,
+                        ),
+                        child: LineupNotice(message: _error!),
+                      ),
+                    Expanded(child: _stage()),
+                  ],
                 ),
-              if (_error != null && !libraries)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    handheldGutter,
-                    0,
-                    handheldGutter,
-                    12,
-                  ),
-                  child: LineupNotice(message: _error!),
-                ),
-              Expanded(child: _stage()),
-            ],
-          ),
         ),
       ),
     );
@@ -1052,7 +1054,7 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
     });
   }
 
-  Widget _reviewStep() {
+  Widget _reviewStep(HandheldPageBar? reviewBar) {
     final review = _review;
     if (review == null) return const SizedBox.shrink();
     final phase = _phase;
@@ -1060,6 +1062,8 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
     if (handheld) _reviewFilter = _reviewFilter.availableFor(review.counts);
     return SetupReviewStep(
       key: handheld ? _reviewKey : null,
+      pageBar: reviewBar,
+      error: handheld ? _error : null,
       searchButton: handheld ? _reviewSearchButton : null,
       review: review,
       notice: _notice,
