@@ -1308,10 +1308,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         SizedBox(height: hideQr ? 12 : 8),
         ConstrainedBox(
           key: const ValueKey('linking-action-slot'),
-          constraints: BoxConstraints(
-            minHeight: 56,
-            maxHeight: hideQr ? double.infinity : 56,
-          ),
+          constraints: const BoxConstraints(minHeight: 56),
           child: Align(
             alignment: Alignment.centerLeft,
             heightFactor: 1,

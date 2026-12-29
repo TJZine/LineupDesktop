@@ -100,6 +100,78 @@ void main() {
     });
   }
 
+  for (final scale in [1.0, 2.0]) {
+    _h4Test('the tablet link button has room for its label at $scale', (
+      tester,
+    ) async {
+      _window(tester, const Size(800, 1280), 1, scale);
+      final now = DateTime.utc(2026);
+      Rect slot() =>
+          tester.getRect(find.byKey(const ValueKey('linking-action-slot')));
+      final slots = <Rect>[];
+      for (final (state, label) in [
+        ('ready', 'Open browser'),
+        ('expired', 'Get a new code'),
+        ('failed', 'Get a new code'),
+      ]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await _pump(
+          tester,
+          UiFixture(
+            profile: _handheld,
+            controller: FixtureController(
+              clock: () => now,
+              scenario: LineupScenario(
+                stage: SetupStage.linking,
+                activePin: PlexPin(
+                  id: 1,
+                  code: 'ABCD',
+                  expiresAt: now.add(
+                    Duration(minutes: state == 'expired' ? -1 : 4),
+                  ),
+                ),
+                error: state == 'failed' ? 'Sign-in unavailable' : null,
+              ),
+            ),
+          ),
+        );
+        final button = tester.getRect(
+          find
+              .ancestor(
+                of: find.text(label),
+                matching: find.bySubtype<FilledButton>(),
+              )
+              .first,
+        );
+        final text = tester.getRect(find.text(label));
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.text(label),
+            matching: find.byType(RichText),
+          ),
+        );
+        expect(
+          paragraph.size.height,
+          greaterThanOrEqualTo(
+            paragraph.getMaxIntrinsicHeight(paragraph.size.width) - .01,
+          ),
+          reason: 'the label is clipped',
+        );
+        expect(text.top - button.top, greaterThanOrEqualTo(8 * .9 - .01));
+        expect(button.bottom - text.bottom, greaterThanOrEqualTo(8 * .9 - .01));
+        expect(slot().height, closeTo(button.height, .01));
+        slots.add(slot());
+      }
+      if (scale == 1) {
+        expect(slots.first.height, closeTo(56 * .9, .01));
+        for (final other in slots.skip(1)) {
+          expect(other.top, closeTo(slots.first.top, .01));
+          expect(other.height, closeTo(slots.first.height, .01));
+        }
+      }
+    });
+  }
+
   _h4Test('a save error and the row lines keep the text edges', (tester) async {
     _window(tester, const Size(360, 800), 1, 1);
     await _pump(
