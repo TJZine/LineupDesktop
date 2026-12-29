@@ -699,13 +699,42 @@ void main() {
       expect(builds, 0);
       await report(PlayerState.paused, 99);
       expect(builds, isPositive);
+      final watched = player.watchingProgram!.id;
       now = now.add(const Duration(hours: 25));
       await tester.pump(const Duration(minutes: 1));
+      // The schedule has moved on and the row has to look at it again.
+      builds = 0;
+      expect(guide.currentProgram('A')!.id, isNot(watched));
+      lineup.fixtureActor.publishSettings(
+        const LineupSettings(reduceMotion: true, preferClearLogos: false),
+      );
+      await tester.pump();
+      expect(builds, isPositive);
+      expect(player.watchingProgram!.id, watched);
       check(.99);
-      await report(PlayerState.error, 99);
-      expect(line, findsNothing);
+
+      // From playing straight to stopped, with the last position still known.
+      await report(PlayerState.playing, 40);
+      check(.4);
       await player.stop();
       await tester.pump();
+      expect(player.duration, greaterThan(Duration.zero));
+      expect(line, findsNothing);
+
+      // A new channel shows nothing until its own timing arrives.
+      await player.tune('A');
+      await report(PlayerState.playing, 80);
+      check(.8);
+      await player.tune('B');
+      await tester.pump();
+      expect(line, findsNothing);
+      await report(PlayerState.loading, 0, duration: 0);
+      expect(line, findsNothing);
+      await report(PlayerState.playing, 0, duration: 0);
+      expect(line, findsNothing);
+      await report(PlayerState.playing, 10);
+      check(.1);
+      await report(PlayerState.error, 99);
       expect(line, findsNothing);
     },
   );
