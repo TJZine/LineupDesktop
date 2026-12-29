@@ -27,7 +27,7 @@ class HandheldWordText extends StatelessWidget {
   final String? semanticsLabel;
 
   /// Inline marker that always travels with the final word.
-  final Widget? trailing;
+  final ({double width, Widget child})? trailing;
 
   static final _words = RegExp(r'\S+');
   @override
@@ -63,7 +63,8 @@ class HandheldWordText extends StatelessWidget {
       return painter.width;
     }
 
-    TextSpan fit(String word) {
+    TextSpan fit(String word, {double? available}) {
+      final room = available ?? width;
       var size = requested;
       var display = word;
       var measured = measure(word, requested);
@@ -78,9 +79,9 @@ class HandheldWordText extends StatelessWidget {
         display = keepTogether(word);
         measured = measure(display, requested);
       }
-      if (measured > width) {
+      if (measured > room) {
         size = floor;
-        if (requested <= floor || measure(display, floor) > width) {
+        if (requested <= floor || measure(display, floor) > room) {
           size = requested < floor ? requested : floor;
           if (unfitWord == HandheldUnfitWord.lastResortBreak) {
             display = word;
@@ -93,13 +94,13 @@ class HandheldWordText extends StatelessWidget {
               final candidate = keepTogether(
                 '${characters.take(middle).join()}…',
               );
-              if (measure(candidate, size) <= width) {
+              if (measure(candidate, size) <= room) {
                 low = middle;
               } else {
                 high = middle - 1;
               }
             }
-            display = measure('…', size) <= width
+            display = measure('…', size) <= room
                 ? keepTogether('${characters.take(low).join()}…')
                 : '';
           }
@@ -113,7 +114,7 @@ class HandheldWordText extends StatelessWidget {
           var high = ((requested - floor) / step).floor();
           while (low < high) {
             final middle = (low + high + 1) ~/ 2;
-            if (measure(display, floor + middle * step) <= width) {
+            if (measure(display, floor + middle * step) <= room) {
               low = middle;
             } else {
               high = middle - 1;
@@ -129,6 +130,59 @@ class HandheldWordText extends StatelessWidget {
     }
 
     final spans = <InlineSpan>[];
+    void appendMarkedWord(String word, ({double width, Widget child}) marker) {
+      final room = width - marker.width;
+      var label = fit(word, available: room);
+      // If even the unscaled word wraps, let the text engine pick the
+      // final fragment. Keep just that fragment together with the marker.
+      if (room > 0 &&
+          unfitWord == HandheldUnfitWord.lastResortBreak &&
+          label.style!.fontSize! <= floor) {
+        painter.text = TextSpan(
+          text: word,
+          style: effectiveStyle.merge(label.style),
+        );
+        painter.layout(maxWidth: room);
+        final line = painter.getLineBoundary(
+          TextPosition(offset: word.length, affinity: TextAffinity.upstream),
+        );
+        if (line.start > 0) {
+          spans.add(
+            TextSpan(text: word.substring(0, line.start), style: label.style),
+          );
+          label = TextSpan(
+            text: word.substring(line.start),
+            style: label.style,
+          );
+        }
+      }
+      spans.add(
+        WidgetSpan(
+          style: label.style,
+          alignment: PlaceholderAlignment.baseline,
+          baseline: TextBaseline.alphabetic,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text.rich(
+                  label,
+                  style: scaledStyle,
+                  textScaler: TextScaler.noScaling,
+                  // The enclosing paragraph already supplies line spacing.
+                  textHeightBehavior: const TextHeightBehavior(
+                    applyHeightToFirstAscent: false,
+                    applyHeightToLastDescent: false,
+                  ),
+                ),
+              ),
+              IgnoreBaseline(child: marker.child),
+            ],
+          ),
+        ),
+      );
+    }
+
     final content = trailing == null ? text : text.trimRight();
     var end = 0;
     try {
@@ -138,26 +192,7 @@ class HandheldWordText extends StatelessWidget {
         }
         final word = match.group(0)!;
         if (trailing != null && match.end == content.length) {
-          // A separate placeholder for the marker could wrap by itself.
-          // Fit the last word in the space left inside this single span.
-          spans.add(
-            WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: HandheldWordText(
-                      word,
-                      style: style,
-                      unfitWord: unfitWord,
-                    ),
-                  ),
-                  trailing!,
-                ],
-              ),
-            ),
-          );
+          appendMarkedWord(word, trailing!);
           end = match.end;
           break;
         }

@@ -844,6 +844,27 @@ void main() {
     },
   );
 
+  _handheldTest('a favorite line keeps the same height as an ordinary line', (
+    tester,
+  ) async {
+    _window(tester, const Size(360, 800), 3);
+    await tester.runAsync(loadPinnedTestFonts);
+    final fixture = _DirectoryFixture();
+    Future<double> rowHeight(bool favorite) async {
+      fixture.controller.fixtureActor.replaceChannels([
+        fixture.controller.channels.first.copyWith(
+          name: 'History Documentary Today',
+          favorite: favorite,
+        ),
+      ]);
+      await fixture.pump(tester, 2);
+      return tester.getSize(_key('channel-row-channel-1')).height;
+    }
+
+    final ordinary = await rowHeight(false);
+    expect(await rowHeight(true), closeTo(ordinary, .5));
+  });
+
   _handheldTest('wrapped favorite keeps the star with its final word', (
     tester,
   ) async {
@@ -853,7 +874,10 @@ void main() {
     for (final name in [
       'Documentary and Discovery Today',
       'History Documentary Today',
+      'Discovery II Today',
+      'Discovery A Today',
       'Today',
+      'DiscoveryChannelChannelChannelChannelChannelToday',
     ]) {
       fixture.controller.fixtureActor.replaceChannels([
         fixture.controller.channels.first.copyWith(name: name, favorite: true),
@@ -864,11 +888,11 @@ void main() {
           .renderObjectList<RenderParagraph>(
             find.descendant(of: row, matching: find.byType(RichText)),
           )
-          .singleWhere((p) => p.text.toPlainText().contains('Today'));
-      final end = title.text.toPlainText().indexOf('Today');
+          .singleWhere((p) => p.text.toPlainText().endsWith('y'));
+      final end = title.text.toPlainText().length;
       final last = title
           .getBoxesForSelection(
-            TextSelection(baseOffset: end, extentOffset: end + 5),
+            TextSelection(baseOffset: end - 1, extentOffset: end),
           )
           .single;
       final star = title.globalToLocal(

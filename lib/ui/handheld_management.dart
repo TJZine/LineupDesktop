@@ -828,12 +828,15 @@ class HandheldStackedRow extends StatelessWidget {
           unfitWord: HandheldUnfitWord.lastResortBreak,
           semanticsLabel: favorite ? '$name, Favorite' : null,
           trailing: favorite
-              ? Padding(
-                  padding: const EdgeInsetsDirectional.only(start: starGap),
-                  child: Icon(
-                    Icons.star,
-                    size: starSize,
-                    color: roles.progressFill,
+              ? (
+                  width: starGap + starSize,
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.only(start: starGap),
+                    child: Icon(
+                      Icons.star,
+                      size: starSize,
+                      color: roles.progressFill,
+                    ),
                   ),
                 )
               : null,
