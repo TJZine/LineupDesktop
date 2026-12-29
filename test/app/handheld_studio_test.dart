@@ -64,7 +64,10 @@ void main() {
       Finder selected(String title) =>
           find.descendant(of: selection, matching: find.text(title));
       expect(selected('First program'), findsOneWidget);
-      expect(find.textContaining('ON NOW'), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.textContaining('ON NOW')).style!.fontSize,
+        13.5,
+      );
       final later = find.byType(LineupNavigationRow).first;
       expect(
         find.descendant(of: later, matching: find.text('Second program')),
@@ -148,6 +151,18 @@ void main() {
         );
         expect(tester.widget<TextFormField>(name).controller!.text, 'My draft');
         expect(find.text('Save changes'), findsNothing);
+        if (!deleted) {
+          expect(
+            tester.widget<Text>(find.text('SAVED NOW')).style!.fontSize,
+            13.5,
+          );
+          expect(
+            tester.getBottomLeft(find.text('SAVED NOW')).dy,
+            lessThanOrEqualTo(
+              tester.getTopLeft(find.text('Their edit', findRichText: true)).dy,
+            ),
+          );
+        }
         expect(
           controller.channels,
           isA<List<Channel>>().having(

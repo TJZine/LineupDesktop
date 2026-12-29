@@ -27,6 +27,31 @@ const _tv = DeviceProfile(
 
 void main() {
   setUpAll(loadPinnedTestFonts);
+  androidWidgetTest('Small profile initials meet the wide handheld floor', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1280, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      _app(
+        profile: _handheld,
+        child: const Scaffold(
+          body: LineupProfileAvatar(
+            name: 'Two Words',
+            identity: 'profile',
+            size: 40,
+          ),
+        ),
+      ),
+    );
+    expect(
+      tester.widget<Text>(find.text('TW')).style!.fontSize,
+      greaterThanOrEqualTo(13.5),
+    );
+  });
+
   androidWidgetTest('Root counts and disabled arrows keep the title baseline', (
     tester,
   ) async {

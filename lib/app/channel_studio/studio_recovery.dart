@@ -110,25 +110,33 @@ class _StudioRecoveryState extends State<_StudioRecovery> {
               runSpacing: 10,
               children: [
                 if (widget.baseDeleted) ...[
-                  OutlinedButton(
-                    focusNode: _saveFocus,
-                    onPressed: widget.saving ? null : widget.onSaveAsNew,
-                    child: const Text('Save as new custom channel'),
+                  LineupTouchTarget.button(
+                    OutlinedButton(
+                      focusNode: _saveFocus,
+                      onPressed: widget.saving ? null : widget.onSaveAsNew,
+                      child: const Text('Save as new custom channel'),
+                    ),
                   ),
-                  OutlinedButton(
-                    onPressed: widget.saving ? null : widget.onReturn,
-                    child: const Text('Return to Channels'),
+                  LineupTouchTarget.button(
+                    OutlinedButton(
+                      onPressed: widget.saving ? null : widget.onReturn,
+                      child: const Text('Return to Channels'),
+                    ),
                   ),
                 ] else ...[
-                  OutlinedButton(
-                    focusNode: _recoveryFocus,
-                    onPressed: widget.saving ? null : widget.onUseSaved,
-                    child: const Text('Use saved version…'),
+                  LineupTouchTarget.button(
+                    OutlinedButton(
+                      focusNode: _recoveryFocus,
+                      onPressed: widget.saving ? null : widget.onUseSaved,
+                      child: const Text('Use saved version…'),
+                    ),
                   ),
-                  OutlinedButton(
-                    focusNode: _saveFocus,
-                    onPressed: widget.saving ? null : widget.onReplace,
-                    child: const Text('Replace saved version with my draft…'),
+                  LineupTouchTarget.button(
+                    OutlinedButton(
+                      focusNode: _saveFocus,
+                      onPressed: widget.saving ? null : widget.onReplace,
+                      child: const Text('Replace saved version with my draft…'),
+                    ),
                   ),
                 ],
               ],
@@ -139,29 +147,34 @@ class _StudioRecoveryState extends State<_StudioRecovery> {
     );
   }
 
-  Widget _recoveryVersion(String label, String value) => Padding(
-    padding: EdgeInsets.only(top: 3),
-    child: Row(
-      children: [
-        SizedBox(
-          width: 92,
-          child: Text(
-            label,
-            style: TextStyle(
-              color: LineupTheme.of(context).mutedText,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.7,
+  Widget _recoveryVersion(String label, String value) {
+    final handheld = DeviceProfile.of(context).isHandheld;
+    final heading = Text(
+      label,
+      style: TextStyle(
+        color: LineupTheme.of(context).mutedText,
+        fontSize: handheld ? 13.5 : 11,
+        fontWeight: FontWeight.w600,
+        letterSpacing: .7,
+      ),
+    );
+    const style = TextStyle(fontWeight: FontWeight.w600);
+    return Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: handheld
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                heading,
+                HandheldWordText(value, style: style),
+              ],
+            )
+          : Row(
+              children: [
+                SizedBox(width: 92, child: heading),
+                Expanded(child: Text(value, style: style)),
+              ],
             ),
-          ),
-        ),
-        Expanded(
-          child: Text(
-            value,
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-        ),
-      ],
-    ),
-  );
+    );
+  }
 }

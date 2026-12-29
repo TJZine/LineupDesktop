@@ -1092,7 +1092,11 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
           '$temporal · ${_dateContext(selected.scheduled.start)} · ${programTimeRange(context, selected.scheduled.start, selected.scheduled.end)}',
           style: TextStyle(
             color: LineupTheme.of(context).secondaryText,
-            fontSize: (widget.compact ? 11 : 16),
+            fontSize: !widget.compact
+                ? 16
+                : DeviceProfile.of(context).isHandheld
+                ? 13.5
+                : 11,
             fontWeight: FontWeight.w500,
             letterSpacing: .7,
           ),

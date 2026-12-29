@@ -403,6 +403,10 @@ class LineupProfileAvatar extends StatelessWidget {
       0,
       (value, unit) => (value * 31 + unit) & 0x7fffffff,
     );
+    final initialSize =
+        DeviceProfile.of(context).isHandheld && size * .32 < 13.5
+        ? 13.5
+        : size * .32;
     final avatar = ClipOval(
       child: ColoredBox(
         color: _tones[hash % _tones.length],
@@ -411,7 +415,7 @@ class LineupProfileAvatar extends StatelessWidget {
                 child: Text(
                   initials,
                   style: LineupTypography.control.copyWith(
-                    fontSize: size * .32,
+                    fontSize: initialSize,
                     color: const Color(0xFF20150F),
                   ),
                 ),
@@ -423,7 +427,7 @@ class LineupProfileAvatar extends StatelessWidget {
                   child: Text(
                     initials,
                     style: LineupTypography.control.copyWith(
-                      fontSize: size * .32,
+                      fontSize: initialSize,
                       color: const Color(0xFF20150F),
                     ),
                   ),
