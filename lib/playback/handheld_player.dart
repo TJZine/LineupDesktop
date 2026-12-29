@@ -986,7 +986,10 @@ class _HandheldPlayerPickerState extends State<_HandheldPlayerPicker> {
                     PinnedHeaderSliver(
                       child: ColoredBox(
                         color: roles.elevatedSurface.withValues(alpha: 1),
-                        child: message,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: message,
+                        ),
                       ),
                     ),
                   SliverPadding(
