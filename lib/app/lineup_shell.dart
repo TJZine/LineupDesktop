@@ -20,6 +20,7 @@ import '../ui/app_ui.dart';
 import '../ui/channel_identity.dart';
 import '../ui/app_theme.dart';
 import '../ui/lineup_canvas.dart';
+import '../ui/handheld_management.dart' show handheldChoiceRoute;
 import '../ui/program_text.dart';
 import 'handheld_navigation.dart';
 import 'channel_setup_view.dart';
@@ -798,12 +799,13 @@ class _LineupShellState extends State<LineupShell> {
         if (_heldActivations.contains(key)) return KeyEventResult.handled;
       } else {
         _heldActivations.remove(key);
+        final focus = FocusManager.instance.primaryFocus?.context;
         if (event is KeyDownEvent &&
             isHandheldActivationKey(event.logicalKey) &&
-            _shellFocus.hasFocus &&
-            FocusManager.instance.primaryFocus?.context
-                    ?.findAncestorStateOfType<EditableTextState>() ==
-                null) {
+            focus != null &&
+            (_shellFocus.hasFocus ||
+                ModalRoute.of(focus)?.settings == handheldChoiceRoute) &&
+            focus.findAncestorStateOfType<EditableTextState>() == null) {
           _heldActivations.add(key);
         }
       }

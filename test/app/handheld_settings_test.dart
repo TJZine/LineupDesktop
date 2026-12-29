@@ -87,6 +87,50 @@ void main() {
     expect(find.text('Text Color'), findsOneWidget);
   });
 
+  for (final key in [LogicalKeyboardKey.space, LogicalKeyboardKey.enter]) {
+    _h4Test('choice route owns held ${key.debugName} until release', (
+      tester,
+    ) async {
+      _window(tester, const Size(412, 915), 1, 1);
+      await _pump(
+        tester,
+        UiFixture(
+          profile: _handheld,
+          scenario: const LineupScenario(stage: SetupStage.ready),
+        ),
+      );
+      await _openSettings(tester);
+      await _tap(tester, find.text('Subtitles'));
+      final field = find.byKey(const ValueKey('subtitle-field-subtitleSize'));
+      await _tap(tester, field);
+      const down = LogicalKeyboardKey.arrowDown;
+      await tester.sendKeyDownEvent(down);
+      await tester.pumpAndSettle();
+      await tester.sendKeyRepeatEvent(down);
+      await tester.sendKeyUpEvent(down);
+      await tester.pumpAndSettle();
+      expect(
+        Focus.of(tester.element(find.text('150%', findRichText: true)))
+            .hasFocus,
+        isTrue,
+      );
+      await tester.sendKeyDownEvent(key);
+      try {
+        await tester.pumpAndSettle();
+        expect(find.text('150%'), findsOneWidget);
+        expect(FocusManager.instance.primaryFocus?.debugLabel, 'subtitleSize');
+        await tester.sendKeyRepeatEvent(key);
+        await tester.pumpAndSettle();
+        expect(find.byIcon(Icons.check), findsNothing);
+      } finally {
+        await tester.sendKeyUpEvent(key);
+      }
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check), findsOneWidget);
+    });
+  }
+
   _h4Test(
     'system Back closes Customize after its choice even with focus elsewhere',
     (tester) async {

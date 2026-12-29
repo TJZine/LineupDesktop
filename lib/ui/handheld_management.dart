@@ -1067,6 +1067,10 @@ class HandheldChoice<T> {
   final bool destructive;
 }
 
+/// Choice routes are outside the shell's focus subtree. Its key-repeat guard
+/// must still see activations that start on a sheet and end on the field.
+const handheldChoiceRoute = RouteSettings(name: 'handheld-choice');
+
 /// Opens a B5 bottom choice sheet and resolves with the tapped option.
 Future<T?> showHandheldChoiceSheet<T>(
   BuildContext context, {
@@ -1076,6 +1080,7 @@ Future<T?> showHandheldChoiceSheet<T>(
   bool showSelection = true,
 }) => showModalBottomSheet<T>(
   context: context,
+  routeSettings: handheldChoiceRoute,
   isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: false,

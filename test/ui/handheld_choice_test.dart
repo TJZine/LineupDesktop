@@ -81,15 +81,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getSemantics(find.text('Rendered')).label, 'First');
     expect(Focus.of(tester.element(find.text('Rendered'))).hasFocus, isTrue);
-    for (final key in [
-      LogicalKeyboardKey.arrowDown,
-      LogicalKeyboardKey.arrowUp,
-      LogicalKeyboardKey.tab,
-      LogicalKeyboardKey.enter,
+    for (final (key, target) in [
+      (LogicalKeyboardKey.arrowDown, 'Option 3'),
+      (LogicalKeyboardKey.arrowUp, 'Rendered'),
+      (LogicalKeyboardKey.tab, 'Option 3'),
     ]) {
       await tester.sendKeyEvent(key);
       await tester.pumpAndSettle();
+      expect(
+        Focus.of(tester.element(find.text(target, findRichText: true)))
+            .hasFocus,
+        isTrue,
+      );
     }
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
     expect(saved, [3]);
     expect(focus.hasPrimaryFocus, isTrue);
     expect(tester.getSemantics(field).label, 'Style, Custom');
