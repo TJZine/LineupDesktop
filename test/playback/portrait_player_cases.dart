@@ -91,6 +91,265 @@ void _portraitPlayerCases(
     },
   );
 
+  // At 380 the error makes the pinned heading scroll. At 420 it stays pinned.
+  for (final height in [380.0, 420.0]) {
+    handheldTest(
+      'a track error keeps every option and its focus while the list is scrolled at $height',
+      (tester) async {
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+          tracks: [
+            for (var i = 1; i <= 40; i++)
+              PlayerTrack(
+                id: i,
+                type: PlayerTrackType.subtitle,
+                title: 'Caption $i',
+                selected: i == 1,
+              ),
+          ],
+        );
+        await show(tester, f, scale: 2, size: Size(360, height));
+        await f.player.tune('channel');
+        f.native.emitState(PlayerState.playing);
+        f.player.showTracks(PlayerTrackType.subtitle);
+        await tester.pumpAndSettle();
+        final sheet = control('sheet');
+        final error = find.descendant(
+          of: sheet,
+          matching: find.text(
+            'Could not change this track. Try again.',
+            findRichText: true,
+          ),
+        );
+        final off = find.descendant(
+          of: sheet,
+          matching: find.text('Off', findRichText: true),
+        );
+        Finder caption(int i) => find.descendant(
+          of: sheet,
+          matching: find.text('Caption $i', findRichText: true),
+        );
+        FocusNode focus(Finder text) => Focus.of(tester.element(text));
+        Future<void> timeOut() async {
+          await tester.pump(const Duration(seconds: 6));
+          await tester.pumpAndSettle();
+          expect(f.player.trackSelectionError, isNotNull);
+          final rect = tester.getRect(error);
+          expect(rect.top, greaterThanOrEqualTo(tester.getRect(sheet).top));
+          expect(rect.bottom, lessThanOrEqualTo(height - 24));
+          expect(error.hitTestable(), findsOneWidget);
+          expect(
+            find.ancestor(
+              of: error,
+              matching: find.byWidgetPredicate(
+                (w) => w is Semantics && w.properties.liveRegion == true,
+              ),
+            ),
+            findsWidgets,
+          );
+        }
+
+        void expectFocused(Finder option) {
+          expect(focus(option).hasPrimaryFocus, isTrue);
+          final rect = tester.getRect(option);
+          expect(rect.bottom, lessThanOrEqualTo(height - 24 + .01));
+          expect(
+            rect.top,
+            greaterThanOrEqualTo(
+              error.evaluate().isEmpty
+                  ? tester.getRect(sheet).top
+                  : tester.getRect(error).bottom - .01,
+            ),
+          );
+        }
+
+        // Off keeps its focus and its meaning through error, retry and removal.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expectFocused(off);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await timeOut();
+        expectFocused(off);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(error, findsNothing);
+        expectFocused(off);
+        expect(f.native.selectedTracks, [
+          (PlayerTrackType.subtitle, null),
+          (PlayerTrackType.subtitle, null),
+        ]);
+        f.native.selectedTracks.clear();
+        await timeOut();
+
+        // The same far down the list, where the first items are not even built.
+        for (var i = 0; i < 30; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+        }
+        expectFocused(caption(30));
+        expect(off, findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(error, findsNothing);
+        expectFocused(caption(30));
+        await timeOut();
+        expectFocused(caption(30));
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expectFocused(caption(30));
+        expect(f.native.selectedTracks, [
+          (PlayerTrackType.subtitle, 30),
+          (PlayerTrackType.subtitle, 30),
+        ]);
+
+        // The error leaves on a native confirmation too.
+        await timeOut();
+        f.native.emitTracks([
+          for (final track in f.player.tracks)
+            PlayerTrack(
+              id: track.id,
+              type: track.type,
+              title: track.title,
+              selected: track.id == 30,
+            ),
+        ]);
+        await tester.pumpAndSettle();
+        expectFocused(caption(30));
+
+        // Touch scrolling leaves Done behind. The error must not bring it back.
+        focus(caption(30)).unfocus();
+        await f.player.selectTrack(PlayerTrackType.subtitle, 20);
+        await tester.pumpAndSettle();
+        final before = tester.getRect(caption(30));
+        await timeOut();
+        expect(caption(30), findsOneWidget);
+        expect(tester.getRect(caption(30)).top, isNot(lessThan(before.top)));
+      },
+    );
+  }
+
+  handheldTest(
+    'track sheet speaks full facts and frames focus without moving labels',
+    (tester) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        tracks: const [
+          PlayerTrack(
+            id: 1,
+            type: PlayerTrackType.subtitle,
+            language: 'eng',
+            hearingImpaired: true,
+            codec: 'subrip',
+            selected: true,
+          ),
+          PlayerTrack(
+            id: 2,
+            type: PlayerTrackType.subtitle,
+            language: 'fra',
+            selected: false,
+          ),
+        ],
+      );
+      final semantics = tester.ensureSemantics();
+      await show(tester, f);
+      await f.player.tune('channel');
+      f.native.emitState(PlayerState.playing);
+      f.player.showTracks(PlayerTrackType.subtitle);
+      await tester.pumpAndSettle();
+      for (final label in [
+        'Select subtitle track: Off.',
+        'Select Subtitle track: English, subtitles for deaf and hard-of-hearing viewers, SRT (text).',
+        'Select Subtitle track: French.',
+      ]) {
+        expect(find.bySemanticsLabel(label), findsOneWidget);
+      }
+      semantics.dispose();
+      for (final (name, large) in const [
+        (LineupThemeName.emberSteel, false),
+        (LineupThemeName.directv, false),
+        (LineupThemeName.directv, true),
+      ]) {
+        await _pumpHandheldPlayer(
+          tester,
+          f,
+          theme: LineupTheme.forName(
+            name,
+            formFactor: FormFactor.handheld,
+            largeFocusIndicators: large,
+          ),
+        );
+        final sheet = control('sheet');
+        Finder text(String value) => find.descendant(
+          of: sheet,
+          matching: find.text(value, findRichText: true),
+        );
+        final option = find.ancestor(
+          of: text('Off'),
+          matching: find.byType(LineupRowSurface),
+        );
+        final roles = LineupTheme.of(tester.element(option));
+        BoxBorder border() =>
+            (tester
+                        .widget<Container>(
+                          find
+                              .descendant(
+                                of: option,
+                                matching: find.byType(Container),
+                              )
+                              .first,
+                        )
+                        .foregroundDecoration!
+                    as BoxDecoration)
+                .border!;
+        expect(border().top.color, Colors.transparent);
+        final resting = tester.getRect(text('Off'));
+        final title = tester.getRect(text('Subtitles'));
+        expect(resting.left, closeTo(title.left, .01));
+        expect(
+          tester.getRect(text('Done')).right,
+          closeTo(tester.getRect(find.byIcon(Icons.check)).right, .01),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(Focus.of(tester.element(text('Off'))).hasPrimaryFocus, isTrue);
+        expect(border().top.color, roles.focusBorder);
+        expect(border().top.width, large ? 5 : 3);
+        expect(tester.getRect(text('Off')), resting);
+        final ink = tester.widget<InkWell>(
+          find.descendant(of: option, matching: find.byType(InkWell)),
+        );
+        expect(ink.focusColor, Colors.transparent);
+        Focus.of(tester.element(text('Done'))).requestFocus();
+        await tester.pumpAndSettle();
+      }
+    },
+  );
+
+  for (final notify in [false, true]) {
+    handheldTest('a held header drag still closes the sheet notify=$notify', (
+      tester,
+    ) async {
+      final f = _Fixture(PlayerState.playing, profile: _handheldPlayerProfile);
+      await show(tester, f);
+      f.player.showSleepTimer();
+      await tester.pumpAndSettle();
+      final sheet = control('sheet');
+      final drag = await tester.startGesture(
+        tester.getRect(sheet).topCenter + const Offset(0, 17),
+      );
+      await drag.moveBy(const Offset(0, 30));
+      await drag.moveBy(const Offset(0, 40));
+      if (notify) f.native.emitState(PlayerState.paused);
+      // Long enough for the velocity to be zero at the release.
+      await tester.pump(const Duration(milliseconds: 600));
+      await drag.up(timeStamp: const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+    });
+  }
+
   handheldTest('short stopped landscape lets the sleep header scroll away', (
     tester,
   ) async {

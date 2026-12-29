@@ -778,7 +778,7 @@ class _HandheldStoppedVideo extends StatelessWidget {
   }
 }
 
-class _HandheldPlayerPicker extends StatelessWidget {
+class _HandheldPlayerPicker extends StatefulWidget {
   const _HandheldPlayerPicker({
     this.restoreSleepFocus,
     required this.controller,
@@ -788,6 +788,44 @@ class _HandheldPlayerPicker extends StatelessWidget {
   final PlayerCoordinator controller;
   final PlayerTrackDisplayCache trackDisplays;
   final VoidCallback? restoreSleepFocus;
+
+  @override
+  State<_HandheldPlayerPicker> createState() => _HandheldPlayerPickerState();
+}
+
+class _HandheldPlayerPickerState extends State<_HandheldPlayerPicker> {
+  // The header keeps its focus and drag when it moves into the scroll view.
+  final _header = GlobalKey();
+  late String? _error = widget.controller.trackSelectionError;
+
+  PlayerCoordinator get controller => widget.controller;
+  VoidCallback? get restoreSleepFocus => widget.restoreSleepFocus;
+
+  @override
+  void didUpdateWidget(_HandheldPlayerPicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final error = controller.trackSelectionError;
+    if (error == _error) return;
+    _error = error;
+    // The error pushes the rows around. Keep the focused one in view.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final focused = FocusManager.instance.primaryFocus?.context;
+      if (!mounted ||
+          focused == null ||
+          !focused.mounted ||
+          focused.findAncestorWidgetOfExactType<LineupRowSurface>() == null ||
+          focused.findAncestorStateOfType<_HandheldPlayerPickerState>() !=
+              this) {
+        return;
+      }
+      for (final policy in const [
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ]) {
+        Scrollable.ensureVisible(focused, alignmentPolicy: policy);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -800,7 +838,7 @@ class _HandheldPlayerPicker extends StatelessWidget {
 
     final subtitles = controller.overlay == PlayerOverlay.subtitleTracks;
     final type = subtitles ? PlayerTrackType.subtitle : PlayerTrackType.audio;
-    final displays = trackDisplays.forTracks(controller.tracks);
+    final displays = widget.trackDisplays.forTracks(controller.tracks);
     final tracks = controller.tracks
         .where((track) => track.type == type)
         .toList();
@@ -814,6 +852,7 @@ class _HandheldPlayerPicker extends StatelessWidget {
       if (sleep) {
         final (label, duration) = _sleepChoices[option];
         return _option(
+          key: ValueKey(duration),
           label: label,
           selected: duration == controller.sleepDuration,
           onTap: () {
@@ -824,7 +863,9 @@ class _HandheldPlayerPicker extends StatelessWidget {
       }
       if (subtitles && option == 0) {
         return _option(
+          key: ValueKey((type, null)),
           label: 'Off',
+          semanticsLabel: 'Select subtitle track: Off.',
           selected: !tracks.any((t) => t.selected),
           onTap: () => unawaited(controller.selectTrack(type, null)),
         );
@@ -832,13 +873,28 @@ class _HandheldPlayerPicker extends StatelessWidget {
       final track = tracks[option - (subtitles ? 1 : 0)];
       final display = displays.displayFor(track);
       return _option(
+        key: ValueKey((type, track.id)),
         label: display.primaryText,
+        semanticsLabel: display.semanticsText,
         detail: display.secondaryFacts.isEmpty
             ? null
             : display.secondaryFacts.join(' · '),
         selected: track.selected,
         onTap: () => unawaited(controller.selectTrack(type, track.id)),
       );
+    }
+
+    int? findOption(Key key) {
+      if (key is ValueKey<Duration?>) {
+        final index = _sleepChoices.indexWhere((c) => c.$2 == key.value);
+        return index < 0 ? null : index;
+      }
+      if (key case ValueKey<(PlayerTrackType, int?)>(value: (_, final id))) {
+        if (id == null) return 0;
+        final index = tracks.indexWhere((track) => track.id == id);
+        return index < 0 ? null : index + (subtitles ? 1 : 0);
+      }
+      return null;
     }
 
     return Stack(
@@ -868,39 +924,42 @@ class _HandheldPlayerPicker extends StatelessWidget {
                       textScaler: MediaQuery.textScalerOf(context),
                       maxWidth: math.max(
                         1,
-                        bounds.maxWidth - insets.horizontal - 44,
+                        bounds.maxWidth -
+                            insets.horizontal -
+                            2 * handheldSheetInset,
                       ),
                     ).height;
               final doneExtent = math.max(
                 54.0,
                 LineupCanvas.minimumTouchExtentOf(context),
               );
-              final header = Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  HandheldSheetHeader(
-                    title: title,
-                    onDragDown: dismiss,
-                    trailing: TextButton(
-                      style: TextButton.styleFrom(
-                        minimumSize: Size.square(doneExtent),
-                      ),
-                      autofocus: true,
-                      onPressed: dismiss,
-                      child: const Text('Done'),
+              final header = HandheldSheetHeader(
+                key: _header,
+                title: title,
+                onDragDown: dismiss,
+                trailing: TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: Size.square(doneExtent),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: HandheldSheetHeader.trailingInset,
                     ),
                   ),
-                  if (error != null)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 22),
+                  autofocus: true,
+                  onPressed: dismiss,
+                  child: const Text('Done'),
+                ),
+              );
+              final message = error == null
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: handheldSheetInset,
+                      ),
                       child: Semantics(
                         liveRegion: true,
                         child: HandheldWordText(error, style: errorStyle),
                       ),
-                    ),
-                ],
-              );
+                    );
               final headerHeight =
                   HandheldSheetHeader.handleHeight +
                   doneExtent +
@@ -912,16 +971,30 @@ class _HandheldPlayerPicker extends StatelessWidget {
               final count = sleep
                   ? _sleepChoices.length
                   : tracks.length + (subtitles ? 1 : 0);
-              final list = ListView.builder(
+              final list = CustomScrollView(
                 shrinkWrap: true,
                 primary: false,
-                padding: const EdgeInsets.only(bottom: 12),
-                itemCount: count + (scrollHeader ? 1 : 0),
-                itemBuilder: (context, index) {
-                  if (scrollHeader && index == 0) return header;
-                  final option = index - (scrollHeader ? 1 : 0);
-                  return buildOption(option);
-                },
+                slivers: [
+                  if (scrollHeader) SliverToBoxAdapter(child: header),
+                  // An error can arrive while the header is scrolled away.
+                  // Rows pass behind it, so its surface has to be opaque.
+                  if (scrollHeader && message != null)
+                    PinnedHeaderSliver(
+                      child: ColoredBox(
+                        color: roles.elevatedSurface.withValues(alpha: 1),
+                        child: message,
+                      ),
+                    ),
+                  SliverPadding(
+                    key: const ValueKey('options'),
+                    padding: const EdgeInsets.only(bottom: 12),
+                    sliver: SliverList.builder(
+                      itemCount: count,
+                      findChildIndexCallback: findOption,
+                      itemBuilder: (_, index) => buildOption(index),
+                    ),
+                  ),
+                ],
               );
               return ConstrainedBox(
                 constraints: BoxConstraints(maxHeight: cap),
@@ -943,7 +1016,7 @@ class _HandheldPlayerPicker extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          if (!scrollHeader) header,
+                          if (!scrollHeader) ...[header, ?message],
                           Flexible(child: list),
                         ],
                       ),
@@ -959,21 +1032,33 @@ class _HandheldPlayerPicker extends StatelessWidget {
   }
 
   Widget _option({
+    required Key key,
     required String label,
+    String? semanticsLabel,
     String? detail,
     required bool selected,
     required VoidCallback onTap,
   }) => Semantics(
+    key: key,
     enabled: true,
-    label: detail == null ? label : '$label, $detail',
+    label: semanticsLabel ?? label,
     selected: selected,
     button: true,
     onTap: onTap,
     excludeSemantics: true,
-    child: InkWell(
-      onTap: onTap,
-      excludeFromSemantics: true,
-      child: HandheldSheetRow(label: label, detail: detail, selected: selected),
+    child: LineupRowSurface(
+      selected: false,
+      child: InkWell(
+        onTap: onTap,
+        // The row surface paints the focus. Ink would sit behind the label.
+        focusColor: Colors.transparent,
+        excludeFromSemantics: true,
+        child: HandheldSheetRow(
+          label: label,
+          detail: detail,
+          selected: selected,
+        ),
+      ),
     ),
   );
 }

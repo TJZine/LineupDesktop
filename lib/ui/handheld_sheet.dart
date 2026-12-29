@@ -6,9 +6,13 @@ import 'package:material_ui/material_ui.dart';
 import 'app_theme.dart';
 import 'handheld_text.dart';
 import 'lineup_canvas.dart';
+import 'lineup_controls.dart' show LineupRowSurface;
+
+/// Edge of the title, labels and checks.
+const handheldSheetInset = 22.0;
 
 /// The sheet owner supplies any dismissal action and trailing control.
-class HandheldSheetHeader extends StatelessWidget {
+class HandheldSheetHeader extends StatefulWidget {
   const HandheldSheetHeader({
     required this.title,
     this.trailing,
@@ -23,6 +27,18 @@ class HandheldSheetHeader extends StatelessWidget {
   static const handleHeight = 43.0;
   static const bottomPadding = 8.0;
 
+  /// Horizontal padding for a trailing text button. Its label then ends where
+  /// the checks of the rows end.
+  static const trailingInset = 14.0;
+
+  @override
+  State<HandheldSheetHeader> createState() => _HandheldSheetHeaderState();
+}
+
+class _HandheldSheetHeaderState extends State<HandheldSheetHeader> {
+  // A rebuild during a drag replaces its callbacks but not the gesture.
+  double _distance = 0;
+
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
@@ -31,7 +47,7 @@ class HandheldSheetHeader extends StatelessWidget {
       child: MediaQuery.withClampedTextScaling(
         maxScaleFactor: 1.3,
         child: HandheldWordText(
-          title,
+          widget.title,
           style: LineupTypography.title(
             24,
             90,
@@ -41,12 +57,19 @@ class HandheldSheetHeader extends StatelessWidget {
       ),
     );
     final content = Padding(
-      padding: const EdgeInsets.fromLTRB(22, 0, 18, bottomPadding),
+      padding: EdgeInsets.fromLTRB(
+        handheldSheetInset,
+        0,
+        widget.trailing == null
+            ? 18
+            : handheldSheetInset - HandheldSheetHeader.trailingInset,
+        HandheldSheetHeader.bottomPadding,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(
-            height: handleHeight,
+            height: HandheldSheetHeader.handleHeight,
             child: Center(
               child: SizedBox(
                 width: 36,
@@ -60,7 +83,7 @@ class HandheldSheetHeader extends StatelessWidget {
               ),
             ),
           ),
-          if (trailing case final control?)
+          if (widget.trailing case final control?)
             Row(
               children: [
                 Expanded(child: Semantics(header: true, child: heading)),
@@ -72,24 +95,26 @@ class HandheldSheetHeader extends StatelessWidget {
         ],
       ),
     );
-    final dismiss = onDragDown;
-    if (dismiss == null) return content;
-    var distance = 0.0;
+    if (widget.onDragDown == null) return content;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       dragStartBehavior: DragStartBehavior.down,
       excludeFromSemantics: true,
-      onVerticalDragStart: (_) => distance = 0,
-      onVerticalDragUpdate: (details) => distance += details.delta.dy,
+      onVerticalDragStart: (_) => _distance = 0,
+      onVerticalDragUpdate: (details) => _distance += details.delta.dy,
+      onVerticalDragCancel: () => _distance = 0,
       onVerticalDragEnd: (details) {
-        if (distance > 0 || details.velocity.pixelsPerSecond.dy > 0) dismiss();
+        final down = _distance > 0 || details.velocity.pixelsPerSecond.dy > 0;
+        _distance = 0;
+        if (down) widget.onDragDown?.call();
       },
       child: content,
     );
   }
 }
 
-/// Visuals only. The owner supplies semantics, focus and activation.
+/// Visuals only. The owner supplies semantics, focus and activation, and wraps
+/// the row in a [LineupRowSurface], whose leading stripe is part of the inset.
 class HandheldSheetRow extends StatelessWidget {
   const HandheldSheetRow({
     required this.label,
@@ -125,7 +150,10 @@ class HandheldSheetRow extends StatelessWidget {
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: extent),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 22),
+        padding: const EdgeInsets.only(
+          left: handheldSheetInset - LineupRowSurface.selectionBorderWidth,
+          right: handheldSheetInset,
+        ),
         child: Row(
           children: [
             Expanded(
