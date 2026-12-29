@@ -244,6 +244,40 @@ void main() {
     );
   }
 
+  for (final scale in [1.0, 2.0]) {
+    for (final offset in [0.0, 100.0]) {
+      _handheldTest(
+        'the keyboard keeps the first channel and then the title from offset $offset at text $scale',
+        (tester) async {
+          await _playingDirectory(tester, scale: scale);
+          final position = _directoryPosition(tester);
+          position.jumpTo(offset);
+          await tester.pumpAndSettle();
+          final first = _key('channel-row-channel-1');
+          await tester.tap(_search);
+          tester.view.viewInsets = const FakeViewPadding(bottom: 720);
+          await tester.pumpAndSettle();
+          expect(
+            tester.getTopLeft(first).dy,
+            closeTo(tester.getBottomLeft(_search).dy, 1),
+          );
+          tester.view.resetViewInsets();
+          await tester.pumpAndSettle();
+          expect(_directoryPosition(tester).pixels, closeTo(0, .1));
+          expect(_more.hitTestable(), findsOneWidget);
+          // One result is shorter than the controls that come back.
+          await tester.enterText(_search, 'Channel 40');
+          tester.view.viewInsets = const FakeViewPadding(bottom: 720);
+          await tester.pumpAndSettle();
+          tester.view.resetViewInsets();
+          await tester.pump();
+          final now = _directoryPosition(tester);
+          expect(now.pixels, inInclusiveRange(0, now.maxScrollExtent + .1));
+        },
+      );
+    }
+  }
+
   _handheldTest('adding Favorites leaves keyboard focus on the Custom filter', (
     tester,
   ) async {
@@ -389,9 +423,30 @@ void main() {
           : _directoryPosition(tester);
       final offset = scroll.pixels;
       expect(offset, greaterThan(100));
+      // The notice goes above the rows, so compare what is in sight.
+      final row = interruption == 'reorder'
+          ? null
+          : find.byKey(
+              find
+                  .byWidgetPredicate((widget) {
+                    final key = widget.key;
+                    return key is ValueKey<String> &&
+                        key.value.startsWith('channel-row-');
+                  })
+                  .hitTestable()
+                  .evaluate()
+                  .last
+                  .widget
+                  .key!,
+            );
+      final top = row == null ? null : tester.getTopLeft(row).dy;
       controller.pending!.completeError(StateError('save failed'));
       await tester.pumpAndSettle();
-      expect(scroll.pixels, closeTo(offset, 1));
+      if (row == null) {
+        expect(scroll.pixels, closeTo(offset, 1));
+      } else {
+        expect(tester.getTopLeft(row).dy, closeTo(top!, 1));
+      }
     });
   }
 

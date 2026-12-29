@@ -61,9 +61,10 @@ class HandheldListRoom {
   }
 }
 
-/// Marks where a list's rows begin below controls that come and go. When the
-/// rows have reached the pinned header, a change above them corrects the scroll
-/// offset in the same layout, so the visible rows stay where they are.
+/// Marks where a list's rows begin below controls that come and go. A change
+/// above the rows corrects the scroll offset in the same layout. Rows already
+/// under the pinned header stay where they are. Otherwise the first row stays in
+/// sight, and controls that come back are in sight again.
 class HandheldRowsOrigin extends LeafRenderObjectWidget {
   const HandheldRowsOrigin({required this.pinnedExtent, super.key});
 
@@ -102,7 +103,10 @@ class _RenderRowsOrigin extends RenderSliver {
     geometry = SliverGeometry.zero;
     if (previous == null || (origin - previous).abs() < .01) return;
     final pixels = (parent! as RenderViewport).offset.pixels;
-    if (pixels < previous - .5) return;
-    geometry = SliverGeometry(scrollOffsetCorrection: origin - previous);
+    final target = pixels > previous + .5
+        ? pixels + origin - previous
+        : math.min(pixels, origin);
+    if ((target - pixels).abs() < .01) return;
+    geometry = SliverGeometry(scrollOffsetCorrection: target - pixels);
   }
 }
