@@ -30,12 +30,31 @@ class HandheldRosterAnchor {
   List<String?> _ids = const [];
   bool _separated = false;
   int _generation = 0;
+  bool _jumpPending = false;
+
+  void cancel() {
+    _generation++;
+    _jumpPending = false;
+  }
+
+  // Explicit navigation owns the next layout, including any filter and
+  // geometry change in that frame. Later drags and plan changes win.
+  void jumpAfterLayout(VoidCallback jump) {
+    final generation = ++_generation;
+    _jumpPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (generation != _generation) return;
+      _jumpPending = false;
+      if (scroll.hasClients) jump();
+    });
+  }
+
   ({String? id})? _detachedAnchor;
 
   // Call before replacing the roster with a leaf that shares its route.
   void captureBeforeDetach() {
     _detachedAnchor ??= _capture();
-    _generation++;
+    cancel();
   }
 
   void update(
@@ -50,8 +69,8 @@ class HandheldRosterAnchor {
       scaler: MediaQuery.textScalerOf(context),
     );
     final sameProjection = listEquals(_ids, ids);
-    if (!sameProjection) _generation++;
-    if (_geometry != null && _geometry != geometry) {
+    if (!sameProjection && !_jumpPending) _generation++;
+    if (!_jumpPending && _geometry != null && _geometry != geometry) {
       final anchor = _detachedAnchor ?? _capture();
       if (anchor != null &&
           (sameProjection || (anchor.id != null && ids.contains(anchor.id)))) {
@@ -70,7 +89,7 @@ class HandheldRosterAnchor {
                 notification.dragDetails != null ||
             notification is ScrollUpdateNotification &&
                 notification.dragDetails != null)) {
-      _generation++;
+      cancel();
     }
     return false;
   }
@@ -205,11 +224,12 @@ class SetupReviewStepState extends State<SetupReviewStep> {
 
   late bool _searchOpen = widget.initialSearch.isNotEmpty;
   final _filtersKey = GlobalKey();
-  final _removedChipKey = GlobalKey();
+  final _selectedChipKey = GlobalKey();
 
   void openSearch() {
     setState(() => _searchOpen = true);
     _searchFocus.requestFocus();
+    _jumpToFilters();
   }
 
   bool dismissSearch() {
@@ -223,6 +243,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
   }
 
   void _closeSearch({bool restoreFocus = true}) {
+    _anchor.cancel();
     _searchFocus.unfocus();
     _search.clear();
     setState(() => _searchOpen = false);
@@ -452,6 +473,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
   @override
   void dispose() {
     _revealGeneration++;
+    _anchor.cancel();
     _rosterScroll.dispose();
     _backFocus.dispose();
     _primaryFocus.dispose();
@@ -467,6 +489,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
   void didUpdateWidget(covariant SetupReviewStep oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.review, widget.review)) {
+      _anchor.cancel();
       _revealGeneration++;
       _clearReturn();
       final ids = widget.review.entries
@@ -1207,7 +1230,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
   }
 
   // Reserve only the space required to align a short result below its filters.
-  Widget _removalTail() => SliverLayoutBuilder(
+  Widget _filterTail() => SliverLayoutBuilder(
     builder: (context, constraints) => SliverToBoxAdapter(
       child: SizedBox(
         height: math.max(
@@ -1223,14 +1246,13 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     _closeSearch(restoreFocus: false);
     setState(() => _filter = SetupReviewFilter.removed);
     widget.onFilterChanged(_filter);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted ||
-          !_rosterScroll.hasClients ||
-          _filter != SetupReviewFilter.removed) {
-        return;
-      }
+    _jumpToFilters();
+  }
+
+  void _jumpToFilters() {
+    _anchor.jumpAfterLayout(() {
       _rosterScroll.jumpTo(_filtersOffset);
-      final chip = _removedChipKey.currentContext;
+      final chip = _selectedChipKey.currentContext;
       if (chip != null) {
         final horizontal = Scrollable.of(chip, axis: Axis.horizontal);
         unawaited(
@@ -1318,6 +1340,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                     HandheldChipRow(
                       children: [
                         HandheldFilterChip(
+                          key: !filtered ? _selectedChipKey : null,
                           label: 'All',
                           count: review.entries.length,
                           selected: !filtered,
@@ -1337,8 +1360,8 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                         ])
                           if (count > 0)
                             HandheldFilterChip(
-                              key: filter == SetupReviewFilter.removed
-                                  ? _removedChipKey
+                              key: filter == _selectedFilter
+                                  ? _selectedChipKey
                                   : null,
                               label: _capitalized(filter.name),
                               count: count,
@@ -1406,10 +1429,8 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                     );
                   },
                 ),
-              if (_selectedFilter == SetupReviewFilter.removed)
-                _removalTail()
-              else
-                const SliverToBoxAdapter(child: SizedBox(height: 24)),
+              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+              _filterTail(),
             ],
           ),
         ),
@@ -1616,8 +1637,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                   return index < 0 ? null : index;
                 },
               ),
-            if (pinned && _selectedFilter == SetupReviewFilter.removed)
-              _removalTail(),
+            if (pinned) _filterTail(),
             if (includeRemoval && _missingSources.isNotEmpty)
               SliverToBoxAdapter(
                 child: Padding(

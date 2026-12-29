@@ -1,3 +1,5 @@
+import 'dart:ui' show CheckedState, SemanticsAction;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -117,7 +119,22 @@ void main() {
         expect(_search, findsNothing);
         final row = tester.getRect(_key('review-channel-channel-100'));
         final viewport = tester.getRect(_roster);
-        expect(row.top, greaterThanOrEqualTo(viewport.top));
+        final filters = stacked
+            ? find.byType(HandheldChipRow)
+            : find
+                  .ancestor(
+                    of: find.widgetWithText(TextButton, 'Removed 1'),
+                    matching: find.byType(Wrap),
+                  )
+                  .first;
+        expect(tester.getTopLeft(filters).dy, closeTo(viewport.top, 2));
+        final header = stacked
+            ? find.text('1 matching channel')
+            : _key('review-roster-header');
+        expect(
+          row.top - tester.getBottomLeft(header).dy,
+          inInclusiveRange(-.5, 12),
+        );
         expect(row.bottom, lessThanOrEqualTo(viewport.bottom + 1));
         expect(tester.widget<FilledButton>(_apply).onPressed, isNull);
         await _tap(tester, _consent);
@@ -188,6 +205,77 @@ void main() {
     await _tap(tester, _key('review-show-all'));
     expectMixedRows();
   });
+
+  for (final interruption in ['resize', 'drag', 'plan']) {
+    _handheldTest('Review repeated removal jump during $interruption', (
+      tester,
+    ) async {
+      _window(tester, const Size(360, 800), 3);
+      await tester.runAsync(loadPinnedTestFonts);
+      await tester.pumpWidget(_host(2, _ReviewFixture()));
+      await tester.pumpAndSettle();
+      final jump = find.text('Review 1 removal');
+      await _tap(tester, jump);
+      final scroll = tester.widget<CustomScrollView>(_roster).controller!;
+      scroll.jumpTo(0);
+      await tester.pumpAndSettle();
+      await tester.tap(jump);
+      switch (interruption) {
+        case 'resize':
+          tester.view.physicalSize = const Size(412, 915) * 3;
+          await tester.pumpAndSettle();
+          expect(
+            tester.getTopLeft(find.byType(HandheldChipRow)).dy,
+            closeTo(tester.getTopLeft(_roster).dy, 2),
+          );
+        case 'drag':
+          final drag = await tester.startGesture(tester.getCenter(_roster));
+          await drag.moveBy(const Offset(0, -60));
+          await drag.moveBy(const Offset(0, -60));
+          final offset = scroll.offset;
+          expect(offset, greaterThan(0));
+          await tester.pump();
+          expect(scroll.offset, closeTo(offset, 1));
+          await drag.up();
+        case 'plan':
+          await tester.pumpWidget(_host(2, _ReviewFixture(count: 3)));
+          await tester.pumpAndSettle();
+          expect(scroll.offset, 0);
+      }
+    });
+  }
+
+  _handheldTest(
+    'Review search aligns filters, preserves selection and leaves scroll on close',
+    (tester) async {
+      _window(tester, const Size(1280, 800), 2);
+      await tester.runAsync(loadPinnedTestFonts);
+      await tester.pumpWidget(_host(1, _ReviewFixture()));
+      await tester.pumpAndSettle();
+      final filter = find.widgetWithText(TextButton, 'Unchanged 182');
+      await _tap(tester, filter);
+      final scroll = tester.widget<CustomScrollView>(_roster).controller!;
+      scroll.jumpTo(0);
+      await tester.pumpAndSettle();
+      tester
+          .state<SetupReviewStepState>(find.byType(SetupReviewStep))
+          .openSearch();
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .getTopLeft(
+              find.ancestor(of: filter, matching: find.byType(Wrap)).first,
+            )
+            .dy,
+        closeTo(tester.getTopLeft(_roster).dy, 2),
+      );
+      expect(_key('review-channel-channel-1'), findsNothing);
+      scroll.jumpTo(1200);
+      await tester.pumpAndSettle();
+      await _tap(tester, _closeSearch);
+      expect(scroll.offset, closeTo(1200, 1));
+    },
+  );
 
   _handheldTest(
     'Review touch scroll keeps its row and search across B0 flips',
@@ -447,6 +535,20 @@ void main() {
       final shortcut = find.widgetWithText(TextButton, 'Review 3 removals');
       expect(find.descendant(of: _consent, matching: shortcut), findsNothing);
       expectHandheldTarget(tester, shortcut, touch: true);
+      final check = tester.getSemantics(_consent);
+      final jump = tester.getSemantics(shortcut);
+      expect(check.id, isNot(jump.id));
+      for (final node in [jump, check]) {
+        expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+      }
+      expect(
+        check.getSemanticsData().flagsCollection.isChecked,
+        CheckedState.isTrue,
+      );
+      expect(
+        jump.getSemanticsData().flagsCollection.isChecked,
+        CheckedState.none,
+      );
       final step = find.byType(SetupReviewStep);
       final plan = tester.widget<SetupReviewStep>(step).review;
       await _tap(tester, shortcut);
