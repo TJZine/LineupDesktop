@@ -904,3 +904,5 @@ Leftovers from the December 22 review (approved December 29, 2026)
 - These apply to desktop and TV unless an item names one. Handheld keeps its own
   versions.
 - Libraries footer: Switch server, Cancel and Scan again share a baseline.
+- Counts use the singular: “1 channel ready to create”, “1 event”. Handheld shares
+  this wording.

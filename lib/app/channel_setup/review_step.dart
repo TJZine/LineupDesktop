@@ -933,7 +933,10 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     );
     final supportingStyle = currentStyle;
     final total = _firstSetup
-        ? Text('$finalCount channels ready to create', style: totalStyle)
+        ? Text(
+            '$finalCount ${finalCount == 1 ? 'channel' : 'channels'} ready to create',
+            style: totalStyle,
+          )
         : Semantics(
             label: '${review.base.length} current to $finalCount final',
             child: ExcludeSemantics(

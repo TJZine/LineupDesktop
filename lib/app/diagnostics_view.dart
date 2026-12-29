@@ -733,7 +733,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
         ),
         SizedBox(height: 4),
         Text(
-          '${_visibleEvents.length} events · newest first',
+          '${_visibleEvents.length} ${_visibleEvents.length == 1 ? 'event' : 'events'} · newest first',
           style: TextStyle(color: roles.secondaryText, fontSize: 14),
         ),
       ],

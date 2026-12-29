@@ -4816,6 +4816,35 @@ void main() {
         expect(action.bottom, closeTo(server.bottom, .1), reason: label);
       }
     });
+
+    testWidgets('$device Review counts one channel in the singular', (
+      tester,
+    ) async {
+      final controller = _SetupController(
+        media: [
+          for (var i = 0; i < 6; i++)
+            PlexMediaItem(
+              id: 'movie-$i',
+              title: 'Movie $i',
+              type: 'movie',
+              duration: const Duration(minutes: 30),
+              libraryId: 'movies',
+              parts: [PlexMediaPart(path: '/parts/movie-$i')],
+            ),
+        ],
+      );
+      addTearDown(controller.dispose);
+      await _pump(tester, controller, isTv: tv);
+      await _advanceToReview(tester);
+      expect(
+        tester
+            .widget<SetupReviewStep>(find.byType(SetupReviewStep))
+            .review
+            .finalChannels,
+        hasLength(1),
+      );
+      expect(find.text('1 channel ready to create'), findsOneWidget);
+    });
   }
 }
 
