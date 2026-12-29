@@ -261,6 +261,7 @@ void main() {
         .descendant(of: list, matching: find.text('Retry'))
         .hitTestable();
     expect(retry, findsOneWidget);
+    expect(_key('guide-now-line'), findsNothing);
     await t.drag(list, const Offset(0, -110));
     await t.pumpAndSettle();
     expect(t.widget<ListView>(list).controller!.offset, greaterThan(0));

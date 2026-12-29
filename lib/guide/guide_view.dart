@@ -1678,7 +1678,8 @@ class _GuideViewState extends State<GuideView>
                           widget.controller.windowEnd
                               .difference(widget.controller.windowStart)
                               .inMicroseconds;
-                      if (channels.isEmpty ||
+                      if (inlineFailure ||
+                          channels.isEmpty ||
                           !(fraction >= 0 && fraction < 1)) {
                         return const SizedBox.shrink();
                       }
