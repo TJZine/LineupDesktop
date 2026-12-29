@@ -319,6 +319,29 @@ void main() {
     expect(_key('review-channels'), findsOneWidget);
   });
 
+  _handheldTest('Review keyboard focus stays on each activated filter', (
+    tester,
+  ) async {
+    _window(tester, const Size(800, 1280), 2);
+    await tester.runAsync(loadPinnedTestFonts);
+    await tester.pumpWidget(_host(1, const _ReviewFixture()));
+    await tester.pumpAndSettle();
+    for (final label in ['Updated', 'Removed', 'All']) {
+      final chip = find.byWidgetPredicate(
+        (w) => w is HandheldFilterChip && w.label == label,
+      );
+      final text = find.descendant(of: chip, matching: find.byType(Text));
+      final node = Focus.of(tester.element(text));
+      node.requestFocus();
+      await tester.pumpAndSettle();
+      expect(node.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(tester.widget<HandheldFilterChip>(chip).selected, isTrue);
+      expect(FocusManager.instance.primaryFocus, same(node));
+    }
+  });
+
   _handheldTest('Review drops a filter when that change kind disappears', (
     tester,
   ) async {

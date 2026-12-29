@@ -246,7 +246,9 @@ class SetupReviewStepState extends State<SetupReviewStep> {
 
   late bool _searchOpen = widget.initialSearch.isNotEmpty;
   final _filtersKey = GlobalKey();
-  final _selectedChipKey = GlobalKey();
+  final _chipKeys = {
+    for (final filter in SetupReviewFilter.values) filter: GlobalKey(),
+  };
 
   void openSearch() {
     setState(() => _searchOpen = true);
@@ -1292,7 +1294,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
   void _jumpToFilters() {
     _anchor.jumpAfterLayout(() {
       _rosterScroll.jumpTo(_filtersOffset);
-      final chip = _selectedChipKey.currentContext;
+      final chip = _chipKeys[_selectedFilter]!.currentContext;
       if (chip != null) {
         final horizontal = Scrollable.of(chip, axis: Axis.horizontal);
         unawaited(
@@ -1411,7 +1413,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                     HandheldChipRow(
                       children: [
                         HandheldFilterChip(
-                          key: !filtered ? _selectedChipKey : null,
+                          key: _chipKeys[SetupReviewFilter.all],
                           label: 'All',
                           count: review.entries.length,
                           selected: !filtered,
@@ -1431,9 +1433,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                         ])
                           if (count > 0)
                             HandheldFilterChip(
-                              key: filter == _selectedFilter
-                                  ? _selectedChipKey
-                                  : null,
+                              key: _chipKeys[filter],
                               label: _capitalized(filter.name),
                               count: count,
                               swatch: _changeColor(filter),
