@@ -11,6 +11,8 @@ import '../app/lineup_controller.dart';
 import '../channels/channel.dart';
 import '../diagnostics/diagnostics.dart';
 import '../guide/guide_controller.dart';
+import '../persistence/lineup_backup.dart';
+import '../persistence/lineup_backup_store.dart';
 import '../plex/plex_models.dart';
 import '../plex/plex_transcode.dart';
 import 'native_player.dart';
@@ -2655,6 +2657,26 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
         await lineup.selectServer(server);
         return lineup.server?.id == server.id && lineup.error == null;
       });
+
+  /// Replaces the whole lineup, then reads the libraries for it the way a
+  /// launch does. Throws when nothing was replaced. Returns whether the new
+  /// lineup is ready to watch.
+  Future<bool> replaceLineup(
+    LineupBackup next, {
+    required String expected,
+    required LineupCopyReason reason,
+  }) async {
+    await lineup.replaceLineup(next, expected: expected, reason: reason);
+    return reloadLineup();
+  }
+
+  /// Reconnects to the current server and reads the lineup's libraries again.
+  Future<bool> reloadLineup() async {
+    final server = lineup.server;
+    return server != null &&
+        await selectServer(server) &&
+        lineup.stage == SetupStage.ready;
+  }
 
   Future<bool> _transitionAuthorization(Future<bool> Function() mutate) async {
     if (_disposed || _authorizationTransitionPending) return false;
