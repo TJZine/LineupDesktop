@@ -392,7 +392,7 @@ class SettingsViewState extends State<SettingsView> {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       if (widget.onBack != null)
-        LineupInlineLink(
+        LineupBackLink(
           onPressed: widget.onBack,
           child: Text(
             widget.backLabel,

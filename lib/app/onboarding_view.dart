@@ -2673,7 +2673,7 @@ class _ProfilePinStepState extends State<_ProfilePinStep> {
                 children: [
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: LineupInlineLink(
+                    child: LineupBackLink(
                       onPressed: _submitting ? null : handleBack,
                       child: Text(
                         !isTv &&

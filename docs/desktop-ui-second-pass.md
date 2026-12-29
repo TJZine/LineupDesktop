@@ -104,6 +104,9 @@ Reference mocks: `build/design-review/f1-headers.html`, `f1-round2.html`.
   pages (Channels) have no back link. Rejected: the "← Parent / Current"
   breadcrumb in the bar, an unnamed round back button, and Back at the bar's
   right edge.
+  On desktop the link's text starts at the page edge, in line with the title
+  below it; its hover and focus shape extends past that edge (December 29).
+  TV keeps the shape inside the page.
 - First-run (linking, profiles, servers, setup): the same 80px bar with the logo +
   LINEUP lockup pinned top-left and no menu; setup keeps its steps on the right.
   Welcome keeps no bar.
