@@ -256,10 +256,17 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
             runSpacing: 4,
             children: [
               Text('Programming', style: _studioSectionHeadingStyle(context)),
-              Text(
-                widget.sourceLabel,
-                style: _studioSupportStyle(context, color: roles.secondaryText),
-              ),
+              // The Channel programs tab carries a hand-picked count.
+              if (!manualActive ||
+                  _session.sourceReadOnly ||
+                  DeviceProfile.of(context).isHandheld)
+                Text(
+                  widget.sourceLabel,
+                  style: _studioSupportStyle(
+                    context,
+                    color: roles.secondaryText,
+                  ),
+                ),
             ],
           ),
           SizedBox(height: 16),

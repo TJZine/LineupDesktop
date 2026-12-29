@@ -582,14 +582,16 @@ Studio
   The selected-program block, explicit On now row and date context are kept as
   approved.
 - Filters return to the approved design: Search, Library and Media type stay as
-  prominent fields; other facets appear as removable chips once applied
+  prominent fields (Library programming has no Media type since 2026-12-29); other facets appear as removable chips once applied
   ("Genre: Comedy, Family ✕") plus "＋ Filter", which opens the approved
   full-width picker. Applies to Browse library and Library programming. The
   approved hint copy ("Any selected value within each filter; all filters
   together.") is unchanged.
 - Browse library rows: "✓ Added" (secondary text, amber check) or a compact
-  "Add" button. "Select" is a compact secondary button at the end of the count
-  line ("4 matching · 2 added") instead of a full-size button on its own row.
+  "Add" button. "Select" is a compact secondary button at the end of the
+  Browse library / Channel programs tabs. Those tabs carry the only hand-picked
+  counts; a filtered Channel programs list adds "X of Y shown", and count changes
+  are still announced (UI review item 15, 2026-12-29, replacing the count line).
   Each row's second line includes episode and length ("Saturday Signals · S1 E3
   · 30m") at the same row height.
 - Channel programs rows: drag handle at the left edge; ↑ ↓ (disabled arrows use

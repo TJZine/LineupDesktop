@@ -845,6 +845,8 @@ Add filter with visible removable criteria, visible Include watched items,
 matching-program count and inspectable results. Source ordering is separate from
 membership filters. If a library has no collections, explain that in the
 collection field without blocking whole-library or other-filter use.
+UI review decision, 2026-12-29 (item 15, desktop and TV): the Library editor has no
+Media type field, since the chosen library fixes it. Browse library keeps its own.
 
 Multi-select filter model approved, superseding the single-value proposal:
 match ANY selected value within a criterion and ALL criteria together. Multiple
@@ -1005,6 +1007,8 @@ not hover-only on a disabled option. Show block/specials controls only where
 applicable, while preserving their session values. Do not change the approved
 overall Studio geometry for these states; verify wrapping and focus during the
 combined implementation acceptance pass.
+UI review decision, 2026-12-29 (item 15, desktop and TV): both Mini-marathon
+notes sit directly under Playback order, in its column, at every width.
 Save destination approved: remain in Studio after successful save with a quiet
 saved confirmation; tuning stays a separate deliberate action. Preserve editor
 position and focus rather than returning to Channels or automatically tuning.

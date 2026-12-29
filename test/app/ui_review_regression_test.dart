@@ -127,18 +127,7 @@ void main() {
       ),
     );
 
-    final mediaType = find.widgetWithText(LineupFieldButton, 'Media type');
-    await tester.ensureVisible(mediaType);
-    await tester.pumpAndSettle();
-    expect(
-      tester.getSemantics(mediaType),
-      matchesSemantics(
-        label: 'Media type',
-        value: 'Movies',
-        isButton: true,
-        hasEnabledState: true,
-      ),
-    );
+    expect(find.text('Media type'), findsNothing);
   });
 
   testWidgets('disabled navigation rows retain selection semantics', (

@@ -737,8 +737,8 @@ void main() {
       );
       await _settleAirCheck(tester);
 
-      void expectHint(String count, String controls) {
-        final hint = find.text('$count · $controls');
+      void expectHint(String? count, String controls) {
+        final hint = find.text([?count, controls].join(' · '));
         expect(hint, findsOneWidget);
         if (tv) {
           final text = tester.widget<Text>(hint).data!;
@@ -753,13 +753,13 @@ void main() {
       const desktopControls = 'Alt+Up/Down reorders · Delete removes';
       const desktopFilteredControls =
           '$desktopControls · Clear search to drag reorder';
-      expectHint('2 programs', tv ? tvControls : desktopControls);
+      expectHint(null, tv ? tvControls : desktopControls);
       await tester.enterText(
         find.byKey(const Key('studio-rundown-search')),
         's',
       );
       await tester.pumpAndSettle();
-      expectHint('2 programs', tv ? tvControls : desktopFilteredControls);
+      expectHint('2 of 2 shown', tv ? tvControls : desktopFilteredControls);
       await tester.enterText(
         find.byKey(const Key('studio-rundown-search')),
         'Second',
@@ -799,9 +799,18 @@ void main() {
         _studio(controller, ChannelStudioMode.editCustom, channel: channel),
       );
       await _settleAirCheck(tester);
-      expect(find.text('20 added'), findsOneWidget);
+      Finder tab(String key, String label) => find.descendant(
+        of: find.byKey(Key(key)),
+        matching: find.text(label, findRichText: true),
+      );
       expect(
-        find.text('20 programs · Alt+Up/Down reorders · Delete removes'),
+        tab('studio-manual-rundown-stage', 'Channel programs · 20'),
+        findsOneWidget,
+      );
+      expect(find.text('20 added'), findsNothing);
+      expect(find.text('20 hand-picked programs'), findsNothing);
+      expect(
+        find.text('Alt+Up/Down reorders · Delete removes'),
         findsOneWidget,
       );
       expect(find.textContaining('1 of 20'), findsWidgets);
@@ -810,7 +819,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.text(
-          '20 programs · Alt+Up/Down reorders · Delete removes · Clear search to drag reorder',
+          '20 of 20 shown · Alt+Up/Down reorders · Delete removes · Clear search to drag reorder',
         ),
         findsOneWidget,
       );
@@ -828,13 +837,19 @@ void main() {
       final browseSearch = find.byKey(const Key('studio-search'));
       await tester.enterText(browseSearch, 'Program');
       await tester.pumpAndSettle();
-      expect(find.text('20 matching · 20 added'), findsOneWidget);
+      expect(
+        tab('studio-manual-browse-stage', 'Browse library · 20'),
+        findsOneWidget,
+      );
       await tester.enterText(browseSearch, 'Program 1');
       await tester.pumpAndSettle();
-      expect(find.text('11 matching · 20 added'), findsOneWidget);
+      expect(
+        tab('studio-manual-browse-stage', 'Browse library · 11'),
+        findsOneWidget,
+      );
+      expect(find.textContaining(' added'), findsNothing);
       await tester.enterText(browseSearch, '');
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('20 added'), findsOneWidget);
       expect(
         tester
             .widgetList<Semantics>(find.byType(Semantics))
@@ -4101,6 +4116,68 @@ void main() {
     expect(find.text('Showing 5 of 7 matching programs'), findsOneWidget);
   });
 
+  for (final size in [const Size(1920, 1080), const Size(800, 900)]) {
+    testWidgets('mini-marathon notes sit under Playback order at $size', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = size
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final note = find.byKey(const Key('studio-mini-marathon-explanation'));
+      final order = find.byKey(const Key('studio-playback-order'));
+      void expectUnderOrder() {
+        expect(
+          tester.getTopLeft(note).dx,
+          closeTo(tester.getTopLeft(order).dx, 1),
+        );
+        expect(
+          tester.getTopLeft(note).dy - tester.getBottomLeft(order).dy,
+          inInclusiveRange(0, 30),
+        );
+      }
+
+      for (final mode in [PlaybackMode.shuffle, PlaybackMode.block]) {
+        final channel = _channel(
+          id: 'notes',
+          number: 3,
+          name: 'Notes',
+          mode: mode,
+          blockSize: 3,
+        );
+        final controller = _RecordingSaveController(
+          scenario: LineupScenario(
+            channels: [
+              channel,
+              // The number conflict's link stays with the number, not the note.
+              _channel(id: 'other', number: 4, name: 'Other'),
+            ],
+            libraries: const [
+              PlexLibrary(
+                id: 'movies',
+                title: 'Movies',
+                type: PlexLibraryType.movie,
+              ),
+            ],
+            selectedLibraryIds: {'movies'},
+            libraryScanStatus: LibraryScanStatus.complete,
+            availableMedia: [_media('one', libraryId: 'movies')],
+          ),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _studio(controller, ChannelStudioMode.editCustom, channel: channel),
+        );
+        await _settleAirCheck(tester);
+        expectUnderOrder();
+        await tester.enterText(find.byKey(const Key('studio-number')), '4');
+        await tester.pumpAndSettle();
+        expect(find.text('Use next available'), findsOneWidget);
+        expectUnderOrder();
+      }
+    });
+  }
+
   group('matching programs past five', () {
     const movies = LibrarySource(
       libraryId: 'movies',
@@ -5024,7 +5101,10 @@ void main() {
       renderedSelection();
       await tester.pump();
 
-      expect(find.text('0 added'), findsOneWidget);
+      expect(
+        find.text('Channel programs · 0', findRichText: true),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('studio-result-candidate-a')), findsNothing);
       expect(
         find.byKey(const Key('studio-result-candidate-b')),
@@ -6573,7 +6653,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('1200 added'), findsOneWidget);
+      expect(
+        find.text('Channel programs · 1200', findRichText: true),
+        findsOneWidget,
+      );
       expect(find.text('Unavailable — retained until removed'), findsOneWidget);
       expect(controller.playableInventoryReads, lessThanOrEqualTo(4));
 
@@ -7447,6 +7530,14 @@ void main() {
       );
       for (final title in ['missing-artwork', 'invalid-artwork']) {
         final program = find.descendant(of: rows, matching: find.text(title));
+        await tester.scrollUntilVisible(
+          program,
+          60,
+          scrollable: find.descendant(
+            of: find.byKey(const Key('air-check-schedule-list')),
+            matching: find.byType(Scrollable),
+          ),
+        );
         expect(program, findsWidgets);
         await tester.ensureVisible(program.first);
         await tester.pumpAndSettle();
@@ -8557,20 +8648,29 @@ void main() {
       await tester.tap(find.widgetWithText(CheckboxListTile, 'Drama'));
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.text('3 matching · 0 added'), findsOneWidget);
+      expect(
+        find.text('Browse library · 3', findRichText: true),
+        findsOneWidget,
+      );
       expect(find.text('Genre: Comedy, Drama'), findsOneWidget);
       expect(find.text(rule), findsOneWidget);
       await _openStudioFilter(tester, 'studio', browse: true);
       await tester.tap(find.widgetWithText(CheckboxListTile, 'Studio A'));
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.text('2 matching · 0 added'), findsOneWidget);
+      expect(
+        find.text('Browse library · 2', findRichText: true),
+        findsOneWidget,
+      );
       final dirty = key.currentState!.dirty;
       tester
           .widget<InputChip>(find.byKey(const Key('studio-browse-genre')))
           .onDeleted!();
       await tester.pump();
-      expect(find.text('3 matching · 0 added'), findsOneWidget);
+      expect(
+        find.text('Browse library · 3', findRichText: true),
+        findsOneWidget,
+      );
       expect(key.currentState!.dirty, dirty);
 
       await _openStudioFilter(tester, 'studio', browse: true);
