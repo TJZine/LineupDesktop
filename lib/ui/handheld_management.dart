@@ -8,6 +8,7 @@ import 'app_theme.dart';
 import 'handheld_text.dart';
 import 'lineup_canvas.dart';
 import 'lineup_controls.dart';
+import 'text_measure.dart';
 
 /// UI-B's canvas-width threshold for the stacked management composition.
 const handheldTableMinimum = 1100.0;
@@ -727,6 +728,7 @@ class HandheldStackedRow extends StatelessWidget {
     required this.number,
     required this.name,
     required this.facts,
+    this.fitFacts,
     this.next,
     this.leading,
     this.badge,
@@ -743,6 +745,7 @@ class HandheldStackedRow extends StatelessWidget {
   final int? next;
   final String name;
   final String facts;
+  final String Function(bool Function(String) fits)? fitFacts;
   final Widget? leading;
   final Widget? badge;
   final String? warning;
@@ -786,12 +789,37 @@ class HandheldStackedRow extends StatelessWidget {
         ),
         if (facts.isNotEmpty) ...[
           const SizedBox(height: 2),
-          for (final line in facts.split('\n'))
-            HandheldWordText(
-              line,
-              style: factsStyle,
-              unfitWord: HandheldUnfitWord.lastResortBreak,
-            ),
+          if (fitFacts case final fit?)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                final display = fit(
+                  (value) =>
+                      TextMeasure.size(
+                        text: value,
+                        style: factsStyle,
+                        textDirection: Directionality.of(context),
+                        textScaler: MediaQuery.textScalerOf(context),
+                        locale: Localizations.maybeLocaleOf(context),
+                      ).width <=
+                      width,
+                );
+                return HandheldWordText(
+                  display,
+                  style: factsStyle,
+                  maxWidth: width,
+                  maxLines: 1,
+                  semanticsLabel: facts,
+                );
+              },
+            )
+          else
+            for (final line in facts.split('\n'))
+              HandheldWordText(
+                line,
+                style: factsStyle,
+                unfitWord: HandheldUnfitWord.lastResortBreak,
+              ),
         ],
         if (warning != null)
           Padding(
@@ -822,7 +850,7 @@ class HandheldStackedRow extends StatelessWidget {
         text: text,
         trailing: trailingWidget,
         name: name,
-        facts: facts,
+        facts: fitFacts == null ? facts : '',
         warning: warning,
         nameStyle: nameStyle,
         factsStyle: factsStyle,

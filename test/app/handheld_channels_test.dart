@@ -45,6 +45,49 @@ final _move = find.byTooltip('Move Documentaries');
 final _drag = _key('reorder-drag-channel-1');
 
 void main() {
+  _handheldTest(
+    'compact facts keep playback and ownership with the whole spoken line',
+    (tester) async {
+      _window(tester, const Size(360, 800), 3);
+      await tester.runAsync(loadPinnedTestFonts);
+      final fixture = _DirectoryFixture();
+      const title = 'AReallyLongLibraryTitleThatCannotPossiblyFitInThisRow';
+      fixture.controller.fixtureActor.replaceChannels([
+        Channel(
+          id: 'channel-2',
+          number: 2,
+          name: 'Test',
+          source: const PlaylistSource(title),
+          playbackMode: PlaybackMode.sequential,
+          anchor: DateTime.utc(2026),
+          shuffleSeed: 2,
+        ),
+      ]);
+      await fixture.pump(tester, 1);
+      final row = _key('channel-row-channel-2');
+      final facts = find.descendant(
+        of: row,
+        matching: find.textContaining('In order · Custom', findRichText: true),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(facts);
+      expect(paragraph.text.toPlainText(), contains('…'));
+      expect(paragraph.maxLines, 1);
+      expect(
+        tester.getSemantics(row).label,
+        contains('$title · In order · Custom'),
+      );
+      expect(
+        tester.getTopLeft(facts).dx,
+        greaterThan(tester.getCenter(find.text('2', findRichText: true)).dx),
+      );
+      await fixture.pump(tester, 2);
+      expect(
+        tester.getSemantics(row).label,
+        contains('$title · In order · Custom'),
+      );
+    },
+  );
+
   for (final (size, dpr) in _windows) {
     for (final scale in [1.0, 1.3, 2.0]) {
       _handheldTest('Channels ${size.width}×${size.height} @$dpr text $scale', (

@@ -13,6 +13,7 @@ import '../channels/channel_filter.dart';
 import '../playback/player_coordinator.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
+import '../ui/channel_facts.dart' show handheldChannelFacts;
 import '../ui/channel_identity.dart';
 import '../ui/program_text.dart';
 import '../ui/text_measure.dart';
@@ -1334,16 +1335,14 @@ class ChannelsViewState extends State<ChannelsView> {
 
   Widget _stackedChannelRow(Channel channel, bool selecting) {
     _noteVisibleHealth(channel.id);
-    final source = channelSourceLabel(
-      channel.source,
-      widget.controller,
-      _personLabels,
+    final controller = widget.controller;
+    final facts = handheldChannelFacts(
+      channel,
+      libraries: controller.libraries,
+      playlists: controller.availablePlaylists,
+      resolveLabel: (library, filter, value) =>
+          _personLabels.label(controller, library, filter, value),
     );
-    final playback = channelRhythmLabel(
-      channel.playbackMode,
-      channel.blockSize,
-    );
-    final ownership = channel.builderKey == null ? 'Custom' : 'Generated';
     final extent = _channelTouchExtent(context);
     final actionsFocus = selecting
         ? null
@@ -1356,7 +1355,8 @@ class ChannelsViewState extends State<ChannelsView> {
       child: HandheldStackedRow(
         number: channel.number,
         name: channel.name,
-        facts: '$source · $playback · $ownership',
+        facts: facts.line,
+        fitFacts: facts.fit,
         warning: _healthMonitor.issueFor(channel.id) == true
             ? 'Schedule issue — open this channel to recover'
             : null,
