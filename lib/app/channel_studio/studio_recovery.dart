@@ -46,10 +46,25 @@ class _StudioRecoveryState extends State<_StudioRecovery> {
   static const _yourDraft = 'YOUR DRAFT';
   final _recoveryFocus = FocusNode(debugLabel: 'Use saved Studio version');
   final _saveFocus = FocusNode(debugLabel: 'Save channel');
-  void focusPrimary() => _focusStudioNode(
-    context,
-    widget.baseDeleted ? _saveFocus : _recoveryFocus,
-  );
+  void focusPrimary() {
+    final node = widget.baseDeleted ? _saveFocus : _recoveryFocus;
+    if (DeviceProfile.of(context).isHandheld) {
+      _focusStudioNode(context, node);
+      return;
+    }
+    final action = node.context;
+    if (action == null) return;
+    node.requestFocus();
+    // Read what differs from the top, unless that hides the first action.
+    unawaited(Scrollable.ensureVisible(context));
+    unawaited(
+      Scrollable.ensureVisible(
+        action,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _recoveryFocus.dispose();

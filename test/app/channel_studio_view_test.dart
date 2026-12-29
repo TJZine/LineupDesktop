@@ -2420,6 +2420,41 @@ void main() {
       });
     }
 
+    testWidgets('opens at its heading with the first action in reach', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(1280, 720)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await openConflict(
+        tester,
+        original: _channel(id: 'c', number: 3, name: 'Original'),
+        saved: _channel(
+          id: 'c',
+          number: 9,
+          name: 'Theirs',
+          source: const PlaylistSource('second'),
+          mode: PlaybackMode.shuffle,
+        ),
+      );
+      expectFields(['Number', 'Name', 'Source', 'Playback order']);
+      final viewport = tester.getRect(find.byKey(const Key('studio-scroll')));
+      for (final text in [
+        'Another edit was saved first',
+        'Use saved version…',
+      ]) {
+        final rect = tester.getRect(find.text(text));
+        expect(rect.top, greaterThanOrEqualTo(viewport.top), reason: text);
+        expect(rect.bottom, lessThanOrEqualTo(viewport.bottom), reason: text);
+      }
+      expect(
+        Focus.of(tester.element(find.text('Use saved version…')))
+            .hasPrimaryFocus,
+        isTrue,
+      );
+    });
+
     testWidgets('large text stacks both versions on TV', (tester) async {
       tester.view
         ..physicalSize = const Size(1920, 1080)
