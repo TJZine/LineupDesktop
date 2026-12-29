@@ -411,6 +411,8 @@ Player polish, approved 2026-12-29 (shared with desktop):
   episode once, in full.
 - The Sleep menu shows "42m left", left-aligned with its title.
 - The Mini Guide's "On now" heading starts where its column's text starts.
+- When Subtitles is unavailable, its "Off" takes the disabled color with the
+  label. An available Off, selected values and focused ink are unchanged.
 
 ### Option M1 (recommended): one meaning per key
 

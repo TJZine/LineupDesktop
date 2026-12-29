@@ -14611,6 +14611,69 @@ void main() {
       });
     }
   }
+
+  for (final tv in [false, true]) {
+    testWidgets('disabled Subtitles dims its Off value tv=$tv', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final fixture = _Fixture(PlayerState.playing, profile: profileFor(tv));
+      await fixture.player.tune('channel');
+      fixture.player.showOsd();
+      final theme = LineupTheme.forName(
+        LineupThemeName.emberSteel,
+        formFactor: profileFor(tv).formFactor,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          builder: _playerCanvasBuilderFor(tv),
+          home: PlayerView(controller: fixture.player, openGuide: () {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final action = find.byKey(const Key('player-osd-subtitles'));
+      Color? drawnColor(String part) {
+        Color? color;
+        final text = tester
+            .widget<RichText>(
+              find.descendant(
+                of: action,
+                matching: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is RichText &&
+                      widget.text.toPlainText().contains('Subtitles'),
+                ),
+              ),
+            )
+            .text;
+        void visit(InlineSpan span, TextStyle? inherited) {
+          final style = inherited?.merge(span.style) ?? span.style;
+          if (span is! TextSpan) return;
+          if (span.text?.trim() == part) color = style?.color;
+          for (final child in span.children ?? const <InlineSpan>[]) {
+            visit(child, style);
+          }
+        }
+
+        visit(text, null);
+        return color;
+      }
+
+      final secondary = LineupTheme.of(tester.element(action)).secondaryText;
+      expect(tester.widget<TextButton>(action).onPressed, isNull);
+      expect(drawnColor('Subtitles'), secondary.withValues(alpha: .45));
+      expect(drawnColor('Off'), secondary.withValues(alpha: .45));
+
+      fixture.native.emitTracks(const [
+        PlayerTrack(id: 1, type: PlayerTrackType.subtitle, selected: false),
+      ]);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextButton>(action).onPressed, isNotNull);
+      expect(drawnColor('Off'), secondary);
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.dispose();
+    });
+  }
 }
 
 const _handheldPlayerProfile = DeviceProfile(

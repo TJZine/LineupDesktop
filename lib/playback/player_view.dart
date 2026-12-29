@@ -6672,7 +6672,9 @@ Widget _osdAction(
                     children: _osdActionText(
                       label,
                       value,
-                      style.color == roles.onFocus
+                      onPressed == null && !DeviceProfile.of(context).isHandheld
+                          ? style.color
+                          : style.color == roles.onFocus
                           ? roles.onFocus
                           : roles.secondaryText,
                     ),

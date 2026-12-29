@@ -513,6 +513,7 @@ F7.
   otherwise both are dropped together and remain in the tooltips and spoken
   labels. Full screen always shares a line with the action before it.
   The episode line reads "S3 E3 — Rota" (polish C5).
+  An unavailable Subtitles action dims its "Off" with the label (polish C10).
 - Now Playing (the OSD's expanded state, per F7): HEVC joins the format chips
   (rating · resolution · HDR · video codec · audio codec · channels) and the
   lone "Playback • HEVC" line is removed. Its runtime facts (decoded size when
