@@ -378,8 +378,8 @@ class HandheldSetupActionBar extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ?summary,
-              if (summary != null && (consent != null || secondary != null))
-                const SizedBox(height: 10),
+              if (summary != null)
+                SizedBox(height: consent == null && secondary == null ? 8 : 10),
               ?consent,
               if (consent != null) SizedBox(height: compact ? 4 : 10),
               HandheldActionRow(primary: primary, secondary: secondary),

@@ -62,6 +62,69 @@ void main() {
     expect(find.text('Only Movies will be used.'), findsOneWidget);
   });
 
+  for (final scale in [1.0, 2.0]) {
+    _handheldTest(
+      'Configure names stay whole beside or above counts at $scale',
+      (tester) async {
+        _window(tester, const Size(360, 800), 3);
+        await tester.runAsync(loadPinnedTestFonts);
+        final controller = _SetupController();
+        addTearDown(controller.dispose);
+        await _pumpSetup(tester, controller, scale: scale);
+        await _tap(tester, _key('scan-selected-libraries'));
+        await _tap(tester, _key('continue-ready-libraries'));
+        final name = find.text('Collections', findRichText: true).first;
+        await _scrollConfig(tester, name);
+        expectHandheldWords([
+          tester.renderObject<RenderParagraph>(
+            find
+                .descendant(
+                  of: name,
+                  matching: find.byType(RichText),
+                  matchRoot: true,
+                )
+                .first,
+          ),
+        ]);
+        final count = find
+            .descendant(
+              of: find
+                  .ancestor(of: name, matching: find.byType(ListTile))
+                  .first,
+              matching: find.text('None in your libraries'),
+            )
+            .first;
+        if (scale == 1) {
+          expect(
+            tester.getTopLeft(count).dx,
+            greaterThan(tester.getTopRight(name).dx),
+          );
+        } else {
+          expect(
+            tester.getTopLeft(count).dy,
+            greaterThanOrEqualTo(tester.getBottomLeft(name).dy - .5),
+          );
+          expect(
+            tester.getTopLeft(count).dx,
+            closeTo(tester.getTopLeft(name).dx, .5),
+          );
+        }
+        final summary = find.byKey(
+          const ValueKey('configuration-allocation-summary'),
+        );
+        expect(
+          tester.widget<Text>(summary).textSpan!.toPlainText(),
+          matches(RegExp(r'^\d+ generated channels?$')),
+        );
+        expect(
+          tester.getTopLeft(_key('review-channels')).dy -
+              tester.getBottomLeft(summary).dy,
+          greaterThanOrEqualTo(8 * .9 - .01),
+        );
+      },
+    );
+  }
+
   for (final (size, dpr) in _windows) {
     for (final scale in [1.0, 1.3, 2.0]) {
       _handheldTest('Setup ${size.width}×${size.height} @$dpr text $scale', (
