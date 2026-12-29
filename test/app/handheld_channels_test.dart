@@ -183,6 +183,12 @@ void main() {
           find.byType(HandheldPageBar),
           stacked ? findsOneWidget : findsNothing,
         );
+        if (stacked) {
+          expect(
+            tester.getRect(find.byType(HandheldChipRow)).left,
+            closeTo(tester.getRect(_search).left, 0.1),
+          );
+        }
         await _imeTap(tester, _search);
         await _dismissIme(tester);
         if (stacked) {

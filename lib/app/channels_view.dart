@@ -1236,6 +1236,7 @@ class ChannelsViewState extends State<ChannelsView> {
             chipsHeight: 10 + HandheldFilterChip.heightOf(context) + 8,
           );
           final filters = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SizedBox(height: 10),
               _stackedFilters(channels),
