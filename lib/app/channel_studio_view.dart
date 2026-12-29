@@ -744,7 +744,12 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            pinTitle ? title : const SizedBox.shrink(),
+            pinTitle
+                ? Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: title,
+                  )
+                : const SizedBox.shrink(),
             Expanded(
               child: SingleChildScrollView(
                 key: const Key('studio-scroll'),
@@ -753,7 +758,12 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
                   children: [
                     pinTitle ? const SizedBox.shrink() : title,
                     Padding(
-                      padding: const EdgeInsets.all(handheldGutter),
+                      padding: EdgeInsets.fromLTRB(
+                        handheldGutter,
+                        pinTitle ? 6 : handheldGutter,
+                        handheldGutter,
+                        handheldGutter,
+                      ),
                       child: fields,
                     ),
                   ],
