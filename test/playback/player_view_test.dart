@@ -14627,6 +14627,86 @@ void main() {
     }
   }
 
+  for (final (name, tv, size, poster) in const [
+    ('desktop', false, Size(1280, 720), true),
+    ('desktop without the poster', false, Size(540, 720), false),
+    ('TV', true, Size(1920, 1080), true),
+  ]) {
+    testWidgets('More info starts with the text around it on $name', (
+      tester,
+    ) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = size;
+      addTearDown(tester.view.reset);
+      final fixture = _Fixture(
+        PlayerState.playing,
+        profile: profileFor(tv),
+        richItemOverride: _fixtureItem(
+          0,
+          rich: true,
+          duration: const Duration(hours: 24),
+          summary: List.filled(60, 'The harbor floods again.').join(' '),
+          cast: [ChannelCastMember(name: 'Elias Vale', role: 'Jonah')],
+        ),
+      );
+      addTearDown(fixture.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LineupTheme.forName(
+            LineupThemeName.emberSteel,
+            formFactor: profileFor(tv).formFactor,
+          ),
+          builder: _playerCanvasBuilderFor(tv),
+          home: PlayerView(controller: fixture.player, openGuide: () {}),
+        ),
+      );
+      await fixture.player.tune('channel');
+      fixture.player.showNowPlaying();
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('player-now-playing-poster')),
+        poster ? findsOneWidget : findsNothing,
+      );
+      final button = find.byKey(const Key('player-more-info'));
+      await tester.ensureVisible(button);
+      tester.widget<TextButton>(button).focusNode!.requestFocus();
+      await tester.pumpAndSettle();
+      final unit = LineupCanvas.scaleOf(tester.element(button));
+      final summary = _drawnRect(
+        tester,
+        find.byKey(const Key('player-now-playing-summary')),
+      );
+      final cast = _drawnRect(
+        tester,
+        find.byKey(const Key('player-now-playing-cast-name-0')),
+      );
+      final text = _drawnRect(tester, find.text('More info'));
+      final shape = _drawnRect(tester, button);
+      expect(text.left, closeTo(summary.left, .01));
+      expect(text.left, closeTo(cast.left, .01));
+      expect(shape.left, closeTo(text.left - 20 * unit, .01));
+      expect(shape.top, closeTo(summary.bottom + 8 * unit, .01));
+
+      // Nothing between the shape and the window cuts it off at the sides.
+      RenderObject child = tester.renderObject(button);
+      final bounds = Offset.zero & (child as RenderBox).size;
+      for (var parent = child.parent; parent != null; parent = parent.parent) {
+        final clip = parent.describeApproximatePaintClip(child);
+        if (clip != null) {
+          final painted = MatrixUtils.transformRect(
+            tester.renderObject(button).getTransformTo(parent),
+            bounds,
+          );
+          expect(clip.left, lessThanOrEqualTo(painted.left + .01));
+          expect(clip.right, greaterThanOrEqualTo(painted.right - .01));
+        }
+        child = parent;
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   for (final tv in [false, true]) {
     testWidgets('disabled Subtitles dims its Off value tv=$tv', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1280, 720));

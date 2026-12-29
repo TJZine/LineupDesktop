@@ -3268,6 +3268,21 @@ class _NowPlaying extends StatelessWidget {
       if (castFacts.isNotEmpty) 'Cast: $castFacts',
     ].join('. ');
     const posterWidth = 248.0;
+    final offersMoreInfo = !DeviceProfile.of(context).isHandheld;
+    final moreInfoStyle = LineupTheme.buttonStyle(
+      roles,
+      LineupButtonTier.text,
+      compact: true,
+      focusVisible: LineupFocusScope.visible(context),
+    );
+    // More info starts its text with the synopsis. Only its focus and hover
+    // shape hangs over the edge, like that of a LineupBackLink.
+    final moreInfoInset = offersMoreInfo
+        ? moreInfoStyle.padding!
+              .resolve(const {})!
+              .resolve(Directionality.of(context))
+              .left
+        : 0.0;
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -3345,9 +3360,8 @@ class _NowPlaying extends StatelessWidget {
                       SizedBox(width: dense ? 24 : 32),
                     ],
                     Expanded(
-                      child: SingleChildScrollView(
-                        key: const Key('player-now-playing-details'),
-                        primary: false,
+                      child: _NowPlayingScroll(
+                        overhang: moreInfoInset,
                         child: LayoutBuilder(
                           builder: (context, constraints) {
                             final summaryStyle = Theme.of(context)
@@ -3359,8 +3373,6 @@ class _NowPlaying extends StatelessWidget {
                                   height: 1.45,
                                 );
                             final summary = item.summary;
-                            final offersMoreInfo = !DeviceProfile.of(context)
-                                .isHandheld;
                             var summaryClamped = false;
                             if (offersMoreInfo && summary != null) {
                               summaryClamped = TextMeasure.exceedsMaxLines(
@@ -3456,19 +3468,15 @@ class _NowPlaying extends StatelessWidget {
                                 if (offersMoreInfo &&
                                     (summaryClamped || cast.length > 4)) ...[
                                   const SizedBox(height: 8),
-                                  TextButton(
-                                    key: const Key('player-more-info'),
-                                    focusNode: moreInfoFocus,
-                                    style: LineupTheme.buttonStyle(
-                                      roles,
-                                      LineupButtonTier.text,
-                                      compact: true,
-                                      focusVisible: LineupFocusScope.visible(
-                                        context,
-                                      ),
+                                  Transform.translate(
+                                    offset: Offset(-moreInfoInset, 0),
+                                    child: TextButton(
+                                      key: const Key('player-more-info'),
+                                      focusNode: moreInfoFocus,
+                                      style: moreInfoStyle,
+                                      onPressed: controller.showProgramInfo,
+                                      child: const Text('More info'),
                                     ),
-                                    onPressed: controller.showProgramInfo,
-                                    child: const Text('More info'),
                                   ),
                                 ],
                                 if (cast.isNotEmpty) ...[
@@ -3494,6 +3502,31 @@ class _NowPlaying extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Scrolls [child] and reaches [overhang] past its left edge, so that the
+/// scroll view's clip leaves room for a shape there. The child doesn't move.
+class _NowPlayingScroll extends StatelessWidget {
+  const _NowPlayingScroll({required this.overhang, required this.child});
+
+  final double overhang;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => OverflowBox(
+      fit: OverflowBoxFit.deferToChild,
+      alignment: Alignment.topRight,
+      minWidth: constraints.maxWidth + overhang,
+      maxWidth: constraints.maxWidth + overhang,
+      child: SingleChildScrollView(
+        key: const Key('player-now-playing-details'),
+        primary: false,
+        padding: EdgeInsets.only(left: overhang),
+        child: child,
+      ),
+    ),
+  );
 }
 
 /// Speech names the season and episode in full, so [spokenEditorial] leaves

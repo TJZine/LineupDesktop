@@ -1195,6 +1195,10 @@ its softer outer tail. Do not introduce scene-reactive opacity or blur. Exact
 strength on moving footage remains physical acceptance work; protected OSD/Now
 Playing geometry remains outside this package.
 
+Final UI review, 2026-12-29 (R9, desktop and TV): in Now playing, **More info**
+starts its text where the synopsis and the cast start. Only its focus and hover
+shape reaches further left.
+
 Refined comparison: `mini-guide-edge-blend.html` holds the five-channel layout
 constant and offers A continuous fade versus B shaped fade (recommended), with
 bright/dark coast and busy city-light synthetic backgrounds. Both remove the

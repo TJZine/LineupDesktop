@@ -418,6 +418,8 @@ Player polish, approved 2026-12-29 (shared with desktop):
 - Long track side panels open, and end, with the first visible row starting on a
   measured row edge and the selected or focused row whole. Blank space after the
   last row makes the end land there. Scrolling between them stays free.
+- In Now playing, **More info** starts its text where the synopsis and the cast
+  start. Only its focus and hover shape reaches further left.
 
 ### Option M1 (recommended): one meaning per key
 
