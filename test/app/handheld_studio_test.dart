@@ -40,6 +40,77 @@ const _windows = [
 ];
 
 void main() {
+  testWidgets(
+    'Later programs, rollover and the horizon follow Studio into its wide column',
+    (tester) async {
+      _window(tester, const Size(360, 800), 3);
+      await tester.runAsync(loadPinnedTestFonts);
+      final controller = _StudioController(scenario: _studioScenario());
+      addTearDown(controller.dispose);
+      var now = DateTime.utc(2026);
+      await tester.pumpWidget(_studio(controller, 1, clock: () => now));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const Key('studio-schedule-row'));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      final scroll = tester
+          .widget<CustomScrollView>(
+            find.byKey(const Key('studio-schedule-page')),
+          )
+          .controller!;
+      final selection = find.byKey(const Key('air-check-selection'));
+      Finder selected(String title) =>
+          find.descendant(of: selection, matching: find.text(title));
+      expect(selected('First program'), findsOneWidget);
+      expect(find.textContaining('ON NOW'), findsOneWidget);
+      final later = find.byType(LineupNavigationRow).first;
+      expect(
+        find.descendant(of: later, matching: find.text('Second program')),
+        findsOneWidget,
+      );
+      await tester.tap(later);
+      await tester.pumpAndSettle();
+      expect(selected('Second program'), findsOneWidget);
+      await tester.tap(find.text('Back to now'));
+      await tester.pumpAndSettle();
+      expect(selected('First program'), findsOneWidget);
+      now = now.add(const Duration(minutes: 31));
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      expect(selected('Second program'), findsOneWidget);
+      await tester.tap(later);
+      await tester.pumpAndSettle();
+      expect(selected('First program'), findsOneWidget);
+      final extend = find.text('Show next 6 hours');
+      for (final hours in [12, 18, 24]) {
+        scroll.jumpTo(scroll.position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(extend);
+        await tester.pumpAndSettle();
+        await tester.tap(extend);
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<ChannelAirCheck>(find.byType(ChannelAirCheck))
+              .verification
+              .futureHours,
+          hours,
+        );
+      }
+      expect(extend, findsNothing);
+      tester.view.physicalSize = const Size(1280, 800) * 3;
+      await tester.pumpAndSettle();
+      expect(selected('First program'), findsOneWidget);
+      expect(find.text('Back to now'), findsOneWidget);
+      expect(extend, findsNothing);
+      tester.view.physicalSize = const Size(360, 800) * 3;
+      await tester.pumpAndSettle();
+      expect(row, findsOneWidget);
+    },
+  );
+
   for (final deleted in [true, false]) {
     testWidgets(
       'An outside ${deleted ? 'deletion' : 'edit'} returns to the retained draft',
@@ -615,7 +686,11 @@ void main() {
   }
 }
 
-Widget _studio(_StudioController controller, double textScale) => MaterialApp(
+Widget _studio(
+  _StudioController controller,
+  double textScale, {
+  DateTime Function()? clock,
+}) => MaterialApp(
   theme: LineupTheme.forName(
     LineupThemeName.emberSteel,
     formFactor: FormFactor.handheld,
@@ -640,7 +715,7 @@ Widget _studio(_StudioController controller, double textScale) => MaterialApp(
       onDuplicate: (_) {},
       onOpenGenerateLineup: () async {},
       onTune: (_) async => false,
-      clock: () => DateTime.utc(2026),
+      clock: clock ?? () => DateTime.utc(2026),
     ),
   ),
 );

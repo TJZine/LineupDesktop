@@ -36,6 +36,23 @@ bool handheldStacked(BuildContext context) {
       MediaQuery.sizeOf(context).width / textScale < handheldTableMinimum;
 }
 
+/// Centers the bar and body before each applies its own gutter.
+class HandheldPageWidth extends StatelessWidget {
+  const HandheldPageWidth({required this.child, super.key});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.topCenter,
+    heightFactor: 1,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(
+        maxWidth: handheldMaxContent + 2 * handheldGutter,
+      ),
+      child: SizedBox(width: double.infinity, child: child),
+    ),
+  );
+}
+
 /// A centered 840 cu column with the UI-B 18 cu side gutter.
 ///
 /// [LineupContentWidth] has the same geometry as an opt-in for pages that
