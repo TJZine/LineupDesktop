@@ -4314,6 +4314,70 @@ void main() {
       expect(row(5).hitTestable(), findsOneWidget);
     });
 
+    _studioTvTest('moving through rows does not load their artwork again', (
+      tester,
+    ) async {
+      final controller = _ProgramRequestsController(
+        scenario: library(count: 40),
+      );
+      addTearDown(controller.dispose);
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _studio(
+          controller,
+          ChannelStudioMode.createCustom,
+          theme: LineupTheme.forName(
+            LineupThemeName.emberSteel,
+            formFactor: FormFactor.tv,
+          ),
+          profile: tvProfile,
+        ),
+      );
+      await _settleAirCheck(tester);
+      Focus.of(tester.element(row(0))).requestFocus();
+      await tester.pumpAndSettle();
+      final requests = controller.artwork.length;
+      for (var index = 1; index < 5; index++) {
+        await _studioKey(tester, LogicalKeyboardKey.arrowDown);
+        expect(Focus.of(tester.element(row(index))).hasPrimaryFocus, isTrue);
+      }
+      for (var index = 3; index >= 0; index--) {
+        await _studioKey(tester, LogicalKeyboardKey.arrowUp);
+        expect(Focus.of(tester.element(row(index))).hasPrimaryFocus, isTrue);
+      }
+      expect(controller.artwork, hasLength(requests));
+    });
+
+    testWidgets('Show more by keyboard loads each new artwork once', (
+      tester,
+    ) async {
+      final controller = _ProgramRequestsController(scenario: library());
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(controller, ChannelStudioMode.createCustom),
+      );
+      await _settleAirCheck(tester);
+      final before = controller.artwork.length;
+      Focus.of(tester.element(find.text('Show more'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      final first = Focus.of(tester.element(row(5)));
+      expect(first.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(first.hasPrimaryFocus, isFalse);
+      expect(
+        controller.artwork
+            .skip(before)
+            .map((request) => request.path.pathSegments[2]),
+        [for (var index = 5; index < 30; index++) '$index'],
+      );
+    });
+
     testWidgets('a generated channel lists them without another request', (
       tester,
     ) async {

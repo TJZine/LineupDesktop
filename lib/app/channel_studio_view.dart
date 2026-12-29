@@ -649,14 +649,14 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     final validNumber = _validateNumber(_number.text) == null;
     final draftResolution = _resolveDraftContent();
     final previewChannel = draftResolution.preview;
-    final error = _programmingError(draftResolution);
+    final readOnly =
+        _session.generated && !DeviceProfile.of(context).isHandheld;
+    final error = readOnly ? null : _programmingError(draftResolution);
     final programmingError = _session.generated ? null : error;
     final canSave =
         !_conflict &&
         !_baseDeleted &&
         _canSave(programmingError == null ? previewChannel : null);
-    final readOnly =
-        _session.generated && !DeviceProfile.of(context).isHandheld;
     final sourceExplanation = readOnly
         ? _readOnlyExplanation(draftResolution)
         : error ?? _sourceExplanationMessage(draftResolution);

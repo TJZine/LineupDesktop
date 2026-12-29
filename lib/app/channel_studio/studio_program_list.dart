@@ -200,16 +200,18 @@ class _StudioReadingRow extends StatelessWidget {
           );
           final fill =
               focused && roles.focusTreatment == LineupFocusTreatment.fill;
+          final ring = focused && !fill;
+          // Both decorations stay, so focus never rebuilds the row's artwork.
           return Container(
-            color: fill ? roles.focusedSurface : null,
-            foregroundDecoration: focused && !fill
-                ? BoxDecoration(
-                    border: Border.all(
-                      color: roles.focusBorder,
-                      width: roles.focusBorderWidth,
-                    ),
-                  )
-                : null,
+            decoration: BoxDecoration(
+              color: fill ? roles.focusedSurface : Colors.transparent,
+            ),
+            foregroundDecoration: BoxDecoration(
+              border: Border.all(
+                color: ring ? roles.focusBorder : Colors.transparent,
+                width: ring ? roles.focusBorderWidth : 0,
+              ),
+            ),
             child: LineupFocusFrame(
               focused: fill,
               child: LineupFocusInk(focused: fill, child: child),
