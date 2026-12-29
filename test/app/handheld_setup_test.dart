@@ -47,6 +47,21 @@ final _apply = _key('apply-reviewed-lineup');
 final _consent = _key('channel-setup-replace-confirmation');
 
 void main() {
+  _handheldTest('Libraries counts only usable selections on a phone', (
+    tester,
+  ) async {
+    _window(tester, const Size(360, 800), 3);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _MixedLibraries();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(1, UpstreamChannelSetupView(controller: controller)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1 usable library selected'), findsOneWidget);
+    expect(find.text('Only Movies will be used.'), findsOneWidget);
+  });
+
   for (final (size, dpr) in _windows) {
     for (final scale in [1.0, 1.3, 2.0]) {
       _handheldTest('Setup ${size.width}×${size.height} @$dpr text $scale', (
@@ -1408,4 +1423,34 @@ class _SetupController extends FixtureController {
     if (failApply) throw StateError('Synthetic failure');
     return ChannelPlanApplyResult.applied;
   }
+}
+
+class _MixedLibraries extends FixtureController {
+  _MixedLibraries()
+    : super(
+        scenario: const LineupScenario(
+          stage: SetupStage.channelSetup,
+          libraryScanStatus: LibraryScanStatus.complete,
+          selectedLibraryIds: {'movies', 'archive'},
+          libraries: [
+            PlexLibrary(
+              id: 'movies',
+              title: 'Movies',
+              type: PlexLibraryType.movie,
+            ),
+            PlexLibrary(
+              id: 'archive',
+              title: 'Archive',
+              type: PlexLibraryType.show,
+            ),
+          ],
+          scanFacts: {
+            'movies': LibraryScanFact(status: LibraryScanStatus.complete),
+            'archive': LibraryScanFact(status: LibraryScanStatus.empty),
+          },
+        ),
+      );
+
+  @override
+  Set<String> get libraryScanReadyIds => {'movies'};
 }
