@@ -581,9 +581,8 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
 
   Widget _reviewSearchAction() {
     void open() => _reviewKey.currentState?.openSearch();
-    return LineupTouchTarget(
-      onPressed: open,
-      child: IconButton(
+    return LineupTouchTarget.icon(
+      IconButton(
         tooltip: 'Search channels',
         focusNode: _reviewSearchButton,
         icon: const Icon(Icons.search),

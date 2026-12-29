@@ -289,6 +289,14 @@ void main() {
     await _tap(tester, _key('continue-ready-libraries'));
     await _tap(tester, _key('review-channels'));
     final back = _key('back-to-configure');
+    final target = find.ancestor(
+      of: _openSearch,
+      matching: find.byType(LineupTouchTarget),
+    );
+    await tester.longPressAt(tester.getTopLeft(target) + const Offset(.5, .5));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Search channels', findRichText: true), findsOneWidget);
+    expect(_search, findsNothing);
     for (final query in ['', 'xyz']) {
       await _tap(tester, _openSearch);
       expect(tester.widget<TextField>(_search).controller!.text, isEmpty);
