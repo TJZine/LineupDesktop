@@ -465,6 +465,16 @@ void main() {
           stacked ? findsOneWidget : findsNothing,
         );
         if (stacked) {
+          final header = tester
+              .widget<ChannelsView>(find.byType(ChannelsView))
+              .showNavigationMenu;
+          expect(
+            find.descendant(
+              of: find.byType(HandheldPageBar),
+              matching: find.byType(Image),
+            ),
+            header ? findsNothing : findsOneWidget,
+          );
           expect(
             tester.getRect(find.byType(HandheldChipRow)).left,
             closeTo(tester.getRect(_search).left, 0.1),

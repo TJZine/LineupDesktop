@@ -1127,7 +1127,7 @@ class ChannelsViewState extends State<ChannelsView> {
         title: 'Channels',
         subtitle:
             '${channels.length} ${channels.length == 1 ? 'channel' : 'channels'}',
-        tabRoot: true,
+        tabRoot: !widget.showNavigationMenu,
         actions: [
           _channelIcon(
             'Add a custom channel',
