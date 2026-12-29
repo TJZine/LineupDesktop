@@ -1420,3 +1420,52 @@ class _HandheldSelectFieldState<T> extends State<HandheldSelectField<T>> {
     );
   }
 }
+
+class HandheldRadioRow<T> extends StatelessWidget {
+  const HandheldRadioRow({
+    required this.value,
+    required this.selected,
+    required this.title,
+    this.subtitle,
+    this.focusNode,
+    this.toggleable = false,
+    this.enabled = true,
+    super.key,
+  });
+  final T value;
+  final bool selected;
+  final String title;
+  final String? subtitle;
+  final FocusNode? focusNode;
+  final bool toggleable;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final roles = LineupTheme.of(context);
+    return Material(
+      color: selected ? roles.selectedSurface : Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(
+          color: selected ? roles.progressFill : roles.defaultBorder,
+        ),
+      ),
+      child: RadioListTile<T>(
+        value: value,
+        focusNode: focusNode,
+        enabled: enabled,
+        toggleable: toggleable,
+        minTileHeight: 64,
+        contentPadding: const EdgeInsets.only(left: 4, right: 12),
+        title: Text(title),
+        subtitle: subtitle == null
+            ? null
+            : Text(
+                subtitle!,
+                style: TextStyle(color: roles.secondaryText, fontSize: 15),
+              ),
+      ),
+    );
+  }
+}

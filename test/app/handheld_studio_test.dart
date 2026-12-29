@@ -40,6 +40,41 @@ const _windows = [
 ];
 
 void main() {
+  testWidgets('Source radios can restore a preserved mix', (tester) async {
+    _window(tester, const Size(360, 800), 3);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _StudioController(
+      scenario: _studioScenario(mixed: true),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_studio(controller, 1));
+    await tester.pumpAndSettle();
+    final rows = find.byWidgetPredicate((w) => w is HandheldRadioRow);
+    expect(rows, findsNWidgets(3));
+    expect(tester.getSize(rows.first).height, greaterThanOrEqualTo(64));
+    final studio = tester.state<ChannelStudioViewState>(
+      find.byType(ChannelStudioView),
+    );
+    for (final selected in [false, true, false]) {
+      expect(
+        tester
+            .widgetList<HandheldRadioRow>(rows)
+            .where((w) => w.selected)
+            .length,
+        selected ? 1 : 0,
+      );
+      expect(studio.dirty, selected);
+      expect(
+        find.textContaining('mixed source is preserved'),
+        selected ? findsNothing : findsOneWidget,
+      );
+      await tester.ensureVisible(rows.last);
+      await tester.pumpAndSettle();
+      await tester.tap(rows.last);
+      await tester.pumpAndSettle();
+    }
+  });
+
   for (final (size, dpr) in _windows) {
     for (final textScale in [1.0, 1.3, 2.0]) {
       testWidgets(
@@ -507,7 +542,10 @@ Widget _studio(_StudioController controller, double textScale) => MaterialApp(
   ),
 );
 
-LineupScenario _studioScenario({bool singleProgram = false}) {
+LineupScenario _studioScenario({
+  bool singleProgram = false,
+  bool mixed = false,
+}) {
   const first = ChannelItem(
     id: 'program-1',
     title: 'First program',
@@ -522,7 +560,14 @@ LineupScenario _studioScenario({bool singleProgram = false}) {
     id: 'studio-channel',
     number: 7,
     name: 'Documentaries',
-    source: ManualSource([first, if (!singleProgram) second]),
+    source: mixed
+        ? const MixedSource(
+            sources: [
+              ManualSource([first]),
+              ManualSource([second]),
+            ],
+          )
+        : ManualSource([first, if (!singleProgram) second]),
     playbackMode: PlaybackMode.sequential,
     anchor: DateTime.utc(2026),
     shuffleSeed: 7,
