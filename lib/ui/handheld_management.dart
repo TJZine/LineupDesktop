@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:lineup_desktop/platform/device_profile.dart';
 
 import 'app_theme.dart';
@@ -1028,12 +1029,16 @@ class HandheldChoice<T> {
   const HandheldChoice({
     required this.value,
     required this.label,
+    this.enabled = true,
+    this.labelWidget,
     this.detail,
     this.destructive = false,
   });
 
   final T value;
   final String label;
+  final bool enabled;
+  final Widget? labelWidget;
   final String? detail;
   final bool destructive;
 }
@@ -1091,61 +1096,81 @@ class HandheldChoiceSheet<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
-    return ListView(
-      shrinkWrap: true,
-      padding: const EdgeInsets.only(bottom: 12),
-      children: [
-        Semantics(
-          header: true,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              handheldGutter + 4,
-              0,
-              handheldGutter,
-              8,
-            ),
-            child: Column(
-              children: [
-                SizedBox(
-                  height: 43,
-                  child: Center(
-                    child: SizedBox(
-                      width: 36,
-                      height: 4,
-                      child: DecoratedBox(
-                        decoration: ShapeDecoration(
-                          color: roles.mutedText,
-                          shape: const StadiumBorder(),
+    final enabled = choices.where((choice) => choice.enabled);
+    final initial =
+        enabled.where((choice) => choice.value == selected).firstOrNull ??
+        enabled.firstOrNull;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+            FocusScope.of(context).previousFocus(),
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+            FocusScope.of(context).nextFocus(),
+        const SingleActivator(LogicalKeyboardKey.goBack): () =>
+            Navigator.of(context).pop(),
+      },
+      child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.only(bottom: 12),
+        children: [
+          Semantics(
+            header: true,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                handheldGutter + 4,
+                0,
+                handheldGutter,
+                8,
+              ),
+              child: Column(
+                children: [
+                  SizedBox(
+                    height: 43,
+                    child: Center(
+                      child: SizedBox(
+                        width: 36,
+                        height: 4,
+                        child: DecoratedBox(
+                          decoration: ShapeDecoration(
+                            color: roles.mutedText,
+                            shape: const StadiumBorder(),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: MediaQuery.withClampedTextScaling(
-                    maxScaleFactor: 1.3,
-                    child: HandheldWordText(
-                      title,
-                      style: LineupTypography.title(
-                        24,
-                        90,
-                      ).copyWith(color: roles.primaryText),
-                      maxLines: 2,
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.3,
+                      child: HandheldWordText(
+                        title,
+                        style: LineupTypography.title(
+                          24,
+                          90,
+                        ).copyWith(color: roles.primaryText),
+                        maxLines: 2,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-        for (final choice in choices)
-          _HandheldChoiceRow<T>(
-            choice: choice,
-            selected: choice.value == selected,
-            showSelection: showSelection,
+          // Build the entire focus order, including off-screen selections.
+          Column(
+            children: [
+              for (final choice in choices)
+                _HandheldChoiceRow<T>(
+                  autofocus: identical(choice, initial),
+                  choice: choice,
+                  selected: choice.enabled && choice.value == selected,
+                  showSelection: showSelection,
+                ),
+            ],
           ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -1153,32 +1178,50 @@ class HandheldChoiceSheet<T> extends StatelessWidget {
 class _HandheldChoiceRow<T> extends StatelessWidget {
   const _HandheldChoiceRow({
     required this.choice,
+    required this.autofocus,
     required this.selected,
     required this.showSelection,
   });
 
   final HandheldChoice<T> choice;
+  final bool autofocus;
   final bool selected;
   final bool showSelection;
 
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
-    final color = choice.destructive
+    final color = !choice.enabled
+        ? roles.mutedText
+        : choice.destructive
         ? Theme.of(context).colorScheme.error
         : roles.primaryText;
     final label = choice.detail == null
         ? choice.label
         : '${choice.label}, ${choice.detail}';
     final extent = _minimumTouchExtent(context, designExtent: 64);
+    final choose = choice.enabled
+        ? () => Navigator.of(context).pop(choice.value)
+        : null;
     return Semantics(
+      enabled: choice.enabled,
       label: label,
       selected: selected,
       button: true,
-      onTap: () => Navigator.of(context).pop(choice.value),
+      onTap: choose,
       excludeSemantics: true,
       child: InkWell(
-        onTap: () => Navigator.of(context).pop(choice.value),
+        autofocus: autofocus,
+        canRequestFocus: choice.enabled,
+        onFocusChange: (focused) {
+          if (focused && autofocus) {
+            Scrollable.ensureVisible(
+              context,
+              alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+            );
+          }
+        },
+        onTap: choose,
         excludeFromSemantics: true,
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: extent),
@@ -1192,15 +1235,22 @@ class _HandheldChoiceRow<T> extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      HandheldWordText(
-                        choice.label,
-                        style: _controlStyle(context, color: color),
-                      ),
+                      choice.labelWidget == null
+                          ? HandheldWordText(
+                              choice.label,
+                              style: _controlStyle(context, color: color),
+                            )
+                          : DefaultTextStyle.merge(
+                              style: _controlStyle(context, color: color),
+                              child: choice.labelWidget!,
+                            ),
                       if (choice.detail != null)
                         HandheldWordText(
                           choice.detail!,
                           style: LineupTypography.small.copyWith(
-                            color: roles.secondaryText,
+                            color: choice.enabled
+                                ? roles.secondaryText
+                                : roles.mutedText,
                             fontSize: 15,
                           ),
                         ),
@@ -1220,43 +1270,68 @@ class _HandheldChoiceRow<T> extends StatelessWidget {
 
 /// B5 select field. The current value stays on one line and opens a choice
 /// sheet on activation.
-class HandheldSelectField<T> extends StatelessWidget {
+class HandheldSelectField<T> extends StatefulWidget {
   const HandheldSelectField({
     required this.label,
     required this.value,
     required this.choices,
     required this.onChanged,
+    this.focusNode,
+    this.fallbackText = '',
     super.key,
   });
 
   final String label;
-  final T value;
+  final T? value;
+  final FocusNode? focusNode;
+  final String fallbackText;
   final List<HandheldChoice<T>> choices;
   final ValueChanged<T>? onChanged;
 
   @override
+  State<HandheldSelectField<T>> createState() => _HandheldSelectFieldState<T>();
+}
+
+class _HandheldSelectFieldState<T> extends State<HandheldSelectField<T>> {
+  final _ownFocus = FocusNode();
+  FocusNode get _focus => widget.focusNode ?? _ownFocus;
+
+  @override
+  void dispose() {
+    _ownFocus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open() async {
+    final picked = await showHandheldChoiceSheet<T>(
+      context,
+      title: widget.label,
+      choices: widget.choices,
+      selected: widget.value,
+    );
+    if (!mounted || widget.onChanged == null) return;
+    _focus.requestFocus();
+    if (picked != null &&
+        widget.choices.any((item) => item.enabled && item.value == picked)) {
+      widget.onChanged!(picked);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
-    final current = choices.cast<HandheldChoice<T>?>().firstWhere(
-      (choice) => choice?.value == value,
-      orElse: () => null,
-    );
+    final current = widget.choices
+        .where((choice) => choice.value == widget.value)
+        .firstOrNull;
+    final text = current?.label ?? widget.fallbackText;
+    final open = widget.onChanged == null ? null : _open;
     final extent = _minimumTouchExtent(context, designExtent: 54);
     return Semantics(
-      label: '$label, ${current?.label ?? ''}',
+      enabled: open != null,
+      label: '${widget.label}, $text',
       button: true,
       excludeSemantics: true,
-      onTap: onChanged == null
-          ? null
-          : () async {
-              final picked = await showHandheldChoiceSheet<T>(
-                context,
-                title: label,
-                choices: choices,
-                selected: value,
-              );
-              if (picked != null) onChanged!(picked);
-            },
+      onTap: open,
       child: Material(
         color: roles.primarySurface,
         shape: RoundedRectangleBorder(
@@ -1265,17 +1340,9 @@ class HandheldSelectField<T> extends StatelessWidget {
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
-          onTap: onChanged == null
-              ? null
-              : () async {
-                  final picked = await showHandheldChoiceSheet<T>(
-                    context,
-                    title: label,
-                    choices: choices,
-                    selected: value,
-                  );
-                  if (picked != null) onChanged!(picked);
-                },
+          focusNode: _focus,
+          canRequestFocus: open != null,
+          onTap: open,
           excludeFromSemantics: true,
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: extent),
@@ -1285,8 +1352,13 @@ class HandheldSelectField<T> extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      current?.label ?? '',
-                      style: _controlStyle(context),
+                      text,
+                      style: _controlStyle(
+                        context,
+                        color: open == null
+                            ? roles.mutedText
+                            : roles.primaryText,
+                      ),
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,
