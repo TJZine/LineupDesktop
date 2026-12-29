@@ -66,10 +66,10 @@ dependencies {
             because("Use the patched Android runtime for transitive Media3 dependencies")
         }
     }
-    implementation("androidx.media3:media3-exoplayer:1.11.1")
-    implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
-    implementation("androidx.media3:media3-datasource-okhttp:1.11.1")
-    implementation("androidx.media3:media3-ui:1.11.1")
+    implementation("androidx.media3:media3-exoplayer:1.11.2")
+    implementation("androidx.media3:media3-exoplayer-hls:1.11.2")
+    implementation("androidx.media3:media3-datasource-okhttp:1.11.2")
+    implementation("androidx.media3:media3-ui:1.11.2")
     implementation("com.squareup.okhttp3:okhttp:4.12.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1")

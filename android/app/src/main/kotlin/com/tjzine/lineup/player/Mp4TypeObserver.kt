@@ -77,7 +77,7 @@ class Mp4TypeObserver(private val onMoovStart: () -> Unit = {}) {
     }
 
     /**
-     * FragmentedMp4Extractor.seek always restarts at an atom header (Media3 1.11.1). Keep validated
+     * FragmentedMp4Extractor.seek always restarts at an atom header (Media3 1.11.2). Keep validated
      * declarations until a new moov, while observing future initializations. Ordinary Mp4Extractor
      * sample seeks must continue using seek(), since samples are unframed.
      */

@@ -7,7 +7,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.LoadControl
 
 /**
- * Media3 buffer memory policy. Media3 1.11.1 sizes an HTTPS (streaming) load's
+ * Media3 buffer memory policy. Media3 1.11.2 sizes an HTTPS (streaming) load's
  * byte target from the selected track types: 131,072,000 bytes for video plus
  * 13,107,200 for audio (~138 MiB), held as 64 KiB Java-heap allocations. On a
  * low-RAM TV that competes with the app heap and swap. Low-RAM devices get an
