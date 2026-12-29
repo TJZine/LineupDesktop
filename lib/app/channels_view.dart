@@ -673,7 +673,7 @@ class ChannelsViewState extends State<ChannelsView> {
               child: _mode == _DirectoryMode.reorder
                   ? _reorderColumns(
                       drag: const SizedBox.shrink(),
-                      number: const Text('No.'),
+                      number: Text('No.', textAlign: _numberAlignment),
                       name: const Text('Channel'),
                       source: const Text('Source'),
                       playback: const Text('Playback'),
@@ -684,7 +684,7 @@ class ChannelsViewState extends State<ChannelsView> {
                       leading: _mode == _DirectoryMode.selection
                           ? const SizedBox.shrink()
                           : null,
-                      number: const Text('No.'),
+                      number: Text('No.', textAlign: _numberAlignment),
                       name: const Text('Channel'),
                       source: Text(
                         _view == _DirectoryView.groupedBySource
@@ -1069,6 +1069,7 @@ class ChannelsViewState extends State<ChannelsView> {
                       widget.controller.channels,
                     ),
                     numberWidth: 52 * MediaQuery.textScalerOf(context).scale(1),
+                    numberAlignment: _numberAlignment,
                     numberStyle: rowSupportStyle,
                     nameStyle: rowNameStyle,
                     supportStyle: rowSupportStyle,
@@ -2032,6 +2033,9 @@ class ChannelsViewState extends State<ChannelsView> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final lead = leading == null ? 0 : (36 + 16);
+            final border = DeviceProfile.of(context).isHandheld
+                ? 0.0
+                : LineupRowSurface.selectionBorderWidth;
             final actionWidth = DeviceProfile.of(context).isHandheld
                 ? _channelTouchExtent(context)
                 : 44.0;
@@ -2053,8 +2057,9 @@ class ChannelsViewState extends State<ChannelsView> {
                   SizedBox(width: 16),
                 ],
                 if (identity == null) ...[
-                  SizedBox(width: numberWidth, child: number),
-                  SizedBox(width: 16),
+                  // Rows start inside their surface's leading border.
+                  SizedBox(width: numberWidth + border, child: number),
+                  SizedBox(width: 16 - border),
                   SizedBox(
                     width: identityWidth - numberWidth - 16,
                     child: name,
@@ -2166,6 +2171,9 @@ class ChannelsViewState extends State<ChannelsView> {
       ),
     );
   }
+
+  TextAlign get _numberAlignment =>
+      DeviceProfile.of(context).isHandheld ? TextAlign.start : TextAlign.end;
 
   double _directorySize(double expanded, double compact) =>
       LineupLayout.isCompactWidth(MediaQuery.sizeOf(context).width)
@@ -2416,12 +2424,9 @@ class ChannelsViewState extends State<ChannelsView> {
               SizedBox(width: 8),
               if (_mode == _DirectoryMode.normal) ...[
                 const SizedBox(height: 28, child: VerticalDivider(width: 16)),
-                if (handheld) ...[
-                  actions.first,
-                  const SizedBox(width: 8),
-                  actions.last,
-                ] else
-                  ...actions,
+                actions.first,
+                const SizedBox(width: 8),
+                actions.last,
               ],
             ],
           );
@@ -2764,6 +2769,7 @@ class ChannelsViewState extends State<ChannelsView> {
               channel.number == nextNumber
                   ? '${channel.number}'
                   : '${channel.number} → $nextNumber',
+              textAlign: _numberAlignment,
               style: rowSupportStyle?.copyWith(
                 fontFamilyFallback: const ['Arial'],
               ),
@@ -3387,6 +3393,7 @@ class _DirectoryChannelIdentity extends StatelessWidget {
                 child: ChannelIdentity(
                   channel: identity.channel,
                   numberWidth: identity.numberWidth,
+                  numberAlignment: identity.numberAlignment,
                   nameStyle: identity.nameStyle,
                   numberStyle: identity.numberStyle,
                   supportStyle: support,

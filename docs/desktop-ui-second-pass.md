@@ -612,6 +612,8 @@ Studio
 Channels directory (approved full-width table kept)
 - Reorder page: "Move to…" compact text button replaces the icon; disabled
   arrows use the setup dimming; column header "No." matches the directory.
+- "No." and its numbers are right-aligned in every view, old → new included, and
+  Select and Reorder channels stand 8 apart (December 29; desktop and TV).
 - Row menu (⋮) uses the theme's raised surface, 8px radius and F5 rows; "Delete…"
   carries an ellipsis because it confirms.
 - Delete confirmation: channel numbers share the names' baseline.
