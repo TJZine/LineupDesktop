@@ -150,6 +150,7 @@ class _StudioTitleState extends State<_StudioTitle> {
               title: name,
               reserveBack: true,
               subtitle: '$mode · $status',
+              shortSubtitle: status,
               onBack: widget.busy ? null : () => unawaited(widget.onLeave()),
               backTooltip: 'Back to Channels',
             ),

@@ -262,6 +262,61 @@ void main() {
     );
   });
 
+  androidWidgetTest('page bar text and Save end at the gutter', (tester) async {
+    addTearDown(tester.view.reset);
+    tester.view
+      ..physicalSize = const Size(360, 800)
+      ..devicePixelRatio = 1;
+    await tester.runAsync(loadPinnedTestFonts);
+    const whole = 'Inspect generated channel · Unsaved changes';
+    const status = 'Unsaved changes';
+    final handle = tester.ensureSemantics();
+    Future<void> pump(String subtitle) => tester.pumpWidget(
+      _app(
+        profile: _handheld,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: Column(
+            children: [
+              HandheldPageBar(
+                title: 'Saturday Night',
+                onBack: () {},
+                subtitle: subtitle,
+                shortSubtitle: status,
+              ),
+              HandheldPageBar(
+                title: 'Reorder channels',
+                onBack: () {},
+                actions: [
+                  FilledButton(onPressed: () {}, child: const Text('Save')),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await pump(whole);
+    final gutter = 400 - handheldGutter;
+    Rect canvas(Finder finder) {
+      final rect = tester.getRect(finder);
+      return Rect.fromLTRB(
+        rect.left / .9,
+        rect.top / .9,
+        rect.right / .9,
+        rect.bottom / .9,
+      );
+    }
+
+    expect(find.text(whole), findsNothing);
+    expect(canvas(find.text(status)).right, lessThanOrEqualTo(gutter + .1));
+    expect(find.bySemanticsLabel('Saturday Night, $whole'), findsOneWidget);
+    expect(canvas(find.byType(FilledButton)).right, closeTo(gutter, .1));
+    await pump('Edit · $status');
+    expect(find.text('Edit · $status'), findsOneWidget);
+    handle.dispose();
+  });
+
   androidWidgetTest('B0 keeps profile and canvas composition boundaries', (
     tester,
   ) async {

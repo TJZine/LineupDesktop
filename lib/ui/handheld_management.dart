@@ -121,6 +121,7 @@ class HandheldPageBar extends StatelessWidget {
     this.actions = const [],
     this.backFocusNode,
     this.subtitle,
+    this.shortSubtitle,
     this.tabRoot = false,
     this.showMark = true,
     this.reserveBack = false,
@@ -131,6 +132,10 @@ class HandheldPageBar extends StatelessWidget {
 
   final String title;
   final String? subtitle;
+
+  /// Shown when [subtitle] doesn't fit on its line. The whole [subtitle] is
+  /// still spoken.
+  final String? shortSubtitle;
   final VoidCallback? onBack;
   final String backTooltip;
   final IconData backIcon;
@@ -145,6 +150,10 @@ class HandheldPageBar extends StatelessWidget {
   /// Whether a reserved Back is drawn while it can't be used.
   final bool showBack;
   bool get _hasBack => onBack != null || reserveBack;
+
+  /// An icon brings its own space. Text and a filled button end at the gutter.
+  double get _endPadding =>
+      actions.isEmpty || actions.last is FilledButton ? handheldGutter : 4;
 
   /// Optional separators after which the visual title may wrap.
   final Pattern? titleBreakAfter;
@@ -171,7 +180,7 @@ class HandheldPageBar extends StatelessWidget {
     final extent = _minimumTouchExtent(context, designExtent: 56);
     final horizontal =
         (_hasBack ? 4 : handheldGutter) +
-        4 +
+        _endPadding +
         (tabRoot && showMark ? 46 : 0) +
         (_hasBack ? extent : 0) +
         extent * actions.length;
@@ -192,6 +201,27 @@ class HandheldPageBar extends StatelessWidget {
       12 + math.max(extent, _titleInset(context, scaler) + text),
     );
   }
+
+  bool _subtitleFits(BuildContext context, String text, double width) =>
+      !TextMeasure.exceedsMaxLines(
+        text: text,
+        style: DefaultTextStyle.of(context).style.merge(_subtitleStyle),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        locale: Localizations.maybeLocaleOf(context),
+        maxLines: 1,
+        maxWidth: width,
+      );
+
+  Widget _subtitleLine(BuildContext context, String text) => Text(
+    text,
+    style: _subtitleStyle.copyWith(
+      color: LineupTheme.of(context).secondaryText,
+    ),
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    softWrap: false,
+  );
 
   Widget _backButton(BuildContext context) {
     final extent = _minimumTouchExtent(context, designExtent: 56);
@@ -222,7 +252,12 @@ class HandheldPageBar extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 72),
         child: Padding(
-          padding: EdgeInsets.fromLTRB(_hasBack ? 4 : handheldGutter, 6, 4, 6),
+          padding: EdgeInsets.fromLTRB(
+            _hasBack ? 4 : handheldGutter,
+            6,
+            _endPadding,
+            6,
+          ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -266,16 +301,22 @@ class HandheldPageBar extends StatelessWidget {
                           breakAfter: titleBreakAfter,
                         ),
                       ),
-                      if (subtitle != null)
-                        Text(
-                          subtitle!,
-                          style: _subtitleStyle.copyWith(
-                            color: roles.secondaryText,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          softWrap: false,
-                        ),
+                      if (subtitle case final whole?)
+                        if (shortSubtitle case final short?)
+                          LayoutBuilder(
+                            builder: (context, constraints) => _subtitleLine(
+                              context,
+                              _subtitleFits(
+                                    context,
+                                    whole,
+                                    constraints.maxWidth,
+                                  )
+                                  ? whole
+                                  : short,
+                            ),
+                          )
+                        else
+                          _subtitleLine(context, whole),
                     ],
                   ),
                 ),
