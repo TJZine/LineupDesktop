@@ -344,6 +344,10 @@ the approved desktop treatment.
 
 **Approved focused support ink.** On the TV rail, Watching text and its icon use `focusSecondaryText`; provenance uses `focusMutedText`. This preserves the unfocused secondary/muted hierarchy. The approved per-theme tints and Large borders below carry forward unchanged.
 
+**Channel filter menu** (final review, 2026-12-29). The focused row's label and
+count take the row's focused primary ink, selected or not. Other rows keep
+`secondaryText`.
+
 - Desktop already uses a different focus colour per theme. The TV-only override forced cream onto Slate & Pine and Mint Noir, whose palettes are cool green and black.
 - Renders: `focus/` and `compare/focus-*`. They show the A layout at 1.0 and at 1.3 Large.
 - Each proposed tint keeps the TV fill model (light fill, ink text, no ring) and is derived from the theme's own accent.

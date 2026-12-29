@@ -3160,12 +3160,27 @@ class _TvChannelFilterEntryState extends State<_TvChannelFilterEntry> {
             onTap: () => navigator.pop(widget.entry.key),
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: widget.height),
-              child: LineupDropdownMenuRow(
-                selected: widget.selected,
-                child: DefaultTextStyle(
-                  style: _GuideControls.controlStyle(context),
-                  child: _channelFilterOptionLabel(widget.entry),
-                ),
+              child: Builder(
+                builder: (context) {
+                  final focused = LineupFocusScope.visible(
+                    context,
+                    Focus.of(context).hasFocus,
+                  );
+                  return LineupDropdownMenuRow(
+                    selected: widget.selected,
+                    child: Builder(
+                      // Below the row: its focus fill replaces the theme roles.
+                      builder: (context) => DefaultTextStyle(
+                        style: _GuideControls.controlStyle(context).copyWith(
+                          color: focused
+                              ? LineupTheme.of(context).primaryText
+                              : null,
+                        ),
+                        child: _channelFilterOptionLabel(widget.entry),
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
           ),
