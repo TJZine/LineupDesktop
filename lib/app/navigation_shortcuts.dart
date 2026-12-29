@@ -7,6 +7,14 @@ import 'package:flutter/services.dart';
 
 enum ShellDestination { guide, channels, settings, diagnostics, player }
 
+bool isHandheldActivationKey(LogicalKeyboardKey key) => switch (key) {
+  LogicalKeyboardKey.space ||
+  LogicalKeyboardKey.enter ||
+  LogicalKeyboardKey.numpadEnter ||
+  LogicalKeyboardKey.select => true,
+  _ => false,
+};
+
 /// Command chords use Command on macOS and Ctrl on every other platform. Keep
 /// the platform policy here. Guards that reject any modifier for plain-key
 /// shortcuts must stay modifier-agnostic and not use this.

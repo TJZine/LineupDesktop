@@ -444,6 +444,7 @@ class GuideController extends ChangeNotifier {
       final row = _projectWindow(channel, schedule);
       _putSchedule(channel.id, _GuideSchedule(schedule));
       _putRow(channel.id, row);
+      _reconcilePortraitInspection(channel, schedule);
       _updateFocusAndSelection(channel.id);
     } catch (_) {
       // Keep the old index, desktop row and visible cards on a failed retry.
@@ -454,6 +455,33 @@ class GuideController extends ChangeNotifier {
         _pump();
         notifyListeners();
       }
+    }
+  }
+
+  void _reconcilePortraitInspection(Channel channel, ScheduleIndex schedule) {
+    final inspected = _inspectedProgram;
+    if (inspected == null || inspected.channelId != channel.id) return;
+    // A portrait inspection can be hours beyond the projected desktop row.
+    try {
+      final recovered = GuideProgram(
+        channelId: channel.id,
+        scheduled: programAt(
+          inspected.scheduled.start,
+          channel.anchor,
+          schedule,
+        ),
+      );
+      if (recovered.id == inspected.id) {
+        _inspectedProgram = recovered;
+        return;
+      }
+    } on ScheduleBuildException {
+      // A missing airing need not invalidate the recovered visible range.
+    }
+    _inspectedProgram = null;
+    if (isInspecting(inspected)) {
+      _inspectionActive = false;
+      if (_followingLive) _focusTime = _clock();
     }
   }
 

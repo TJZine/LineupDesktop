@@ -10,6 +10,7 @@ import 'package:lineup_desktop/playback/native_video_surface.dart';
 import 'package:lineup_desktop/playback/player_view.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
+import 'package:lineup_desktop/ui/handheld_text.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -26,6 +27,48 @@ void main() {
   final surface = find.byKey(const Key('video-surface'));
   const shrink = 'Shrink picture';
   const enlarge = 'Enlarge picture';
+
+  testWidgets('The full strip keeps two single lines with complete speech', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 2
+      ..physicalSize = const Size(412, 915) * 2;
+    addTearDown(tester.view.reset);
+    const series = 'A long running detective story about the north shore';
+    const name = 'Drama and mystery from around the world';
+    final channel = Channel(
+      id: 'drama',
+      name: name,
+      number: 2,
+      playbackMode: PlaybackMode.sequential,
+      anchor: DateTime.utc(2026, 1, 15),
+      shuffleSeed: 1,
+      source: const ManualSource([
+        ChannelItem(
+          id: 'episode',
+          title: 'The journey',
+          showTitle: series,
+          duration: Duration(hours: 1),
+        ),
+      ]),
+    );
+    final shell = _Shell(tester, onOpen: () {});
+    await shell.showGuide(channel: channel);
+    expect(materialTooltip(shrink), findsOneWidget);
+    final lines = tester.widgetList<HandheldWordText>(
+      find.descendant(of: strip, matching: find.byType(HandheldWordText)),
+    );
+    expect(lines.map((line) => line.maxLines), [1, 1]);
+    expect(lines.map((line) => line.style!.fontSize), [15, 26]);
+    expect(
+      find.bySemanticsLabel(
+        '2 · $name, $series, The journey. Open full player.',
+      ),
+      findsOneWidget,
+    );
+    await shell.leaveGuide();
+  });
 
   testWidgets(
     'shell reports changed bounds without clearing or reloading video',

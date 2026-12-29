@@ -108,9 +108,12 @@ extension _PortraitGuideKeys on _GuideViewState {
         widget.controller.visibleChannelIndex(action.channel!.id) ?? -1;
     final height = _effectiveRowHeight!;
     final rows = _scroll!.position;
-    if (index < 0 ||
-        (index + 1) * height - 4 <= rows.pixels ||
-        index * height + 4 >= rows.pixels + rows.viewportDimension) {
+    if (index < 0) return false;
+    // During a text resize the row height is new but pixels still refer to
+    // the previous layout. Recheck after restoring the logical row offset.
+    if (!_rowHeightAdjustmentScheduled &&
+        ((index + 1) * height - 4 <= rows.pixels ||
+            index * height + 4 >= rows.pixels + rows.viewportDimension)) {
       return false;
     }
     final slot = action.program?.scheduled;

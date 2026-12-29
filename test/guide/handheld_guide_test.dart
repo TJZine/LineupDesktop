@@ -222,6 +222,27 @@ void main() {
   });
 
   _testGuideWidgets(
+    'Shrinking text keeps keyboard focus on the first scrolled row',
+    (t) async {
+      _configure(t, const Size(412, 915), 3, 2);
+      final f = _GuideFixture(channelCount: 32);
+      await f.mount(t);
+      final list = t.widget<ListView>(find.byKey(_scheduleKey));
+      list.controller!.jumpTo(6 * list.itemExtent!);
+      await t.pumpAndSettle();
+      await press(t, LogicalKeyboardKey.arrowDown);
+      final live = find.byKey(ValueKey(f.guide.currentProgram('ch-6')!.id));
+      focused(t, live);
+      t.platformDispatcher.textScaleFactorTestValue = 1;
+      await t.pumpAndSettle();
+      focused(t, live);
+      await press(t, LogicalKeyboardKey.enter);
+      expect(f.tunes, ['ch-6']);
+      await f.unmount(t);
+    },
+  );
+
+  _testGuideWidgets(
     'Removing the controller selection keeps the portrait row offset',
     (t) async {
       _configure(t, const Size(412, 915), 3, 1);
@@ -1409,7 +1430,13 @@ void main() {
     final strip = find.byKey(const Key('handheld-guide-now-strip'));
     final schedule = find.byKey(_scheduleKey);
     final originalPicture = tester.element(picture);
-    final threshold = _windowRect(tester, schedule).top + 2 * 80 * .9;
+    final belowPicture = _windowRect(tester, picture).bottom;
+    await tester.tap(materialTooltip('Shrink picture'));
+    await tester.pumpAndSettle();
+    final threshold =
+        belowPicture + _windowRect(tester, strip).height + (32 + 2 * 80) * .9;
+    await tester.tap(materialTooltip('Enlarge picture'));
+    await tester.pumpAndSettle();
     void resize(double height) {
       tester.view.physicalSize = Size(800 * dpr, (height * dpr).ceilToDouble());
     }
@@ -1455,7 +1482,11 @@ void main() {
       await fixture.mount(tester, picture: true, tabBarHeight: 78);
       final strip = find.byKey(const Key('handheld-guide-now-strip'));
       final picture = find.byKey(const Key('guide-picture-in-picture'));
+      await tester.tap(materialTooltip('Shrink picture'));
+      await tester.pumpAndSettle();
       final naturalHeight = _windowRect(tester, strip).height;
+      await tester.tap(materialTooltip('Enlarge picture'));
+      await tester.pumpAndSettle();
       tester.view.physicalSize = const Size(800, 360) * 3;
       await tester.pumpAndSettle();
       expect(_windowRect(tester, picture).height, closeTo(naturalHeight, .01));
