@@ -13,6 +13,7 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
     bool extra = false,
     bool extended = false,
     String? library,
+    bool fourDigits = false,
   }) async {
     final f = _Fixture(
       PlayerState.playing,
@@ -46,6 +47,10 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
           Channel.fromJson({
             ...channel.toJson(),
             'name': name,
+            if (fourDigits) ...{
+              'number': channel.number == 7 ? 1000 : 999,
+              'kind': ChannelKind.tv.name,
+            },
             'sourceLibraries': {
               'tv': channel.number == 7 ? library : 'Kids TV',
             },
@@ -98,6 +103,36 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
     expect(_drawnRect(t, badge).overlaps(_drawnRect(t, title)), isFalse);
   });
 
+  handheldTest(
+    'handheld badge keeps the library when only the name ellipsis fits',
+    (t) async {
+      const library = 'Western European and British Documentary Archives';
+      await mount(
+        t,
+        size: const Size(640, 360),
+        library: library,
+        fourDigits: true,
+      );
+      final name = find.descendant(of: badge, matching: find.text('…'));
+      expect(t.renderObject<RenderParagraph>(name).didExceedMaxLines, isFalse);
+      final tag = find.descendant(of: badge, matching: find.text('· W…'));
+      expect(tag, findsOneWidget);
+      final paragraph = t.renderObject<RenderParagraph>(tag);
+      expect(paragraph.didExceedMaxLines, isFalse);
+      expect(
+        paragraph.getBoxesForSelection(
+          const TextSelection(baseOffset: 2, extentOffset: 3),
+        ),
+        isNotEmpty,
+      );
+      expect(
+        find.bySemanticsLabel(RegExp('Channel 1000, .*TV, $library library')),
+        findsOneWidget,
+      );
+      expect(_drawnRect(t, badge).overlaps(_drawnRect(t, title)), isFalse);
+    },
+  );
+
   for (final timeout in [false, true]) {
     handheldTest(
       'handheld channel steps leave inert with controls timeout=$timeout',
@@ -106,6 +141,11 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
         final up = find.byIcon(Icons.keyboard_arrow_up);
         final down = find.byIcon(Icons.keyboard_arrow_down);
         expect(up.hitTestable(), findsOneWidget);
+        Iterable<String> buttons() => t.semantics
+            .simulatedAccessibilityTraversal()
+            .where((node) => node.getSemanticsData().flagsCollection.isButton)
+            .map((node) => node.tooltip);
+        expect(buttons(), containsAll(['Channel down', 'Channel up']));
         final start = _drawnRect(t, up);
         final titleStart = _drawnRect(t, title);
         if (timeout) {
@@ -125,7 +165,8 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
             expect(step.hitTestable(), findsNothing);
             expect(Focus.of(t.element(step)).canRequestFocus, isFalse);
           }
-          expect(find.byTooltip('Channel up'), findsNothing);
+          // TooltipVisibility alone leaves two unnamed buttons in traversal.
+          expect(buttons(), isEmpty);
         }
         if (timeout) {
           await t.pumpAndSettle();

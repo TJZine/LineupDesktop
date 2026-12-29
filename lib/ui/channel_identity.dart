@@ -85,22 +85,29 @@ class ChannelIdentity extends StatelessWidget {
 
   /// Keep the library's first character visible. Prefer up to four name
   /// characters and yield gap space before dropping another character.
-  ({double gap, double width}) fitLibraryTag(
+  ({double gap, double width, String title, String tag}) fitLibraryTag(
     BuildContext context, {
     required double labelRoom,
     required double maxWidth,
     required double gap,
     String separator = '',
   }) {
+    final noTag = (gap: gap, width: 0.0, title: channel.name, tag: '');
     final library = libraryTag;
-    if (library == null || library.isEmpty) return (gap: gap, width: 0);
+    if (library == null || library.isEmpty) return noTag;
     final base = DefaultTextStyle.of(context).style;
     final name = base.merge(nameStyle);
     final support = base.merge(supportStyle);
+    final tag = '$separator$library';
+    final prefixTag = '$separator${library.characters.first}…';
+    final tagWidth = _textWidth(context, tag, support);
     final minimumLibrary = math.min(
-      _textWidth(context, '$separator$library', support),
-      _textWidth(context, '$separator${library.characters.first}…', support),
+      tagWidth,
+      _textWidth(context, prefixTag, support),
     );
+    // At the minimum width, shaping the full tag with automatic ellipsis can
+    // discard the first character. Render exactly the prefix we measured.
+    final minimumTag = tagWidth <= minimumLibrary ? tag : prefixTag;
     final fullNameWidth = _textWidth(context, channel.name, name);
     for (
       var prefix = channel.name.characters.take(4);
@@ -114,15 +121,31 @@ class ChannelIdentity extends StatelessWidget {
       final spare = labelRoom - nameWidth - minimumLibrary;
       if (spare < 0) continue;
       final libraryGap = math.min(gap, spare);
+      final width = math.min(
+        minimumLibrary + (spare - libraryGap),
+        math.max(minimumLibrary, maxWidth * .3),
+      );
       return (
         gap: libraryGap,
-        width: math.min(
-          minimumLibrary + (spare - libraryGap),
-          math.max(minimumLibrary, maxWidth * .3),
-        ),
+        width: width,
+        title: channel.name,
+        tag: width == minimumLibrary ? minimumTag : tag,
       );
     }
-    return (gap: gap, width: 0);
+    // On the handheld badge the library disambiguates duplicate names.
+    // Let the name fall back to just its ellipsis before dropping the tag.
+    if (shortenTagBeside) {
+      final spare = labelRoom - _textWidth(context, '…', name) - minimumLibrary;
+      if (spare >= 0) {
+        return (
+          gap: math.min(gap, spare),
+          width: minimumLibrary,
+          title: '…',
+          tag: minimumTag,
+        );
+      }
+    }
+    return noTag;
   }
 
   double nameIndent(BuildContext context) {
@@ -214,7 +237,7 @@ class ChannelIdentity extends StatelessWidget {
         Widget title =
             ticker?.call(name) ??
             Text(
-              channel.name,
+              shortened?.title ?? channel.name,
               style: name,
               maxLines: lines,
               overflow: lines == null
@@ -259,7 +282,7 @@ class ChannelIdentity extends StatelessWidget {
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: shortened.width),
                 child: Text(
-                  tag!,
+                  shortened.tag,
                   style: support,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
