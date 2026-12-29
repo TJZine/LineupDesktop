@@ -92,6 +92,10 @@ void main() {
 
               final identity = find.byKey(const Key('studio-identity'));
               expect(identity, findsOneWidget);
+              expect(
+                tester.getTopLeft(find.byKey(const Key('studio-tune'))).dx,
+                closeTo(tester.getTopLeft(identity).dx, 1),
+              );
               final identityStacks =
                   tester.getSize(identity).width / textScale < 420;
               final nameLabel = find.text('Channel name');
