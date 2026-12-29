@@ -23,12 +23,12 @@ required before the first paid submission** (see "Distribution notes" below).
 | libmpv (`libmpv.2.dylib`) | mpv `v0.42.0-229-gd32c910be`, full commit `d32c910be63d1dd325c7b3efeaa09c3c4c8d51ce` (the commit Windows pins), plus `tool/macos/mpv-patches/0001-vulkan-mac-embed-into-host-CAMetalLayer-via-wid.patch` (SHA-256 `9d070fc30414a80b1a418c6b15dee8071086298e7d6aed3236babf331f964b15`) | LGPL-2.1-or-later; built with `-Dgpl=false`. Ship the patch, the LGPL text, and the source links. |
 | FFmpeg (`libavcodec.63`, `libavformat.63`, `libavutil.61`, `libavfilter.12`, `libswscale.10`, `libswresample.7`) | Release 9.1, `https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz`, SHA-256 `1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433` | LGPL-2.1-or-later. Configured without `gpl`, `version3`, or `nonfree`; every `*_license()` reports `LGPL version 2.1 or later`. Contains the IJG-derived DCT files (`jfdctfst.c`, `jfdctint_template.c`, `jrevdct.c`): ship the IJG notice and the credit "This software is based in part on the work of the Independent JPEG Group". FFmpeg 9.1 also has a few files with GPL-2.0+ headers that its LGPL configuration still builds. They are excluded, so no GPL file is compiled; `collect-notices.py` fails the build if one is:<br>• `libavfilter/perlin.c` and `qp_table.c/.h`: the `perlin` video source and the `codecview` debug filter are disabled (neither is used in playback).<br>• `libavcodec/aarch64/ac3dsp_init_aarch64.c` and `ac3dsp_neon.S`: not built, by `tool/macos/ffmpeg-patches/0001-…`. The AC-3 DSP falls back to C, and AC-3/E-AC-3 decode is unchanged.<br>• `libavutil/aarch64/crc.S`: not built, by `tool/macos/ffmpeg-patches/0002-…` with `--disable-arm-crc --disable-pmull --disable-eor3`. libavutil uses C CRC. |
 | libplacebo (`libplacebo.387.dylib`) | Tag `v7.387.0`, commit `275f7dea27924cdd34ab2e6c20e448b6bc4fab65`, with submodules, from `https://code.videolan.org/videolan/libplacebo.git` | LGPL-2.1-or-later. Vulkan, Dolby Vision reshaping (`dovi`), and lcms enabled. It also contains the header-only fast_float (MIT, Apache-2.0, or BSL-1.0) and statically linked glslang (below). |
-| glslang (static, inside libplacebo) | Release 16.6.0, `https://github.com/KhronosGroup/glslang/archive/refs/tags/16.6.0.tar.gz`, SHA-256 `9c09b901149c729df745057dafa815278aaa101b84d2b6e14f16a42de52f97f2` | BSD-3-Clause, BSD-2-Clause, MIT, and Apache-2.0. Its license file also contains GPL-3.0 text with the Bison exception, for the historical Bison parser skeleton; the exception permits distribution under any terms. **Flagged for the legal review.** |
+| glslang (static, inside libplacebo) | Release 16.7.0, `https://github.com/KhronosGroup/glslang/archive/refs/tags/16.7.0.tar.gz`, SHA-256 `68b6beb0d4575fdac61b0530a46a427993543124f751fd08954048b4bf6ec04e` | BSD-3-Clause, BSD-2-Clause, MIT, and Apache-2.0. Its license file also contains GPL-3.0 text with the Bison exception, for the historical Bison parser skeleton; the exception permits distribution under any terms. **Flagged for the legal review.** |
 | MoltenVK (`libMoltenVK.dylib`) | Tag `v1.4.2`, commit `db66022459ffb663aa2b50f6b018bc2e124f5edf`, from `https://github.com/KhronosGroup/MoltenVK.git`. Its `fetchDependencies` revisions are pinned in the lock file and checked: Vulkan-Headers `e3b1eec0…`, SPIRV-Cross `6c09849f…`, SPIRV-Headers `29981f65…`, SPIRV-Tools `0d6fd73c…`, Vulkan-Tools `8c66b352…`, Volk `77689330…`, cereal `a56bad8b…` | Apache-2.0. Compiled into it: SPIRV-Cross (Apache-2.0 or MIT), SPIRV-Tools (Apache-2.0; its disassembler and utilities), the SPIRV-Headers grammar tables (Khronos MIT-style), and cereal (BSD-3-Clause). Vulkan-Tools and Volk are fetched but not linked. libplacebo and mpv link MoltenVK directly; there is no Vulkan loader and no ICD manifest search. |
 | Vulkan-Headers | Exact MoltenVK pin above (`e3b1eec08173d6b825cd3ac88c885a63b621504a`); also the `vk.xml` used to generate libplacebo's Vulkan code | Apache-2.0 or MIT; headers only. |
-| libcurl (`libcurl.4.dylib`) | Release 8.23.0, `https://curl.se/download/curl-8.23.0.tar.bz2`, SHA-256 `95b22eb32bf6d1fa6e3e9463bdb61cece3efc56d86576a9b3cbd428246a6d854` | curl license (MIT-style). Its `curlx/inet_ntop.c` and `curlx/inet_pton.c` are ISC (Internet Software Consortium), and those notices ship too. HTTP and HTTPS only. See "TLS decision". |
-| OpenSSL (`libssl.3`, `libcrypto.3`) | Release 3.5.9 (LTS), `https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz`, SHA-256 `603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a` | Apache-2.0. Providers built in (`no-module`), no engines, and no DSO loading, so it never loads code at runtime. |
-| dav1d (`libdav1d.7.dylib`) | Release 1.5.5, `https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz`, SHA-256 `ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e` | BSD-2-Clause. AV1 software decode (M1 has no AV1 hardware decoder). |
+| libcurl (`libcurl.4.dylib`) | Release 8.24.0, `https://curl.se/download/curl-8.24.0.tar.bz2`, SHA-256 `ceb3210eb2fb7b7fe7f461fb128da4eb7e71214717d7418ecfd01149041e7822` | curl license (MIT-style). Its `curlx/inet_ntop.c` and `curlx/inet_pton.c` are ISC (Internet Software Consortium), and those notices ship too. HTTP and HTTPS only. See "TLS decision". |
+| OpenSSL (`libssl.3`, `libcrypto.3`) | Release 3.5.10 (LTS), `https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz`, SHA-256 `809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03` | Apache-2.0. Providers built in (`no-module`), no engines, and no DSO loading, so it never loads code at runtime. |
+| dav1d (`libdav1d.7.dylib`) | Release 1.6.0, `https://downloads.videolan.org/pub/videolan/dav1d/1.6.0/dav1d-1.6.0.tar.xz`, SHA-256 `bf6e056c1260cd0de03bacc41a49c738809750c7c3544ec2629070dc512562b7` | BSD-2-Clause. AV1 software decode (M1 has no AV1 hardware decoder). |
 | libass (`libass.9.dylib`) | Release 0.17.5, `https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz`, SHA-256 `2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc` | ISC. CoreText font provider; no fontconfig. |
 | FreeType (`libfreetype.6.dylib`) | Release 2.15.0, `https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz`, SHA-256 `93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5` | Dual FTL or GPL-2.0; **used under the FTL**, which requires a credit in the documentation (the Licenses screen). Its BDF and PCF drivers and `src/base/fthash.c` carry their own MIT-style notices (Computing Research Labs/New Mexico State University, Francesco Zappa Nardelli), and those ship too. The default module set is kept: `fthash.c` is part of FreeType's base library and needs its notice anyway, and dropping the BDF/PCF drivers would need a FreeType source change (`modules.cfg`). |
 | HarfBuzz (`libharfbuzz.0.dylib`) | Release 15.2.0, `https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz`, SHA-256 `e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb` | MIT ("Old MIT"). Shaping library only. Its Universal Shaping Engine tables derive from Microsoft data under `src/ms-use/COPYING` (MIT), which ships too. |
@@ -48,7 +48,7 @@ each archive against the lock and checks Git sources by full commit.
 
 For each shipped dylib, this table lists the third-party code compiled into it
 and the shipped license file that covers it. The symbol counts below come from `nm -C` on the November 2026
-arm64 runtime. FFmpeg's libraries are stripped of local symbols, so they were
+arm64 runtime; the libplacebo and libcurl counts were redone in December. FFmpeg's libraries are stripped of local symbols, so they were
 checked against the unstripped build-tree libraries. The count after each
 item is the number of matching symbols.
 
@@ -56,7 +56,7 @@ item is the number of matching symbols.
 | --- | --- | --- |
 | libmpv | mpv, including its Swift code (1951 `$s5swift` symbols) and `ta` (42) | `mpv/LICENSE.LGPL`, `mpv/Copyright`, and the generated `mpv/NOTICES.txt` for files under other terms (below) |
 | libavcodec, libavformat, libavutil, libavfilter, libswscale, libswresample | FFmpeg. libavcodec includes the IJG DCT code (8: `ff_j_rev_dct*`, `ff_fdct_ifast*`, `ff_jpeg_fdct_islow*`). No GPL filters are present: 0 `ff_vf_{hqdn3d,boxblur,delogo,eq,pp7,spp,uspp}` | `ffmpeg/LICENSE.md`, `ffmpeg/COPYING.LGPLv2.1`, `ffmpeg/IJG-NOTICE.txt` (IJG notice plus the required credit) |
-| libplacebo | libplacebo; glslang (2144 `glslang::`, 300 `spv::Builder`); fast_float (23); the generated Vulkan code from `vk.xml`. No xxhash (0) | `libplacebo/LICENSE`, `glslang/LICENSE.txt`, `fast_float/LICENSE-{MIT,APACHE,BOOST}`, `vulkan-headers/*` |
+| libplacebo | libplacebo; glslang (2189 `glslang::`, 308 `spv::Builder`); fast_float (23); the generated Vulkan code from `vk.xml`. No xxhash (0) | `libplacebo/LICENSE`, `glslang/LICENSE.txt`, `fast_float/LICENSE-{MIT,APACHE,BOOST}`, `vulkan-headers/*` |
 | libMoltenVK | MoltenVK; SPIRV-Cross (5404 `MVK_spirv_cross::`); SPIRV-Tools (337 `spvtools::`); SPIRV-Headers grammar (32 `spvOpcode` symbols); cereal (80 `cereal::`). No Volk (0) | `moltenvk/LICENSE`, `spirv-cross/*`, `spirv-tools/LICENSE`, `spirv-headers/LICENSE`, `cereal/LICENSE`, `vulkan-headers/*` |
 | libcurl | curl; ISC `curlx_inet_ntop`/`curlx_inet_pton` (2) | `curl/COPYING`, `curl/inet_ntop-ISC.txt`, `curl/inet_pton-ISC.txt` |
 | libssl, libcrypto | OpenSSL only (Apache-2.0 for the whole tree) | `openssl/LICENSE.txt` |
@@ -99,7 +99,7 @@ comments, or in generated files, are not detected.
 | glslang | 102 | 98 | 75 |
 | moltenvk (incl. SPIRV-Cross, SPIRV-Tools, cereal) | 425 | 282 | 119 |
 | openssl | 1556 | 0 | 0 |
-| curl | 460 | 2 | 2 |
+| curl | 458 | 2 | 2 |
 | lcms2 | 29 | 0 | 0 |
 | dav1d | 129 | 1 | 1 |
 | freetype | 416 | 17 | 17 |
@@ -229,7 +229,7 @@ remains the source pins plus the lock file.
 
 ## TLS decision
 
-**Decision:** libcurl 8.23.0 with OpenSSL 3.5.9 for the TLS protocol and
+**Decision:** libcurl 8.24.0 with OpenSSL 3.5.10 for the TLS protocol and
 **Apple SecTrust** (`--with-apple-sectrust`) for certificate verification. No
 CA bundle or CA path is compiled in.
 
@@ -270,6 +270,28 @@ by default in FFmpeg 9 and there are no trust anchors, so any HTTPS connection
 FFmpeg makes itself **fails closed**. That covers the header-free fallback
 opens in [the authenticated-reference audit](libmpv-authenticated-reference-investigation.md)
 and `curl-enabled=no`. The verification below shows this.
+
+## Runtime verification on December 29, 2026
+
+On an M1 Pro running macOS 27.2.1 with Xcode 27.0, a clean arm64 build with curl
+8.24.0, OpenSSL 3.5.10, dav1d 1.6.0 and glslang 16.7.0 produced the same 18
+dylib names. The lock SHA-256 was
+`d25cddf2ed39e1c5e7852d54534ae4b0106f1460fb7586eb4fb0e8f846fb6182`.
+The runtime verifier and the embed test passed.
+
+- The production-adapter authenticated-reference suite passed all 55 cases.
+- Offscreen playback through a host `CAMetalLayer` reported `gpu-next` and
+  `macvk` for synthetic SDR H.264, HDR10 HEVC and 10-bit AV1 with film grain.
+  H.264 and HEVC used `videotoolbox`. AV1 decoded in software.
+- Local HTTPS servers with self-signed, expired and wrong-host certificates were
+  each refused before any HTTP request, with `SSL peer certificate or SSH remote
+  key was not OK`. The same URLs loaded with `tls-verify=no`. All three
+  certificates were also untrusted, so this does not isolate the expiry and
+  host name checks.
+
+`badssl.com` reset connections that day, including for a valid certificate, so
+it was not used as evidence. Visible playback, HDR and a real Plex server still
+need the physical pass.
 
 ## Runtime verification on November 25, 2026
 
@@ -627,15 +649,15 @@ This is an engineering list of review items, not legal advice.
 - mpv: <https://github.com/mpv-player/mpv/tree/d32c910be63d1dd325c7b3efeaa09c3c4c8d51ce>
 - FFmpeg 9.1: <https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz>
 - libplacebo: <https://code.videolan.org/videolan/libplacebo/-/tree/275f7dea27924cdd34ab2e6c20e448b6bc4fab65>
-- glslang 16.6.0: <https://github.com/KhronosGroup/glslang/tree/16.6.0>
+- glslang 16.7.0: <https://github.com/KhronosGroup/glslang/tree/16.7.0>
 - MoltenVK 1.4.2: <https://github.com/KhronosGroup/MoltenVK/tree/db66022459ffb663aa2b50f6b018bc2e124f5edf>
 - SPIRV-Tools (MoltenVK pin): <https://github.com/KhronosGroup/SPIRV-Tools/tree/0d6fd73ca73830ccab5fa1f00ed5ed40124e2c55>
 - SPIRV-Headers (MoltenVK pin): <https://github.com/KhronosGroup/SPIRV-Headers/tree/29981f65241605e08b0ede4cfeb999fe3b723c6a>
 - SPIRV-Cross (MoltenVK pin): <https://github.com/KhronosGroup/SPIRV-Cross/tree/6c09849fe88c48eaed08413aa022aaa136a3a057>
 - cereal (MoltenVK pin): <https://github.com/USCiLab/cereal/tree/a56bad8bbb770ee266e930c95d37fff2a5be7fea>
-- curl 8.23.0: <https://curl.se/download/curl-8.23.0.tar.bz2>; Apple SecTrust: <https://curl.se/docs/sslcerts.html>, <https://curl.se/docs/install.html>
-- OpenSSL 3.5.9: <https://github.com/openssl/openssl/releases/tag/openssl-3.5.9>
-- dav1d 1.5.5: <https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/>
+- curl 8.24.0: <https://curl.se/download/curl-8.24.0.tar.bz2>; Apple SecTrust: <https://curl.se/docs/sslcerts.html>, <https://curl.se/docs/install.html>
+- OpenSSL 3.5.10: <https://github.com/openssl/openssl/releases/tag/openssl-3.5.10>
+- dav1d 1.6.0: <https://downloads.videolan.org/pub/videolan/dav1d/1.6.0/>
 - libass 0.17.5: <https://github.com/libass/libass/releases/tag/0.17.5>
 - FreeType 2.15.0: <https://download.savannah.gnu.org/releases/freetype/>
 - HarfBuzz 15.2.0: <https://github.com/harfbuzz/harfbuzz/releases/tag/15.2.0>
