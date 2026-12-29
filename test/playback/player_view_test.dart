@@ -14567,6 +14567,50 @@ void main() {
       fixture.dispose();
     });
   }
+
+  for (final tv in [false, true]) {
+    for (final size in const [Size(1280, 720), Size(1920, 1080)]) {
+      testWidgets('Mini Guide On now heading meets its column tv=$tv $size', (
+        tester,
+      ) async {
+        await tester.binding.setSurfaceSize(size);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final fixture = _Fixture(
+          PlayerState.playing,
+          profile: profileFor(tv),
+          channelCount: 5,
+        );
+        fixture.player.showMiniGuide();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: LineupTheme.forName(
+              LineupThemeName.emberSteel,
+              formFactor: profileFor(tv).formFactor,
+            ),
+            builder: _playerCanvasBuilderFor(tv),
+            home: PlayerView(controller: fixture.player, openGuide: () {}),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final heading = _drawnRect(tester, find.text('On now')).left;
+        for (final id in ['channel', 'channel-1', 'channel-4']) {
+          expect(
+            heading,
+            closeTo(
+              _drawnRect(
+                tester,
+                find.byKey(Key('mini-guide-current-$id')),
+              ).left,
+              .1,
+            ),
+            reason: id,
+          );
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        fixture.dispose();
+      });
+    }
+  }
 }
 
 const _handheldPlayerProfile = DeviceProfile(

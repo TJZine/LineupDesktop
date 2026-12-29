@@ -1185,6 +1185,7 @@ explicitly rejected as inconsistent with the shared overlay principle above.
 The comparison proposed aligned Channel / On now / Up next columns, restrained
 progress indicators, separate browsing highlight and Watching state, wrapping
 names, explicit Full Guide and Close actions, and compact browse controls.
+The On now heading starts where its column's text starts (approved December 29).
 User approved B's shaped gradient from `mini-guide-edge-blend.html`: maintain
 legibility behind all five rows and fade beyond the final controls. Exact
 darkness remains subject to real moving-footage/display validation; do not

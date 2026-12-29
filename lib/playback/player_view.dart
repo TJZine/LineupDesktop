@@ -4280,12 +4280,17 @@ class _MiniGuideState extends State<_MiniGuide> {
                                     SizedBox(width: columnGap),
                                     Expanded(
                                       flex: 115,
-                                      child: Text(
-                                        'On now',
-                                        style: TextStyle(
-                                          color: roles.secondaryText,
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.w500,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                          left: _MiniGuideRow.contentShift,
+                                        ),
+                                        child: Text(
+                                          'On now',
+                                          style: TextStyle(
+                                            color: roles.secondaryText,
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w500,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -4402,12 +4407,19 @@ class _MiniGuideRow extends StatelessWidget {
   final double rowInset;
   final bool isLast;
 
+  static const _outerInset = 6.0;
+
+  /// How far the row's own edge and selection bar move its columns right of
+  /// the headings above them.
+  static const contentShift =
+      _outerInset + LineupRowSurface.selectionBorderWidth;
+
   @override
   Widget build(BuildContext context) {
     final focused = channel.id == controller.miniGuideChannelId;
     final tuned = channel.id == controller.watchingChannelId;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
+      padding: const EdgeInsets.symmetric(horizontal: _outerInset),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(6),
         child: LineupRowSurface(
