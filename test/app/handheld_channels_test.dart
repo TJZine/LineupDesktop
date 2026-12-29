@@ -850,19 +850,29 @@ void main() {
     _window(tester, const Size(360, 800), 3);
     await tester.runAsync(loadPinnedTestFonts);
     final fixture = _DirectoryFixture();
-    Future<double> rowHeight(bool favorite) async {
-      fixture.controller.fixtureActor.replaceChannels([
-        fixture.controller.channels.first.copyWith(
-          name: 'History Documentary Today',
-          favorite: favorite,
-        ),
-      ]);
-      await fixture.pump(tester, 2);
-      return tester.getSize(_key('channel-row-channel-1')).height;
-    }
+    for (final (scale, name) in [
+      (1.0, 'History\nToday'),
+      (1.3, 'History\nToday'),
+      (2.0, 'History Documentary Today'),
+    ]) {
+      Future<double> rowHeight(bool favorite) async {
+        fixture.controller.fixtureActor.replaceChannels([
+          fixture.controller.channels.first.copyWith(
+            name: name,
+            favorite: favorite,
+          ),
+        ]);
+        await fixture.pump(tester, scale);
+        return tester.getSize(_key('channel-row-channel-1')).height;
+      }
 
-    final ordinary = await rowHeight(false);
-    expect(await rowHeight(true), closeTo(ordinary, .5));
+      final ordinary = await rowHeight(false);
+      expect(
+        await rowHeight(true),
+        closeTo(ordinary, .5),
+        reason: 'scale $scale',
+      );
+    }
   });
 
   _handheldTest('wrapped favorite keeps the star with its final word', (

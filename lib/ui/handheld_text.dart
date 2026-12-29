@@ -169,11 +169,6 @@ class HandheldWordText extends StatelessWidget {
                   label,
                   style: scaledStyle,
                   textScaler: TextScaler.noScaling,
-                  // The enclosing paragraph already supplies line spacing.
-                  textHeightBehavior: const TextHeightBehavior(
-                    applyHeightToFirstAscent: false,
-                    applyHeightToLastDescent: false,
-                  ),
                 ),
               ),
               IgnoreBaseline(child: marker.child),
@@ -221,6 +216,11 @@ class HandheldWordText extends StatelessWidget {
         TextSpan(children: spans),
         style: scaledStyle,
         textAlign: textAlign,
+        // A placeholder alone would otherwise get different line spacing
+        // from the surrounding title, even at the same font size.
+        strutStyle: trailing == null
+            ? null
+            : StrutStyle.fromTextStyle(scaledStyle, forceStrutHeight: true),
         textScaler: TextScaler.noScaling,
         softWrap: true,
         maxLines: maxLines,
