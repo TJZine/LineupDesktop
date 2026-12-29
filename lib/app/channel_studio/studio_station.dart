@@ -253,70 +253,58 @@ class _StudioStationState extends State<_StudioStation> {
         children: [
           SizedBox(
             width: inline ? constraints.maxWidth - 474 : constraints.maxWidth,
-            child: LineupField(
+            child: _studioSelect<PlaybackMode>(
+              context,
               label: 'Playback order',
-              child: lineupDropdownField<PlaybackMode>(
-                context: context,
-                key: const Key('studio-playback-order'),
-                initialValue: _session.playbackMode,
-                isExpanded: true,
-                iconSize: 24,
-                itemHeight: null,
-                decoration: const InputDecoration(),
-                items: [
-                  const DropdownMenuItem(
-                    value: PlaybackMode.shuffle,
-                    child: Text('Shuffle'),
-                  ),
-                  const DropdownMenuItem(
-                    value: PlaybackMode.sequential,
-                    child: Text('In order'),
-                  ),
-                  DropdownMenuItem(
-                    value: PlaybackMode.block,
-                    enabled:
-                        !confirmedMovieOnly ||
-                        _session.playbackMode == PlaybackMode.block,
-                    child: const Text('Mini-marathons'),
-                  ),
-                ],
-                onChanged: _busy
-                    ? null
-                    : (value) {
-                        if (value == null) return;
-                        _changed(() {
-                          _session.playbackMode = value;
-                          _session.blockSize ??= 3;
-                        });
-                      },
-              ),
+              key: const Key('studio-playback-order'),
+              value: _session.playbackMode,
+              choices: [
+                const HandheldChoice(
+                  value: PlaybackMode.shuffle,
+                  label: 'Shuffle',
+                ),
+                const HandheldChoice(
+                  value: PlaybackMode.sequential,
+                  label: 'In order',
+                ),
+                HandheldChoice(
+                  value: PlaybackMode.block,
+                  enabled:
+                      !confirmedMovieOnly ||
+                      _session.playbackMode == PlaybackMode.block,
+                  label: 'Mini-marathons',
+                ),
+              ],
+              onChanged: _busy
+                  ? null
+                  : (value) {
+                      if (value == null) return;
+                      _changed(() {
+                        _session.playbackMode = value;
+                        _session.blockSize ??= 3;
+                      });
+                    },
             ),
           ),
           if (block) ...[
             SizedBox(
               width: inline ? 220 : constraints.maxWidth,
-              child: LineupField(
+              child: _studioSelect<int>(
+                context,
                 label: 'Episodes per block',
-                child: lineupDropdownField<int>(
-                  context: context,
-                  key: const Key('studio-block-size'),
-                  isExpanded: true,
-                  iconSize: 24,
-                  itemHeight: null,
-                  initialValue:
-                      (_session.blockSize ?? 3) >= 2 &&
-                          (_session.blockSize ?? 3) <= 5
-                      ? _session.blockSize ?? 3
-                      : null,
-                  decoration: const InputDecoration(),
-                  items: [
-                    for (var size = 2; size <= 5; size++)
-                      DropdownMenuItem(value: size, child: Text('$size')),
-                  ],
-                  onChanged: _saving
-                      ? null
-                      : (value) => _changed(() => _session.blockSize = value),
-                ),
+                key: const Key('studio-block-size'),
+                value:
+                    (_session.blockSize ?? 3) >= 2 &&
+                        (_session.blockSize ?? 3) <= 5
+                    ? _session.blockSize ?? 3
+                    : null,
+                choices: [
+                  for (var size = 2; size <= 5; size++)
+                    HandheldChoice(value: size, label: '$size'),
+                ],
+                onChanged: _saving
+                    ? null
+                    : (value) => _changed(() => _session.blockSize = value),
               ),
             ),
             SizedBox(

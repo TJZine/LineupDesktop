@@ -353,6 +353,22 @@ void main() {
     );
     expect(tester.widget<HandheldSelectField<int>>(limit).value, option.value);
 
+    final order = find.byType(HandheldSelectField<ChannelOrder>);
+    expect(order, findsOneWidget);
+    await _scrollConfig(tester, order);
+    await _tap(tester, order);
+    await _tap(
+      tester,
+      find.descendant(
+        of: find.byType(HandheldChoiceSheet<ChannelOrder>),
+        matching: find.text('Grouped by type'),
+      ),
+    );
+    expect(
+      tester.widget<HandheldSelectField<ChannelOrder>>(order).value,
+      ChannelOrder.grouped,
+    );
+
     final arrow = find.byTooltip('Move later').first;
     await _scrollConfig(tester, arrow);
     await _checkTouchRegion(tester, arrow);

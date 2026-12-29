@@ -142,6 +142,101 @@ void main() {
     }
   }
 
+  for (final (size, dpr) in [_windows[1], _windows.last]) {
+    testWidgets('Studio choice sheets edit each source at ${size.width}', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      try {
+        _window(tester, size, dpr);
+        await tester.runAsync(loadPinnedTestFonts);
+        final movies = _studioScenario();
+        final episode = PlexMediaItem(
+          id: 'episode',
+          title: 'Pilot',
+          type: 'episode',
+          libraryId: 'shows',
+          grandparentTitle: 'Drama',
+          duration: const Duration(minutes: 22),
+          parts: [PlexMediaPart(path: '/episode')],
+        );
+        final controller = _StudioController(
+          scenario: LineupScenario(
+            libraries: const [
+              PlexLibrary(
+                id: 'movies',
+                title: 'Movies',
+                type: PlexLibraryType.movie,
+              ),
+              PlexLibrary(
+                id: 'shows',
+                title: 'Shows',
+                type: PlexLibraryType.show,
+              ),
+            ],
+            libraryScanStatus: LibraryScanStatus.complete,
+            selectedLibraryIds: const {'shows', 'movies'},
+            availableMedia: [...movies.availableMedia!, episode],
+            availablePlaylists: [
+              PlexPlaylist(
+                id: 'films',
+                title: 'Films',
+                items: movies.availableMedia!,
+              ),
+              PlexPlaylist(id: 'p', title: 'Weekend', items: [episode]),
+            ],
+          ).withDefaults(movies),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(_studio(controller, 1));
+        await tester.pumpAndSettle();
+        Future<void> tap(Finder target, {bool touch = false}) async {
+          await expectHandheldReachable(tester, target, touch: touch);
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+        }
+
+        Future<void> pick<T>(String key, String label, T value) async {
+          final field = find.byKey(Key(key));
+          expect(tester.widget(field), isA<HandheldSelectField<T>>());
+          await tap(field, touch: true);
+          final sheet = find.byType(HandheldChoiceSheet<T>);
+          await tap(find.descendant(of: sheet, matching: find.text(label)));
+          expect(tester.widget<HandheldSelectField<T>>(field).value, value);
+        }
+
+        await tap(find.byKey(const Key('studio-manual-browse-stage')));
+        await pick('studio-manual-library', 'Shows', 'shows');
+        await pick('studio-media-type', 'episode', 'episode');
+        await tap(find.text('Plex playlist'));
+        await pick('studio-playlist', 'Weekend', 'p');
+        await pick(
+          'studio-playback-order',
+          'Mini-marathons',
+          PlaybackMode.block,
+        );
+        await pick('studio-block-size', '5', 5);
+        await pick('studio-playback-order', 'Shuffle', PlaybackMode.shuffle);
+        await tap(find.text('Library'));
+        await pick('studio-filter-library', 'Movies', 'movies');
+        await tap(find.byKey(const Key('studio-playback-order')));
+        final order = tester.widget<HandheldChoiceSheet<PlaybackMode>>(
+          find.byType(HandheldChoiceSheet<PlaybackMode>),
+        );
+        expect(order.selected, PlaybackMode.shuffle);
+        expect(
+          order.choices
+              .singleWhere((choice) => choice.value == PlaybackMode.block)
+              .enabled,
+          isFalse,
+        );
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  }
+
   for (final (label, editName, filtered, keyboard) in [
     ('last touch', false, false, false),
     ('touch after Name edit', true, false, false),
@@ -358,6 +453,7 @@ LineupScenario _studioScenario({bool singleProgram = false}) {
         id: 'program-1',
         title: 'First program',
         type: 'movie',
+        libraryId: 'movies',
         duration: Duration(minutes: 30),
         parts: [PlexMediaPart(path: '/program-1')],
       ),
@@ -365,6 +461,7 @@ LineupScenario _studioScenario({bool singleProgram = false}) {
         id: 'program-2',
         title: 'Second program',
         type: 'movie',
+        libraryId: 'movies',
         duration: Duration(minutes: 45),
         parts: [PlexMediaPart(path: '/program-2')],
       ),
