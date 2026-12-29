@@ -255,12 +255,20 @@ class _SettingsViewState extends State<SettingsView> {
                 children: [
                   Text(
                     _categoryLabel(category),
-                    style: LineupTypography.control,
+                    style: LineupTypography.control.copyWith(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      color: roles.primaryText,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     _categoryDescription(category),
-                    style: TextStyle(fontSize: 15, color: roles.secondaryText),
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w400,
+                      color: roles.secondaryText,
+                    ),
                   ),
                 ],
               ),
@@ -612,11 +620,21 @@ class _SettingsViewState extends State<SettingsView> {
               ..._settingControl<LineupThemeName>(
                 _SettingKey.theme,
                 (current, item) => current.copyWith(theme: item),
-                (onChanged) => _ThemeSwatches(
-                  key: _themeSwatchesKey,
-                  value: value.theme,
-                  onChanged: onChanged,
-                ),
+                (onChanged) => profile.isHandheld
+                    ? _Dropdown<LineupThemeName>(
+                        'Theme',
+                        'Color and surface treatment throughout Lineup.',
+                        value.theme,
+                        LineupThemeName.values,
+                        (theme) => theme.label,
+                        onChanged,
+                        first: true,
+                      )
+                    : _ThemeSwatches(
+                        key: _themeSwatchesKey,
+                        value: value.theme,
+                        onChanged: onChanged,
+                      ),
               ),
               ..._settingControl<GuideInfoBackgroundMode>(
                 _SettingKey.guideInfoBackgroundMode,
@@ -639,10 +657,8 @@ class _SettingsViewState extends State<SettingsView> {
                 _SettingKey.preferClearLogos,
                 (current, item) => current.copyWith(preferClearLogos: item),
                 (onChanged) => _SettingsSwitchTile(
-                  title: const Text('Use title artwork'),
-                  subtitle: const Text(
-                    'Use available Plex title artwork with a readable text fallback.',
-                  ),
+                  title: 'Use title artwork',
+                  subtitle: 'Use available Plex title artwork with a readable text fallback.',
                   value: value.preferClearLogos,
                   onChanged: onChanged,
                 ),
@@ -695,11 +711,8 @@ class _SettingsViewState extends State<SettingsView> {
                 (current, item) =>
                     current.copyWith(guideShowChannelSources: item),
                 (onChanged) => _SettingsSwitchTile(
-                  minimumExtent: LineupCanvas.minimumTouchExtentOf(context),
-                  title: const Text('Show channel sources'),
-                  subtitle: const Text(
-                    "Show where each channel’s programs come from under its name in the Guide.",
-                  ),
+                  title: 'Show channel sources',
+                  subtitle: "Show where each channel’s programs come from under its name in the Guide.",
                   first: hideHours,
                   value: value.guideShowChannelSources,
                   onChanged: onChanged,
@@ -709,11 +722,8 @@ class _SettingsViewState extends State<SettingsView> {
                 _SettingKey.nowWatchingBanner,
                 (current, item) => current.copyWith(nowWatchingBanner: item),
                 (onChanged) => _SettingsSwitchTile(
-                  minimumExtent: LineupCanvas.minimumTouchExtentOf(context),
-                  title: const Text('Show now playing in Guide'),
-                  subtitle: const Text(
-                    'Identify the playing channel and program while browsing other listings.',
-                  ),
+                  title: 'Show now playing in Guide',
+                  subtitle: 'Identify the playing channel and program while browsing other listings.',
                   value: value.nowWatchingBanner,
                   onChanged: onChanged,
                 ),
@@ -737,16 +747,12 @@ class _SettingsViewState extends State<SettingsView> {
                 _SettingKey.dvrControlsEnabled,
                 (current, item) => current.copyWith(dvrControlsEnabled: item),
                 (onChanged) => _SettingsSwitchTile(
-                  title: Text(
-                    profile.isHandheld
-                        ? 'Additional playback controls'
-                        : 'Pause and seek controls',
-                  ),
-                  subtitle: Text(
-                    profile.isHandheld
-                        ? 'Allow seeking and stopping, including from media keys.'
-                        : 'Show transport controls in the Player and enable pause, seek, stop, and media-key shortcuts.',
-                  ),
+                  title: profile.isHandheld
+                      ? 'Additional playback controls'
+                      : 'Pause and seek controls',
+                  subtitle: profile.isHandheld
+                      ? 'Allow seeking and stopping, including from media keys.'
+                      : 'Show transport controls in the Player and enable pause, seek, stop, and media-key shortcuts.',
                   value: value.dvrControlsEnabled,
                   onChanged: onChanged,
                 ),
@@ -756,10 +762,8 @@ class _SettingsViewState extends State<SettingsView> {
                   _SettingKey.matchDisplayHdr,
                   (current, item) => current.copyWith(matchDisplayHdr: item),
                   (onChanged) => _SettingsSwitchTile(
-                    title: const Text('Match display HDR in fullscreen'),
-                    subtitle: const Text(
-                      'Switch Windows HDR on for HDR programs and off for SDR programs while fullscreen, then restore your display setting.',
-                    ),
+                    title: 'Match display HDR in fullscreen',
+                    subtitle: 'Switch Windows HDR on for HDR programs and off for SDR programs while fullscreen, then restore your display setting.',
                     value: value.matchDisplayHdr,
                     onChanged: onChanged,
                   ),
@@ -784,10 +788,8 @@ class _SettingsViewState extends State<SettingsView> {
                 _SettingKey.reduceMotion,
                 (current, item) => current.copyWith(reduceMotion: item),
                 (onChanged) => _SettingsSwitchTile(
-                  title: const Text('Reduce motion'),
-                  subtitle: const Text(
-                    'Disable nonessential application transitions.',
-                  ),
+                  title: 'Reduce motion',
+                  subtitle: 'Disable nonessential application transitions.',
                   value: value.reduceMotion,
                   onChanged: onChanged,
                 ),
@@ -796,10 +798,8 @@ class _SettingsViewState extends State<SettingsView> {
                 _SettingKey.largeFocusIndicators,
                 (current, item) => current.copyWith(largeFocusIndicators: item),
                 (onChanged) => _SettingsSwitchTile(
-                  title: const Text('Large focus indicators'),
-                  subtitle: const Text(
-                    'Use thicker outlines when navigating with a keyboard or remote.',
-                  ),
+                  title: 'Large focus indicators',
+                  subtitle: 'Use thicker outlines when navigating with a keyboard or remote.',
                   value: value.largeFocusIndicators,
                   onChanged: onChanged,
                 ),
@@ -857,10 +857,8 @@ class _SettingsViewState extends State<SettingsView> {
                 (current, item) =>
                     current.copyWith(profilePickerOnStartup: item),
                 (onChanged) => _SettingsSwitchTile(
-                  title: const Text('Show profile picker on startup'),
-                  subtitle: const Text(
-                    'Ask who is watching when this Plex Home has multiple profiles.',
-                  ),
+                  title: 'Show profile picker on startup',
+                  subtitle: 'Ask who is watching when this Plex Home has multiple profiles.',
                   value: value.profilePickerOnStartup,
                   onChanged: onChanged,
                 ),
@@ -913,10 +911,8 @@ class _SettingsViewState extends State<SettingsView> {
                 _SettingKey.diagnosticsEnabled,
                 (current, item) => current.copyWith(diagnosticsEnabled: item),
                 (onChanged) => _SettingsSwitchTile(
-                  title: const Text('Record redacted diagnostics'),
-                  subtitle: const Text(
-                    'Tokens, URLs, paths, headers and credentials are excluded. Turning this off clears recorded events.',
-                  ),
+                  title: 'Record redacted diagnostics',
+                  subtitle: 'Tokens, URLs, paths, headers and credentials are excluded. Turning this off clears recorded events.',
                   value: value.diagnosticsEnabled,
                   onChanged: onChanged,
                   first: true,
@@ -1528,6 +1524,129 @@ class _SettingsRow extends StatelessWidget {
   }
 }
 
+class _HandheldSetting extends StatelessWidget {
+  const _HandheldSetting.choice({
+    required this.label,
+    required this.enabled,
+    required this.control,
+    this.description,
+    this.first = false,
+    this.compact = false,
+  }) : toggleValue = null,
+       onToggle = null,
+       focusNode = null,
+       spoken = null;
+
+  _HandheldSetting.toggle({
+    required this.label,
+    required bool value,
+    required ValueChanged<bool>? onChanged,
+    this.description,
+    this.first = false,
+    this.compact = false,
+    this.focusNode,
+    this.spoken,
+    Key? switchKey,
+  }) : enabled = onChanged != null,
+       toggleValue = value,
+       onToggle = onChanged == null ? null : (() => onChanged(!value)),
+       control = Switch(
+         key: switchKey,
+         value: value,
+         padding: EdgeInsets.zero,
+         onChanged: onChanged,
+       );
+
+  final String label;
+  final String? description;
+  final bool enabled;
+  final Widget control;
+  final bool first;
+  final bool compact;
+  final bool? toggleValue;
+  final VoidCallback? onToggle;
+  final FocusNode? focusNode;
+  final String? spoken;
+
+  @override
+  Widget build(BuildContext context) {
+    final roles = LineupTheme.of(context);
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        HandheldWordText(
+          label,
+          style: LineupTypography.control.copyWith(
+            color: enabled ? roles.primaryText : roles.mutedText,
+            fontSize: 18,
+            height: 1.2,
+          ),
+        ),
+        if (description case final helper?) ...[
+          const SizedBox(height: 6),
+          HandheldWordText(
+            helper,
+            style: LineupTypography.body.copyWith(
+              color: roles.secondaryText,
+              fontSize: 18,
+              height: 1.5,
+            ),
+          ),
+        ],
+      ],
+    );
+    final toggle = toggleValue != null;
+    final content = Container(
+      constraints: BoxConstraints(
+        minHeight: math.max(
+          compact ? 72 : 132,
+          LineupCanvas.minimumTouchExtentOf(context),
+        ),
+      ),
+      padding: compact
+          ? const EdgeInsets.symmetric(vertical: 8)
+          : EdgeInsets.only(top: first ? 16 : 28, bottom: 28),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: roles.subtleBorder)),
+      ),
+      child: toggle
+          ? Row(
+              children: [
+                Expanded(child: text),
+                const SizedBox(width: 16),
+                SizedBox(
+                  width: 60,
+                  height: LineupCanvas.minimumTouchExtentOf(context),
+                  child: ExcludeFocus(child: IgnorePointer(child: control)),
+                ),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                text,
+                SizedBox(height: compact ? 8 : 16),
+                control,
+              ],
+            ),
+    );
+    if (!toggle) return content;
+    return Semantics(
+      label: [spoken ?? label, ?description].join(', '),
+      enabled: enabled,
+      toggled: toggleValue,
+      onTap: onToggle,
+      excludeSemantics: true,
+      child: InkWell(
+        focusNode: focusNode,
+        canRequestFocus: enabled,
+        onTap: onToggle,
+        child: content,
+      ),
+    );
+  }
+}
+
 class _SettingsSwitchTile extends StatelessWidget {
   const _SettingsSwitchTile({
     required this.title,
@@ -1535,26 +1654,35 @@ class _SettingsSwitchTile extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.first = false,
-    this.minimumExtent = 0,
   });
 
-  final Widget title;
-  final Widget subtitle;
+  final String title;
+  final String subtitle;
   final bool value;
   final ValueChanged<bool>? onChanged;
   final bool first;
-  final double minimumExtent;
 
   @override
   Widget build(BuildContext context) {
+    if (DeviceProfile.of(context).isHandheld) {
+      return LineupFocusReveal(
+        child: _HandheldSetting.toggle(
+          label: title,
+          description: subtitle,
+          value: value,
+          onChanged: onChanged,
+          first: first,
+        ),
+      );
+    }
     return _SettingsRow(
       toggleSurface: true,
-      label: title,
-      helper: subtitle,
+      label: Text(title),
+      helper: Text(subtitle),
       fillControl: false,
       control: SizedBox(
-        width: math.max(56, minimumExtent),
-        height: math.max(48, minimumExtent),
+        width: 56,
+        height: 48,
         child: Switch(
           value: value,
           onChanged: onChanged,
@@ -1588,6 +1716,30 @@ class _Dropdown<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    if (DeviceProfile.of(context).isHandheld) {
+      return LineupFocusReveal(
+        child: _HandheldSetting.choice(
+          label: label,
+          description: description,
+          enabled: changed != null,
+          first: first,
+          control: HandheldSelectField<T>(
+            key: ValueKey('settings-field-$label'),
+            label: label,
+            value: value,
+            choices: [
+              for (final item in values)
+                HandheldChoice(
+                  value: item,
+                  label: display(item),
+                  detail: choiceDescription?.call(item),
+                ),
+            ],
+            onChanged: changed,
+          ),
+        ),
+      );
+    }
     final items = <DropdownMenuItem<T>>[];
     final selectedItems = <Widget>[];
     for (final item in values) {

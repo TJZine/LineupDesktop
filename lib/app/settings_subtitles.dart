@@ -9,6 +9,7 @@ extension _SubtitleSettingsPage on _SettingsViewState {
 
   Widget _subtitleDetail(BuildContext context, {required bool handheldPage}) {
     final style = _displaySettings.subtitleStyle;
+    final handheld = DeviceProfile.of(context).isHandheld;
     final android = defaultTargetPlatform == TargetPlatform.android;
     final device = android && style.useDeviceStyle;
     final snapshot = widget.subtitleAppearance?.deviceCaptions;
@@ -46,73 +47,134 @@ extension _SubtitleSettingsPage on _SettingsViewState {
       String? displayed,
       bool custom = false,
       bool font = false,
-    }) => row(
-      key,
-      label,
-      Semantics(
-        label: spoken,
-        enabled: enabled,
-        child: lineupDropdownField<T>(
-          context: context,
-          key: ValueKey('subtitle-field-${key.name}'),
-          focusNode: _subtitleNode(key),
-          initialValue: value,
-          isDense: false,
-          itemHeight: null,
-          style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontSize: 18),
-          icon: const Icon(Icons.arrow_drop_down, size: 20),
-          selectedItemChildren: [
-            for (final item in values) Text(displayed ?? name(item)),
-            if (custom) const Text('Custom'),
-          ],
-          items: [
-            for (final item in values)
-              DropdownMenuItem<T>(
-                value: item,
-                child: font
-                    ? _SubtitleFontName(font: item as SubtitleFont)
-                    : Text(name(item)),
+    }) {
+      void update(T? item) {
+        if (item != null) {
+          _changeSubtitle(key, (current) => change(current, item));
+        }
+      }
+
+      final onChanged = enabled ? update : null;
+      return row(
+        key,
+        label,
+        handheld
+            ? HandheldSelectField<T?>(
+                key: ValueKey('subtitle-field-${key.name}'),
+                focusNode: _subtitleNode(key),
+                label: spoken,
+                value: custom ? null : value,
+                fallbackText: displayed ?? '',
+                choices: [
+                  for (final item in values)
+                    HandheldChoice<T?>(
+                      value: item,
+                      label: name(item),
+                      labelWidget: font
+                          ? _SubtitleFontName(font: item as SubtitleFont)
+                          : null,
+                    ),
+                  if (custom)
+                    HandheldChoice<T?>(
+                      value: null,
+                      label: 'Custom',
+                      enabled: false,
+                    ),
+                ],
+                onChanged: onChanged,
+              )
+            : Semantics(
+                label: spoken,
+                enabled: enabled,
+                child: lineupDropdownField<T>(
+                  context: context,
+                  key: ValueKey('subtitle-field-${key.name}'),
+                  focusNode: _subtitleNode(key),
+                  initialValue: value,
+                  isDense: false,
+                  itemHeight: null,
+                  style: Theme.of(context).textTheme.bodyLarge
+                      ?.copyWith(fontSize: 18),
+                  icon: const Icon(Icons.arrow_drop_down, size: 20),
+                  selectedItemChildren: [
+                    for (final item in values) Text(displayed ?? name(item)),
+                    if (custom) const Text('Custom'),
+                  ],
+                  items: [
+                    for (final item in values)
+                      DropdownMenuItem<T>(
+                        value: item,
+                        child: font
+                            ? _SubtitleFontName(font: item as SubtitleFont)
+                            : Text(name(item)),
+                      ),
+                    if (custom)
+                      DropdownMenuItem<T>(
+                        enabled: false,
+                        child: Text('Custom'),
+                      ),
+                  ],
+                  onChanged: onChanged,
+                ),
               ),
-            if (custom)
-              DropdownMenuItem<T>(enabled: false, child: Text('Custom')),
-          ],
-          onChanged: enabled
-              ? (item) {
-                  if (item != null) {
-                    _changeSubtitle(key, (current) => change(current, item));
-                  }
-                }
-              : null,
-        ),
-      ),
-      enabled: enabled,
-    );
+        enabled: enabled,
+      );
+    }
+
     Widget toggle(
       _SettingKey key,
       String label,
       bool value,
       SubtitleStyle Function(SubtitleStyle, bool) change, {
       String? helper,
-    }) => row(
-      key,
-      label,
-      Semantics(
-        label: label == 'Bold' ? 'Text Bold' : label,
-        child: SizedBox(
-          height: 48,
-          child: Switch(
-            key: ValueKey('subtitle-field-${key.name}'),
-            focusNode: _subtitleNode(key),
-            value: value,
-            padding: EdgeInsets.zero,
-            onChanged: (item) =>
-                _changeSubtitle(key, (current) => change(current, item)),
+    }) {
+      void update(bool item) =>
+          _changeSubtitle(key, (current) => change(current, item));
+      final spoken = label == 'Bold' ? 'Text Bold' : label;
+      if (handheld) {
+        final focus = _subtitleNode(key);
+        return _SubtitleRowReveal(
+          key: ValueKey('subtitle-row-${key.name}'),
+          focusNode: focus,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _HandheldSetting.toggle(
+                compact: true,
+                label: label,
+                spoken: spoken,
+                description: helper,
+                value: value,
+                onChanged: update,
+                focusNode: focus,
+                switchKey: ValueKey('subtitle-field-${key.name}'),
+              ),
+              _settingFeedback(key),
+            ],
+          ),
+        );
+      }
+      return row(
+        key,
+        label,
+        Semantics(
+          label: spoken,
+          child: SizedBox(
+            height: 48,
+            child: Switch(
+              key: ValueKey('subtitle-field-${key.name}'),
+              focusNode: _subtitleNode(key),
+              value: value,
+              padding: EdgeInsets.zero,
+              onChanged: update,
+            ),
           ),
         ),
-      ),
-      helper: helper,
-      toggle: true,
-    );
+        helper: helper,
+        toggle: true,
+      );
+    }
+
     _SubtitleRowReveal customizeButton() {
       final tv = DeviceProfile.of(context).isTv;
       final inset = tv ? _SettingsViewState._rowInset : 0.0;
@@ -523,7 +585,11 @@ class _SubtitleGroup extends StatelessWidget {
 /// Measures the entire focus context, including asynchronous feedback. The
 /// parent crops only the preview, then this row reveals its complete bounds.
 class _SubtitleRowReveal extends StatefulWidget {
-  const _SubtitleRowReveal({required this.focusNode, required this.child});
+  const _SubtitleRowReveal({
+    required this.focusNode,
+    required this.child,
+    super.key,
+  });
   final FocusNode focusNode;
   final Widget child;
 
@@ -614,6 +680,14 @@ class _SubtitleSettingRow extends StatelessWidget {
                 8,
               ),
               child: Align(alignment: Alignment.centerLeft, child: control),
+            )
+          else if (DeviceProfile.of(context).isHandheld)
+            _HandheldSetting.choice(
+              compact: true,
+              label: label,
+              enabled: enabled,
+              description: helper,
+              control: control,
             )
           else
             LineupToggleSurface(

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show Tristate;
 
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
@@ -14,6 +16,8 @@ import 'package:lineup_desktop/licenses/licenses_view.dart';
 import 'package:lineup_desktop/playback/native_player.dart';
 import 'package:lineup_desktop/playback/player_view.dart';
 import 'package:lineup_desktop/plex/plex_models.dart';
+import 'package:lineup_desktop/settings/lineup_settings.dart';
+import 'package:lineup_desktop/settings/subtitle_style.dart';
 import 'package:lineup_desktop/ui/handheld_management.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
 import 'package:lineup_desktop/ui/lineup_controls.dart';
@@ -35,6 +39,166 @@ const _protectedOverwideProfileName =
 
 void main() {
   setUpAll(loadPinnedTestFonts);
+  for (final size in const [Size(360, 800), Size(800, 360), Size(1280, 800)]) {
+    _h4Test('Customize has a usable Back button at $size', (tester) async {
+      _window(tester, size, 1, 1);
+      await _pump(
+        tester,
+        UiFixture(
+          profile: _handheld,
+          scenario: const LineupScenario(stage: SetupStage.ready),
+        ),
+      );
+      await _openSettings(tester);
+      await _tap(tester, find.text('Subtitles').first);
+      await _tap(tester, find.text('Customize'));
+      final back = find.byKey(const ValueKey('subtitle-customise-back'));
+      expect(back.hitTestable(), findsOneWidget);
+      final row = find.byKey(const ValueKey('subtitle-row-subtitleTextColor'));
+      final viewport = find.byKey(const ValueKey('subtitle-rows'));
+      expect(
+        tester.getTopLeft(row).dy,
+        greaterThanOrEqualTo(tester.getTopLeft(viewport).dy - .01),
+      );
+      expect(
+        tester.getBottomLeft(row).dy,
+        lessThanOrEqualTo(tester.getBottomLeft(viewport).dy + .01),
+      );
+      await _tap(tester, back);
+      expect(find.text('Customize'), findsOneWidget);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'subtitleCustomise',
+      );
+    });
+    _h4Test('handheld controls save once and disable during save at $size', (
+      tester,
+    ) async {
+      _window(tester, size, 1, 1);
+      final store = _PendingStore();
+      final fixture = UiFixture(
+        profile: _handheld,
+        controller: FixtureController(
+          store: store,
+          scenario: const LineupScenario(stage: SetupStage.ready),
+        ),
+      );
+      await _pump(tester, fixture);
+      await _openSettings(tester);
+      if (SettingsView.usesCategoryPages(
+        tester.element(find.byType(SettingsView)),
+        _handheld,
+      )) {
+        final label = tester.widget<Text>(find.text('Appearance')).style!;
+        final description = tester
+            .widget<Text>(find.text('Choose the atmosphere of your lineup.'))
+            .style!;
+        expect((label.fontSize, label.fontWeight), (18, FontWeight.w600));
+        expect(
+          (description.fontSize, description.fontWeight),
+          (15, FontWeight.w400),
+        );
+        await _tap(tester, find.text('Appearance'));
+      }
+      final theme = find.byType(HandheldSelectField<LineupThemeName>);
+      await _tap(tester, theme);
+      await _tap(tester, find.text('Slate & Pine', findRichText: true));
+      expect(
+        tester.widget<HandheldSelectField<LineupThemeName>>(theme).onChanged,
+        isNull,
+      );
+      store.pending.single.complete();
+      await tester.pumpAndSettle();
+      expect(fixture.controller.settings.theme, LineupThemeName.slatePine);
+      final title = find.text('Use title artwork', findRichText: true);
+      final toggle = find.byType(Switch);
+      await tester.ensureVisible(title);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopRight(title).dx,
+        lessThan(tester.getTopLeft(toggle).dx),
+      );
+      final node = _oneTappableNode(
+        tester,
+        RegExp('Use title artwork.*Use available Plex', dotAll: true),
+      );
+      final original = tester.widget<Switch>(toggle).value;
+      expect(
+        node.getSemanticsData().flagsCollection.isToggled,
+        original ? Tristate.isTrue : Tristate.isFalse,
+      );
+      await _tap(tester, title);
+      expect(tester.widget<Switch>(toggle).value, !original);
+      await tester.tap(toggle, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(store.pending, hasLength(2));
+      store.pending.last.completeError(StateError('save failed'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(toggle).value, original);
+      await _tap(
+        tester,
+        find.text('Could not save. The previous value was restored.'),
+      );
+      expect(store.pending, hasLength(2));
+    });
+  }
+  _h4Test(
+    'handheld subtitle Custom is not a preset, edits replay after rollback',
+    (tester) async {
+      _window(tester, const Size(412, 915), 1, 1);
+      final store = _PendingStore();
+      final fixture = UiFixture(
+        profile: _handheld,
+        controller: FixtureController(
+          store: store,
+          scenario: const LineupScenario(
+            stage: SetupStage.ready,
+            settings: LineupSettings(
+              subtitleStyle: SubtitleStyle(textColor: SubtitleColor.red),
+            ),
+          ),
+        ),
+      );
+      await _pump(tester, fixture);
+      await _openSettings(tester);
+      await _tap(tester, find.text('Subtitles'));
+      Finder field(String name) =>
+          find.byKey(ValueKey('subtitle-field-subtitle$name'));
+      await _tap(tester, field('Preset'));
+      expect(find.text('Custom', findRichText: true), findsNWidgets(2));
+      expect(find.byIcon(Icons.check), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await _tap(tester, field('Size'));
+      await _tap(tester, find.text('150%', findRichText: true));
+      await _tap(tester, field('Position'));
+      await _tap(tester, find.text('Higher', findRichText: true));
+      store.pending.single.completeError(StateError('failure'));
+      await tester.pumpAndSettle();
+      expect(find.text('100%'), findsOneWidget);
+      expect(find.text('Higher'), findsOneWidget);
+      store.pending.last.complete();
+      await tester.pumpAndSettle();
+      expect(
+        fixture.controller.settings.subtitleStyle.position,
+        SubtitlePosition.higher,
+      );
+      await _tap(
+        tester,
+        find.text('Use device subtitle settings', findRichText: true),
+      );
+      expect(
+        tester
+            .getSemantics(field('Size'))
+            .getSemanticsData()
+            .hasAction(SemanticsAction.tap),
+        isFalse,
+      );
+      store.pending.last.complete();
+      await tester.pumpAndSettle();
+    },
+  );
+
   for (final (window, display, hasHours) in const [
     (Size(360, 800), Size(360, 800), false),
     (Size(915, 412), Size(915, 412), false),
@@ -64,11 +228,17 @@ void main() {
             .first,
       );
       expect(
-        find.text('Visible hours'),
+        find.text('Visible hours', findRichText: true),
         hasHours ? findsOneWidget : findsNothing,
       );
-      expect(find.text('Show channel sources'), findsOneWidget);
-      expect(find.text('Show now playing in Guide'), findsOneWidget);
+      expect(
+        find.text('Show channel sources', findRichText: true),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Show now playing in Guide', findRichText: true),
+        findsOneWidget,
+      );
       for (var index = 0; index < 2; index++) {
         final toggle = find.byType(Switch).at(index);
         await tester.ensureVisible(toggle);
@@ -164,9 +334,15 @@ void main() {
           expect(find.text('‹ Back to Guide'), findsNothing);
         }
         await _tap(tester, playback);
-        expect(find.text('Additional playback controls'), findsOneWidget);
         expect(
-          find.text('Allow seeking and stopping, including from media keys.'),
+          find.text('Additional playback controls', findRichText: true),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Allow seeking and stopping, including from media keys.',
+            findRichText: true,
+          ),
           findsOneWidget,
         );
         expect(find.text('Match display HDR in fullscreen'), findsNothing);
@@ -434,16 +610,19 @@ void main() {
     await tester.pumpAndSettle();
     await roundTrip();
     expect(find.text('Playback'), findsOneWidget);
-    expect(find.text('Additional playback controls'), findsNothing);
+    expect(
+      find.text('Additional playback controls', findRichText: true),
+      findsNothing,
+    );
 
     await _tap(tester, find.text('Appearance'));
     await roundTrip();
     expect(find.byTooltip('Back to Settings'), findsOneWidget);
-    expect(find.text('Theme'), findsOneWidget);
+    expect(find.text('Theme', findRichText: true), findsOneWidget);
     await _tap(tester, find.byTooltip('Back to Settings'));
     await roundTrip();
     expect(find.text('Playback'), findsOneWidget);
-    expect(find.text('Theme'), findsNothing);
+    expect(find.text('Theme', findRichText: true), findsNothing);
 
     await _tap(tester, find.text('Support').first);
     await _tap(tester, find.text('Open Diagnostics'));
@@ -476,7 +655,10 @@ void main() {
         tester.view.physicalSize = const Size(412, 915);
         await tester.pumpAndSettle();
         if (open) {
-          expect(find.text('Additional playback controls'), findsOneWidget);
+          expect(
+            find.text('Additional playback controls', findRichText: true),
+            findsOneWidget,
+          );
           await tester.binding.handlePopRoute();
           await tester.pumpAndSettle();
         }
@@ -718,7 +900,7 @@ Future<void> _tap(WidgetTester tester, Finder target) async {
   await tester.pumpAndSettle();
 }
 
-void _oneTappableNode(WidgetTester tester, RegExp label) {
+SemanticsNode _oneTappableNode(WidgetTester tester, RegExp label) {
   final nodes = find.semantics
       .byAction(SemanticsAction.tap)
       .evaluate()
@@ -749,6 +931,7 @@ void _oneTappableNode(WidgetTester tester, RegExp label) {
   final shortest =
       math.min(rect.width, rect.height) / tester.view.devicePixelRatio;
   expect(shortest, greaterThanOrEqualTo(48 - .001), reason: '$label');
+  return node;
 }
 
 void _wordsStayOnOneLine(WidgetTester tester, String text) {
@@ -791,5 +974,16 @@ void _checkParagraphWords(WidgetTester tester, Finder text) {
       isTrue,
       reason: word.group(0),
     );
+  }
+}
+
+class _PendingStore extends MemoryAppStore {
+  final pending = <Completer<void>>[];
+  @override
+  Future<void> save(value) async {
+    final gate = Completer<void>();
+    pending.add(gate);
+    await gate.future;
+    await super.save(value);
   }
 }
