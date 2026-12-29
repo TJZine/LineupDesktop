@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lineup_desktop/app/channel_air_check.dart';
 import 'package:lineup_desktop/app/channel_studio_view.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/app/channels_view.dart';
@@ -236,6 +237,83 @@ void main() {
       }
     });
   }
+
+  testWidgets('Duplicate keeps its recipe when Shuffle is reselected', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      _window(tester, const Size(412, 915), 2.625);
+      await tester.runAsync(loadPinnedTestFonts);
+      final controller = _StudioController(
+        scenario: LineupScenario(
+          libraries: const [
+            PlexLibrary(
+              id: 'movies',
+              title: 'Movies',
+              type: PlexLibraryType.movie,
+            ),
+          ],
+          selectedLibraryIds: const {'movies'},
+          channels: [
+            Channel(
+              id: 'generated',
+              number: 7,
+              name: 'Documentaries',
+              source: const LibrarySource(
+                libraryId: 'movies',
+                libraryType: PlexLibraryType.movie,
+              ),
+              playbackMode: PlaybackMode.shuffle,
+              builderKey: 'generated:movies',
+              anchor: DateTime.utc(2026),
+              shuffleSeed: 7,
+            ),
+          ],
+        ).withDefaults(_studioScenario()),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        UiFixture(controller: controller, profile: _handheld).build(),
+      );
+      await tester.pumpAndSettle();
+
+      Future<void> tap(Finder control) async {
+        await tester.ensureVisible(control);
+        await tester.pumpAndSettle();
+        await tester.tap(control);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('Channels'));
+      await tap(find.byTooltip('Actions for Documentaries'));
+      await tap(find.text('Duplicate as custom'));
+      final studio = tester.state<ChannelStudioViewState>(
+        find.byType(ChannelStudioView),
+      );
+      expect(studio.dirty, isFalse);
+      for (final label in ['Shuffle', 'In order', 'Shuffle']) {
+        await tap(find.byKey(const Key('studio-playback-order')));
+        await tap(
+          find.descendant(
+            of: find.byType(HandheldChoiceSheet<PlaybackMode>),
+            matching: find.text(label),
+          ),
+        );
+        expect(studio.dirty, label == 'In order');
+        final preview = tester
+            .widget<ChannelAirCheck>(find.byType(ChannelAirCheck))
+            .channel;
+        expect(preview.blockSize, isNull);
+      }
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(ChannelStudioView), findsNothing);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
 
   for (final (label, editName, filtered, keyboard) in [
     ('last touch', false, false, false),

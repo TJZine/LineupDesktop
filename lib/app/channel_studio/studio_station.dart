@@ -241,6 +241,7 @@ class _StudioStationState extends State<_StudioStation> {
 
   Widget _playbackEditor(bool confirmedMovieOnly) => LayoutBuilder(
     builder: (context, constraints) {
+      final handheld = DeviceProfile.of(context).isHandheld;
       final block = _session.playbackMode == PlaybackMode.block;
       final inline =
           block &&
@@ -279,9 +280,13 @@ class _StudioStationState extends State<_StudioStation> {
                   ? null
                   : (value) {
                       if (value == null) return;
+                      if (handheld && value == _session.playbackMode) return;
                       _changed(() {
                         _session.playbackMode = value;
-                        _session.blockSize ??= 3;
+                        // Duplicate recipes retain even an inactive block size.
+                        if (!handheld || value == PlaybackMode.block) {
+                          _session.blockSize ??= 3;
+                        }
                       });
                     },
             ),
