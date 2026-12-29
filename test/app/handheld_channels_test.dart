@@ -11,6 +11,7 @@ import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/channels/channel.dart';
 import 'package:lineup_desktop/channels/channel_filter.dart';
 import 'package:lineup_desktop/channels/scheduler.dart';
+import 'package:lineup_desktop/playback/native_player.dart';
 import 'package:lineup_desktop/playback/player_coordinator.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
@@ -88,6 +89,83 @@ void main() {
         tester.getSemantics(row).label,
         contains('$title · In order · Custom'),
       );
+    },
+  );
+
+  _handheldTest(
+    'short Channels reserves rows below search with playback, a failed save and the keyboard',
+    (tester) async {
+      _window(tester, const Size(800, 360), 3);
+      await tester.runAsync(loadPinnedTestFonts);
+      tester.view.padding = tester.view.viewPadding = const FakeViewPadding(
+        left: 84,
+        right: 84,
+      );
+      final controller = _DirectoryController(3, playing: true)..fail = true;
+      addTearDown(controller.dispose);
+      final fixture = UiFixture(
+        profile: _handheld,
+        player: FixturePlayer.preloaded()
+          ..emit(
+            const PlayerStatus(state: PlayerState.playing, message: 'Ready'),
+          ),
+        controller: controller,
+        guideClock: () => DateTime.utc(2026, 11, 3, 12),
+      );
+      await tester.pumpWidget(
+        Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const AndroidFontScale(2)),
+            child: fixture.build(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _tap(tester, find.text('Channels').last);
+      final mini = _key('handheld-mini-player');
+      expect(mini, findsOneWidget);
+      void checkRoom() {
+        expect(tester.takeException(), isNull);
+        expect(tester.getRect(_directory).height, greaterThanOrEqualTo(47.99));
+        expectHandheldTarget(tester, _search, touch: true);
+      }
+
+      checkRoom();
+      final actions = find.byTooltip('Actions for Documentaries');
+      await tester.scrollUntilVisible(
+        actions,
+        50,
+        scrollable: find
+            .descendant(of: _directory, matching: find.byType(Scrollable))
+            .first,
+        maxScrolls: 10,
+      );
+      await _tap(tester, actions);
+      await _tap(tester, find.text('Favorite'));
+      checkRoom();
+      final error = find.text('The favorite could not be saved.');
+      expect(find.descendant(of: _directory, matching: error), findsOneWidget);
+      await tester.ensureVisible(error);
+      await tester.pumpAndSettle();
+      expect(error.hitTestable(), findsOneWidget);
+      await tester.tap(_search);
+      await tester.pumpAndSettle();
+      final editor = tester.state<EditableTextState>(find.byType(EditableText));
+      await tester.enterText(_search, 'Doc');
+      for (final height in [240.0, 300.0]) {
+        tester.view.viewInsets = FakeViewPadding(bottom: height * 3);
+        await tester.pumpAndSettle();
+        expect(mini, findsNothing);
+        expect(
+          tester.state<EditableTextState>(find.byType(EditableText)),
+          same(editor),
+        );
+        expect(tester.testTextInput.isVisible, isTrue);
+        expectHandheldTarget(tester, _search, touch: true);
+        expect(find.byTooltip('Clear search').hitTestable(), findsOneWidget);
+        if (height == 240) checkRoom();
+      }
     },
   );
 
@@ -1028,7 +1106,8 @@ String _topRow(WidgetTester tester, Finder list, String prefix) {
   return (visible.first.widget.key! as ValueKey<String>).value;
 }
 
-LineupScenario _scenario(int count) => LineupScenario(
+LineupScenario _scenario(int count, {bool playing = false}) => LineupScenario(
+  currentChannelId: playing ? 'channel-1' : null,
   stage: SetupStage.ready,
   settings: const LineupSettings(reduceMotion: true),
   channels: [
@@ -1058,7 +1137,8 @@ LineupScenario _scenario(int count) => LineupScenario(
 );
 
 class _DirectoryController extends FixtureController {
-  _DirectoryController(int count) : super(scenario: _scenario(count));
+  _DirectoryController(int count, {bool playing = false})
+    : super(scenario: _scenario(count, playing: playing));
   bool fail = false;
   Completer<void>? pending;
   @override

@@ -17,6 +17,7 @@ import '../ui/channel_facts.dart' show handheldChannelFacts;
 import '../ui/channel_identity.dart';
 import '../ui/program_text.dart';
 import '../ui/text_measure.dart';
+import '../ui/handheld_list_room.dart';
 import '../ui/handheld_management.dart';
 import '../ui/lineup_canvas.dart';
 import 'channel_health_monitor.dart';
@@ -1173,68 +1174,117 @@ class ChannelsViewState extends State<ChannelsView> {
       ),
     };
 
-    return SafeArea(
-      child: Column(
-        children: [
-          if (widget.showNavigationMenu)
-            LineupTopBar(
-              menuKey: const Key('channels-app-menu'),
-              menuFocusNode: widget.menuFocusNode,
-              onOpenMenu: widget.onOpenMenu,
-              trailing: widget.onBack == null
-                  ? null
-                  : Align(
-                      alignment: Alignment.centerRight,
-                      child: LineupTouchTarget(
+    final navigation = widget.showNavigationMenu
+        ? LineupTopBar(
+            menuKey: const Key('channels-app-menu'),
+            menuFocusNode: widget.menuFocusNode,
+            onOpenMenu: widget.onOpenMenu,
+            trailing: widget.onBack == null
+                ? null
+                : Align(
+                    alignment: Alignment.centerRight,
+                    child: LineupTouchTarget(
+                      onPressed: widget.onBack,
+                      child: TextButton(
                         onPressed: widget.onBack,
-                        child: TextButton(
-                          onPressed: widget.onBack,
-                          child: Text(widget.backLabel),
-                        ),
+                        child: Text(widget.backLabel),
                       ),
                     ),
-            ),
-          Expanded(
-            child: HandheldColumnWidth(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  bar,
-                  if (channels.isNotEmpty && !reordering) ...[
-                    _stackedSearch(),
-                    const SizedBox(height: 10),
-                    _stackedFilters(channels),
-                    const Divider(height: 8),
-                  ],
-                  Expanded(
-                    child: channels.isEmpty
-                        ? _stackedEmptyDirectory()
-                        : reordering
-                        ? _reorderList(channels, stacked: true)
-                        : visible.isEmpty
-                        ? LineupEmptyState(
-                            icon: Icons.search_off,
-                            title: _showSelected
-                                ? 'No channels selected'
-                                : 'No matching channels',
-                            message: _showSelected
-                                ? 'Return to results and select channels to inspect.'
-                                : 'Adjust the search or channel type.',
-                          )
-                        : ListView.builder(
-                            key: const PageStorageKey('channels-directory'),
-                            controller: _directoryScroll,
-                            itemCount: visible.length,
-                            itemBuilder: (context, index) =>
-                                _stackedChannelRow(visible[index], selecting),
-                          ),
                   ),
-                  if (_error != null) LineupNotice(message: _error!),
-                ],
-              ),
+          )
+        : null;
+    Widget page(List<Widget> content, {bool pinNavigation = true}) => Column(
+      children: [
+        if (pinNavigation && navigation != null) navigation,
+        Expanded(
+          child: HandheldColumnWidth(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: content,
             ),
           ),
-        ],
+        ),
+      ],
+    );
+    if (channels.isEmpty || reordering) {
+      return SafeArea(
+        child: page([
+          bar,
+          Expanded(
+            child: reordering
+                ? _reorderList(channels, stacked: true)
+                : _stackedEmptyDirectory(),
+          ),
+          if (_error != null) LineupNotice(message: _error!),
+        ]),
+      );
+    }
+
+    return SafeArea(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = math.min(
+            handheldMaxContent,
+            constraints.maxWidth - 2 * handheldGutter,
+          );
+          final room = HandheldListRoom.resolve(
+            context,
+            availableHeight: constraints.maxHeight,
+            searchHeight: HandheldListRoom.searchFieldHeight(context),
+            pageBarHeight:
+                (navigation?.height ?? 0) + bar.naturalHeight(context, width),
+            chipsHeight: 10 + HandheldFilterChip.heightOf(context) + 8,
+          );
+          final filters = Column(
+            children: [
+              const SizedBox(height: 10),
+              _stackedFilters(channels),
+              const Divider(height: 8),
+            ],
+          );
+          final scrollingHeader = Column(
+            children: [
+              if (_error != null) LineupNotice(message: _error!),
+              if (!room.searchOnly && !room.pinPageBar) ...[?navigation, bar],
+              if (!room.searchOnly && !room.pinChips) filters,
+            ],
+          );
+          final directory = CustomScrollView(
+            key: const PageStorageKey('channels-directory'),
+            controller: _directoryScroll,
+            slivers: [
+              SliverToBoxAdapter(child: scrollingHeader),
+              if (visible.isEmpty)
+                SliverToBoxAdapter(
+                  child: LineupEmptyState(
+                    icon: Icons.search_off,
+                    title: _showSelected
+                        ? 'No channels selected'
+                        : 'No matching channels',
+                    message: _showSelected
+                        ? 'Return to results and select channels to inspect.'
+                        : 'Adjust the search or channel type.',
+                  ),
+                )
+              else
+                SliverList.builder(
+                  itemCount: visible.length,
+                  itemBuilder: (context, index) =>
+                      _stackedChannelRow(visible[index], selecting),
+                ),
+            ],
+          );
+          return page([
+            if (room.pinPageBar) bar,
+            SizedBox(
+              key: const ValueKey('channel-search-slot'),
+              height: room.searchHeight,
+              child: _stackedSearch(compact: room.searchOnly),
+            ),
+            if (room.pinChips) filters,
+            Expanded(child: directory),
+          ], pinNavigation: room.pinPageBar);
+        },
       ),
     );
   }
@@ -1286,31 +1336,29 @@ class ChannelsViewState extends State<ChannelsView> {
     );
   }
 
-  Widget _stackedSearch() {
-    final extent = _channelTouchExtent(context);
-    return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: extent),
-      child: TextField(
-        key: const Key('channels-search'),
-        controller: _search,
-        focusNode: _searchFocus,
-        enabled: !_saving,
-        scrollPadding: const EdgeInsets.all(96),
-        decoration: InputDecoration(
-          hintText: 'Search by name or number',
-          prefixIcon: const Icon(Icons.search),
-          suffixIcon: _search.text.isEmpty
-              ? null
-              : _channelIcon(
-                  'Clear search',
-                  Icons.close,
-                  _saving ? null : () => setState(_search.clear),
-                ),
-        ),
-        onChanged: (_) => setState(() {}),
-      ),
-    );
-  }
+  Widget _stackedSearch({required bool compact}) => TextField(
+    textAlignVertical: TextAlignVertical.center,
+    key: const Key('channels-search'),
+    controller: _search,
+    focusNode: _searchFocus,
+    enabled: !_saving,
+    scrollPadding: const EdgeInsets.all(96),
+    decoration: InputDecoration(
+      hintText: 'Search by name or number',
+      contentPadding: compact
+          ? const EdgeInsets.symmetric(horizontal: 18)
+          : null,
+      prefixIcon: const Icon(Icons.search),
+      suffixIcon: _search.text.isEmpty
+          ? null
+          : _channelIcon(
+              'Clear search',
+              Icons.close,
+              _saving ? null : () => setState(_search.clear),
+            ),
+    ),
+    onChanged: (_) => setState(() {}),
+  );
 
   Widget _stackedFilters(List<Channel> channels) {
     final custom = channels
@@ -1651,6 +1699,11 @@ class ChannelsViewState extends State<ChannelsView> {
         } catch (_) {
           if (mounted) {
             setState(() => _error = 'The favorite could not be saved.');
+            if (stacked &&
+                generation == _actionsGeneration &&
+                _directoryScroll.hasClients) {
+              _directoryScroll.jumpTo(0);
+            }
           }
         }
       case _RowAction.edit:

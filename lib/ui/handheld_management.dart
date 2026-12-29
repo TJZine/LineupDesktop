@@ -98,6 +98,34 @@ class HandheldPageBar extends StatelessWidget {
   /// Optional separators after which the visual title may wrap.
   final Pattern? titleBreakAfter;
 
+  TextStyle get _titleStyle =>
+      LineupTypography.title(tabRoot ? 30 : 26, 90, height: 1.12);
+  TextStyle get _subtitleStyle => LineupTypography.small.copyWith(fontSize: 15);
+
+  /// Used by short list pages before deciding whether to pin this bar.
+  double naturalHeight(BuildContext context, double width) {
+    final extent = _minimumTouchExtent(context, designExtent: 56);
+    final horizontal =
+        (onBack == null && !tabRoot ? handheldGutter : 4) +
+        4 +
+        (tabRoot ? 50 : 0) +
+        (onBack == null ? 0 : extent) +
+        extent * actions.length;
+    final scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3);
+    double height(String value, TextStyle style, int lines) => TextMeasure.size(
+      text: value,
+      style: DefaultTextStyle.of(context).style.merge(style),
+      textDirection: Directionality.of(context),
+      textScaler: scaler,
+      maxWidth: math.max(0, width - horizontal),
+      maxLines: lines,
+    ).height;
+    final text =
+        height(title, _titleStyle, 2) +
+        (subtitle == null ? 0 : height(subtitle!, _subtitleStyle, 1));
+    return math.max(72, 12 + math.max(extent, text));
+  }
+
   Widget _backButton(BuildContext context) {
     final extent = _minimumTouchExtent(context, designExtent: 56);
     return LineupTouchTarget(
@@ -116,11 +144,7 @@ class HandheldPageBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
-    final titleStyle = LineupTypography.title(
-      tabRoot ? 30 : 26,
-      90,
-      height: 1.12,
-    ).copyWith(color: roles.primaryText);
+    final titleStyle = _titleStyle.copyWith(color: roles.primaryText);
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
       child: ConstrainedBox(
@@ -170,9 +194,8 @@ class HandheldPageBar extends StatelessWidget {
                       if (subtitle != null)
                         Text(
                           subtitle!,
-                          style: LineupTypography.small.copyWith(
+                          style: _subtitleStyle.copyWith(
                             color: roles.secondaryText,
-                            fontSize: 15,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -957,6 +980,8 @@ class HandheldFilterChip extends StatelessWidget {
   final int? section;
   final int sectionCount;
 
+  static double heightOf(BuildContext context) => _minimumTouchExtent(context);
+
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
@@ -965,7 +990,7 @@ class HandheldFilterChip extends StatelessWidget {
         ? null
         : 'Section $section of $sectionCount';
     final semanticsLabel = sectionText == null ? text : '$text, $sectionText';
-    final extent = _minimumTouchExtent(context, designExtent: 54);
+    final extent = heightOf(context);
     return Semantics(
       label: semanticsLabel,
       selected: selected,
