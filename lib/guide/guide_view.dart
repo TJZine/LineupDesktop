@@ -40,6 +40,7 @@ part 'handheld_guide_timeline.dart';
 const _guideNoMatchesMessage =
     'No matching channels\nTry another channel name or number.';
 const _guideTimelineGutter = 1.0;
+const _guideControlRowGap = 6.0;
 const _guideEdgeContentInset = 12.0;
 const _guideWatchingGap = 20.0;
 const _guideWatchingDateGap = 8.0;
@@ -2238,6 +2239,7 @@ class _GuideControlsMetrics {
       wrap,
       wrap
           ? math.max(math.max(key.touchExtent, controlHeight), labelHeight) +
+                (handheld ? _guideControlRowGap : 0) +
                 navigationHeight
           : math.max(navigationHeight, labelHeight),
       navigationWidth,
@@ -2790,6 +2792,7 @@ class _GuideControls extends StatelessWidget {
                     Expanded(child: label),
                   ],
                 ),
+                if (handheld) const SizedBox(height: _guideControlRowGap),
                 Row(
                   children: [
                     Expanded(child: search(double.infinity)),

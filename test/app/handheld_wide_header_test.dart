@@ -59,7 +59,7 @@ void main() {
         expect(f.guide.channelFilterKey.value, 'custom');
         if (size.width == 960 && scale > 1) {
           expect(
-            f.bounds(_key('guide-channel-filter')).bottom,
+            f.bounds(_key('guide-channel-filter')).bottom + 6 * .9,
             lessThanOrEqualTo(f.bounds(_key('guide-channel-search')).top + .01),
           );
         }
@@ -202,6 +202,11 @@ void main() {
         expect(
           find.text('Your lineup, grouped by where each channel comes from.'),
           findsOneWidget,
+        );
+        expect(
+          f.bounds(find.text('Reorder channels')).left -
+              f.bounds(find.text('Select')).right,
+          greaterThanOrEqualTo(8 * .8 - .01),
         );
         await f.tapEdge(find.text('Select'), right: true);
         expect(find.text('Select all matching'), findsOneWidget);

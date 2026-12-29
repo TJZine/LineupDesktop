@@ -2367,7 +2367,12 @@ class ChannelsViewState extends State<ChannelsView> {
               SizedBox(width: 8),
               if (_mode == _DirectoryMode.normal) ...[
                 const SizedBox(height: 28, child: VerticalDivider(width: 16)),
-                ...actions,
+                if (handheld) ...[
+                  actions.first,
+                  const SizedBox(width: 8),
+                  actions.last,
+                ] else
+                  ...actions,
               ],
             ],
           );
