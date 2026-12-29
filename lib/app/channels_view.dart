@@ -115,6 +115,8 @@ class ChannelsViewState extends State<ChannelsView> {
   );
   final _search = TextEditingController();
   final _directoryScroll = ScrollController();
+  final _searchSlot = GlobalKey();
+  final _scrollingError = GlobalKey();
   final _searchFocus = FocusNode(debugLabel: 'Search channels');
   // A selection stays with its layout until the user explicitly picks another
   // filter. Only All, Favorites and Custom have equivalents across the B0 boundary.
@@ -1243,18 +1245,34 @@ class ChannelsViewState extends State<ChannelsView> {
               const Divider(height: 8),
             ],
           );
-          final scrollingHeader = Column(
-            children: [
-              if (_error != null) LineupNotice(message: _error!),
-              if (!room.searchOnly && !room.pinPageBar) ...[?navigation, bar],
-              if (!room.searchOnly && !room.pinChips) filters,
-            ],
+          final short = !room.pinChips;
+          final typing = short && View.of(context).viewInsets.bottom > 0;
+          final search = SizedBox(
+            key: _searchSlot,
+            height: room.searchHeight,
+            child: _stackedSearch(compact: room.searchOnly),
           );
           final directory = CustomScrollView(
             key: const PageStorageKey('channels-directory'),
             controller: _directoryScroll,
             slivers: [
-              SliverToBoxAdapter(child: scrollingHeader),
+              if (short) ...[
+                if (!typing) ...[
+                  if (navigation != null) SliverToBoxAdapter(child: navigation),
+                  SliverToBoxAdapter(child: bar),
+                ],
+                PinnedHeaderSliver(
+                  child: ColoredBox(
+                    color: Theme.of(context).scaffoldBackgroundColor,
+                    child: search,
+                  ),
+                ),
+                if (!typing) SliverToBoxAdapter(child: filters),
+              ],
+              if (_error != null)
+                SliverToBoxAdapter(
+                  child: LineupNotice(key: _scrollingError, message: _error!),
+                ),
               if (visible.isEmpty)
                 SliverToBoxAdapter(
                   child: LineupEmptyState(
@@ -1276,15 +1294,9 @@ class ChannelsViewState extends State<ChannelsView> {
             ],
           );
           return page([
-            if (room.pinPageBar) bar,
-            SizedBox(
-              key: const ValueKey('channel-search-slot'),
-              height: room.searchHeight,
-              child: _stackedSearch(compact: room.searchOnly),
-            ),
-            if (room.pinChips) filters,
+            if (!short) ...[bar, search, filters],
             Expanded(child: directory),
-          ], pinNavigation: room.pinPageBar);
+          ], pinNavigation: !short);
         },
       ),
     );
@@ -1367,6 +1379,7 @@ class ChannelsViewState extends State<ChannelsView> {
         .length;
     final favourites = channels.where((channel) => channel.favorite).length;
     return HandheldChipRow(
+      key: const PageStorageKey('channel-filters'),
       children: [
         for (final (filter, label, count) in [
           (_StackedFilter.all, 'All', channels.length),
@@ -1700,11 +1713,7 @@ class ChannelsViewState extends State<ChannelsView> {
         } catch (_) {
           if (mounted) {
             setState(() => _error = 'The favorite could not be saved.');
-            if (stacked &&
-                generation == _actionsGeneration &&
-                _directoryScroll.hasClients) {
-              _directoryScroll.jumpTo(0);
-            }
+            if (stacked) _revealDirectoryError(generation);
           }
         }
       case _RowAction.edit:
@@ -1714,6 +1723,14 @@ class ChannelsViewState extends State<ChannelsView> {
       case _RowAction.delete:
         await _delete(channel, invoker: invoker);
     }
+  }
+
+  void _revealDirectoryError(int generation) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _actionsGeneration) return;
+      final error = _scrollingError.currentContext;
+      if (error != null) Scrollable.ensureVisible(error);
+    });
   }
 
   void _focusAfterFavoriteRemoval(

@@ -95,36 +95,9 @@ void main() {
   _handheldTest(
     'short Channels reserves rows below search with playback, a failed save and the keyboard',
     (tester) async {
-      _window(tester, const Size(800, 360), 3);
-      await tester.runAsync(loadPinnedTestFonts);
-      tester.view.padding = tester.view.viewPadding = const FakeViewPadding(
-        left: 84,
-        right: 84,
-      );
-      final controller = _DirectoryController(3, playing: true)..fail = true;
-      addTearDown(controller.dispose);
-      final fixture = UiFixture(
-        profile: _handheld,
-        player: FixturePlayer.preloaded()
-          ..emit(
-            const PlayerStatus(state: PlayerState.playing, message: 'Ready'),
-          ),
-        controller: controller,
-        guideClock: () => DateTime.utc(2026, 11, 3, 12),
-      );
-      await tester.pumpWidget(
-        Builder(
-          builder: (context) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: const AndroidFontScale(2)),
-            child: fixture.build(),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await _tap(tester, find.text('Channels').last);
+      final controller = await _playingDirectory(tester);
+      controller.fail = true;
       final mini = _key('handheld-mini-player');
-      expect(mini, findsOneWidget);
       void checkRoom() {
         expect(tester.takeException(), isNull);
         expect(tester.getRect(_directory).height, greaterThanOrEqualTo(47.99));
@@ -132,23 +105,38 @@ void main() {
       }
 
       checkRoom();
-      final actions = find.byTooltip('Actions for Documentaries');
-      await tester.scrollUntilVisible(
-        actions,
-        50,
-        scrollable: find
-            .descendant(of: _directory, matching: find.byType(Scrollable))
-            .first,
-        maxScrolls: 10,
+      final bar = find.byType(HandheldPageBar);
+      final chips = find.byType(HandheldChipRow);
+      expect(
+        tester.getBottomLeft(bar).dy,
+        lessThanOrEqualTo(tester.getTopLeft(_search).dy + .1),
       );
+      expect(
+        tester.getBottomLeft(_search).dy,
+        lessThanOrEqualTo(tester.getTopLeft(chips).dy),
+      );
+      final position = _directoryPosition(tester);
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(_search).dy,
+        closeTo(tester.getTopLeft(_directory).dy, .1),
+      );
+      final actions = find.byTooltip('Actions for Channel 40');
       await _tap(tester, actions);
       await _tap(tester, find.text('Favorite'));
       checkRoom();
       final error = find.text('The favorite could not be saved.');
       expect(find.descendant(of: _directory, matching: error), findsOneWidget);
-      await tester.ensureVisible(error);
-      await tester.pumpAndSettle();
       expect(error.hitTestable(), findsOneWidget);
+      expect(
+        tester.getTopLeft(error).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(_search).dy),
+      );
+      expect(
+        tester.getBottomLeft(error).dy,
+        lessThanOrEqualTo(tester.getBottomLeft(_directory).dy),
+      );
       await tester.tap(_search);
       await tester.pumpAndSettle();
       final editor = tester.state<EditableTextState>(find.byType(EditableText));
@@ -157,6 +145,9 @@ void main() {
         tester.view.viewInsets = FakeViewPadding(bottom: height * 3);
         await tester.pumpAndSettle();
         expect(mini, findsNothing);
+        expect(chips, findsNothing);
+        expect(bar, findsNothing);
+        expect(_directoryPosition(tester).context, same(position.context));
         expect(
           tester.state<EditableTextState>(find.byType(EditableText)),
           same(editor),
@@ -168,6 +159,27 @@ void main() {
       }
     },
   );
+
+  _handheldTest('the chip strip stores its own offset in a short directory', (
+    tester,
+  ) async {
+    await _playingDirectory(tester);
+    final vertical = _directoryPosition(tester);
+    final horizontal = tester
+        .state<ScrollableState>(
+          find.descendant(
+            of: find.byType(HandheldChipRow),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .position;
+    final ctx = vertical.context.storageContext;
+    final storage = PageStorage.of(ctx);
+    storage.writeState(ctx, 500.0);
+    storage.writeState(horizontal.context.storageContext, 30.0);
+    expect(storage.readState(ctx), 500.0);
+    expect(storage.readState(horizontal.context.storageContext), 30.0);
+  });
 
   for (final (size, dpr) in _windows) {
     for (final scale in [1.0, 1.3, 2.0]) {
@@ -993,6 +1005,44 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
+
+Future<_DirectoryController> _playingDirectory(WidgetTester tester) async {
+  _window(tester, const Size(800, 360), 3);
+  await tester.runAsync(loadPinnedTestFonts);
+  tester.view.padding = tester.view.viewPadding = const FakeViewPadding(
+    left: 84,
+    right: 84,
+  );
+  final controller = _DirectoryController(40, playing: true);
+  addTearDown(controller.dispose);
+  final fixture = UiFixture(
+    profile: _handheld,
+    player: FixturePlayer.preloaded()
+      ..emit(const PlayerStatus(state: PlayerState.playing, message: 'Ready')),
+    controller: controller,
+    guideClock: () => DateTime.utc(2026, 11, 3, 12),
+  );
+  await tester.pumpWidget(
+    Builder(
+      builder: (context) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: const AndroidFontScale(2)),
+        child: fixture.build(),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await _tap(tester, find.text('Channels').last);
+  final mini = _key('handheld-mini-player');
+  expect(mini, findsOneWidget);
+  return controller;
+}
+
+ScrollPosition _directoryPosition(WidgetTester tester) => tester
+    .state<ScrollableState>(
+      find.descendant(of: _directory, matching: find.byType(Scrollable)).first,
+    )
+    .position;
 
 Future<void> _startReorder(WidgetTester tester) async {
   await _tap(tester, _more, touch: true);
