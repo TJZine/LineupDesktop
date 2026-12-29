@@ -21,6 +21,7 @@ import '../ui/app_ui.dart';
 import '../ui/channel_facts.dart' show handheldChannelFacts;
 import '../ui/channel_identity.dart';
 import '../ui/handheld_management.dart';
+import '../ui/handheld_list_room.dart';
 import '../ui/lineup_canvas.dart';
 import '../ui/program_text.dart';
 import '../ui/text_measure.dart';
@@ -948,7 +949,7 @@ class _GuideViewState extends State<GuideView>
       return;
     }
     final first = scroll.hasClients
-        ? ((scroll.offset + 0.000001) / rowHeight).floor()
+        ? math.max(0, ((scroll.offset + 0.000001) / rowHeight).floor())
         : 0;
     if (scroll.hasClients) {
       widget.controller.rememberVerticalOffset(scroll.offset, rowHeight);
@@ -1409,29 +1410,33 @@ class _GuideViewState extends State<GuideView>
   double _filterPickerWidth(GuideLayoutPolicy policy) =>
       policy.channelRailWidth - _guideEdgeContentInset * 2;
 
-  Widget _controls(GuideLayoutPolicy policy, {bool merged = false}) =>
-      _GuideControls(
-        key: const Key('guide-control-content'),
-        controller: widget.controller,
-        pickerWidth: _filterPickerWidth(policy),
-        onNow: _returnToNow,
-        searchController: _searchController,
-        searchEditorKey: _searchEditorKey,
-        channelFilterFocus: _channelFilterFocus,
-        searchFocus: _searchFocus,
-        earlierFocus: _earlierFocus,
-        nowFocus: _nowFocus,
-        laterFocus: _laterFocus,
-        hoursFocus: _hoursFocus,
-        clearSearchFocus: _clearSearchFocus,
-        removeChannelFilterFocus: _removeChannelFilterFocus,
-        onSearchKey: _searchKey,
-        onKeyEvent: _toolbarKey,
-        merged: merged,
-        searchExpanded: _showSearchEditor,
-        searchButtonFocus: _searchButtonFocus,
-        onOpenSearch: _openSearch,
-      );
+  Widget _controls(
+    GuideLayoutPolicy policy, {
+    bool merged = false,
+    Widget Function(Widget search, Widget tools)? shortLayout,
+  }) => _GuideControls(
+    key: const Key('guide-control-content'),
+    controller: widget.controller,
+    pickerWidth: _filterPickerWidth(policy),
+    onNow: _returnToNow,
+    searchController: _searchController,
+    searchEditorKey: _searchEditorKey,
+    channelFilterFocus: _channelFilterFocus,
+    searchFocus: _searchFocus,
+    earlierFocus: _earlierFocus,
+    nowFocus: _nowFocus,
+    laterFocus: _laterFocus,
+    hoursFocus: _hoursFocus,
+    clearSearchFocus: _clearSearchFocus,
+    removeChannelFilterFocus: _removeChannelFilterFocus,
+    onSearchKey: _searchKey,
+    onKeyEvent: _toolbarKey,
+    merged: merged,
+    shortLayout: shortLayout,
+    searchExpanded: _showSearchEditor,
+    searchButtonFocus: _searchButtonFocus,
+    onOpenSearch: _openSearch,
+  );
 
   bool _barFits(BuildContext context, double width, GuideLayoutPolicy policy) {
     final scaler = MediaQuery.textScalerOf(context);
@@ -1503,7 +1508,10 @@ class _GuideViewState extends State<GuideView>
     GuideLayoutPolicy policy,
     List<Channel> channels, {
     required bool compositionChanged,
+    Widget? scrollingHeader,
+    bool pinRuler = true,
   }) {
+    final rulerHeight = pinRuler ? policy.timeHeaderHeight : 0.0;
     final scroll = _scrollFor(
       policy.rowHeight,
       compositionChanged: compositionChanged,
@@ -1520,7 +1528,7 @@ class _GuideViewState extends State<GuideView>
     return Column(
       key: _scheduleKey,
       children: [
-        if (!_mergedBar)
+        if (!_mergedBar && scrollingHeader == null)
           Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: _guideEdgeContentInset,
@@ -1532,15 +1540,14 @@ class _GuideViewState extends State<GuideView>
             builder: (context, constraints) {
               final visible = GuideGeometry.visibleRows(
                 scrollOffset: scroll.hasClients ? scroll.offset : 0,
-                viewportHeight:
-                    constraints.maxHeight - policy.timeHeaderHeight + 0.000001,
+                viewportHeight: constraints.maxHeight - rulerHeight + 0.000001,
                 rowHeight: policy.rowHeight,
                 totalRows: channels.length,
               );
               _visibleRows = visible.count;
               final offset = scroll.hasClients ? scroll.offset : 0.0;
               final lastVisible =
-                  ((offset + constraints.maxHeight - policy.timeHeaderHeight) /
+                  ((offset + constraints.maxHeight - rulerHeight) /
                           policy.rowHeight)
                       .ceil()
                       .clamp(0, channels.length);
@@ -1558,6 +1565,79 @@ class _GuideViewState extends State<GuideView>
               final timelineWidth = policy.timelineWidthFor(
                 constraints.maxWidth,
               );
+              Widget row(BuildContext context, int index) => _GuideRow(
+                channel: channels[index],
+                numberColumnWidth: _numberColumnWidth,
+                watchingChannelId: widget.watchingChannelId,
+                controller: widget.controller,
+                clock: _presentationClock,
+                railWidth: policy.channelRailWidth,
+                hideSchedule: _allVisibleFailed,
+                showProvenance: showProvenance,
+                largeRail: largeRail,
+                onTune: widget.onTune,
+                activityPulse: _activityPulse,
+                onGridKey: _gridKey,
+              );
+              final ruler = ListenableBuilder(
+                listenable: Listenable.merge([
+                  widget.controller.focus,
+                  _presentationClock,
+                ]),
+                builder: (context, _) => _TimeHeader(
+                  controller: widget.controller,
+                  railWidth: policy.channelRailWidth,
+                  height: policy.timeHeaderHeight,
+                ),
+              );
+              final empty = Center(
+                child: _GuideNoMatches(
+                  onClearSearch: _clearSearchAction,
+                  focusNode: _clearResultsSearchFocus,
+                ),
+              );
+              const firstRow = Key('guide-results');
+              final roster = scrollingHeader == null
+                  ? (channels.isEmpty
+                        ? empty
+                        : ListView.builder(
+                            key: const Key('guide-schedule-list'),
+                            controller: scroll,
+                            physics: _GuideRowScrollPhysics(
+                              rowHeight: policy.rowHeight,
+                            ),
+                            padding: EdgeInsets.zero,
+                            itemExtent: policy.rowHeight,
+                            itemCount: channels.length,
+                            itemBuilder: row,
+                          ))
+                  :
+                    // Keep zero at the first result. Pull down for the displaced
+                    // controls without folding their variable height into row offsets.
+                    CustomScrollView(
+                      key: const Key('guide-schedule-list'),
+                      controller: scroll,
+                      center: firstRow,
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: ColoredBox(
+                            color: LineupTheme.of(context).deepBackground,
+                            child: Column(
+                              children: [scrollingHeader, if (!pinRuler) ruler],
+                            ),
+                          ),
+                        ),
+                        if (channels.isEmpty)
+                          SliverToBoxAdapter(key: firstRow, child: empty)
+                        else
+                          SliverFixedExtentList.builder(
+                            key: firstRow,
+                            itemExtent: policy.rowHeight,
+                            itemCount: channels.length,
+                            itemBuilder: row,
+                          ),
+                      ],
+                    );
               return Stack(
                 children: [
                   ListenableBuilder(
@@ -1583,7 +1663,7 @@ class _GuideViewState extends State<GuideView>
                             policy.channelRailWidth +
                             _guideTimelineGutter +
                             timelineWidth * fraction,
-                        top: policy.timeHeaderHeight / 2,
+                        top: rulerHeight / 2,
                         bottom: 0,
                         child: Semantics(
                           container: true,
@@ -1601,57 +1681,15 @@ class _GuideViewState extends State<GuideView>
                   ),
                   Column(
                     children: [
-                      ListenableBuilder(
-                        listenable: Listenable.merge([
-                          widget.controller.focus,
-                          _presentationClock,
-                        ]),
-                        builder: (context, _) => _TimeHeader(
-                          controller: widget.controller,
-                          railWidth: policy.channelRailWidth,
-                          height: policy.timeHeaderHeight,
-                        ),
-                      ),
-                      Expanded(
-                        child: channels.isEmpty
-                            ? Center(
-                                child: _GuideNoMatches(
-                                  onClearSearch: _clearSearchAction,
-                                  focusNode: _clearResultsSearchFocus,
-                                ),
-                              )
-                            : ListView.builder(
-                                key: const Key('guide-schedule-list'),
-                                controller: scroll,
-                                physics: _GuideRowScrollPhysics(
-                                  rowHeight: policy.rowHeight,
-                                ),
-                                padding: EdgeInsets.zero,
-                                itemExtent: policy.rowHeight,
-                                itemCount: channels.length,
-                                itemBuilder: (context, index) => _GuideRow(
-                                  channel: channels[index],
-                                  numberColumnWidth: _numberColumnWidth,
-                                  watchingChannelId: widget.watchingChannelId,
-                                  controller: widget.controller,
-                                  clock: _presentationClock,
-                                  railWidth: policy.channelRailWidth,
-                                  hideSchedule: _allVisibleFailed,
-                                  showProvenance: showProvenance,
-                                  largeRail: largeRail,
-                                  onTune: widget.onTune,
-                                  activityPulse: _activityPulse,
-                                  onGridKey: _gridKey,
-                                ),
-                              ),
-                      ),
+                      if (pinRuler) ruler,
+                      Expanded(child: roster),
                     ],
                   ),
                   if (_allVisibleFailed)
                     Positioned(
                       left: policy.channelRailWidth + _guideTimelineGutter,
                       right: 0,
-                      top: policy.timeHeaderHeight,
+                      top: rulerHeight,
                       bottom: 0,
                       child: Center(
                         child: Column(
@@ -1852,6 +1890,84 @@ class _GuideViewState extends State<GuideView>
                         : null,
                   );
                 }
+                var failureStrip = widget.handheldFailureStrip;
+                if (handheld && !_mergedBar) {
+                  final searchHeight = math.max(
+                    LineupTouchTarget.headerExtentOf(context),
+                    GuideLayoutPolicy.controlHeight(
+                      outer.biggest,
+                      textScale: MediaQuery.textScalerOf(context).scale(1),
+                    ),
+                  );
+                  final controlsHeight = _GuideControlsMetrics.resolve(
+                    context,
+                    widget.controller,
+                    outer.maxWidth - _guideEdgeContentInset * 2,
+                    _filterPickerWidth(policy),
+                  ).height;
+                  final room = HandheldListRoom.resolve(
+                    context,
+                    availableHeight: outer.maxHeight,
+                    searchHeight: searchHeight,
+                    pageBarHeight:
+                        GuideLayoutPolicy.toolbarHeight(outer.biggest) + 10,
+                    chipsHeight: policy.timeHeaderHeight,
+                    overviewHeight:
+                        controlsHeight - searchHeight + policy.showcaseHeight,
+                  );
+                  final minimum = LineupCanvas.minimumTouchExtentOf(context);
+                  final stripBudget =
+                      outer.maxHeight -
+                      GuideLayoutPolicy.toolbarHeight(outer.biggest) -
+                      10 -
+                      policy.timeHeaderHeight -
+                      controlsHeight -
+                      policy.showcaseHeight -
+                      minimum;
+                  if (!room.pinOverview ||
+                      (failureStrip != null && stripBudget < minimum)) {
+                    return _controls(
+                      policy,
+                      shortLayout: (search, tools) {
+                        const inset = EdgeInsets.symmetric(
+                          horizontal: _guideEdgeContentInset,
+                        );
+                        return Column(
+                          children: [
+                            if (room.pinPageBar) _toolbar(),
+                            SizedBox(
+                              height: room.searchHeight,
+                              child: Padding(padding: inset, child: search),
+                            ),
+                            Expanded(
+                              child: _schedule(
+                                policy,
+                                channels,
+                                compositionChanged: changed,
+                                pinRuler: room.pinChips,
+                                scrollingHeader: Column(
+                                  children: [
+                                    if (!room.pinPageBar) _toolbar(),
+                                    ?widget.handheldFailureStrip,
+                                    Padding(padding: inset, child: tools),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    );
+                  }
+                  if (failureStrip != null) {
+                    // Failure text has no line cap. Let it take its natural
+                    // height up to the space available above a usable grid.
+                    failureStrip = ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: stripBudget),
+                      child: SingleChildScrollView(child: failureStrip),
+                    );
+                  }
+                }
                 final schedule = _schedule(
                   policy,
                   channels,
@@ -1862,7 +1978,7 @@ class _GuideViewState extends State<GuideView>
                   style: theme.textTheme.bodyMedium!,
                   child: _ClassicGuideSurface(
                     color: roles.deepBackground,
-                    failureStrip: widget.handheldFailureStrip,
+                    failureStrip: failureStrip,
                     showcaseHeight: policy.showcaseHeight,
                     toolbar: _toolbar(
                       controls: _mergedBar
@@ -2275,11 +2391,13 @@ class _GuideControls extends StatelessWidget {
     required this.onSearchKey,
     required this.onKeyEvent,
     this.merged = false,
+    this.shortLayout,
     this.searchExpanded = false,
     this.searchButtonFocus,
     this.onOpenSearch,
   });
   final bool merged;
+  final Widget Function(Widget search, Widget tools)? shortLayout;
   final bool searchExpanded;
   final FocusNode? searchButtonFocus;
   final VoidCallback? onOpenSearch;
@@ -2730,6 +2848,19 @@ class _GuideControls extends StatelessWidget {
         ),
       ],
     );
+    if (shortLayout case final layout?) {
+      return layout(
+        search(double.infinity),
+        Row(
+          children: [
+            picker,
+            const SizedBox(width: 8),
+            Expanded(child: label),
+            navigation,
+          ],
+        ),
+      );
+    }
     if (merged) {
       return Focus(
         canRequestFocus: false,

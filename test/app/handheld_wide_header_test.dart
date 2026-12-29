@@ -97,6 +97,50 @@ void main() {
     }
   }
 
+  for (final scale in [1.0, 1.3, 2.0]) {
+    for (final failure in [false, true]) {
+      testWidgets(
+        'Landscape Guide keeps search and results above the IME at $scale, failure $failure',
+        (t) async {
+          final f = _Fixture(t, const Size(915, 412), scale);
+          t.view
+            ..padding = const FakeViewPadding(left: 72, right: 72)
+            ..viewPadding = const FakeViewPadding(left: 72, right: 72);
+          await f.pump(
+            GuideView(
+              controller: f.guide,
+              watchingChannelId: failure ? null : 'synthetic-guide',
+              onClose: (_, _) {},
+              onOpenMenu: (_, _) {},
+              onTune: (_) async {},
+              handheldFailureStrip: failure
+                  ? const SizedBox(height: 130, child: Text('Playback failed'))
+                  : null,
+            ),
+          );
+          final search = _key('guide-channel-search');
+          await t.tap(search);
+          await t.enterText(search, 'Synth');
+          final focus = t.widget<TextField>(search).focusNode!;
+          for (final height in [200, 240, 300, 0]) {
+            t.view.viewInsets = FakeViewPadding(bottom: height * 2.0);
+            await t.pump();
+            await t.pumpAndSettle();
+            expect(focus.hasPrimaryFocus, isTrue);
+            final viewport = f.transformedBounds(_key('guide-schedule-list'));
+            expect(viewport.bottom, lessThanOrEqualTo(412 - height + .01));
+            expect(viewport.height, greaterThanOrEqualTo(48 - .01));
+            expect(
+              f.bounds(search).bottom,
+              lessThanOrEqualTo(viewport.top + .01),
+            );
+            f.bounds(find.byTooltip('Clear search'));
+          }
+          await t.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
+  }
   testWidgets('A long press on the outer edge shows only the tooltip', (
     t,
   ) async {
