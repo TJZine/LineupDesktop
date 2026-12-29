@@ -4,6 +4,7 @@
 
 ### New
 
+- Keep watching a channel on your Android TV or Fire TV: choose **Continue on…** in the Lineup menu on your computer. The TV gets your lineup if it needs it and can undo that.
 - Watch on Android phones and tablets with a touch Guide, channel management and a portrait Player.
 - Ask your Plex server to convert titles your device can't play directly.
 - A documentation site covers installing Lineup, first-run setup, the Guide and Player, channels, settings and troubleshooting.
