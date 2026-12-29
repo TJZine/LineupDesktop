@@ -625,6 +625,35 @@ void main() {
     },
   );
 
+  _handheldTest('wrapped favorite keeps its star beside the longest line', (
+    tester,
+  ) async {
+    _window(tester, const Size(360, 800), 3);
+    await tester.runAsync(loadPinnedTestFonts);
+    final fixture = _DirectoryFixture();
+    const name = 'Documentary and Discovery Programming';
+    fixture.controller.fixtureActor.replaceChannels([
+      fixture.controller.channels.first.copyWith(name: name, favorite: true),
+    ]);
+    await fixture.pump(tester, 2);
+    final title = find.text(name, findRichText: true);
+    final paragraph = tester.renderObject<RenderParagraph>(title);
+    // A whole-paragraph selection includes trailing spaces at soft wraps.
+    final widest = RegExp(r'\S+')
+        .allMatches(name)
+        .expand(
+          (word) => paragraph.getBoxesForSelection(
+            TextSelection(baseOffset: word.start, extentOffset: word.end),
+          ),
+        )
+        .map((box) => box.right)
+        .reduce((a, b) => a > b ? a : b);
+    final star = paragraph.globalToLocal(
+      tester.getTopLeft(find.byIcon(Icons.star)),
+    );
+    expect(star.dx - widest, closeTo(8, 2));
+  });
+
   _handheldTest(
     'favorite removal keeps failed choice and restores next, previous, then search',
     (tester) async {

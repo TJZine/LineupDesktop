@@ -803,7 +803,12 @@ class HandheldStackedRow extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Flexible(child: title),
+              Flexible(
+                child: DefaultTextStyle.merge(
+                  textWidthBasis: TextWidthBasis.longestLine,
+                  child: title,
+                ),
+              ),
               const SizedBox(width: starGap),
               ExcludeSemantics(
                 child: Icon(
