@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/app/channel_studio_view.dart';
 import 'package:lineup_desktop/app/channels_view.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
+import 'package:lineup_desktop/channels/channel.dart';
 import 'package:lineup_desktop/channels/channel_filter.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/guide/guide_view.dart';
@@ -97,50 +98,136 @@ void main() {
     }
   }
 
-  for (final scale in [1.0, 1.3, 2.0]) {
-    for (final failure in [false, true]) {
-      testWidgets(
-        'Landscape Guide keeps search and results above the IME at $scale, failure $failure',
-        (t) async {
-          final f = _Fixture(t, const Size(915, 412), scale);
-          t.view
-            ..padding = const FakeViewPadding(left: 72, right: 72)
-            ..viewPadding = const FakeViewPadding(left: 72, right: 72);
-          await f.pump(
-            GuideView(
-              controller: f.guide,
-              watchingChannelId: failure ? null : 'synthetic-guide',
-              onClose: (_, _) {},
-              onOpenMenu: (_, _) {},
-              onTune: (_) async {},
-              handheldFailureStrip: failure
-                  ? const SizedBox(height: 130, child: Text('Playback failed'))
-                  : null,
-            ),
-          );
-          final search = _key('guide-channel-search');
-          await t.tap(search);
-          await t.enterText(search, 'Synth');
-          final focus = t.widget<TextField>(search).focusNode!;
-          for (final height in [200, 240, 300, 0]) {
-            t.view.viewInsets = FakeViewPadding(bottom: height * 2.0);
-            await t.pump();
-            await t.pumpAndSettle();
-            expect(focus.hasPrimaryFocus, isTrue);
-            final viewport = f.transformedBounds(_key('guide-schedule-list'));
-            expect(viewport.bottom, lessThanOrEqualTo(412 - height + .01));
-            expect(viewport.height, greaterThanOrEqualTo(48 - .01));
-            expect(
-              f.bounds(search).bottom,
-              lessThanOrEqualTo(viewport.top + .01),
+  for (final width in [915.0, 1280.0]) {
+    for (final scale in [1.0, 1.3, 2.0]) {
+      for (final failure in [false, true]) {
+        testWidgets(
+          'Landscape Guide keeps rows while typing at $width, $scale, failure $failure',
+          (t) async {
+            final f = _Fixture(t, Size(width, 412), scale, count: 32);
+            t.view
+              ..padding = const FakeViewPadding(left: 72, right: 72)
+              ..viewPadding = const FakeViewPadding(left: 72, right: 72);
+            await f.pump(
+              GuideView(
+                controller: f.guide,
+                watchingChannelId: failure ? null : 'synthetic-guide',
+                onClose: (_, _) {},
+                onOpenMenu: (_, _) {},
+                onTune: (_) async {},
+                handheldFailureStrip: failure
+                    ? const SizedBox(
+                        height: 130,
+                        child: Text('Playback failed'),
+                      )
+                    : null,
+              ),
             );
-            f.bounds(find.byTooltip('Clear search'));
-          }
-          await t.pumpWidget(const SizedBox.shrink());
-        },
-      );
+            final search = _key('guide-channel-search');
+            final button = _key('guide-search-button');
+            if (button.evaluate().isNotEmpty) await f.tapEdge(button);
+            await t.tap(search);
+            await t.enterText(search, 'Synth');
+            await t.pumpAndSettle();
+            final focus = t.widget<TextField>(search).focusNode!;
+            final list = _key('guide-schedule-list');
+            final scroller = find
+                .descendant(of: list, matching: find.byType(Scrollable))
+                .first;
+            final state = t.state<ScrollableState>(scroller);
+            void checkFirst(int index) {
+              final row = _key('guide-row-cursor-row-$index');
+              expect(
+                f.transformedBounds(row).top,
+                closeTo(f.transformedBounds(list).top, 1),
+              );
+            }
+
+            var first = 4;
+            state.position.jumpTo(first * t.widget<ListView>(list).itemExtent!);
+            await t.pumpAndSettle();
+            checkFirst(first);
+            for (final height in [200, 240, 300, 0]) {
+              t.view.viewInsets = FakeViewPadding(bottom: height * 2.0);
+              await t.pumpAndSettle();
+              expect(focus.hasPrimaryFocus, isTrue);
+              final viewport = f.transformedBounds(list);
+              expect(viewport.bottom, lessThanOrEqualTo(412 - height + .01));
+              expect(viewport.height, greaterThanOrEqualTo(48 - .01));
+              expect(
+                f.bounds(search).bottom,
+                lessThanOrEqualTo(viewport.top + .01),
+              );
+              f.bounds(find.byTooltip('Clear search'));
+              expect(t.state<ScrollableState>(scroller), same(state));
+              checkFirst(first);
+              if (height == 300 || (height > 0 && (width == 915 || failure))) {
+                for (final key in [
+                  'guide-channel-filter',
+                  'guide-hours',
+                  'guide-app-menu',
+                  'guide-later',
+                ]) {
+                  expect(_key(key), findsNothing);
+                }
+                expect(find.text('Playback failed'), findsNothing);
+                expect(f.bounds(search).top, closeTo(0, .1));
+              }
+              if (height == 300) {
+                first = 12;
+                state.position.jumpTo(
+                  first * t.widget<ListView>(list).itemExtent!,
+                );
+                await t.pumpAndSettle();
+                checkFirst(first);
+              }
+            }
+            expect(
+              find.text('Playback failed'),
+              failure ? findsOneWidget : findsNothing,
+            );
+            final filter = _key('guide-channel-filter');
+            await f.tapEdge(filter);
+            await f.choose('All channels', 'Custom');
+            expect(f.guide.channelFilterKey.value, 'custom');
+            await t.pumpWidget(const SizedBox.shrink());
+          },
+        );
+      }
     }
   }
+
+  testWidgets('Guide menu selection survives keyboard dismissal', (t) async {
+    final f = _Fixture(t, const Size(915, 412), 1);
+    await f.pump(
+      GuideView(
+        controller: f.guide,
+        onClose: (_, _) {},
+        onOpenMenu: (_, _) {},
+        onTune: (_) async {},
+      ),
+    );
+    await t.tap(_key('guide-channel-search'));
+    t.view.viewInsets = const FakeViewPadding(bottom: 400);
+    await t.pumpAndSettle();
+    final hours = _key('guide-hours');
+    await t.drag(_key('guide-schedule-list'), const Offset(0, 400));
+    await t.pumpAndSettle();
+    expect(hours, findsNothing);
+    t.view.viewInsets = const FakeViewPadding(bottom: 100);
+    await t.pumpAndSettle();
+    await f.tapEdge(hours);
+    // A late inset during the keyboard animation can hide the trigger
+    // after its popup has opened. It must survive until selection.
+    t.view.viewInsets = const FakeViewPadding(bottom: 400);
+    await t.pumpAndSettle();
+    t.view.resetViewInsets();
+    await t.pumpAndSettle();
+    await f.choose('2 hours', '3 hours');
+    expect(f.guide.guideHours, 3);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('A long press on the outer edge shows only the tooltip', (
     t,
   ) async {
@@ -279,6 +366,8 @@ class _Fixture {
     this.size,
     this.scale, {
     bool empty = false,
+    int count = 1,
+    GuideScheduleLoader? loadSchedule,
     this.largeFocus = false,
   }) {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -293,10 +382,26 @@ class _Fixture {
       scenario: LineupScenario(
         stage: SetupStage.ready,
         settings: const LineupSettings(reduceMotion: true),
-        channels: [if (!empty) syntheticGuideChannel()],
+        channels: [
+          if (!empty) syntheticGuideChannel(),
+          for (var i = 1; i < count; i++)
+            Channel(
+              id: 'row-$i',
+              number: 7 + i,
+              name: 'Synthetic $i',
+              source: syntheticGuideChannel().source,
+              playbackMode: PlaybackMode.sequential,
+              anchor: clock(),
+              shuffleSeed: i,
+            ),
+        ],
       ),
     );
-    guide = GuideController(lineup: lineup, clock: clock);
+    guide = GuideController(
+      lineup: lineup,
+      clock: clock,
+      loadSchedule: loadSchedule,
+    );
     addTearDown(lineup.dispose);
     addTearDown(guide.dispose);
   }
@@ -382,7 +487,10 @@ class _Fixture {
     expect(
       box.size.shortestSide,
       greaterThanOrEqualTo(
-        t.view.physicalSize.width / t.view.devicePixelRatio < 1280 ? 54 : 60,
+        LineupCanvas.compositionOf(t.element(target)) ==
+                LineupComposition.handheld
+            ? 54
+            : 60,
       ),
     );
     return transformedBounds(target);

@@ -948,9 +948,9 @@ class _GuideViewState extends State<GuideView>
         _rowHeightAdjustmentScheduled) {
       return;
     }
-    final first = scroll.hasClients
-        ? math.max(0, ((scroll.offset + 0.000001) / rowHeight).floor())
-        : 0;
+    final offset = scroll.hasClients ? scroll.offset : 0.0;
+    final row = ((offset + 0.000001) / rowHeight).floor();
+    final first = DeviceProfile.of(context).isHandheld ? math.max(0, row) : row;
     if (scroll.hasClients) {
       widget.controller.rememberVerticalOffset(scroll.offset, rowHeight);
     }
@@ -1413,7 +1413,7 @@ class _GuideViewState extends State<GuideView>
   Widget _controls(
     GuideLayoutPolicy policy, {
     bool merged = false,
-    Widget Function(Widget search, Widget tools)? shortLayout,
+    bool searchOnly = false,
   }) => _GuideControls(
     key: const Key('guide-control-content'),
     controller: widget.controller,
@@ -1432,7 +1432,7 @@ class _GuideViewState extends State<GuideView>
     onSearchKey: _searchKey,
     onKeyEvent: _toolbarKey,
     merged: merged,
-    shortLayout: shortLayout,
+    searchOnly: searchOnly,
     searchExpanded: _showSearchEditor,
     searchButtonFocus: _searchButtonFocus,
     onOpenSearch: _openSearch,
@@ -1508,7 +1508,7 @@ class _GuideViewState extends State<GuideView>
     GuideLayoutPolicy policy,
     List<Channel> channels, {
     required bool compositionChanged,
-    Widget? scrollingHeader,
+    double? searchHeight,
     bool pinRuler = true,
   }) {
     final rulerHeight = pinRuler ? policy.timeHeaderHeight : 0.0;
@@ -1528,7 +1528,17 @@ class _GuideViewState extends State<GuideView>
     return Column(
       key: _scheduleKey,
       children: [
-        if (!_mergedBar && scrollingHeader == null)
+        if (searchHeight != null)
+          SizedBox(
+            height: searchHeight,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: _guideEdgeContentInset,
+              ),
+              child: _controls(policy, searchOnly: true),
+            ),
+          )
+        else if (!_mergedBar)
           Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: _guideEdgeContentInset,
@@ -1596,47 +1606,18 @@ class _GuideViewState extends State<GuideView>
                   focusNode: _clearResultsSearchFocus,
                 ),
               );
-              const firstRow = Key('guide-results');
-              final roster = scrollingHeader == null
-                  ? (channels.isEmpty
-                        ? empty
-                        : ListView.builder(
-                            key: const Key('guide-schedule-list'),
-                            controller: scroll,
-                            physics: _GuideRowScrollPhysics(
-                              rowHeight: policy.rowHeight,
-                            ),
-                            padding: EdgeInsets.zero,
-                            itemExtent: policy.rowHeight,
-                            itemCount: channels.length,
-                            itemBuilder: row,
-                          ))
-                  :
-                    // Keep zero at the first result. Pull down for the displaced
-                    // controls without folding their variable height into row offsets.
-                    CustomScrollView(
+              final roster = channels.isEmpty
+                  ? empty
+                  : ListView.builder(
                       key: const Key('guide-schedule-list'),
                       controller: scroll,
-                      center: firstRow,
-                      slivers: [
-                        SliverToBoxAdapter(
-                          child: ColoredBox(
-                            color: LineupTheme.of(context).deepBackground,
-                            child: Column(
-                              children: [scrollingHeader, if (!pinRuler) ruler],
-                            ),
-                          ),
-                        ),
-                        if (channels.isEmpty)
-                          SliverToBoxAdapter(key: firstRow, child: empty)
-                        else
-                          SliverFixedExtentList.builder(
-                            key: firstRow,
-                            itemExtent: policy.rowHeight,
-                            itemCount: channels.length,
-                            itemBuilder: row,
-                          ),
-                      ],
+                      physics: _GuideRowScrollPhysics(
+                        rowHeight: policy.rowHeight,
+                      ),
+                      padding: EdgeInsets.zero,
+                      itemExtent: policy.rowHeight,
+                      itemCount: channels.length,
+                      itemBuilder: row,
                     );
               return Stack(
                 children: [
@@ -1891,79 +1872,58 @@ class _GuideViewState extends State<GuideView>
                   );
                 }
                 var failureStrip = widget.handheldFailureStrip;
-                if (handheld && !_mergedBar) {
-                  final searchHeight = math.max(
-                    LineupTouchTarget.headerExtentOf(context),
-                    GuideLayoutPolicy.controlHeight(
-                      outer.biggest,
-                      textScale: MediaQuery.textScalerOf(context).scale(1),
-                    ),
-                  );
-                  final controlsHeight = _GuideControlsMetrics.resolve(
-                    context,
-                    widget.controller,
-                    outer.maxWidth - _guideEdgeContentInset * 2,
-                    _filterPickerWidth(policy),
-                  ).height;
-                  final room = HandheldListRoom.resolve(
-                    context,
-                    availableHeight: outer.maxHeight,
-                    searchHeight: searchHeight,
-                    pageBarHeight:
-                        GuideLayoutPolicy.toolbarHeight(outer.biggest) + 10,
-                    chipsHeight: policy.timeHeaderHeight,
-                    overviewHeight:
-                        controlsHeight - searchHeight + policy.showcaseHeight,
-                  );
+                if (handheld) {
+                  final controlsHeight = _mergedBar
+                      ? 72.0
+                      : GuideLayoutPolicy.toolbarHeight(outer.biggest) +
+                            _GuideControlsMetrics.resolve(
+                              context,
+                              widget.controller,
+                              outer.maxWidth - _guideEdgeContentInset * 2,
+                              _filterPickerWidth(policy),
+                            ).height;
                   final minimum = LineupCanvas.minimumTouchExtentOf(context);
                   final stripBudget =
                       outer.maxHeight -
-                      GuideLayoutPolicy.toolbarHeight(outer.biggest) -
+                      controlsHeight -
                       10 -
                       policy.timeHeaderHeight -
-                      controlsHeight -
                       policy.showcaseHeight -
                       minimum;
-                  if (!room.pinOverview ||
-                      (failureStrip != null && stripBudget < minimum)) {
-                    return _controls(
+                  final typing = View.of(context).viewInsets.bottom > 0;
+                  final stripMinimum = failureStrip == null
+                      ? 0.0
+                      : HandheldNowStrip.heightOf(context);
+                  if (typing && stripBudget < stripMinimum) {
+                    // Keep the editor and the same roster mounted. With the
+                    // keyboard up only the time ruler competes for row space.
+                    final room = HandheldListRoom.resolve(
+                      context,
+                      availableHeight: outer.maxHeight,
+                      searchHeight: math.max(
+                        LineupTouchTarget.headerExtentOf(context),
+                        GuideLayoutPolicy.controlHeight(
+                          outer.biggest,
+                          textScale: MediaQuery.textScalerOf(context).scale(1),
+                        ),
+                      ),
+                      chipsHeight: policy.timeHeaderHeight,
+                    );
+                    return _schedule(
                       policy,
-                      shortLayout: (search, tools) {
-                        const inset = EdgeInsets.symmetric(
-                          horizontal: _guideEdgeContentInset,
-                        );
-                        return Column(
-                          children: [
-                            if (room.pinPageBar) _toolbar(),
-                            SizedBox(
-                              height: room.searchHeight,
-                              child: Padding(padding: inset, child: search),
-                            ),
-                            Expanded(
-                              child: _schedule(
-                                policy,
-                                channels,
-                                compositionChanged: changed,
-                                pinRuler: room.pinChips,
-                                scrollingHeader: Column(
-                                  children: [
-                                    if (!room.pinPageBar) _toolbar(),
-                                    ?widget.handheldFailureStrip,
-                                    Padding(padding: inset, child: tools),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        );
-                      },
+                      channels,
+                      compositionChanged: changed,
+                      pinRuler: room.pinChips,
+                      searchHeight: room.searchHeight,
                     );
                   }
                   if (failureStrip != null) {
                     // Failure text has no line cap. Let it take its natural
                     // height up to the space available above a usable grid.
                     failureStrip = ConstrainedBox(
-                      constraints: BoxConstraints(maxHeight: stripBudget),
+                      constraints: BoxConstraints(
+                        maxHeight: math.max(minimum, stripBudget),
+                      ),
                       child: SingleChildScrollView(child: failureStrip),
                     );
                   }
@@ -2391,13 +2351,13 @@ class _GuideControls extends StatelessWidget {
     required this.onSearchKey,
     required this.onKeyEvent,
     this.merged = false,
-    this.shortLayout,
+    this.searchOnly = false,
     this.searchExpanded = false,
     this.searchButtonFocus,
     this.onOpenSearch,
   });
   final bool merged;
-  final Widget Function(Widget search, Widget tools)? shortLayout;
+  final bool searchOnly;
   final bool searchExpanded;
   final FocusNode? searchButtonFocus;
   final VoidCallback? onOpenSearch;
@@ -2539,11 +2499,12 @@ class _GuideControls extends StatelessWidget {
         ),
       ),
     );
+    final handheld = DeviceProfile.of(context).isHandheld;
     final picker = LineupTouchTarget.dropdown(
+      key: handheld ? GlobalObjectKey(channelFilterFocus) : null,
       focusNode: channelFilterFocus,
       child: pickerBox,
     );
-    final handheld = DeviceProfile.of(context).isHandheld;
     final label = activeLabel == null
         ? const SizedBox.shrink()
         : Row(
@@ -2710,6 +2671,7 @@ class _GuideControls extends StatelessWidget {
               : 'Now →'
         : 'Now';
     final navigation = Row(
+      key: handheld ? GlobalObjectKey(hoursFocus) : null,
       mainAxisSize: MainAxisSize.min,
       children: [
         LineupTouchTarget.icon(
@@ -2848,17 +2810,19 @@ class _GuideControls extends StatelessWidget {
         ),
       ],
     );
-    if (shortLayout case final layout?) {
-      return layout(
-        search(double.infinity),
-        Row(
-          children: [
-            picker,
-            const SizedBox(width: 8),
-            Expanded(child: label),
-            navigation,
-          ],
-        ),
+    if (searchOnly) {
+      return Column(
+        children: [
+          Expanded(child: search(double.infinity)),
+          // An inset can arrive after a popup opens. Disposing the button
+          // would discard its route before the user can make a selection.
+          if (ModalRoute.isCurrentOf(context) == false)
+            Offstage(
+              child: ExcludeFocus(
+                child: Column(children: [picker, navigation]),
+              ),
+            ),
+        ],
       );
     }
     if (merged) {
