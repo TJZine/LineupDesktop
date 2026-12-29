@@ -450,6 +450,12 @@ abstract interface class SessionAlignmentPlayer {
   Future<SessionSeekLanding?> alignSession(Duration position);
 }
 
+/// A player whose picture can stay on after the viewer leaves the app, in
+/// Picture in Picture or on a TV over AirPlay.
+abstract interface class BackgroundPlaybackPlayer {
+  ValueListenable<bool> get backgroundPlayback;
+}
+
 class PlayerEvent {
   const PlayerEvent({
     required this.status,

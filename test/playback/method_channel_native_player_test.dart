@@ -528,6 +528,21 @@ void main() {
     );
   });
 
+  test('background playback follows native reports', () async {
+    messenger.setMockMethodCallHandler(channel, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final player = MethodChannelNativePlayer();
+    addTearDown(player.dispose);
+    await player.initialize();
+    for (final active in [true, false]) {
+      await _sendNativeEvent(messenger, {
+        'type': 'backgroundPlayback',
+        'active': active,
+      });
+      expect(player.backgroundPlayback.value, active);
+    }
+  });
+
   group('observed fullscreen', () {
     late MethodChannelNativePlayer player;
     setUp(() {

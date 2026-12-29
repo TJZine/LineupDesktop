@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'native_player.dart';
 
 class MethodChannelNativePlayer
-    implements NativePlayer, SessionAlignmentPlayer {
+    implements NativePlayer, SessionAlignmentPlayer, BackgroundPlaybackPlayer {
   static const _channel = MethodChannel('lineup/native_player');
   static const _nativePlaybackFailureCodes = {
     'http_error',
@@ -43,6 +43,9 @@ class MethodChannelNativePlayer
        _stopTimeout = stopTimeout ?? const Duration(seconds: 10),
        _trackTimeout = trackTimeout ?? const Duration(seconds: 5);
 
+  final _backgroundPlayback = ValueNotifier(false);
+  @override
+  ValueListenable<bool> get backgroundPlayback => _backgroundPlayback;
   final _subtitleCues = ValueNotifier<SubtitleCues>(const SubtitleCues.empty());
   @override
   ValueListenable<SubtitleCues> get subtitleCues => _subtitleCues;
@@ -723,6 +726,10 @@ class MethodChannelNativePlayer
       }
       _fullscreen = observed;
       if (!_fullscreenChanges.isClosed) _fullscreenChanges.add(observed);
+      return;
+    }
+    if (event['type'] == 'backgroundPlayback') {
+      _backgroundPlayback.value = event['active'] == true;
       return;
     }
     if (event['type'] == 'stopResult') {

@@ -122,6 +122,7 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     guide.focus.addListener(_guideFocusChanged);
     if (suspendInBackground) {
       WidgetsBinding.instance.addObserver(this);
+      _backgroundPlayback?.addListener(_backgroundPlaybackChanged);
       final lifecycle = WidgetsBinding.instance.lifecycleState;
       if (lifecycle == AppLifecycleState.hidden ||
           lifecycle == AppLifecycleState.paused) {
@@ -1228,12 +1229,32 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     if (!_disposed && previousFacts != _eventVisibleFacts) notifyListeners();
   }
 
+  ValueListenable<bool>? get _backgroundPlayback => switch (player) {
+    final BackgroundPlaybackPlayer player => player.backgroundPlayback,
+    _ => null,
+  };
+
+  /// Closing Picture in Picture while away is leaving the app.
+  void _backgroundPlaybackChanged() {
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      didChangeAppLifecycleState(state!);
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!suspendInBackground || _disposed) return;
     switch (state) {
       case AppLifecycleState.hidden || AppLifecycleState.paused:
-        unawaited(setApplicationForeground(false));
+        if (_backgroundPlayback?.value ?? false) {
+          // The viewer can still play or pause from outside the app, so the
+          // intent is read again if this ends.
+          _resumeAfterBackground = null;
+        } else {
+          unawaited(setApplicationForeground(false));
+        }
       case AppLifecycleState.resumed:
         unawaited(setApplicationForeground(true));
       case AppLifecycleState.inactive:
@@ -3863,7 +3884,10 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
     subtitleAppearance.dispose();
     player.subtitleCues.removeListener(_receiveSubtitleCues);
     _clearSubtitleCues();
-    if (suspendInBackground) WidgetsBinding.instance.removeObserver(this);
+    if (suspendInBackground) {
+      WidgetsBinding.instance.removeObserver(this);
+      _backgroundPlayback?.removeListener(_backgroundPlaybackChanged);
+    }
     _resumeAfterBackground = false;
     _displayMatching.dispose();
     unawaited(_cancelPlayerSubscription(_displaySubscription));

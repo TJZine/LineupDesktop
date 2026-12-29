@@ -1243,6 +1243,37 @@ void main() {
       },
     );
 
+    testWidgets('Picture in Picture plays on until it closes while away', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false, suspendInBackground: true);
+      await f.setUp(resumeOnInactive: true);
+      f.expectSession();
+      expect(await f.tune(tester), isTrue);
+      final binding = tester.binding;
+      addTearDown(() {
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      });
+      f.player.backgroundPlayback.value = true;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.idle();
+      expect(f.player.stops, 0);
+
+      // Coming back to the app closes it too, and nothing restarts.
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      f.player.backgroundPlayback.value = false;
+      await tester.idle();
+      expect(f.player.stops, 0);
+
+      f.player.backgroundPlayback.value = true;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      f.player.backgroundPlayback.value = false;
+      await tester.idle();
+      expect(f.player.stops, 1);
+      expect(f.coordinator.hasPlaybackIntent, isFalse);
+      await f.close(tester);
+    });
+
     for (final replacing in [false, true]) {
       for (final action in [
         'Stop',
@@ -15955,7 +15986,9 @@ class _SessionFixture {
 }
 
 class _SessionNative extends FakeNativePlayer
-    implements SessionAlignmentPlayer {
+    implements SessionAlignmentPlayer, BackgroundPlaybackPlayer {
+  @override
+  final ValueNotifier<bool> backgroundPlayback = ValueNotifier(false);
   final _sessionEvents = StreamController<PlayerEvent>.broadcast(sync: true);
   final kinds = <LoadKind>[];
   final playlists = <NativeSessionPlaylist?>[];

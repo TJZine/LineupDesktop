@@ -6,8 +6,9 @@ import UIKit
 /// The `lineup/native_player` protocol on AVPlayer. The iOS section of
 /// docs/native-player-protocol.md lists what it leaves out and why.
 ///
-/// Lives as long as the app and runs on the main thread. Retiring a load cancels its
-/// observations, so AVFoundation's late callbacks never reach a newer load.
+/// Lives as long as the app and runs on the main thread. Retiring a load
+/// cancels its observations, so late AVFoundation callbacks never reach a
+/// newer load.
 final class NativePlayer {
   let view: PlayerLayerView
 
@@ -15,6 +16,7 @@ final class NativePlayer {
   private let player = AVPlayer()
   private weak var controller: PlayerViewController?
   private var positionObserver: Any?
+  private var backgroundPlayback: BackgroundPlayback?
   private var initialized = false
 
   private var loadId: Int?
@@ -31,6 +33,10 @@ final class NativePlayer {
     positionObserver = player.addPeriodicTimeObserver(
       forInterval: CMTime(value: 1, timescale: 4), queue: .main
     ) { [weak self] _ in self?.publishPosition() }
+    backgroundPlayback = BackgroundPlayback(player: player, layer: view.playerLayer) {
+      [weak self] active in
+      self?.send(["type": "backgroundPlayback", "active": active])
+    }
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self else { return result(FlutterMethodNotImplemented) }
       handle(call, result)

@@ -21,6 +21,7 @@
 		118ABBC1446451DC7DE9B2CD /* NativePlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93DF01E69518F64C8C147B88 /* NativePlayer.swift */; };
 		23FCF85C14A55F035E1C72B5 /* PlayerLayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA67BED86DC793EA0C41B848 /* PlayerLayerView.swift */; };
 		5B66B31A25F7BA0643FAAD68 /* SessionLoad.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C2E1EF45677FB2AE0E713B1 /* SessionLoad.swift */; };
+		33588C4576DE194540CA1B00 /* BackgroundPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE6CB5C10716404B5F0FE999 /* BackgroundPlayback.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -69,6 +70,7 @@
 		93DF01E69518F64C8C147B88 /* NativePlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePlayer.swift; sourceTree = "<group>"; };
 		CA67BED86DC793EA0C41B848 /* PlayerLayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerLayerView.swift; sourceTree = "<group>"; };
 		4C2E1EF45677FB2AE0E713B1 /* SessionLoad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionLoad.swift; sourceTree = "<group>"; };
+		CE6CB5C10716404B5F0FE999 /* BackgroundPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundPlayback.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -144,6 +146,7 @@
 		C90EAA36B0CD6C04B18AF34C /* NativePlayer */ = {
 			isa = PBXGroup;
 			children = (
+				CE6CB5C10716404B5F0FE999 /* BackgroundPlayback.swift */,
 				93DF01E69518F64C8C147B88 /* NativePlayer.swift */,
 				CA67BED86DC793EA0C41B848 /* PlayerLayerView.swift */,
 				4C2E1EF45677FB2AE0E713B1 /* SessionLoad.swift */,
@@ -307,6 +310,7 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
+				33588C4576DE194540CA1B00 /* BackgroundPlayback.swift in Sources */,
 				5B66B31A25F7BA0643FAAD68 /* SessionLoad.swift in Sources */,
 				23FCF85C14A55F035E1C72B5 /* PlayerLayerView.swift in Sources */,
 				118ABBC1446451DC7DE9B2CD /* NativePlayer.swift in Sources */,
