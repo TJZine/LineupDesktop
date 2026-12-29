@@ -19,6 +19,7 @@ import '../guide/resolved_text_style.dart';
 import '../guide/focused_ticker.dart';
 import '../settings/lineup_settings.dart';
 import '../ui/app_theme.dart';
+import '../ui/handheld_sheet.dart';
 import '../ui/schedule_wall_time.dart';
 import '../ui/app_ui.dart';
 import '../ui/channel_identity.dart';
