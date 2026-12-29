@@ -14,6 +14,138 @@ void _handheldChannelTests(
     addTearDown(tester.view.reset);
   }
 
+  handheldTest('folding preserves independent details and clipped channels', (
+    tester,
+  ) async {
+    final f = _Fixture(
+      PlayerState.playing,
+      profile: _handheldPlayerProfile,
+      channelCount: 60,
+      richProgram: true,
+    );
+    addTearDown(f.dispose);
+    const phone = Size(412, 915);
+    const fold = Size(690, 840);
+    setWindow(tester, phone);
+    tester.view.padding = const FakeViewPadding(top: 36, bottom: 24);
+    await f.player.tune('channel');
+    f.native.emitState(PlayerState.playing);
+    await _pumpHandheldPlayer(tester, f);
+    final loads = f.native.loadCalls;
+    final surface = tester.state(find.byType(NativeVideoSurface));
+    f.native.subtitleCues.value = SubtitleCues([
+      SubtitleCue(
+        align: 2,
+        lines: [
+          [const SubtitleSegment(text: 'Fold caption')],
+        ],
+      ),
+    ]);
+    final left = find.byKey(const PageStorageKey('handheld-player-details'));
+    ScrollPosition position(Finder list) => tester
+        .state<ScrollableState>(
+          find.descendant(of: list, matching: find.byType(Scrollable)),
+        )
+        .position;
+    Future<void> resize(Size size) async {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(NativeVideoSurface)), same(surface));
+      expect(find.byType(SubtitleLayer), findsOneWidget);
+      expect(f.player.subtitleCues.value.cues, isNotEmpty);
+      expect(
+        f.native.videoRects.where((r) => r.width == 0 || r.height == 0),
+        isEmpty,
+      );
+      expect(f.native.loadCalls, loads);
+    }
+
+    position(content).jumpTo(87);
+    await tester.pumpAndSettle();
+    await resize(fold);
+    expect(position(content).pixels, 0);
+    expect(tester.getRect(content).left, closeTo(690 * .45, .01));
+    position(left).jumpTo(45);
+    await tester.pumpAndSettle();
+    final saved = position(left).pixels;
+    expect(saved, isPositive);
+    await resize(phone);
+    expect(position(content).pixels, closeTo(87, .01));
+    await resize(fold);
+    expect(position(left).pixels, closeTo(saved, .01));
+    position(content).jumpTo(846);
+    await tester.pumpAndSettle();
+    final first = f.lineup.channels
+        .map((c) => row(c.id))
+        .firstWhere(
+          (r) =>
+              r.evaluate().isNotEmpty &&
+              tester.getRect(r).overlaps(tester.getRect(content)),
+        );
+    double clip() => tester.getRect(content).top - tester.getRect(first).top;
+    final before = clip();
+    expect(before, isPositive);
+    await resize(phone);
+    expect(clip(), closeTo(before, .01));
+    await resize(fold);
+    expect(clip(), closeTo(before, .01));
+    await _pumpHandheldPlayer(tester, f, scaler: AndroidFontScale(2));
+    expect(left, findsNothing);
+    expect(clip(), closeTo(before, .01));
+  });
+
+  handheldTest(
+    'foldable boundary keeps Last channel independent of tile layout',
+    (tester) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        channelCount: 6,
+      );
+      addTearDown(f.dispose);
+      setWindow(tester, const Size(600, 700));
+      tester.view.padding = const FakeViewPadding(top: 36, bottom: 24);
+      await f.player.tune('channel');
+      await f.player.tune('channel-1');
+      f.native.emitState(PlayerState.playing);
+      Finder control(String name) => find.byKey(Key('handheld-player-$name'));
+      for (final (size, scale, split) in const [
+        (Size(600, 700), 1.0, true),
+        (Size(600, 839), 1.3, true),
+        (Size(600, 840), 1.0, false),
+        (Size(599, 700), 1.0, false),
+        (Size(673, 841), 2.0, false),
+        (Size(673, 841), 1.3, true),
+      ]) {
+        tester.view.physicalSize = size;
+        await _pumpHandheldPlayer(tester, f, scaler: AndroidFontScale(scale));
+        expect(
+          tester.getRect(content).left,
+          closeTo(split ? size.width * .45 : 0, .01),
+        );
+        expect(
+          tester.getRect(control('strip')).width,
+          closeTo(size.width, .01),
+        );
+        expect(
+          tester.getRect(control('audio')).top >
+              tester.getRect(control('playback')).top,
+          split || scale >= 1.3,
+        );
+        expect(
+          find.descendant(of: control('strip'), matching: control('last')),
+          scale < 1.3 ? findsOneWidget : findsNothing,
+        );
+        if (split) {
+          expect(
+            tester.getRect(row('channel-1')).bottom,
+            lessThanOrEqualTo(size.height - 24),
+          );
+        }
+      }
+    },
+  );
+
   for (final panel in [false, true]) {
     handheldTest(
       'channel list requests only visible schedules with a retained row panel=$panel',

@@ -23,6 +23,11 @@ class _HandheldPortraitPlayer extends StatelessWidget {
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
     final insets = LineupCanvas.contentInsets(context);
+    final window = LineupCanvas.windowSizeOf(context);
+    final split =
+        window.width >= 600 &&
+        window.height < 1.4 * window.width &&
+        MediaQuery.textScalerOf(context).scale(10) <= 13;
     final channel = controller.currentChannel;
     final program = controller.watchingProgram ?? controller.currentProgram;
     final action = controller.handheldPlaybackAction;
@@ -160,8 +165,10 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                     color: roles.deepBackground,
                     child: _PortraitChannelList(
                       session: session,
+                      split: split,
                       controller: controller,
                       details: _PortraitDetails(
+                        split: split,
                         controller: controller,
                         trackDisplays: trackDisplays,
                         controls: controls,
@@ -275,11 +282,13 @@ class _LastChannelButton extends StatelessWidget {
 class _PortraitDetails extends StatelessWidget {
   const _PortraitDetails({
     required this.controller,
+    required this.split,
     required this.trackDisplays,
     required this.controls,
     required this.onMore,
   });
 
+  final bool split;
   final PlayerCoordinator controller;
   final PlayerTrackDisplayCache trackDisplays;
   final Map<_PlayerControl, FocusNode> controls;
@@ -345,7 +354,7 @@ class _PortraitDetails extends StatelessWidget {
           const SizedBox(height: 12),
           LayoutBuilder(
             builder: (context, constraints) =>
-                _tiles(context, large, constraints.maxWidth),
+                _tiles(context, split || large, constraints.maxWidth),
           ),
           if (controller.nextProgram case final next?) ...[
             const SizedBox(height: 14),
@@ -384,14 +393,6 @@ class _PortraitDetails extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 20),
-          Text(
-            'CHANNELS',
-            style: LineupTypography.small.copyWith(
-              color: roles.mutedText,
-              letterSpacing: 1.2,
-            ),
-          ),
-          const SizedBox(height: 8),
         ],
       ),
     );
