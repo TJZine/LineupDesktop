@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/app/diagnostics_view.dart';
-import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/app/settings_view.dart';
 import 'package:lineup_desktop/licenses/licenses_repository.dart';
 import 'package:lineup_desktop/licenses/licenses_view.dart';
