@@ -11,6 +11,7 @@ import '../channels/scheduler.dart'
 import '../plex/plex_models.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
+import '../ui/channel_facts.dart' show channelRhythmLabel;
 import '../ui/program_text.dart';
 import '../ui/handheld_management.dart';
 import 'channel_air_check.dart';
@@ -19,6 +20,8 @@ import 'channel_studio_draft.dart';
 import 'form_error.dart';
 import 'manual_rundown.dart';
 import 'lineup_controller.dart';
+
+export '../ui/channel_facts.dart' show channelRhythmLabel;
 
 part 'channel_studio/studio_filter_controls.dart';
 part 'channel_studio/studio_filter_editor.dart';
@@ -1242,15 +1245,6 @@ String channelSourceLabel(
 
 LibraryFilter _libraryFilter(String key) =>
     LibraryFilter.values.where((filter) => filter.name == key).first;
-
-String channelRhythmLabel(PlaybackMode mode, int? blockSize) =>
-    _rhythmLabel(mode, blockSize);
-
-String _rhythmLabel(PlaybackMode mode, [int? blockSize]) => switch (mode) {
-  PlaybackMode.sequential => 'In order',
-  PlaybackMode.shuffle => 'Shuffle',
-  PlaybackMode.block => 'Mini-marathons of ${blockSize ?? 3}',
-};
 
 String _modeLabel(ChannelStudioMode mode) => switch (mode) {
   ChannelStudioMode.createCustom => 'Create custom channel',

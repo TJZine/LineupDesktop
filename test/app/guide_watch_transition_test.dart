@@ -133,6 +133,12 @@ void main() {
             find.byKey(const Key('guide-picture-in-picture')),
             findsOneWidget,
           );
+          // The live column now puts the next half hour beyond the edge.
+          await tester.drag(
+            find.byKey(const Key('guide-schedule-list')),
+            const Offset(-180, 0),
+          );
+          await tester.pumpAndSettle();
           await tester.tap(
             find.bySemanticsLabel(
               RegExp(r'Synthetic Later 1, channel 1\. Starts'),

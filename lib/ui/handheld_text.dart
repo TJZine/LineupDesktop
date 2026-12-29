@@ -100,15 +100,22 @@ class HandheldWordText extends StatelessWidget {
                 : '';
           }
         } else {
-          var high = requested;
-          for (var step = 0; step < 16; step++) {
-            final middle = (size + high) / 2;
-            if (measure(display, middle) <= width) {
-              size = middle;
+          // Search whole steps, never the exact edge. The text engine caches
+          // shapes for sizes within 1/4096, and FreeType's advances jump
+          // between nearby sizes. A closer candidate can reuse a narrower
+          // measurement and then break in the middle when painted.
+          const step = 1 / 8;
+          var low = 0;
+          var high = ((requested - floor) / step).floor();
+          while (low < high) {
+            final middle = (low + high + 1) ~/ 2;
+            if (measure(display, floor + middle * step) <= width) {
+              low = middle;
             } else {
-              high = middle;
+              high = middle - 1;
             }
           }
+          size = floor + low * step;
         }
       }
       return TextSpan(

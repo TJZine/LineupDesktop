@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, ValueListenable, defaultTargetPlatform, setEquals;
+    show TargetPlatform, defaultTargetPlatform, setEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -18,6 +18,7 @@ import '../settings/lineup_settings.dart';
 import '../ui/app_theme.dart';
 import '../ui/schedule_wall_time.dart';
 import '../ui/app_ui.dart';
+import '../ui/channel_facts.dart' show handheldChannelFacts;
 import '../ui/channel_identity.dart';
 import '../ui/handheld_management.dart';
 import '../ui/lineup_canvas.dart';
@@ -27,10 +28,13 @@ import 'artwork_band_color.dart';
 import 'focused_ticker.dart';
 import 'guide_controller.dart';
 import 'guide_playback_placeholder.dart';
+import 'guide_program_facts.dart';
+import 'handheld_program.dart';
 import 'resolved_text_style.dart';
 
 part 'handheld_guide.dart';
-part 'handheld_guide_program.dart';
+part 'handheld_guide_empty.dart';
+part 'handheld_guide_focus.dart';
 part 'handheld_guide_timeline.dart';
 
 const _guideNoMatchesMessage =
@@ -496,7 +500,10 @@ class _GuideViewState extends State<GuideView>
   final _scheduleKey = GlobalKey(debugLabel: 'Guide schedule');
   final _pictureKey = GlobalKey(debugLabel: 'Guide picture recovery');
   final _searchController = TextEditingController();
-  final _handheldTimelineStart = ValueNotifier<DateTime?>(null);
+  final _timeViewport = GlobalKey<_GuideTimeViewportState>();
+  DateTime? _handheldTimelineStart;
+  final _handheldHorizontal = ScrollController(keepScrollOffset: false);
+  late int _timelineGeneration;
   bool _restoredHandheldTimeline = false;
   bool? _lastPortraitComposition;
   late String _observedSearchQuery;
@@ -566,6 +573,7 @@ class _GuideViewState extends State<GuideView>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _lastFocusedChannelId = widget.controller.focusedChannelId;
+    _timelineGeneration = widget.controller.scheduleGeneration;
     _presentationClock = ValueNotifier(widget.controller.now);
     _searchController.text = widget.controller.searchQuery;
     _observedSearchQuery = widget.controller.searchQuery;
@@ -613,8 +621,8 @@ class _GuideViewState extends State<GuideView>
           final DateTime? start,
         )
         when identical(controller, widget.controller) &&
-            generation == widget.controller.lineup.contentGeneration) {
-      _handheldTimelineStart.value = start;
+            generation == widget.controller.scheduleGeneration) {
+      _handheldTimelineStart = start;
     }
   }
 
@@ -657,7 +665,7 @@ class _GuideViewState extends State<GuideView>
     widget.controller.focus.removeListener(_focusChanged);
     _clockTimer?.cancel();
     _presentationClock.dispose();
-    _handheldTimelineStart.dispose();
+    _handheldHorizontal.dispose();
     _scroll
       ?..removeListener(_scrolled)
       ..dispose();
@@ -781,6 +789,7 @@ class _GuideViewState extends State<GuideView>
           );
         }
         existing.jumpTo(offset);
+        if (_timeViewport.currentState != null) _checkPortraitFocus();
         _scheduleViewportRequest();
       });
     }
@@ -823,6 +832,17 @@ class _GuideViewState extends State<GuideView>
         _removeChannelFilterFocus.hasFocus) {
       _channelFilterFocus.requestFocus();
     }
+    if (_timelineGeneration != widget.controller.scheduleGeneration) {
+      _timelineGeneration = widget.controller.scheduleGeneration;
+      _handheldTimelineStart = null;
+      // Retire just the horizontal activity. The row list owns independent
+      // scroll state and must stay mounted through a programming change.
+      if (_handheldHorizontal.hasClients) {
+        _handheldHorizontal.jumpTo(
+          _handheldHorizontal.position.minScrollExtent,
+        );
+      }
+    }
     final searchQuery = widget.controller.searchQuery;
     final contentGeneration = widget.controller.lineup.contentGeneration;
     final externalSearchChange =
@@ -855,6 +875,12 @@ class _GuideViewState extends State<GuideView>
     final revealFocus = focusedChannelId != _lastFocusedChannelId;
     _lastFocusedChannelId = focusedChannelId;
     if (!revealFocus) return;
+    // Reconciliation publishes the replacement selection before _changed
+    // receives the new schedule. Portrait navigation reveals its own rows.
+    if (_timeViewport.currentState != null &&
+        _timelineGeneration != widget.controller.scheduleGeneration) {
+      return;
+    }
     if (_revealScheduled) return;
     _revealScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -894,6 +920,7 @@ class _GuideViewState extends State<GuideView>
   }
 
   void _scrolled() {
+    if (mounted && _timeViewport.currentState != null) _checkPortraitFocus();
     if (mounted) setState(() {});
     _scheduleViewportRequest();
   }
@@ -1021,6 +1048,9 @@ class _GuideViewState extends State<GuideView>
         (_clearResultsSearchFocus.hasPrimaryFocus || node.hasPrimaryFocus)) {
       _searchFocus.requestFocus();
       return KeyEventResult.handled;
+    }
+    if (_timeViewport.currentState != null) {
+      return _portraitKey(event, commandModified);
     }
     if (!node.hasPrimaryFocus) return KeyEventResult.ignored;
     return _gridKey(node, event);
@@ -4268,7 +4298,7 @@ class _ProgramCellContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final item = program.scheduled.item;
-    final episodeCode = _episodeCode(context, item);
+    final episodeCode = guideEpisodeCode(context, item);
     final primaryTitle = programTitle(item);
     final episodeTitle = item.title != primaryTitle ? item.title : null;
     return LayoutBuilder(
@@ -4572,12 +4602,6 @@ abstract final class _GuideStyles {
   static TextStyle rowSecondary(BuildContext context) =>
       Theme.of(context).textTheme.bodySmall!
           .copyWith(height: 1.1, fontSize: 19);
-  static TextStyle badge(BuildContext context) => Theme.of(context)
-      .textTheme
-      .labelMedium!
-      .copyWith(
-        fontSize: Theme.of(context).textTheme.labelMedium?.fontSize ?? 18,
-      );
 }
 
 abstract final class _GuideInformationLayout {
@@ -4626,7 +4650,7 @@ class _TvGuideSchema {
       line(_GuideStyles.title),
       reserveLogo ? 64.0 : 0.0,
     );
-    final badgeHeight = line(_GuideStyles.badge(context)) + 8;
+    final badgeHeight = line(GuideMediaBadge.styleOf(context)) + 8;
     final metadataHeight = line(_GuideStyles.metadata);
     final identity =
         line(_GuideStyles.channel) +
@@ -4656,7 +4680,9 @@ class _TvGuideSchema {
                     (label) =>
                         (_textWidth(
                                   label,
-                                  inherited.merge(_GuideStyles.badge(context)),
+                                  inherited.merge(
+                                    GuideMediaBadge.styleOf(context),
+                                  ),
                                   scaler,
                                   direction,
                                 ) +
@@ -4917,25 +4943,6 @@ class _GuideDetailsPlaceholder extends StatelessWidget {
   }
 }
 
-// Match Text's ambient accessibility overrides when budgeting the desktop
-// identity. A larger font weight or wider spacing can add a whole line.
-T _measureIdentityText<T>(
-  BuildContext context,
-  TextMeasure<T> metric,
-  String text,
-  TextStyle style,
-  double width, {
-  int? lines,
-}) => metric(
-  text: text,
-  style: resolvedTextStyle(context, style),
-  textDirection: Directionality.of(context),
-  textScaler: MediaQuery.textScalerOf(context),
-  maxWidth: width,
-  maxLines: lines,
-  ellipsis: lines == null ? null : '…',
-);
-
 typedef _EpisodeLayout = ({
   String episode,
   TextStyle style,
@@ -5101,7 +5108,7 @@ class _ProgramDetails extends StatelessWidget {
         final titleHeight = math.max(line(scaledTitleStyle), logoSlot);
         final minimumIdentityHeight = eyebrowToTitle + titleHeight;
         final metadataHeight = line(metadataStyle);
-        final badgeHeight = line(_GuideStyles.badge(context)) + 8;
+        final badgeHeight = line(GuideMediaBadge.styleOf(context)) + 8;
         final reservedIdentity =
             minimumIdentityHeight +
             gap +
@@ -5135,7 +5142,7 @@ class _ProgramDetails extends StatelessWidget {
             !isTv && box.maxHeight < minimumIdentityHeight + actualTimingHeight;
         final adaptEpisode = !isTv && !mergeFacts && !scrollDetails;
         final movie = adaptEpisode && item.mediaKind == ChannelMediaKind.movie;
-        final episodeCode = movie ? null : _episodeCode(context, item);
+        final episodeCode = movie ? null : guideEpisodeCode(context, item);
         final episodeTitle = movie || item.title.trim() == title.trim()
             ? ''
             : item.title.trim();
@@ -5161,7 +5168,7 @@ class _ProgramDetails extends StatelessWidget {
           ].join(metadataSeparator);
 
           double height(String text, TextStyle style, {int? lines}) =>
-              _measureIdentityText(
+              measureIdentityText(
                 context,
                 TextMeasure.size,
                 text,
@@ -5177,7 +5184,7 @@ class _ProgramDetails extends StatelessWidget {
           if (episodeTitle.isNotEmpty) {
             for (var size = 22; size >= 18; size--) {
               style = episodeStyle.copyWith(fontSize: size * contentScale);
-              overflows = _measureIdentityText(
+              overflows = measureIdentityText(
                 context,
                 TextMeasure.exceedsMaxLines,
                 episodeTitle,
@@ -5196,7 +5203,7 @@ class _ProgramDetails extends StatelessWidget {
               (badges.isEmpty
                   ? 0.0
                   : gap +
-                        _GuideMediaBadge.wrapHeight(
+                        GuideMediaBadge.wrapHeight(
                           context,
                           badges,
                           identityWidth,
@@ -5303,14 +5310,15 @@ class _ProgramDetails extends StatelessWidget {
                         flex:
                             (_textWidth(
                                       badges[index],
-                                      DefaultTextStyle.of(context).style
-                                          .merge(_GuideStyles.badge(context)),
+                                      DefaultTextStyle.of(context).style.merge(
+                                        GuideMediaBadge.styleOf(context),
+                                      ),
                                       scaler,
                                       Directionality.of(context),
                                     ) +
                                     20)
                                 .ceil(),
-                        child: _GuideMediaBadge(label: badges[index]),
+                        child: GuideMediaBadge(label: badges[index]),
                       ),
                     ],
                   ],
@@ -5318,10 +5326,10 @@ class _ProgramDetails extends StatelessWidget {
               else
                 Wrap(
                   key: const Key('guide-program-badges'),
-                  spacing: _GuideMediaBadge.spacing,
-                  runSpacing: _GuideMediaBadge.runSpacing,
+                  spacing: GuideMediaBadge.spacing,
+                  runSpacing: GuideMediaBadge.runSpacing,
                   children: [
-                    for (final badge in badges) _GuideMediaBadge(label: badge),
+                    for (final badge in badges) GuideMediaBadge(label: badge),
                   ],
                 ),
             ],
@@ -5442,75 +5450,6 @@ class _ProgramDetails extends StatelessWidget {
       },
     );
   }
-}
-
-class _GuideMediaBadge extends StatelessWidget {
-  const _GuideMediaBadge({required this.label});
-  final String label;
-
-  static const spacing = 6.0;
-  static const runSpacing = 4.0;
-  static const _padding = EdgeInsets.symmetric(horizontal: 10, vertical: 4);
-
-  static double wrapHeight(
-    BuildContext context,
-    List<String> labels,
-    double width,
-  ) {
-    final style = _GuideStyles.badge(context);
-    var height = 0.0;
-    var runWidth = 0.0;
-    var runHeight = 0.0;
-    for (final label in labels) {
-      final size = _measureIdentityText(
-        context,
-        TextMeasure.size,
-        label,
-        style,
-        math.max(0, width - _padding.horizontal),
-      );
-      final badgeWidth = size.width + _padding.horizontal;
-      if (runWidth > 0 && runWidth + spacing + badgeWidth > width) {
-        height += runHeight + runSpacing;
-        runWidth = 0;
-        runHeight = 0;
-      }
-      runWidth += (runWidth == 0 ? 0 : spacing) + badgeWidth;
-      runHeight = math.max(runHeight, size.height + _padding.vertical);
-    }
-    return height + runHeight;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final roles = LineupTheme.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: roles.elevatedSurface.withValues(alpha: .82),
-        border: Border.all(color: roles.subtleBorder),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Padding(
-        padding: _padding,
-        child: Text(
-          label,
-          style: _GuideStyles.badge(context),
-          maxLines: DeviceProfile.of(context).isTv ? 1 : null,
-          overflow: DeviceProfile.of(context).isTv
-              ? TextOverflow.ellipsis
-              : null,
-        ),
-      ),
-    );
-  }
-}
-
-String? _episodeCode(BuildContext context, ChannelItem item) {
-  final season = item.seasonNumber;
-  final episode = item.episodeNumber;
-  if (season == null || episode == null) return null;
-  if (DeviceProfile.of(context).isHandheld) return 'S$season E$episode';
-  return 'S${season.toString().padLeft(2, '0')}E${episode.toString().padLeft(2, '0')}';
 }
 
 String _libraryName(GuideController controller, String id) =>

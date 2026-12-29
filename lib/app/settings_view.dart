@@ -15,6 +15,7 @@ import '../platform/device_profile.dart';
 import '../settings/lineup_settings.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
+import '../ui/lineup_canvas.dart';
 import '../ui/lineup_scroll_edge_fade.dart';
 import '../ui/handheld_management.dart';
 import 'lineup_controller.dart';
@@ -594,6 +595,10 @@ class _SettingsViewState extends State<SettingsView> {
     final value = _displaySettings;
     final profile = DeviceProfile.of(context);
     final isTv = profile.isTv;
+    final display = View.of(context).display;
+    final hideHours =
+        profile.isHandheld &&
+        (display.size / display.devicePixelRatio).shortestSide < 600;
 
     final list = ListView(
       key: ValueKey(_category),
@@ -662,37 +667,40 @@ class _SettingsViewState extends State<SettingsView> {
               ),
             ],
             SettingsCategory.guide => [
-              ..._settingControl<int>(
-                _SettingKey.guideHours,
-                (current, item) => current.copyWith(guideHours: item),
-                (onChanged) => _Dropdown<int>(
-                  'Visible hours',
-                  'Choose how much of the schedule appears at once.',
-                  value.guideHours,
-                  LineupSettings.guideHoursOptions,
-                  (item) => switch (item) {
-                    2 => 'Detailed (2 hours)',
-                    3 => 'Wide (3 hours)',
-                    _ => 'Extended ($item hours)',
-                  },
-                  choiceDescription: (item) => switch (item) {
-                    2 => 'More room for titles',
-                    3 => 'Balanced view',
-                    _ => 'See further ahead',
-                  },
-                  onChanged,
-                  first: true,
+              if (!hideHours)
+                ..._settingControl<int>(
+                  _SettingKey.guideHours,
+                  (current, item) => current.copyWith(guideHours: item),
+                  (onChanged) => _Dropdown<int>(
+                    'Visible hours',
+                    'Choose how much of the schedule appears at once.',
+                    value.guideHours,
+                    LineupSettings.guideHoursOptions,
+                    (item) => switch (item) {
+                      2 => 'Detailed (2 hours)',
+                      3 => 'Wide (3 hours)',
+                      _ => 'Extended ($item hours)',
+                    },
+                    choiceDescription: (item) => switch (item) {
+                      2 => 'More room for titles',
+                      3 => 'Balanced view',
+                      _ => 'See further ahead',
+                    },
+                    onChanged,
+                    first: true,
+                  ),
                 ),
-              ),
               ..._settingControl<bool>(
                 _SettingKey.guideShowChannelSources,
                 (current, item) =>
                     current.copyWith(guideShowChannelSources: item),
                 (onChanged) => _SettingsSwitchTile(
+                  minimumExtent: LineupCanvas.minimumTouchExtentOf(context),
                   title: const Text('Show channel sources'),
                   subtitle: const Text(
                     "Show where each channel’s programs come from under its name in the Guide.",
                   ),
+                  first: hideHours,
                   value: value.guideShowChannelSources,
                   onChanged: onChanged,
                 ),
@@ -701,6 +709,7 @@ class _SettingsViewState extends State<SettingsView> {
                 _SettingKey.nowWatchingBanner,
                 (current, item) => current.copyWith(nowWatchingBanner: item),
                 (onChanged) => _SettingsSwitchTile(
+                  minimumExtent: LineupCanvas.minimumTouchExtentOf(context),
                   title: const Text('Show now playing in Guide'),
                   subtitle: const Text(
                     'Identify the playing channel and program while browsing other listings.',
@@ -1526,6 +1535,7 @@ class _SettingsSwitchTile extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.first = false,
+    this.minimumExtent = 0,
   });
 
   final Widget title;
@@ -1533,6 +1543,7 @@ class _SettingsSwitchTile extends StatelessWidget {
   final bool value;
   final ValueChanged<bool>? onChanged;
   final bool first;
+  final double minimumExtent;
 
   @override
   Widget build(BuildContext context) {
@@ -1542,8 +1553,8 @@ class _SettingsSwitchTile extends StatelessWidget {
       helper: subtitle,
       fillControl: false,
       control: SizedBox(
-        width: 56,
-        height: 48,
+        width: math.max(56, minimumExtent),
+        height: math.max(48, minimumExtent),
         child: Switch(
           value: value,
           onChanged: onChanged,
