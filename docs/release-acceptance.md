@@ -47,6 +47,26 @@ whole-asset digest.
 | W-07 | polish · device | Extract once with 7-Zip and record the result. The app should run even when Mark of the Web is not propagated by default. |
 | W-08 | polish · device | On Windows Pro, optionally use Windows Sandbox to observe the missing-`vulkan-1.dll` guidance. Do not copy a DLL from another machine into the package. |
 
+## Phone checklist
+
+The [phone checklist](../tool/release-acceptance/index.html) shows these rows one
+at a time with large result buttons, and copies the results template filled in.
+On the computer, run this from the repository root and leave it running:
+
+```sh
+python3 -m http.server 8787 --directory tool/release-acceptance
+```
+
+On a phone on the same home network, open `http://<computer name>.local:8787`.
+On a Mac, `scutil --get LocalHostName` prints the computer name. Choose the
+platform, enter the build, and tap a result for each check. The phone saves each
+answer as you go. Copy the results the same day, because Safari can clear a
+page's saved data after a week without a visit. The page sends nothing.
+
+The tables above own the rows. After changing one, update
+`tool/release-acceptance/run.mjs` and run
+`node --test tool/release-acceptance/run_test.mjs`.
+
 ## Results template
 
 ```text
@@ -58,12 +78,13 @@ Device or host identity:
 OS and relevant runtime state:
 
 Rows:
-- A-01/W-01: pass | fail | not run — blocker or polish — redacted note
+- A-01/W-01: pass | fail | blocked | not run — blocker or polish — redacted note
 
 Failures and limitations:
 Maintainer disposition:
 ```
 
-An unrun blocker is not a pass. Classify a failed row as a blocker or a
+Use `blocked` for a row you tried and could not complete, and `not run` for one
+you never started. Neither is a pass. Classify a failed row as a blocker or a
 limitation, preserve the exact asset identity, and do not publish until every
 required blocker has an explicit disposition.

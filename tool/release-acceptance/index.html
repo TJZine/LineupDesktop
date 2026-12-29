@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Results stay on the phone: this policy blocks requests to other servers. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<meta name="theme-color" content="#090806">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<title>Lineup release checks</title>
+<style>
+  /* Colors come from .interface-design/system.md. Pass green, blocked
+     steel and the brighter control border are additions for this tool. */
+  :root {
+    --canvas: #090806;
+    --panel: #12100d;
+    --control: #1a1712;
+    --field: #060504;
+    --action: #cc9f5b;
+    --focus: #f0d39a;
+    --text: #f3e8d2;
+    --text-supporting: #c7b99f;
+    --text-quiet: #978b76;
+    --border: #2b261e;
+    --border-control: #6b604d;
+    --pass: #9cc48a;
+    --fail: #ff7768;
+    --blocked: #a9bac9;
+    color-scheme: dark;
+  }
+  /* On iPhone this follows the system text size, and every size below is in rem. */
+  @supports (-webkit-touch-callout: none) {
+    html { font: -apple-system-body; }
+  }
+  *, ::before, ::after { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    container-type: inline-size;
+    background: var(--canvas);
+    color: var(--text);
+    font-family: -apple-system, system-ui, sans-serif;
+    line-height: 1.4;
+  }
+  .screen {
+    display: flex;
+    flex-direction: column;
+    max-width: 32rem;
+    min-height: 100dvh;
+    margin: 0 auto;
+    padding-top: env(safe-area-inset-top);
+  }
+  .content { flex: 1; padding: .75rem 1.25rem 2.75rem; }
+  h1 {
+    font-size: 1.7rem;
+    line-height: 1.15;
+    letter-spacing: -.01em;
+    font-weight: 650;
+    text-wrap: balance;
+  }
+  button, input, textarea { font: inherit; color: inherit; touch-action: manipulation; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  /* Headings take focus only so that a screen reader announces the new screen. */
+  h1:focus-visible, h2:focus-visible { outline: none; }
+  code { font: .88em ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+
+  button {
+    min-height: 3.4rem;
+    padding: .5rem .75rem;
+    border: 1px solid var(--border-control);
+    border-radius: 10px;
+    background: var(--control);
+    font-size: 1.1rem;
+    font-weight: 600;
+  }
+  button:active { filter: brightness(1.35); }
+  button.primary { border-color: var(--action); background: var(--action); color: var(--field); }
+  button.quiet {
+    min-height: 2.75rem;
+    padding: .25rem 0;
+    border: 0;
+    background: none;
+    font-size: .95rem;
+    font-weight: 400;
+    text-decoration: underline;
+    text-decoration-color: var(--text-quiet);
+    text-underline-offset: .2em;
+  }
+
+  .top { padding: .25rem 1.25rem 0; }
+  .top > div:first-child { display: flex; justify-content: space-between; gap: 1rem; }
+  .top button { color: var(--text-supporting); }
+  .build { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #position { flex: none; }
+
+  /* Each result has its own pattern, so the strip reads without color. */
+  .strip { display: flex; gap: 5px; padding: 3px 0; }
+  .strip i { flex: 1; height: 14px; border: 1.5px solid var(--text-quiet); border-radius: 3px; }
+  .strip .pass { border-color: var(--pass); background: var(--pass); }
+  .strip .fail {
+    border-color: var(--fail);
+    background: linear-gradient(to top right, transparent 43%, var(--canvas) 44% 56%, transparent 57%), var(--fail);
+  }
+  .strip .blocked {
+    border-color: var(--blocked);
+    background: repeating-linear-gradient(115deg, var(--blocked) 0 3px, transparent 3px 7px);
+  }
+  .strip .here { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  .about { display: block; margin-bottom: .35rem; color: var(--text-supporting); font-size: 1rem; line-height: 1.4; letter-spacing: 0; font-weight: 400; }
+  .steps { margin: 1rem 0 1.25rem; padding-left: 1.6rem; font-size: 1.17rem; line-height: 1.36; }
+  .steps li { margin-bottom: .6rem; padding-left: .2rem; }
+  .steps li::marker { color: var(--text-quiet); }
+
+  label, .label { display: block; margin-bottom: .35rem; color: var(--text-supporting); }
+  input:not([type=radio]), textarea {
+    display: block;
+    width: 100%;
+    min-height: 3rem;
+    padding: .6rem .75rem;
+    border: 1px solid var(--border-control);
+    border-radius: 8px;
+    background: var(--field);
+    font-size: max(1.05rem, 16px);
+  }
+  textarea { field-sizing: content; min-height: 4.6rem; resize: vertical; }
+  /* Keeps a focused control clear of the sticky buttons. */
+  input, textarea, summary, #rows button { scroll-margin-bottom: 14rem; }
+  .hint { margin-top: .4rem; color: var(--text-supporting); font-size: .9rem; }
+
+  .dock {
+    position: sticky;
+    bottom: 0;
+    padding: .75rem 1rem calc(1rem + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    background: var(--panel);
+  }
+  /* Fades text that continues under the controls, so later steps aren't missed. */
+  .dock::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 100%;
+    height: 2.75rem;
+    background: linear-gradient(transparent, var(--canvas));
+    pointer-events: none;
+  }
+  #check .dock { padding-top: .1rem; }
+  .status { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-inline: .25rem; color: var(--text-supporting); }
+  .status button { padding-inline: .5rem; color: var(--text); }
+  .results { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; margin-bottom: .75rem; }
+  .results button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .2rem;
+    min-height: 5.4rem;
+    padding: .25rem;
+    border: 1.5px solid var(--result);
+    color: var(--result);
+    font-size: 1.17rem;
+  }
+  .results button[aria-pressed=true] { background: var(--result); color: var(--field); }
+  .icon {
+    flex: none;
+    width: 1.6rem;
+    height: 1.6rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .move { display: grid; grid-template-columns: 6rem 1fr; gap: .6rem; }
+  .pass { --result: var(--pass); }
+  .fail { --result: var(--fail); }
+  .blocked { --result: var(--blocked); }
+  .not-run { --result: var(--text-supporting); }
+
+  .counts { margin: .15rem 0 .5rem; color: var(--text-supporting); }
+  #rows { margin-bottom: 1.5rem; padding: 0; list-style: none; }
+  #rows button {
+    display: flex;
+    gap: .75rem;
+    width: 100%;
+    padding: .65rem 0;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: none;
+    font-size: 1.05rem;
+    font-weight: 400;
+    line-height: 1.28;
+    text-align: left;
+  }
+  #rows .icon { width: 1.35rem; height: 1.35rem; color: var(--result); }
+  #rows span { min-width: 0; overflow-wrap: anywhere; }
+  #rows small { display: block; color: var(--text-supporting); font-size: .92rem; }
+  #rows b { color: var(--result); font-weight: 600; }
+  #text { min-height: 12rem; font: max(.9rem, 16px)/1.45 ui-monospace, Menlo, monospace; }
+  #copied { min-height: 1.4em; margin-bottom: .5rem; color: var(--text-supporting); }
+  #summary .dock button { width: 100%; }
+  #copy { min-height: 4rem; font-size: 1.25rem; }
+
+  fieldset { margin: 1.1rem 0; padding: 0; border: 0; }
+  .choice {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    min-height: 3.4rem;
+    margin-bottom: .5rem;
+    padding: .5rem .9rem;
+    border: 1px solid var(--border-control);
+    border-radius: 10px;
+    background: var(--control);
+    color: var(--text);
+    font-size: 1.1rem;
+  }
+  .choice:has(:checked) { border-color: var(--action); }
+  .choice:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .choice input { width: 1.3rem; height: 1.3rem; accent-color: var(--action); outline: none; }
+  legend { padding: 0; }
+  .field { margin-bottom: 1rem; }
+  summary { min-height: 2.75rem; padding: .5rem 0; color: var(--text-supporting); }
+  #setup .dock { display: grid; gap: .6rem; }
+
+  .alert { padding: .75rem 1.25rem; background: var(--fail); color: var(--field); font-weight: 600; }
+  dialog {
+    width: min(100% - 2rem, 30rem);
+    margin: auto auto calc(1rem + env(safe-area-inset-bottom));
+    padding: 1.25rem;
+    border: 1px solid var(--border-control);
+    border-radius: 16px;
+    background: var(--panel);
+    color: var(--text);
+  }
+  dialog::backdrop { background: rgb(0 0 0 / .7); }
+  dialog h2 { font-size: 1.3rem; line-height: 1.2; }
+  dialog p { margin: .5rem 0 1rem; color: var(--text-supporting); }
+  dialog button { width: 100%; margin-top: .6rem; }
+
+  /* Very large text or a short window: stack the controls and let them scroll. */
+  @container (max-width: 17rem) {
+    .dock { position: static; }
+    .dock::before { content: none; }
+    input, textarea, summary, #rows button { scroll-margin-bottom: 0; }
+    /* A status that changes height would move the result buttons under the thumb. */
+    .status { min-height: 4.3rem; }
+    #blocked-meaning { display: none; }
+    .results, .move { grid-template-columns: 1fr; }
+    .results button { flex-direction: row; min-height: 3.4rem; gap: .6rem; }
+    .top > div:first-child { display: block; }
+    .top button { display: block; max-width: 100%; }
+  }
+  @media (max-height: 500px) {
+    .dock { position: static; }
+    .dock::before { content: none; }
+    input, textarea, summary, #rows button { scroll-margin-bottom: 0; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="icon-pass" viewBox="0 0 28 28"><path d="M5 15l6 6L23 7"/></symbol>
+  <symbol id="icon-fail" viewBox="0 0 28 28"><path d="M7 7l14 14M21 7L7 21"/></symbol>
+  <symbol id="icon-blocked" viewBox="0 0 28 28"><circle cx="14" cy="14" r="10"/><path d="M7 21L21 7"/></symbol>
+  <symbol id="icon-not-run" viewBox="0 0 28 28"><circle cx="14" cy="14" r="10" stroke-dasharray=".5 6"/></symbol>
+</svg>
+
+<noscript><p class="alert">This page needs JavaScript.</p></noscript>
+<p id="unsaved" class="alert" role="alert" hidden>Results aren’t being saved on this phone. Copy them before you close this page.</p>
+
+<main>
+  <form id="setup" class="screen" hidden>
+    <div class="content">
+      <h1 tabindex="-1">Lineup release checks</h1>
+      <fieldset id="lists"><legend class="label">What are you testing?</legend></fieldset>
+      <div class="field">
+        <label for="version">Build under test</label>
+        <input id="version" name="version" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="version-hint">
+        <p id="version-hint" class="hint">Version and versionCode, such as 0.2.0 (12)</p>
+      </div>
+      <div class="field">
+        <label for="device">Devices (optional)</label>
+        <input id="device" name="device" autocomplete="off" aria-describedby="device-hint">
+        <p id="device-hint" class="hint">Every one you use, such as Fire TV Stick 4K Max. Leave out addresses.</p>
+      </div>
+      <details>
+        <summary>More for the record (optional)</summary>
+        <div class="field">
+          <label for="commit">Source commit</label>
+          <input id="commit" name="commit" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="asset">Asset name and SHA-256</label>
+          <input id="asset" name="asset" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="signer">Signer or unsigned status</label>
+          <input id="signer" name="signer" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="os">OS and relevant runtime state</label>
+          <input id="os" name="os" autocomplete="off">
+        </div>
+      </details>
+    </div>
+    <div class="dock">
+      <button id="new-run" type="button">Start a new run</button>
+      <button id="start" class="primary">Start checks</button>
+    </div>
+  </form>
+
+  <section id="check" class="screen" hidden>
+    <div class="top">
+      <div>
+        <button type="button" class="quiet build"></button>
+        <button id="position" type="button" class="quiet"></button>
+      </div>
+      <div id="strip" class="strip" role="img"></div>
+    </div>
+    <div class="content">
+      <h1 tabindex="-1"><span id="about" class="about"></span> <span id="title"></span></h1>
+      <ol id="steps" class="steps"></ol>
+      <label for="note">Note (optional)</label>
+      <textarea id="note" rows="2" aria-describedby="note-hint"></textarea>
+      <p id="note-hint" class="hint">Leave out server addresses, tokens, private titles and raw diagnostics.</p>
+    </div>
+    <div class="dock">
+      <div class="status">
+        <span aria-live="polite"><span id="status"></span><span id="blocked-meaning">: tried, couldn’t finish</span></span>
+        <button id="clear" type="button" class="quiet">Clear</button>
+      </div>
+      <div id="results" class="results" role="group" aria-label="Result">
+        <button type="button" class="fail" value="fail"><svg class="icon" aria-hidden="true"><use href="#icon-fail"/></svg>Fail</button>
+        <button type="button" class="pass" value="pass"><svg class="icon" aria-hidden="true"><use href="#icon-pass"/></svg>Pass</button>
+        <button type="button" class="blocked" value="blocked"><svg class="icon" aria-hidden="true"><use href="#icon-blocked"/></svg>Blocked</button>
+      </div>
+      <div class="move">
+        <button id="back" type="button">Back</button>
+        <button id="next" type="button"></button>
+      </div>
+    </div>
+  </section>
+
+  <section id="summary" class="screen" hidden>
+    <div class="top">
+      <div>
+        <button type="button" class="quiet build"></button>
+      </div>
+    </div>
+    <div class="content">
+      <h1 id="attempted" tabindex="-1"></h1>
+      <p id="counts" class="counts"></p>
+      <ul id="rows" role="list"></ul>
+      <label for="text">Text to copy</label>
+      <textarea id="text" readonly></textarea>
+    </div>
+    <div class="dock">
+      <p id="copied" aria-live="polite"></p>
+      <button id="copy" type="button" class="primary">Copy results</button>
+      <button id="to-checks" type="button" class="quiet">Back to checks</button>
+    </div>
+  </section>
+</main>
+
+<dialog id="ask" aria-labelledby="ask-title" aria-describedby="ask-body">
+  <h2 id="ask-title" tabindex="-1" autofocus></h2>
+  <p id="ask-body"></p>
+  <button type="button" value="new"></button>
+  <button type="button" value="keep"></button>
+  <button type="button" value="back">Go back</button>
+</dialog>
+
+<script type="module" src="page.mjs"></script>
+</body>
+</html>
