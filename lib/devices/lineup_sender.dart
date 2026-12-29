@@ -63,13 +63,12 @@ enum ContinueOutcome {
 /// The computer's side of "Continue on...". Plain Dart, so any app that has a
 /// lineup can send with it.
 class LineupSender {
-  LineupSender(this.pairings, {this.port = lineupPort});
+  LineupSender(this.pairings);
 
   /// No news from the TV for this long means it has gone.
   static const quietLimit = Duration(seconds: 20);
 
   final DevicePairings pairings;
-  final int port;
   DeviceLink? _current;
 
   /// Pairs with the TV at [address], or, without one, with the first TV on the
@@ -222,7 +221,7 @@ class LineupSender {
     final colon = address.lastIndexOf(':');
     final typed = colon < 0 ? null : int.tryParse(address.substring(colon + 1));
     return typed == null
-        ? (address.trim(), port)
+        ? (address.trim(), lineupPort)
         : (address.substring(0, colon).trim(), typed);
   }
 
@@ -247,7 +246,7 @@ class LineupSender {
         try {
           (await Socket.connect(
             host,
-            port,
+            lineupPort,
             timeout: const Duration(milliseconds: 700),
           )).destroy();
           found.add(host);

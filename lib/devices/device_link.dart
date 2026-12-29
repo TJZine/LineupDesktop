@@ -76,6 +76,7 @@ class DeviceLink {
   static const _accepted = 0xff;
   static const _headerLength = 4 + 1 + pairingIdLength;
   static const _handshakeLimit = 64;
+  static const _connectLimit = Duration(seconds: 2);
   static const handshakeTimeout = Duration(seconds: 5);
 
   /// Enough for any message except a lineup.
@@ -100,12 +101,11 @@ class DeviceLink {
     String host, {
     int port = lineupPort,
     DevicePairing? pairing,
-    Duration connectTimeout = const Duration(seconds: 2),
   }) async {
     final DeviceLink link;
     try {
       link = DeviceLink._(
-        await Socket.connect(host, port, timeout: connectTimeout),
+        await Socket.connect(host, port, timeout: _connectLimit),
       );
     } on SocketException {
       throw const LinkException(LinkProblem.unreachable);
