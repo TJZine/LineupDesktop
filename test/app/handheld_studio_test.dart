@@ -41,7 +41,51 @@ const _windows = [
   (Size(1280, 800), 2.0),
 ];
 
+/// Longer than three lines at every width of the schedule page.
+final _longSummary = List.filled(20, 'The first story goes on.').join(' ');
+
 void main() {
+  for (final (size, scale, cut) in [
+    (const Size(360, 800), 1.0, true),
+    (const Size(360, 800), 2.0, true),
+    (const Size(690, 840), 1.0, false),
+  ]) {
+    testWidgets('Read more appears only for a cut text at $size text $scale', (
+      tester,
+    ) async {
+      _window(tester, size, 3);
+      await tester.runAsync(loadPinnedTestFonts);
+      // More than three lines on the phone, fewer on the foldable.
+      final controller = _StudioController(
+        scenario: _studioScenario(
+          summary: List.filled(12, 'The first story.').join(' '),
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_studio(controller, scale));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const Key('studio-schedule-row'));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      RenderParagraph summary() => tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.textContaining('The first story.'),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(summary().didExceedMaxLines, cut);
+      expect(summary().overflow, TextOverflow.ellipsis);
+      expect(find.text('Read more'), cut ? findsOneWidget : findsNothing);
+      if (!cut) return;
+      await tester.tap(find.text('Read more'));
+      await tester.pumpAndSettle();
+      expect(summary().didExceedMaxLines, isFalse);
+      expect(find.text('Show less'), findsOneWidget);
+    });
+  }
+
   testWidgets('Library switches end where the fields end', (tester) async {
     _window(tester, const Size(412, 915), 2);
     await tester.runAsync(loadPinnedTestFonts);
@@ -393,7 +437,9 @@ void main() {
     (tester) async {
       _window(tester, const Size(360, 800), 3);
       await tester.runAsync(loadPinnedTestFonts);
-      final controller = _StudioController(scenario: _studioScenario());
+      final controller = _StudioController(
+        scenario: _studioScenario(summary: _longSummary),
+      );
       addTearDown(controller.dispose);
       var now = DateTime.utc(2026);
       await tester.pumpWidget(_studio(controller, 1, clock: () => now));
@@ -552,87 +598,107 @@ void main() {
     );
   }
 
-  testWidgets('The schedule page works from the keyboard alone', (
-    tester,
-  ) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    try {
-      _window(tester, const Size(412, 915), 2.625);
-      await tester.runAsync(loadPinnedTestFonts);
-      final controller = _StudioController(scenario: _studioScenario());
-      addTearDown(controller.dispose);
-      await tester.pumpWidget(
-        UiFixture(
-          controller: controller,
-          profile: _handheld,
-          // Only the first program has a synopsis.
-          guideClock: () => DateTime.utc(2026),
-        ).build(),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Channels'));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('channel-row-studio-channel')),
-      );
-      await tester.pumpAndSettle();
-      final row = find.byKey(const Key('studio-schedule-row'));
-      await tester.ensureVisible(row);
-      await tester.pumpAndSettle();
-      final page = find.byKey(const Key('studio-schedule-page'));
-      // Taken from inside the button: its own node, not the page's.
-      FocusNode node(Finder content) => Focus.of(tester.element(content));
-      Future<void> press(LogicalKeyboardKey key) async {
-        await tester.sendKeyEvent(key);
-        await tester.pumpAndSettle();
-      }
+  for (final cut in [true, false]) {
+    testWidgets(
+      'The schedule page works from the keyboard alone${cut ? '' : ' without Read more'}',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        try {
+          _window(tester, const Size(412, 915), 2.625);
+          await tester.runAsync(loadPinnedTestFonts);
+          final controller = _StudioController(
+            scenario: cut
+                ? _studioScenario(summary: _longSummary)
+                : _studioScenario(),
+          );
+          addTearDown(controller.dispose);
+          await tester.pumpWidget(
+            UiFixture(
+              controller: controller,
+              profile: _handheld,
+              // Only the first program has a synopsis.
+              guideClock: () => DateTime.utc(2026),
+            ).build(),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Channels'));
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey('channel-row-studio-channel')),
+          );
+          await tester.pumpAndSettle();
+          final row = find.byKey(const Key('studio-schedule-row'));
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          final page = find.byKey(const Key('studio-schedule-page'));
+          // Taken from inside the button: its own node, not the page's.
+          FocusNode node(Finder content) => Focus.of(tester.element(content));
+          Future<void> press(LogicalKeyboardKey key) async {
+            await tester.sendKeyEvent(key);
+            await tester.pumpAndSettle();
+          }
 
-      Future<void> open() async {
-        // The tab stays in the route's focus history, as after Enter on it.
-        tester
-            .widget<TextButton>(
-              find.descendant(of: row, matching: find.byType(TextButton)),
-            )
-            .focusNode!
-            .requestFocus();
-        await tester.pumpAndSettle();
-        await press(LogicalKeyboardKey.enter);
-        expect(page, findsOneWidget);
-      }
+          Future<void> open() async {
+            // The tab stays in the route's focus history, as after Enter on it.
+            tester
+                .widget<TextButton>(
+                  find.descendant(of: row, matching: find.byType(TextButton)),
+                )
+                .focusNode!
+                .requestFocus();
+            await tester.pumpAndSettle();
+            await press(LogicalKeyboardKey.enter);
+            expect(page, findsOneWidget);
+          }
 
-      node(
-        find.descendant(
-          of: find.byKey(const ValueKey('handheld-tab-channels')),
-          matching: find.byType(Text),
-        ),
-      ).requestFocus();
-      await tester.pumpAndSettle();
-      await open();
-      await press(LogicalKeyboardKey.escape);
-      expect(page, findsNothing);
-      expect(row, findsOneWidget);
+          node(
+            find.descendant(
+              of: find.byKey(const ValueKey('handheld-tab-channels')),
+              matching: find.byType(Text),
+            ),
+          ).requestFocus();
+          await tester.pumpAndSettle();
+          await open();
+          await press(LogicalKeyboardKey.escape);
+          expect(page, findsNothing);
+          expect(row, findsOneWidget);
 
-      bool focused(Finder content) => node(content).hasPrimaryFocus;
-      final back = find.descendant(
-        of: page,
-        matching: find.byIcon(Icons.arrow_back),
-      );
-      final more = find.text('Read more');
-      await open();
-      await press(LogicalKeyboardKey.tab);
-      expect(focused(back), isTrue);
-      await press(LogicalKeyboardKey.tab);
-      expect(focused(more), isTrue);
-      await press(LogicalKeyboardKey.escape);
-      await open();
-      await press(LogicalKeyboardKey.arrowDown);
-      expect(focused(back), isTrue);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
-    } finally {
-      debugDefaultTargetPlatformOverride = null;
-    }
-  });
+          bool focused(Finder content) => node(content).hasPrimaryFocus;
+          final back = find.descendant(
+            of: page,
+            matching: find.byIcon(Icons.arrow_back),
+          );
+          final next = cut
+              ? find.text('Read more')
+              : find
+                    .descendant(
+                      of: find
+                          .descendant(
+                            of: page,
+                            matching: find.byType(LineupNavigationRow),
+                          )
+                          .first,
+                      matching: find.byType(Text),
+                    )
+                    .first;
+          await open();
+          await press(LogicalKeyboardKey.tab);
+          expect(focused(back), isTrue);
+          await press(LogicalKeyboardKey.tab);
+          expect(focused(next), isTrue);
+          expect(find.text('Read more'), cut ? findsOneWidget : findsNothing);
+          await press(LogicalKeyboardKey.escape);
+          await open();
+          await press(LogicalKeyboardKey.arrowDown);
+          expect(focused(back), isTrue);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      },
+    );
+  }
 
   testWidgets('Schedule text lines up with the page edge', (tester) async {
     _window(tester, const Size(412, 915), 2);
@@ -1252,6 +1318,7 @@ LineupScenario _studioScenario({
   bool mixed = false,
   bool generated = false,
   ContentSource? source,
+  String summary = 'The first story.',
 }) {
   const first = ChannelItem(
     id: 'program-1',
@@ -1290,7 +1357,7 @@ LineupScenario _studioScenario({
         id: 'program-1',
         title: 'First program',
         type: 'movie',
-        summary: 'The first story.',
+        summary: summary,
         libraryId: 'movies',
         duration: Duration(minutes: 30),
         parts: [PlexMediaPart(path: '/program-1')],

@@ -1088,6 +1088,8 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     return '${local.month}/${local.day}';
   }
 
+  static const _synopsisLines = 3;
+
   Widget _selection(AirCheckPreview preview, DateTime now) {
     final visible = _visiblePrograms(preview, now);
     final current = visible
@@ -1206,8 +1208,37 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
           ),
         if (summary?.isNotEmpty == true) ...[
           SizedBox(height: page && !onNow ? 10 : 4),
-          Text(summary!, maxLines: _synopsisExpanded ? null : 3),
-          if (page) _edgeLink(synopsisLink) else synopsisLink,
+          if (DeviceProfile.of(context).isHandheld)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final cut = TextMeasure.exceedsMaxLines(
+                  text: summary!,
+                  style: DefaultTextStyle.of(context).style,
+                  textDirection: Directionality.of(context),
+                  textScaler: MediaQuery.textScalerOf(context),
+                  locale: Localizations.maybeLocaleOf(context),
+                  maxLines: _synopsisLines,
+                  maxWidth: constraints.maxWidth,
+                );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      summary,
+                      maxLines: _synopsisExpanded ? null : _synopsisLines,
+                      overflow: _synopsisExpanded
+                          ? null
+                          : TextOverflow.ellipsis,
+                    ),
+                    if (cut) page ? _edgeLink(synopsisLink) : synopsisLink,
+                  ],
+                );
+              },
+            )
+          else ...[
+            Text(summary!, maxLines: _synopsisExpanded ? null : _synopsisLines),
+            synopsisLink,
+          ],
         ],
         if (current != null && current.id != selected.id)
           _edgeLink(
