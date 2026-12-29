@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,6 +36,10 @@ const _windows = [
 
 Finder _key(String name) => find.byKey(ValueKey(name));
 final _roster = _key('channel-setup-review-roster');
+final _openSearch = find.byWidgetPredicate(
+  (w) => w is IconButton && w.tooltip == 'Search channels',
+);
+final _closeSearch = find.byTooltip('Clear search');
 final _search = _key('channel-setup-review-search');
 final _apply = _key('apply-reviewed-lineup');
 final _consent = _key('channel-setup-replace-confirmation');
@@ -62,7 +67,25 @@ void main() {
         _checkTitleWords(tester);
         final stacked = find.byType(HandheldPageBar).evaluate().isNotEmpty;
         expect(stacked, size.width != 1280 || scale == 2);
-        expect(find.ancestor(of: _search, matching: _roster), findsNothing);
+        expect(_search, findsNothing);
+        expect(
+          find.ancestor(
+            of: _openSearch,
+            matching: stacked
+                ? find.byType(HandheldPageBar)
+                : _key('channel-setup-header'),
+          ),
+          findsOneWidget,
+        );
+        if (stacked) {
+          expect(
+            find.descendant(
+              of: _roster,
+              matching: find.byType(HandheldStepProgress),
+            ),
+            findsOneWidget,
+          );
+        }
         final replaceMode = find.text('Replace generated channels');
         if (replaceMode.evaluate().isEmpty ||
             replaceMode.hitTestable().evaluate().isEmpty) {
@@ -78,14 +101,36 @@ void main() {
         expect(tester.widget<FilledButton>(_apply).onPressed, isNull);
         await expectHandheldReachable(tester, _consent);
         await expectHandheldReachable(tester, _apply);
+        await _tap(tester, _openSearch);
+        expect(find.ancestor(of: _search, matching: _roster), findsNothing);
+        expect(tester.widget<TextField>(_search).focusNode!.hasFocus, isTrue);
         await _imeTap(tester, _search);
         expect(_apply, findsNothing);
         if (stacked) expect(_consent, findsNothing);
         tester.view.resetViewInsets();
         FocusManager.instance.primaryFocus?.unfocus();
         await tester.pumpAndSettle();
+        expect(_search, findsOneWidget);
+        await tester.enterText(_search, 'xyz');
+        await tester.pumpAndSettle();
+        await _tap(tester, find.text('Review 1 removal'));
+        expect(_search, findsNothing);
+        final row = tester.getRect(_key('review-channel-channel-100'));
+        final viewport = tester.getRect(_roster);
+        expect(row.top, greaterThanOrEqualTo(viewport.top));
+        expect(row.bottom, lessThanOrEqualTo(viewport.bottom + 1));
+        expect(tester.widget<FilledButton>(_apply).onPressed, isNull);
         await _tap(tester, _consent);
-        await _tap(tester, _apply);
+        if (stacked) {
+          await _tap(tester, _apply);
+        } else {
+          final target = find
+              .ancestor(of: _apply, matching: find.byType(LineupTouchTarget))
+              .first;
+          await expectHandheldReachable(tester, target, touch: true);
+          await tester.tapAt(tester.getTopLeft(target) + const Offset(1, 1));
+          await tester.pumpAndSettle();
+        }
         expect(controller.applied, 1);
         await expectHandheldReachable(
           tester,
@@ -164,6 +209,10 @@ void main() {
         expect(tester.getRect(method).overlaps(window), isTrue);
       }
       await _tap(tester, find.widgetWithText(TextButton, 'Unchanged 182'));
+      tester
+          .state<SetupReviewStepState>(find.byType(SetupReviewStep))
+          .openSearch();
+      await tester.pumpAndSettle();
       await tester.enterText(_search, 'Test');
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
@@ -204,7 +253,7 @@ void main() {
         isTrue,
       );
       await _tap(tester, find.byTooltip('Clear search'));
-      expect(tester.widget<TextField>(_search).controller!.text, isEmpty);
+      expect(_search, findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -224,6 +273,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       final scroll = tester.widget<CustomScrollView>(_roster).controller!;
+      if (interruption == 'search') {
+        tester
+            .state<SetupReviewStepState>(find.byType(SetupReviewStep))
+            .openSearch();
+        await tester.pumpAndSettle();
+      }
       scroll.jumpTo(interruption == 'none' ? 5017 : 9000);
       await tester.pumpAndSettle();
       final anchor = _topRow(tester);
@@ -278,14 +333,164 @@ void main() {
       isTrue,
     );
     await _tap(tester, _key('review-channels'));
+    await _tap(tester, _openSearch);
     await tester.enterText(_search, 'Drama');
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
     await _pumpSetup(tester, controller, scale: 1.3);
     expect(tester.widget<TextField>(_search).controller!.text, 'Drama');
+    expect(tester.widget<TextField>(_search).focusNode!.hasFocus, isFalse);
+    await _tap(tester, _closeSearch);
+    expect(_search, findsNothing);
+    expect(tester.widget<IconButton>(_openSearch).focusNode!.hasFocus, isTrue);
+    await _tap(tester, _openSearch);
+    expect(tester.widget<TextField>(_search).controller!.text, isEmpty);
     expect(_apply, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final escape in [false, true]) {
+    _handheldTest(
+      'Review dismisses IME, search, then step with ${escape ? "Escape" : "Back"}',
+      (tester) async {
+        _window(tester, const Size(360, 800), 3);
+        await tester.runAsync(loadPinnedTestFonts);
+        final controller = _SetupController();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          UiFixture(controller: controller, profile: _handheld).build(),
+        );
+        await tester.pumpAndSettle();
+        await _tap(tester, _key('scan-selected-libraries'));
+        await _tap(tester, _key('continue-ready-libraries'));
+        await _tap(tester, _key('review-channels'));
+        await _tap(tester, _openSearch);
+        await _imeTap(tester, _search);
+        Future<void> back() async {
+          if (escape) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          } else {
+            await tester.binding.handlePopRoute();
+          }
+          await tester.pumpAndSettle();
+        }
+
+        await back();
+        expect(tester.widget<TextField>(_search).focusNode!.hasFocus, isFalse);
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+        expect(_search, findsOneWidget);
+        await back();
+        expect(_search, findsNothing);
+        expect(
+          tester.widget<IconButton>(_openSearch).focusNode!.hasFocus,
+          isTrue,
+        );
+        await back();
+        expect(_key('review-channels'), findsOneWidget);
+      },
+    );
+  }
+
+  _handheldTest(
+    'Review shortcut aligns the long first removal and preserves consent',
+    (tester) async {
+      _window(tester, const Size(360, 800), 3);
+      await tester.runAsync(loadPinnedTestFonts);
+      tester.view.padding = tester.view.viewPadding = const FakeViewPadding(
+        top: 84,
+        bottom: 72,
+      );
+      final controller = _SetupController(
+        channels: [
+          _channel(42).copyWith(
+            name: 'It’s Always Raining in Aberdeen and the Outer Hebrides',
+          ),
+          _channel(43).copyWith(name: 'Retro Detectives'),
+          _channel(44),
+        ],
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const AndroidFontScale(2)),
+            child: UiFixture(
+              controller: controller,
+              profile: _handheld,
+            ).build(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _tap(tester, _key('scan-selected-libraries'));
+      await _tap(tester, _key('continue-ready-libraries'));
+      await _tap(tester, _key('review-channels'));
+      Future<void> changeMode(String mode) async {
+        tester.widget<CustomScrollView>(_roster).controller!.jumpTo(0);
+        await tester.pumpAndSettle();
+        await _tap(
+          tester,
+          find.descendant(
+            of: _key('review-build-method'),
+            matching: find.text(mode),
+          ),
+        );
+      }
+
+      await changeMode('Replace generated channels');
+      await _tap(tester, _consent);
+      await _tap(tester, _openSearch);
+      await tester.enterText(_search, 'not here');
+      await tester.pumpAndSettle();
+      final shortcut = find.widgetWithText(TextButton, 'Review 3 removals');
+      expect(find.descendant(of: _consent, matching: shortcut), findsNothing);
+      expectHandheldTarget(tester, shortcut, touch: true);
+      final step = find.byType(SetupReviewStep);
+      final plan = tester.widget<SetupReviewStep>(step).review;
+      await _tap(tester, shortcut);
+      expect(tester.widget<SetupReviewStep>(step).review, same(plan));
+      expect(tester.widget<CheckboxListTile>(_consent).value, isTrue);
+      expect(tester.widget<FilledButton>(_apply).onPressed, isNotNull);
+      expect(_search, findsNothing);
+      final removed = find.byWidgetPredicate(
+        (widget) => widget is HandheldFilterChip && widget.label == 'Removed',
+      );
+      expectHandheldTarget(tester, removed, touch: true);
+      expect(tester.widget<HandheldFilterChip>(removed).selected, isTrue);
+      final roster = tester.getRect(_roster);
+      final row = tester.getRect(_key('review-channel-channel-42'));
+      final count = tester.getRect(find.text('3 matching channels'));
+      expect(tester.getTopLeft(removed).dy, closeTo(roster.top, 2));
+      expect(row.top, greaterThanOrEqualTo(count.bottom));
+      expect(row.bottom, lessThanOrEqualTo(roster.bottom));
+      await _tap(tester, _openSearch);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(412, 915) * 3;
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(_search).focusNode!.hasFocus, isFalse);
+      expect(
+        tester
+            .getRect(_roster)
+            .overlaps(tester.getRect(_key('review-channel-channel-42'))),
+        isTrue,
+      );
+      await _tap(tester, _closeSearch);
+      await changeMode('Add as new channels');
+      expect(shortcut, findsNothing);
+      expect(
+        tester.widget<SetupReviewStep>(step).initialFilter,
+        SetupReviewFilter.all,
+      );
+      await changeMode('Replace generated channels');
+      await tester.ensureVisible(removed);
+      await tester.pumpAndSettle();
+      expect(tester.widget<HandheldFilterChip>(removed).selected, isFalse);
+      expect(tester.widget<CheckboxListTile>(_consent).value, isFalse);
+    },
+  );
 
   _handheldTest('updated fields render on their own lines below facts', (
     tester,
@@ -628,36 +833,38 @@ class _ReviewFixture extends StatelessWidget {
 }
 
 class _SetupController extends FixtureController {
-  _SetupController({this.scanStatus = LibraryScanStatus.idle})
-    : super(
-        scenario: LineupScenario(
-          stage: SetupStage.channelSetup,
-          channelSetupCanCancel: true,
-          channels: [_channel(100)],
-          libraryScanStatus: scanStatus,
-          libraries: scanStatus == LibraryScanStatus.empty
-              ? const []
-              : const [
-                  PlexLibrary(
-                    id: 'movies',
-                    title: 'Movies',
-                    type: PlexLibraryType.movie,
-                  ),
-                ],
-          availableMedia: [
-            for (var i = 0; i < 8; i++)
-              PlexMediaItem(
-                id: 'movie-$i',
-                title: 'Film $i',
-                type: 'movie',
-                duration: const Duration(minutes: 30),
-                libraryId: 'movies',
-                parts: [PlexMediaPart(path: '/parts/$i')],
-                genres: const ['Drama'],
-              ),
-          ],
-        ),
-      );
+  _SetupController({
+    this.scanStatus = LibraryScanStatus.idle,
+    List<Channel>? channels,
+  }) : super(
+         scenario: LineupScenario(
+           stage: SetupStage.channelSetup,
+           channelSetupCanCancel: true,
+           channels: channels ?? [_channel(100)],
+           libraryScanStatus: scanStatus,
+           libraries: scanStatus == LibraryScanStatus.empty
+               ? const []
+               : const [
+                   PlexLibrary(
+                     id: 'movies',
+                     title: 'Movies',
+                     type: PlexLibraryType.movie,
+                   ),
+                 ],
+           availableMedia: [
+             for (var i = 0; i < 8; i++)
+               PlexMediaItem(
+                 id: 'movie-$i',
+                 title: 'Film $i',
+                 type: 'movie',
+                 duration: const Duration(minutes: 30),
+                 libraryId: 'movies',
+                 parts: [PlexMediaPart(path: '/parts/$i')],
+                 genres: const ['Drama'],
+               ),
+           ],
+         ),
+       );
 
   final LibraryScanStatus scanStatus;
   bool failApply = false;

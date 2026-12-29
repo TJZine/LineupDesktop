@@ -261,6 +261,7 @@ class HandheldSetupActionBar extends StatelessWidget {
     // unconsumed source and keeps the bar hidden for the full IME lifetime.
     if (View.of(context).viewInsets.bottom > 0) return const SizedBox.shrink();
     final roles = LineupTheme.of(context);
+    final compact = consent != null && MediaQuery.sizeOf(context).height < 500;
     return DecoratedBox(
       key: const ValueKey('handheld-setup-action-bar'),
       decoration: BoxDecoration(
@@ -270,11 +271,9 @@ class HandheldSetupActionBar extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            handheldGutter,
-            12,
-            handheldGutter,
-            12,
+          padding: EdgeInsets.symmetric(
+            horizontal: handheldGutter,
+            vertical: compact ? 2 : 12,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -284,7 +283,7 @@ class HandheldSetupActionBar extends StatelessWidget {
               if (summary != null && (consent != null || secondary != null))
                 const SizedBox(height: 10),
               ?consent,
-              if (consent != null) const SizedBox(height: 10),
+              if (consent != null) SizedBox(height: compact ? 4 : 10),
               HandheldActionRow(primary: primary, secondary: secondary),
             ],
           ),

@@ -80,7 +80,11 @@ class HandheldRosterAnchor {
     final sliver = rows();
     if (sliver == null || sliver.geometry == null) return null;
     final top = sliver.constraints.scrollOffset;
-    if (top <= 0) return (id: null);
+    // After a removal jump the first row can still be below the leading
+    // filters. Anchor that row rather than resetting to the overview.
+    if (top <= 0 && (scroll.offset <= 0 || !sliver.geometry!.visible)) {
+      return (id: null);
+    }
 
     for (
       var row = sliver.firstChild;
@@ -151,6 +155,7 @@ class SetupReviewStep extends StatefulWidget {
     required this.initialFilter,
     this.restoreInitialFilter = false,
     required this.initialSearch,
+    this.searchButton,
     required this.onFilterChanged,
     required this.onSearchChanged,
     required this.isGeneratedSourceConfirmedGone,
@@ -172,6 +177,7 @@ class SetupReviewStep extends StatefulWidget {
   final SetupReviewFilter initialFilter;
   final bool restoreInitialFilter;
   final String initialSearch;
+  final FocusNode? searchButton;
   final ValueChanged<SetupReviewFilter> onFilterChanged;
   final ValueChanged<String> onSearchChanged;
   final bool Function(Channel channel) isGeneratedSourceConfirmedGone;
@@ -184,10 +190,10 @@ class SetupReviewStep extends StatefulWidget {
   final VoidCallback onViewLineup;
 
   @override
-  State<SetupReviewStep> createState() => _SetupReviewStepState();
+  State<SetupReviewStep> createState() => SetupReviewStepState();
 }
 
-class _SetupReviewStepState extends State<SetupReviewStep> {
+class SetupReviewStepState extends State<SetupReviewStep> {
   late SetupReviewFilter _filter =
       widget.restoreInitialFilter || DeviceProfile.of(context).isHandheld
       ? widget.initialFilter
@@ -196,6 +202,33 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
       : _tabs.firstOrNull?.$1 ?? SetupReviewFilter.all;
   late final _search = TextEditingController(text: widget.initialSearch);
   final _searchFocus = FocusNode(debugLabel: 'Setup review search');
+
+  late bool _searchOpen = widget.initialSearch.isNotEmpty;
+  final _filtersKey = GlobalKey();
+  final _removedChipKey = GlobalKey();
+
+  void openSearch() {
+    setState(() => _searchOpen = true);
+    _searchFocus.requestFocus();
+  }
+
+  bool dismissSearch() {
+    if (!_searchOpen) return false;
+    if (View.of(context).viewInsets.bottom > 0) {
+      _searchFocus.unfocus();
+    } else {
+      _closeSearch();
+    }
+    return true;
+  }
+
+  void _closeSearch({bool restoreFocus = true}) {
+    _searchFocus.unfocus();
+    _search.clear();
+    setState(() => _searchOpen = false);
+    widget.onSearchChanged('');
+    if (restoreFocus) widget.searchButton?.requestFocus();
+  }
 
   final _rosterScroll = ScrollController();
   final _backFocus = FocusNode(debugLabel: 'Review Back to configure');
@@ -447,6 +480,11 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
     if (oldWidget.initialFilter != widget.initialFilter) {
       _filter = widget.initialFilter;
     }
+    if (_filter == SetupReviewFilter.removed &&
+        widget.review.counts.removed == 0 &&
+        DeviceProfile.of(context).isHandheld) {
+      _filter = SetupReviewFilter.all;
+    }
     if (oldWidget.initialSearch != widget.initialSearch &&
         _search.text != widget.initialSearch) {
       _search.value = TextEditingValue(
@@ -469,6 +507,10 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
         for (final entry in _visibleEntries) entry.channel.id,
       ]);
     }
+    Widget footerButton(ButtonStyleButton button) =>
+        profile.isHandheld && !handheldStacked(context)
+        ? LineupTouchTarget.button(button)
+        : button;
     final body = SetupStage(
       footer: Focus(
         canRequestFocus: false,
@@ -481,11 +523,13 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
               ? _stackedConfirmation(review.counts.removed)
               : null,
           leading: [
-            TextButton(
-              key: const ValueKey('back-to-configure'),
-              focusNode: _backFocus,
-              onPressed: widget.onBack,
-              child: const Text('Back to channels'),
+            footerButton(
+              TextButton(
+                key: const ValueKey('back-to-configure'),
+                focusNode: _backFocus,
+                onPressed: widget.onBack,
+                child: const Text('Back to channels'),
+              ),
             ),
           ],
           summary: DeviceProfile.of(context).isTv && _rosterFocused
@@ -496,31 +540,33 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
                       .copyWith(color: LineupTheme.of(context).mutedText),
                 )
               : const SizedBox.shrink(),
-          trailing: noChanges
-              ? FilledButton(
-                  focusNode: _primaryFocus,
-                  onPressed: widget.onViewLineup,
-                  child: Text(
-                    DeviceProfile.of(context).isTv
-                        ? 'Open guide'
-                        : 'View lineup',
-                  ),
-                )
-              : FilledButton(
-                  key: const ValueKey('apply-reviewed-lineup'),
-                  focusNode: _primaryFocus,
-                  onPressed: _primaryEnabled
-                      ? () {
-                          // The visible tab may be the fallback after an edit.
-                          final filter = _selectedFilter;
-                          if (filter != widget.initialFilter) {
-                            widget.onFilterChanged(filter);
+          trailing: footerButton(
+            noChanges
+                ? FilledButton(
+                    focusNode: _primaryFocus,
+                    onPressed: widget.onViewLineup,
+                    child: Text(
+                      DeviceProfile.of(context).isTv
+                          ? 'Open guide'
+                          : 'View lineup',
+                    ),
+                  )
+                : FilledButton(
+                    key: const ValueKey('apply-reviewed-lineup'),
+                    focusNode: _primaryFocus,
+                    onPressed: _primaryEnabled
+                        ? () {
+                            // The visible tab may be the fallback after an edit.
+                            final filter = _selectedFilter;
+                            if (filter != widget.initialFilter) {
+                              widget.onFilterChanged(filter);
+                            }
+                            widget.onApply();
                           }
-                          widget.onApply();
-                        }
-                      : null,
-                  child: Text(_applyLabel(review.mode, _firstSetup)),
-                ),
+                        : null,
+                    child: Text(_applyLabel(review.mode, _firstSetup)),
+                  ),
+          ),
         ),
       ),
       child: LayoutBuilder(
@@ -572,7 +618,9 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
             return _roster(leading: orderedIntro, includeRemoval: true);
           }
           if (handheldStacked(context)) return _stackedRoster(intro);
-          if (short || MediaQuery.textScalerOf(context).scale(1) >= 1.5) {
+          if (profile.isHandheld ||
+              short ||
+              MediaQuery.textScalerOf(context).scale(1) >= 1.5) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -735,6 +783,9 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
                     key: const ValueKey('channel-setup-replace-confirmation'),
                     controlAffinity: ListTileControlAffinity.leading,
                     contentPadding: EdgeInsets.zero,
+                    minTileHeight: DeviceProfile.of(context).isHandheld
+                        ? LineupCanvas.minimumTouchExtentOf(context)
+                        : null,
                     value: widget.removalConfirmed,
                     title: const Text('I understand'),
                     onChanged: (value) =>
@@ -742,6 +793,7 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
                   ),
                 ),
               ),
+              if (DeviceProfile.of(context).isHandheld) _removalShortcut(count),
             ],
           ),
         ),
@@ -1005,25 +1057,67 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
   /// primary action it unlocks, so it can never scroll or clip away.
   Widget _stackedConfirmation(int count) {
     final roles = LineupTheme.of(context);
+    final message =
+        '$count existing generated ${count == 1 ? 'channel will' : 'channels will'} be removed.';
+    final description = TextStyle(color: roles.secondaryText, fontSize: 15);
+    final consent = CheckboxListTile(
+      key: const ValueKey('channel-setup-replace-confirmation'),
+      controlAffinity: ListTileControlAffinity.leading,
+      contentPadding: const EdgeInsets.only(left: 4, right: 12),
+      minTileHeight: 56,
+      value: widget.removalConfirmed,
+      title: const Text('I understand'),
+      subtitle: Text(message, style: description),
+      onChanged: (value) => widget.onRemovalConfirmationChanged(value == true),
+    );
+    final shortcut = _removalShortcut(count);
     return Material(
       color: roles.elevatedSurface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(8),
         side: BorderSide(color: Theme.of(context).colorScheme.error),
       ),
-      child: CheckboxListTile(
-        key: const ValueKey('channel-setup-replace-confirmation'),
-        controlAffinity: ListTileControlAffinity.leading,
-        contentPadding: const EdgeInsets.only(left: 4, right: 12),
-        minTileHeight: 56,
-        value: widget.removalConfirmed,
-        title: const Text('I understand'),
-        subtitle: Text(
-          '$count existing generated ${count == 1 ? 'channel will' : 'channels will'} be removed.',
-          style: TextStyle(color: roles.secondaryText, fontSize: 15),
-        ),
-        onChanged: (value) =>
-            widget.onRemovalConfirmationChanged(value == true),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final scaler = MediaQuery.textScalerOf(context);
+          final direction = Directionality.of(context);
+          final shortcutWidth =
+              TextPainter.computeWidth(
+                text: TextSpan(
+                  text: _shortcutLabel(count),
+                  style: LineupTypography.button,
+                ),
+                textDirection: direction,
+                textScaler: scaler,
+              ) +
+              56; // TextButton horizontal padding.
+          // Allow two lines beside the leading checkbox, including the tile
+          // insets and gap. Reject an inline shortcut if it crowds the copy.
+          final room = constraints.maxWidth - shortcutWidth - 80;
+          final text = TextPainter(
+            text: TextSpan(
+              text: message,
+              style: Theme.of(context).textTheme.bodyMedium!.merge(description),
+            ),
+            textDirection: direction,
+            textScaler: scaler,
+            maxLines: 2,
+          )..layout(maxWidth: math.max(0, room));
+          final inline = room > 0 && !text.didExceedMaxLines;
+          text.dispose();
+          if (inline) {
+            return Row(
+              children: [
+                Expanded(child: consent),
+                shortcut,
+              ],
+            );
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [consent, shortcut],
+          );
+        },
       ),
     );
   }
@@ -1096,6 +1190,70 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
     );
   }
 
+  // Keep this short, variable-height section in one sliver. A lazy list
+  // estimates its extent until the last child is built, so its estimate
+  // cannot reliably position the filters on the first jump.
+  Widget _reviewIntro(List<Widget> children) => SliverToBoxAdapter(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    ),
+  );
+
+  double get _filtersOffset {
+    final sliver =
+        _filtersKey.currentContext!.findRenderObject()! as RenderSliver;
+    return sliver.constraints.precedingScrollExtent;
+  }
+
+  // Reserve only the space required to align a short result below its filters.
+  Widget _removalTail() => SliverLayoutBuilder(
+    builder: (context, constraints) => SliverToBoxAdapter(
+      child: SizedBox(
+        height: math.max(
+          0,
+          constraints.viewportMainAxisExtent -
+              (constraints.precedingScrollExtent - _filtersOffset),
+        ),
+      ),
+    ),
+  );
+
+  void _reviewRemovals() {
+    _closeSearch(restoreFocus: false);
+    setState(() => _filter = SetupReviewFilter.removed);
+    widget.onFilterChanged(_filter);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_rosterScroll.hasClients ||
+          _filter != SetupReviewFilter.removed) {
+        return;
+      }
+      _rosterScroll.jumpTo(_filtersOffset);
+      final chip = _removedChipKey.currentContext;
+      if (chip != null) {
+        final horizontal = Scrollable.of(chip, axis: Axis.horizontal);
+        unawaited(
+          horizontal.position.ensureVisible(
+            chip.findRenderObject()!,
+            alignment: .5,
+          ),
+        );
+      }
+    });
+  }
+
+  String _shortcutLabel(int count) =>
+      'Review $count ${count == 1 ? 'removal' : 'removals'}';
+
+  Widget _removalShortcut(int count) => LineupTouchTarget(
+    onPressed: _reviewRemovals,
+    child: TextButton(
+      onPressed: _reviewRemovals,
+      child: Text(_shortcutLabel(count)),
+    ),
+  );
+
   Widget _pinnedSearch() => TextField(
     key: const ValueKey('channel-setup-review-search'),
     controller: _search,
@@ -1107,17 +1265,14 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
         minHeight: LineupCanvas.minimumTouchExtentOf(context) + .001,
       ),
       hintText: 'Search by name or number',
-      suffixIcon: _search.text.isEmpty
-          ? null
-          : IconButton(
-              tooltip: 'Clear search',
-              onPressed: () {
-                _search.clear();
-                setState(() {});
-                widget.onSearchChanged('');
-              },
-              icon: const Icon(Icons.close),
-            ),
+      suffixIcon: LineupTouchTarget(
+        onPressed: _closeSearch,
+        child: IconButton(
+          tooltip: 'Clear search',
+          onPressed: _closeSearch,
+          icon: const Icon(Icons.close),
+        ),
+      ),
     ),
     onChanged: (value) {
       setState(() {});
@@ -1142,17 +1297,21 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        gutter(_pinnedSearch()),
-        const SizedBox(height: 8),
+        if (_searchOpen) ...[
+          gutter(_pinnedSearch()),
+          const SizedBox(height: 8),
+        ],
         Expanded(
           child: CustomScrollView(
             controller: _rosterScroll,
             key: const ValueKey('channel-setup-review-roster'),
             slivers: [
-              SliverList.list(
-                children: [for (final child in intro) gutter(child)],
-              ),
+              _reviewIntro([
+                const HandheldStepProgress(step: 3, label: 'Review'),
+                for (final child in intro) gutter(child),
+              ]),
               SliverToBoxAdapter(
+                key: _filtersKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1178,6 +1337,9 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
                         ])
                           if (count > 0)
                             HandheldFilterChip(
+                              key: filter == SetupReviewFilter.removed
+                                  ? _removedChipKey
+                                  : null,
                               label: _capitalized(filter.name),
                               count: count,
                               swatch: _changeColor(filter),
@@ -1244,7 +1406,10 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
                     );
                   },
                 ),
-              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+              if (_selectedFilter == SetupReviewFilter.removed)
+                _removalTail()
+              else
+                const SliverToBoxAdapter(child: SizedBox(height: 24)),
             ],
           ),
         ),
@@ -1295,25 +1460,27 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
     final selected = _selectedFilter == filter;
     return Semantics(
       selected: selected,
-      child: TextButton(
-        onPressed: () {
-          setState(() => _filter = filter);
-          widget.onFilterChanged(filter);
-        },
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: selected ? roles.progressFill : Colors.transparent,
-                width: 3,
+      child: LineupTouchTarget.button(
+        TextButton(
+          onPressed: () {
+            setState(() => _filter = filter);
+            widget.onFilterChanged(filter);
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: selected ? roles.progressFill : Colors.transparent,
+                  width: 3,
+                ),
               ),
             ),
-          ),
-          child: Text(
-            '${_capitalized(filter.name)} $count',
-            style: TextStyle(
-              fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+            child: Text(
+              '${_capitalized(filter.name)} $count',
+              style: TextStyle(
+                fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+              ),
             ),
           ),
         ),
@@ -1352,8 +1519,12 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
           controller: _rosterScroll,
           key: const ValueKey('channel-setup-review-roster'),
           slivers: [
-            if (leading.isNotEmpty) SliverList.list(children: leading),
+            if (leading.isNotEmpty)
+              pinned
+                  ? _reviewIntro(leading)
+                  : SliverList.list(children: leading),
             SliverList.list(
+              key: pinned ? _filtersKey : null,
               children: [
                 if (!pinned || !_firstSetup)
                   Row(
@@ -1445,6 +1616,8 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
                   return index < 0 ? null : index;
                 },
               ),
+            if (pinned && _selectedFilter == SetupReviewFilter.removed)
+              _removalTail(),
             if (includeRemoval && _missingSources.isNotEmpty)
               SliverToBoxAdapter(
                 child: Padding(
@@ -1470,20 +1643,26 @@ class _SetupReviewStepState extends State<SetupReviewStep> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(child: _pinnedSearch()),
-            if (!_firstSetup)
-              TextButton(
-                key: const ValueKey('review-show-all'),
-                onPressed: () {
-                  setState(() => _filter = SetupReviewFilter.all);
-                  widget.onFilterChanged(SetupReviewFilter.all);
-                },
-                child: const Text('Show all'),
-              ),
-          ],
-        ),
+        if (_searchOpen || !_firstSetup)
+          Row(
+            children: [
+              if (_searchOpen)
+                Expanded(child: _pinnedSearch())
+              else
+                const Spacer(),
+              if (!_firstSetup)
+                LineupTouchTarget.button(
+                  TextButton(
+                    key: const ValueKey('review-show-all'),
+                    onPressed: () {
+                      setState(() => _filter = SetupReviewFilter.all);
+                      widget.onFilterChanged(SetupReviewFilter.all);
+                    },
+                    child: const Text('Show all'),
+                  ),
+                ),
+            ],
+          ),
         Expanded(child: roster),
       ],
     );
