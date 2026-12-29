@@ -85,7 +85,6 @@ class ChannelAirCheck extends StatefulWidget {
     this.openSchedule,
     this.rowFocus,
     this.closeSchedule,
-
     this.canSave = true,
     this.sourceIssue,
     this.sourceIssueExplained = false,
@@ -1084,6 +1083,21 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     final temporal = page && onNow
         ? _onNow
         : _temporal(selected, now).toUpperCase();
+    final synopsisLink = LineupFocusReveal(
+      child: LineupInlineLink(
+        focusNode: _synopsisFocus,
+        onPressed: () {
+          setState(() => _synopsisExpanded = !_synopsisExpanded);
+          if (_synopsisFocus.context case final context?) {
+            LineupFocusReveal.revealFocusedRowAfterLayout(context);
+          }
+        },
+        child: Text(
+          _synopsisExpanded ? 'Show less' : 'Read more',
+          style: LineupTypography.tvLabelStyle(context),
+        ),
+      ),
+    );
     final details = Column(
       key: const Key('air-check-selection'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1133,6 +1147,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
               fontWeight: FontWeight.w600,
             ),
           ),
+        if (page) const SizedBox(height: 6),
         if (episode.isNotEmpty) Text(episode),
         SizedBox(height: 6),
         Text(
@@ -1162,21 +1177,10 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
         if (summary?.isNotEmpty == true) ...[
           SizedBox(height: 4),
           Text(summary!, maxLines: _synopsisExpanded ? null : 3),
-          LineupFocusReveal(
-            child: LineupInlineLink(
-              focusNode: _synopsisFocus,
-              onPressed: () {
-                setState(() => _synopsisExpanded = !_synopsisExpanded);
-                if (_synopsisFocus.context case final context?) {
-                  LineupFocusReveal.revealFocusedRowAfterLayout(context);
-                }
-              },
-              child: Text(
-                _synopsisExpanded ? 'Show less' : 'Read more',
-                style: LineupTypography.tvLabelStyle(context),
-              ),
-            ),
-          ),
+          if (page)
+            Align(alignment: Alignment.centerLeft, child: synopsisLink)
+          else
+            synopsisLink,
         ],
         if (current != null && current.id != selected.id)
           Align(
@@ -1274,8 +1278,9 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
   String get _summary {
     if (widget.sourceIssue case final issue?) return issue;
     if (widget.verification.result.validity ==
-        ChannelAirCheckValidity.retainedOffAir)
+        ChannelAirCheckValidity.retainedOffAir) {
       return 'Off air';
+    }
     if (_error case final error?) return _errorMessage(error);
     if (_comparisonFailed) return _comparisonMessage;
     if (_stale) return 'Updating…';
