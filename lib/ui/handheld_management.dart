@@ -1302,6 +1302,7 @@ class HandheldSelectField<T> extends StatefulWidget {
     required this.onChanged,
     this.focusNode,
     this.fallbackText = '',
+    this.saving = false,
     super.key,
   });
 
@@ -1309,6 +1310,9 @@ class HandheldSelectField<T> extends StatefulWidget {
   final T? value;
   final FocusNode? focusNode;
   final String fallbackText;
+
+  /// Temporary Settings lock. Keep keyboard focus until the user navigates.
+  final bool saving;
   final List<HandheldChoice<T>> choices;
   final ValueChanged<T>? onChanged;
 
@@ -1327,6 +1331,7 @@ class _HandheldSelectFieldState<T> extends State<HandheldSelectField<T>> {
   }
 
   Future<void> _open() async {
+    if (widget.onChanged == null) return;
     final picked = await showHandheldChoiceSheet<T>(
       context,
       title: widget.label,
@@ -1365,8 +1370,9 @@ class _HandheldSelectFieldState<T> extends State<HandheldSelectField<T>> {
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
           focusNode: _focus,
-          canRequestFocus: open != null,
-          onTap: open,
+          // InkWell drops focus if all callbacks go away during a save.
+          canRequestFocus: open != null || widget.saving,
+          onTap: widget.saving ? _open : open,
           excludeFromSemantics: true,
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: extent),

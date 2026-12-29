@@ -126,6 +126,56 @@ void main() {
     },
   );
 
+  _h4Test('Theme retains focus across pending saves until navigation', (
+    tester,
+  ) async {
+    _window(tester, const Size(412, 915), 1, 1);
+    final store = _PendingStore();
+    await _pump(
+      tester,
+      UiFixture(
+        profile: _handheld,
+        controller: FixtureController(
+          store: store,
+          scenario: const LineupScenario(stage: SetupStage.ready),
+        ),
+      ),
+    );
+    await _openSettings(tester);
+    await _tap(tester, find.text('Appearance'));
+    final theme = find.byType(HandheldSelectField<LineupThemeName>);
+    for (final (choice, move, failSave) in [
+      ('Slate & Pine', false, false),
+      ('Mint Noir', false, true),
+      ('Satellite Blue', true, false),
+    ]) {
+      await _tap(tester, theme);
+      await _tap(tester, find.text(choice, findRichText: true));
+      final focus = tester
+          .widget<InkWell>(
+            find.descendant(of: theme, matching: find.byType(InkWell)),
+          )
+          .focusNode!;
+      expect(focus.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check), findsNothing);
+      if (move) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        expect(focus.hasPrimaryFocus, isFalse);
+      }
+      final owner = FocusManager.instance.primaryFocus;
+      if (failSave) {
+        store.pending.last.completeError(StateError('failure'));
+      } else {
+        store.pending.last.complete();
+      }
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, owner);
+    }
+  });
+
   for (final size in const [Size(360, 800), Size(800, 360), Size(1280, 800)]) {
     _h4Test('Customize has a usable Back button at $size', (tester) async {
       _window(tester, size, 1, 1);

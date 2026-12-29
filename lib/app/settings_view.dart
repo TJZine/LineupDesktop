@@ -1733,6 +1733,7 @@ class _Dropdown<T> extends StatelessWidget {
           first: first,
           control: HandheldSelectField<T>(
             key: ValueKey('settings-field-$label'),
+            saving: changed == null,
             label: label,
             value: value,
             choices: [
