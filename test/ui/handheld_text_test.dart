@@ -97,6 +97,33 @@ void main() {
     }
   });
 
+  testWidgets('a fitted word stays on one line in bold text', (tester) async {
+    await tester.runAsync(loadPinnedTestFonts);
+    final style = LineupTypography.body.copyWith(fontSize: 24);
+    const word = 'Documentaries';
+    await tester.pumpWidget(
+      MaterialApp(home: HandheldWordText(word, style: style)),
+    );
+    final width = widthOnlyRegularFits(_paragraph(tester), word);
+    setBoldText(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            boldText: true,
+            textScaler: TextScaler.linear(1.5),
+          ),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: HandheldWordText(word, style: style, maxWidth: width * 1.4),
+          ),
+        ),
+      ),
+    );
+    expectHandheldWords([_paragraph(tester)]);
+    expect(_paragraph(tester).size.width, lessThanOrEqualTo(width * 1.4));
+  });
+
   testWidgets('last resort breaks an unfit word at its unscaled size', (
     tester,
   ) async {

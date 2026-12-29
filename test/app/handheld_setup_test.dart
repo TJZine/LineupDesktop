@@ -125,6 +125,53 @@ void main() {
     );
   }
 
+  _handheldTest('Configure puts the count below a name that bold text widens', (
+    tester,
+  ) async {
+    _window(tester, const Size(700, 1100), 2);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _SetupController();
+    addTearDown(controller.dispose);
+    await _pumpSetup(tester, controller, scale: 3);
+    await _tap(tester, _key('scan-selected-libraries'));
+    await _tap(tester, _key('continue-ready-libraries'));
+    final name = find.text('Collections', findRichText: true).first;
+    RenderParagraph paragraph() => tester.renderObject<RenderParagraph>(
+      find
+          .descendant(
+            of: name,
+            matching: find.byType(RichText),
+            matchRoot: true,
+          )
+          .first,
+    );
+    final count = find
+        .descendant(
+          of: find.ancestor(of: name, matching: find.byType(ListTile)).first,
+          matching: find.text('None in your libraries'),
+        )
+        .first;
+    bool beside() =>
+        tester.getTopLeft(count).dx > tester.getTopLeft(name).dx + 10;
+    await _scrollConfig(tester, name);
+    final column = widthOnlyRegularFits(paragraph(), 'Collections');
+    // Name and count share the row's title in two equal columns.
+    final title = find
+        .ancestor(of: count, matching: find.byType(LayoutBuilder))
+        .first;
+    final chrome = 700 - tester.getSize(title).width * .9;
+    _window(tester, Size((2 * column + 12) * .9 + chrome, 1100), 2);
+    await tester.pumpAndSettle();
+    await _scrollConfig(tester, name);
+    expect(beside(), isTrue);
+    expectHandheldWords([paragraph()]);
+    setBoldText(tester);
+    await tester.pumpAndSettle();
+    await _scrollConfig(tester, name);
+    expect(beside(), isFalse);
+    expectHandheldWords([paragraph()]);
+  });
+
   for (final (size, dpr) in _windows) {
     for (final scale in [1.0, 1.3, 2.0]) {
       _handheldTest('Setup ${size.width}×${size.height} @$dpr text $scale', (

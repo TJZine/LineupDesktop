@@ -11,6 +11,7 @@ import 'handheld_text.dart';
 import 'lineup_canvas.dart';
 import 'lineup_controls.dart';
 import 'lineup_focus.dart' show LineupFocusScope;
+import 'resolved_text_style.dart';
 import 'text_measure.dart';
 
 /// UI-B's canvas-width threshold for the stacked management composition.
@@ -205,7 +206,7 @@ class HandheldPageBar extends StatelessWidget {
   bool _subtitleFits(BuildContext context, String text, double width) =>
       !TextMeasure.exceedsMaxLines(
         text: text,
-        style: DefaultTextStyle.of(context).style.merge(_subtitleStyle),
+        style: resolvedTextStyle(context, _subtitleStyle),
         textDirection: Directionality.of(context),
         textScaler: MediaQuery.textScalerOf(context),
         locale: Localizations.maybeLocaleOf(context),

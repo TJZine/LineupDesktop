@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'resolved_text_style.dart';
 import 'text_measure.dart';
 
 enum HandheldUnfitWord { ellipsis, lastResortBreak }
@@ -49,7 +50,7 @@ class HandheldWordText extends StatelessWidget {
         (word) =>
             TextMeasure.size(
               text: word.group(0)!,
-              style: DefaultTextStyle.of(context).style.merge(style),
+              style: resolvedTextStyle(context, style),
               textDirection: Directionality.of(context),
               textScaler: MediaQuery.textScalerOf(context),
               locale: Localizations.maybeLocaleOf(context),
@@ -72,7 +73,7 @@ class HandheldWordText extends StatelessWidget {
   }
 
   Widget _buildText(BuildContext context, double width) {
-    final effectiveStyle = DefaultTextStyle.of(context).style.merge(style);
+    final effectiveStyle = resolvedTextStyle(context, style);
     final floor = effectiveStyle.fontSize ?? 14;
     final requested = MediaQuery.textScalerOf(context).scale(floor);
     final painter = TextPainter(

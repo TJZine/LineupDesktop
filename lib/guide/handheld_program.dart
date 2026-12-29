@@ -14,12 +14,12 @@ import '../ui/handheld_sheet.dart' show HandheldSheetHandle;
 import '../ui/lineup_canvas.dart';
 import '../ui/media_badges.dart';
 import '../ui/program_text.dart';
+import '../ui/resolved_text_style.dart';
 import '../ui/schedule_wall_time.dart';
 import '../ui/text_measure.dart';
 import 'artwork_band_color.dart';
 import 'guide_controller.dart';
 import 'guide_program_facts.dart';
-import 'resolved_text_style.dart';
 
 /// Keep every part of a remaining time together when a facts line wraps.
 String handheldRemainingLabel(Duration remaining) =>

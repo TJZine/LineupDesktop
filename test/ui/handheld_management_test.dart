@@ -12,6 +12,7 @@ import 'package:lineup_desktop/ui/handheld_management.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
 
 import '../../test/support/golden_test_support.dart';
+import '../support/handheld_probe.dart';
 
 const _handheld = DeviceProfile(
   host: TargetPlatform.android,
@@ -315,6 +316,51 @@ void main() {
     await pump('Edit · $status');
     expect(find.text('Edit · $status'), findsOneWidget);
     handle.dispose();
+  });
+
+  androidWidgetTest('page bar shows only the status when bold text is wider', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view
+      ..physicalSize = const Size(800, 800)
+      ..devicePixelRatio = 1;
+    await tester.runAsync(loadPinnedTestFonts);
+    const status = 'Unsaved changes';
+    const whole = 'Inspect generated channel · $status';
+    Future<void> pump(double? width) async {
+      await tester.pumpWidget(
+        _app(
+          profile: _handheld,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: width,
+              child: const HandheldPageBar(
+                title: 'Night',
+                subtitle: whole,
+                shortSubtitle: status,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pump(null);
+    final width =
+        widthOnlyRegularFits(
+          tester.renderObject<RenderParagraph>(find.text(whole)),
+          whole,
+        ) +
+        2 * handheldGutter;
+    await pump(width);
+    expect(find.text(whole), findsOneWidget);
+    setBoldText(tester);
+    await pump(width);
+    expect(find.text(whole), findsNothing);
+    expect(find.text(status), findsOneWidget);
   });
 
   androidWidgetTest('B0 keeps profile and canvas composition boundaries', (

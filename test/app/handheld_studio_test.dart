@@ -86,6 +86,37 @@ void main() {
     });
   }
 
+  testWidgets('Read more appears when only bold text is cut', (tester) async {
+    _window(tester, const Size(412, 915), 2);
+    await tester.runAsync(loadPinnedTestFonts);
+    const line = 'The first story goes on and on through the whole night';
+    final controller = _StudioController(
+      scenario: _studioScenario(summary: '$line\n$line\n$line'),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_studio(controller, 1));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const Key('studio-schedule-row'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final summary = tester.renderObject<RenderParagraph>(
+      find.descendant(
+        of: find.textContaining(line),
+        matching: find.byType(RichText),
+      ),
+    );
+    final width = widthOnlyRegularFits(summary, line);
+    final page = tester.getSize(find.byKey(const Key('air-check-selection')));
+    _window(tester, Size(412 + (width - page.width) * .9, 915), 2);
+    await tester.pumpAndSettle();
+    expect(find.text('Read more'), findsNothing);
+    setBoldText(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Read more'), findsOneWidget);
+  });
+
   testWidgets('Library switches end where the fields end', (tester) async {
     _window(tester, const Size(412, 915), 2);
     await tester.runAsync(loadPinnedTestFonts);

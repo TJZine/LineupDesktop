@@ -25,6 +25,7 @@ import '../ui/handheld_list_room.dart';
 import '../ui/handheld_sheet.dart' show HandheldSheetHandle;
 import '../ui/lineup_canvas.dart';
 import '../ui/program_text.dart';
+import '../ui/resolved_text_style.dart';
 import '../ui/text_measure.dart';
 import 'artwork_band_color.dart';
 import 'focused_ticker.dart';
@@ -32,7 +33,6 @@ import 'guide_controller.dart';
 import 'guide_playback_placeholder.dart';
 import 'guide_program_facts.dart';
 import 'handheld_program.dart';
-import 'resolved_text_style.dart';
 
 part 'handheld_guide.dart';
 part 'handheld_guide_empty.dart';

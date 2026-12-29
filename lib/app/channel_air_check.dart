@@ -13,6 +13,7 @@ import '../ui/app_theme.dart';
 import '../ui/handheld_management.dart';
 import '../ui/lineup_scroll_edge_fade.dart';
 import '../ui/program_text.dart';
+import '../ui/resolved_text_style.dart';
 import '../ui/text_measure.dart';
 import '../ui/schedule_wall_time.dart';
 import '../ui/app_ui.dart';
@@ -1213,7 +1214,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
               builder: (context, constraints) {
                 final cut = TextMeasure.exceedsMaxLines(
                   text: summary!,
-                  style: DefaultTextStyle.of(context).style,
+                  style: resolvedTextStyle(context, null),
                   textDirection: Directionality.of(context),
                   textScaler: MediaQuery.textScalerOf(context),
                   locale: Localizations.maybeLocaleOf(context),
