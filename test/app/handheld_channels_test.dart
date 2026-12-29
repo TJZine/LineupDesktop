@@ -663,6 +663,33 @@ void main() {
   });
 
   _handheldTest(
+    'overlapping favorite removals restore the next surviving identity',
+    (tester) async {
+      _window(tester, const Size(412, 915), 2);
+      await tester.runAsync(loadPinnedTestFonts);
+      final fixture = _DirectoryFixture(count: 4);
+      final controller = fixture.controller;
+      controller.fixtureActor.replaceChannels([
+        for (final c in controller.channels) c.copyWith(favorite: true),
+      ]);
+      await fixture.pump(tester, 1);
+      await _tap(tester, find.text('Favorites (4)'));
+      controller.pending = Completer<void>();
+      for (final name in ['Documentaries', 'Late Night News']) {
+        await _tap(tester, find.byTooltip('Actions for $name'));
+        await _tap(tester, find.text('Remove from favorites'));
+      }
+      controller.pending!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Favorites (2)'), findsOneWidget);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'Actions for Weihnachtsfilmklassiker',
+      );
+    },
+  );
+
+  _handheldTest(
     'favorite removal keeps failed choice and restores next, previous, then search',
     (tester) async {
       _window(tester, const Size(412, 915), 2);

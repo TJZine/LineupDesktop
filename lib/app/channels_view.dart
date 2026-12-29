@@ -140,6 +140,7 @@ class ChannelsViewState extends State<ChannelsView> {
   List<String> _reorderIds = const [];
   final _openFocus = <String, FocusNode>{};
   final _stackedActionsFocus = <String, FocusNode>{};
+  int _actionsGeneration = 0;
   List<String> _lastChannelOrder = const [];
   final _addFocus = FocusNode(debugLabel: 'Add a custom channel');
   final _filterFocus = FocusNode(debugLabel: 'Channel filter');
@@ -772,6 +773,7 @@ class ChannelsViewState extends State<ChannelsView> {
     final query = _search.text.trim().toLowerCase();
     if (query == _searchQuery) return;
     setState(() {
+      _actionsGeneration++;
       _searchQuery = query;
       _collapsedSearchGroups.clear();
     });
@@ -1331,6 +1333,7 @@ class ChannelsViewState extends State<ChannelsView> {
             onSelected: _saving
                 ? null
                 : () => setState(() {
+                    _actionsGeneration++;
                     _stackedFilter = filter;
                     _filter = filter.wideKey ?? ChannelFilter.all;
                     _showSelected = false;
@@ -1493,6 +1496,7 @@ class ChannelsViewState extends State<ChannelsView> {
   }
 
   Future<void> _stackedRowActions(Channel channel, FocusNode invoker) async {
+    _actionsGeneration++;
     invoker.requestFocus();
     final action = await showHandheldChoiceSheet(
       context,
@@ -1616,15 +1620,18 @@ class ChannelsViewState extends State<ChannelsView> {
             _stackedFilter == _StackedFilter.favourites;
         final row = stacked ? invoker : _openFocus[channel.id];
         final rowScope = row?.enclosingScope;
-        final index = _visibleChannels().indexWhere(
-          (row) => row.id == channel.id,
-        );
+        final visible = _visibleChannels();
+        final index = visible.indexWhere((row) => row.id == channel.id);
+        final generation = _actionsGeneration;
         try {
           await widget.controller.setFavorite(channel.id, !channel.favorite);
           if (!mounted) return;
           setState(() => _error = null);
-          if (leavingFavorites) {
-            _focusAfterFavoriteRemoval(invoker, rowScope, index);
+          if (leavingFavorites && index >= 0) {
+            _focusAfterFavoriteRemoval(invoker, rowScope, generation, [
+              for (final row in visible.skip(index + 1)) row.id,
+              for (var i = index - 1; i >= 0; i--) visible[i].id,
+            ]);
           } else if (!stacked && channel.favorite) {
             _restoreNavigationFocus(
               preferredId: channel.id,
@@ -1658,10 +1665,12 @@ class ChannelsViewState extends State<ChannelsView> {
   void _focusAfterFavoriteRemoval(
     FocusNode invoker,
     FocusScopeNode? scope,
-    int index,
+    int generation,
+    List<String> neighbors,
   ) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted ||
+          generation != _actionsGeneration ||
           _studioOpen ||
           !handheldStacked(context) ||
           _mode != _DirectoryMode.normal) {
@@ -1676,13 +1685,10 @@ class ChannelsViewState extends State<ChannelsView> {
       }
       // All may already be selected. The former favorites list has no
       // successor in that case, even if the removed row is still mounted.
-      final visible = _visibleChannels();
-      if (_stackedFilter == _StackedFilter.favourites &&
-          visible.isNotEmpty &&
-          index >= 0) {
-        for (final candidate in [index, index - 1]) {
-          if (candidate < 0 || candidate >= visible.length) continue;
-          final actions = _stackedActionsFocus[visible[candidate].id];
+      if (_stackedFilter == _StackedFilter.favourites) {
+        final remaining = _visibleChannels().map((row) => row.id).toSet();
+        for (final id in neighbors.where(remaining.contains)) {
+          final actions = _stackedActionsFocus[id];
           if (_usableFocus(actions)) {
             actions!.requestFocus();
             return;
