@@ -1260,11 +1260,13 @@ class LineupBackLink extends StatelessWidget {
     required this.onPressed,
     required this.child,
     this.focusNode,
+    this.autofocus = false,
     super.key,
   });
   final VoidCallback? onPressed;
   final Widget child;
   final FocusNode? focusNode;
+  final bool autofocus;
 
   static bool _aligns(BuildContext context) =>
       DeviceProfile.of(context).formFactor == FormFactor.desktop;
@@ -1290,6 +1292,7 @@ class LineupBackLink extends StatelessWidget {
     final link = LineupInlineLink(
       onPressed: onPressed,
       focusNode: focusNode,
+      autofocus: autofocus,
       child: child,
     );
     return _aligns(context)

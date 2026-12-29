@@ -7487,6 +7487,41 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
   });
 
+  for (final profile in [desktopProfile, tvProfile]) {
+    testWidgets('Studio opens on its back link, ${profile.formFactor.name}', (
+      tester,
+    ) async {
+      final channel = Channel(
+        id: 'edited',
+        number: 7,
+        name: 'Edited channel',
+        source: ManualSource([_itemForHealth(1)]),
+        playbackMode: PlaybackMode.sequential,
+        anchor: DateTime.utc(2026),
+        shuffleSeed: 7,
+      );
+      final controller = FixtureController(
+        scenario: LineupScenario(channels: [channel]),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(
+          controller,
+          ChannelStudioMode.editCustom,
+          channel: channel,
+          profile: profile,
+        ),
+      );
+      await _settleAirCheck(tester);
+      final back = find.text('‹ Manage channels');
+      expect(Focus.of(tester.element(back)).hasPrimaryFocus, isTrue);
+      final inset =
+          tester.getRect(back).left -
+          tester.getRect(find.text('Edited channel').first).left;
+      expect(inset, profile.isTv ? greaterThan(5) : closeTo(0, .1));
+    });
+  }
+
   testWidgets('200 percent text keeps Studio fields and actions unclipped', (
     tester,
   ) async {

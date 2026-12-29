@@ -83,7 +83,7 @@ class _StudioTitleState extends State<_StudioTitle> {
     final statusStyle = _studioBodyStyle(context, color: roles.secondaryText);
     final back = FocusTraversalOrder(
       order: const NumericFocusOrder(0),
-      child: LineupInlineLink(
+      child: LineupBackLink(
         focusNode: _backFocus,
         autofocus: widget.autofocusBack,
         onPressed: widget.busy ? null : () => unawaited(widget.onLeave()),
