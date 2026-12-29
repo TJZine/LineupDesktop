@@ -523,6 +523,11 @@ F7.
   at most four people in one row so it never wraps.
   Its spoken text names the season and episode once, in full, without
   repeating the abbreviation (polish C5, December 29; desktop and TV).
+  Approved December 29 (review item 12): when the three-line synopsis is cut
+  off or there are more than four cast members, desktop shows TV's **More
+  info** action, which opens the same reader. It scrolls by wheel, trackpad,
+  scrollbar or arrow keys, and has no remote hint. Escape, Close and a click
+  on the picture return to Now playing with focus on More info.
 - Track drawers: the list scrolls in its own area below the header (never
   beneath the title), with short fades at its top and bottom edges. "Off" is
   the first subtitle row; the focused row is always scrolled fully into view.

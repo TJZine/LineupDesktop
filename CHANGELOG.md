@@ -21,6 +21,7 @@
 - See the show's name, not just the episode's, in the Guide header, **Up next**, channel number entry, the Lineup menu, and **On now**.
 - Read times and lengths in one format, such as "10:56–11:42 PM" and "1h 54m left".
 - Search a channel's matching programs in Channel Studio without mistaking the search for a channel filter.
+- Read a program's full synopsis and cast from **More info** in the desktop Player, and keep its actions on one line in smaller windows and at larger text sizes.
 
 ### Fixed
 

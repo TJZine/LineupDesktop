@@ -4549,7 +4549,9 @@ void main() {
     (tv: true, long: false, cast: 4, shown: false),
     (tv: true, long: true, cast: 4, shown: true),
     (tv: true, long: false, cast: 24, shown: true),
-    (tv: false, long: true, cast: 24, shown: false),
+    (tv: false, long: false, cast: 4, shown: false),
+    (tv: false, long: true, cast: 4, shown: true),
+    (tv: false, long: false, cast: 24, shown: true),
   ]) {
     testWidgets('O1 More info uses actual synopsis and cast clamp $variant', (
       tester,
@@ -14801,6 +14803,242 @@ void main() {
       }
     });
   }
+
+  group('desktop More info', () {
+    _Fixture reading({
+      String? summary,
+      int cast = 6,
+      DateTime Function()? now,
+    }) => _Fixture(
+      PlayerState.playing,
+      guideClock: now ?? () => DateTime(2026, 1, 15, 12),
+      preferClearLogos: false,
+      richItemOverride: _fixtureItem(
+        0,
+        rich: true,
+        duration: const Duration(hours: 24),
+        summary:
+            summary ??
+            List.filled(80, 'A complete program synopsis.').join(' '),
+        cast: List.generate(
+          cast,
+          (i) => ChannelCastMember(name: 'Performer $i', role: 'Role $i'),
+        ),
+      ),
+    );
+
+    Future<void> pump(
+      WidgetTester tester,
+      _Fixture fixture, {
+      Size size = const Size(1280, 720),
+      double scale = 1,
+      bool tune = true,
+    }) async {
+      await tester.runAsync(loadPinnedTestFonts);
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await fixture.guide.ensureCurrentProgram('channel');
+      if (tune) await fixture.player.tune('channel');
+      fixture.player.showNowPlaying();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LineupTheme.forName(LineupThemeName.emberSteel),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: _playerDesktopCanvasBuilder(context, child),
+          ),
+          home: PlayerView(controller: fixture.player, openGuide: () {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    final more = find.byKey(const Key('player-more-info'));
+    final scroll = find.byKey(const Key('player-more-info-scroll'));
+    String? focusLabel() => FocusManager.instance.primaryFocus?.debugLabel;
+    ScrollPosition position(WidgetTester tester) =>
+        tester.widget<SingleChildScrollView>(scroll).controller!.position;
+    Future<void> key(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tabToMoreInfo(WidgetTester tester) async {
+      for (var n = 0; n < 12 && focusLabel() != 'Player moreInfo'; n++) {
+        await key(tester, LogicalKeyboardKey.tab);
+      }
+      expect(focusLabel(), 'Player moreInfo');
+    }
+
+    testWidgets('opens from the keyboard and returns focus every way out', (
+      tester,
+    ) async {
+      final fixture = reading();
+      await pump(tester, fixture);
+      final commands = fixture.native.transportCommands;
+      for (final (open, leave) in [
+        (LogicalKeyboardKey.enter, 'escape'),
+        (LogicalKeyboardKey.space, 'close'),
+        (LogicalKeyboardKey.numpadEnter, 'picture'),
+      ]) {
+        await tabToMoreInfo(tester);
+        await key(tester, open);
+        expect(fixture.player.overlay, PlayerOverlay.programInfo);
+        expect(focusLabel(), 'More info reading');
+        expect(find.byKey(const Key('player-more-info-hint')), findsNothing);
+
+        // A click on the reader itself stays in the reader.
+        await tester.tapAt(
+          _drawnRect(
+                tester,
+                find.byKey(const Key('playback-options-rail')),
+              ).bottomRight -
+              const Offset(4, 4),
+        );
+        await tester.pumpAndSettle();
+        expect(fixture.player.overlay, PlayerOverlay.programInfo);
+
+        switch (leave) {
+          case 'escape':
+            await key(tester, LogicalKeyboardKey.escape);
+          case 'close':
+            await tester.tap(find.byKey(const Key('player-more-info-close')));
+          case 'picture':
+            await tester.tapAt(const Offset(200, 300));
+        }
+        await tester.pumpAndSettle();
+        expect(fixture.player.overlay, PlayerOverlay.nowPlaying, reason: leave);
+        expect(focusLabel(), 'Player moreInfo', reason: leave);
+      }
+      expect(fixture.native.transportCommands, commands);
+
+      // Elsewhere in the shelf Space and Enter keep their Player meanings.
+      await key(tester, LogicalKeyboardKey.tab);
+      expect(focusLabel(), isNot('Player moreInfo'));
+      await key(tester, LogicalKeyboardKey.enter);
+      expect(fixture.player.overlay, PlayerOverlay.osd);
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.dispose();
+    });
+
+    testWidgets('reads by key, wheel and scrollbar', (tester) async {
+      final fixture = reading();
+      await pump(tester, fixture);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(position(tester).maxScrollExtent, greaterThan(200));
+      await key(tester, LogicalKeyboardKey.arrowDown);
+      expect(position(tester).pixels, 48);
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: tester.getCenter(scroll),
+          scrollDelta: const Offset(0, 60),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final wheeled = position(tester).pixels;
+      expect(wheeled, greaterThan(48));
+      final bar = _drawnRect(
+        tester,
+        find.byKey(const Key('player-more-info-scrollbar')),
+      );
+      await tester.dragFrom(
+        Offset(bar.right - 3, bar.top + 40),
+        const Offset(0, 80),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(position(tester).pixels, greaterThan(wheeled));
+      expect(fixture.player.overlay, PlayerOverlay.programInfo);
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.dispose();
+    });
+
+    testWidgets('a new program starts at the top and may retire the button', (
+      tester,
+    ) async {
+      var now = DateTime(2026, 1, 15, 12);
+      final fixture = _Fixture(
+        PlayerState.playing,
+        guideClock: () => now,
+        shortPrograms: true,
+        preferClearLogos: false,
+        richItemOverride: _fixtureItem(
+          0,
+          rich: true,
+          duration: const Duration(hours: 1),
+          summary: List.filled(80, 'A complete program synopsis.').join(' '),
+        ),
+      );
+      // The clock, not a tuned position, moves this channel on.
+      await pump(tester, fixture, tune: false);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      final first = fixture.player.currentProgram!.id;
+      position(tester).jumpTo(position(tester).maxScrollExtent);
+      await tester.pumpAndSettle();
+      now = now.add(const Duration(minutes: 45));
+      fixture.guide.playToNow();
+      await tester.pumpAndSettle();
+      expect(fixture.player.currentProgram!.id, isNot(first));
+      expect(fixture.player.overlay, PlayerOverlay.programInfo);
+      expect(position(tester).pixels, 0);
+      // The next program has no long details, so Close takes the focus.
+      await key(tester, LogicalKeyboardKey.escape);
+      expect(fixture.player.overlay, PlayerOverlay.nowPlaying);
+      expect(more, findsNothing);
+      expect(focusLabel(), 'Player close');
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.dispose();
+    });
+
+    for (final size in const [Size(1280, 720), Size(1920, 1080)]) {
+      for (final scale in [1.0, 1.3]) {
+        testWidgets('keeps the badge clear and cast reachable $size $scale', (
+          tester,
+        ) async {
+          final fixture = reading();
+          await pump(tester, fixture, size: size, scale: scale);
+          expect(more, findsOneWidget);
+          expect(
+            _drawnRect(
+              tester,
+              find.byKey(const Key('player-now-playing-collapse')),
+            ).top,
+            greaterThanOrEqualTo(
+              _drawnRect(
+                tester,
+                find.byKey(const Key('player-osd-channel-bug')),
+              ).bottom,
+            ),
+          );
+          final details = find.byKey(const Key('player-now-playing-details'));
+          final fourth = find.byKey(
+            const ValueKey('player-now-playing-cast-role-3'),
+          );
+          await tester.ensureVisible(fourth);
+          await tester.pumpAndSettle();
+          expect(
+            _drawnRect(tester, fourth).bottom,
+            lessThanOrEqualTo(_drawnRect(tester, details).bottom + .5),
+          );
+          expect(
+            _drawnRect(tester, details).bottom,
+            lessThanOrEqualTo(
+              _drawnRect(
+                tester,
+                find.byKey(const Key('player-osd-action-groups')),
+              ).top,
+            ),
+          );
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+          fixture.dispose();
+        });
+      }
+    }
+  });
 }
 
 const _handheldPlayerProfile = DeviceProfile(

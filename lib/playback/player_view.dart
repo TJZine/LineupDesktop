@@ -152,6 +152,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
 
   bool get _isTv => DeviceProfile.of(context).isTv;
   bool get _isHandheld => DeviceProfile.of(context).isHandheld;
+  bool get _isDesktop => !_isTv && !_isHandheld;
 
   bool get _portrait =>
       PlayerView.usesPortraitComposition(context, widget.controller);
@@ -381,22 +382,24 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         widget.controller.showNowPlaying();
         return;
       }
-      final leavingInfo =
-          _renderedOverlay == PlayerOverlay.programInfo &&
-          nextOverlay != PlayerOverlay.programInfo;
-      if (leavingInfo && _canOwnFocus && _rootFocus.hasFocus) {
-        _rootFocus.requestFocus();
-      }
-      if (leavingInfo && nextOverlay == PlayerOverlay.nowPlaying) {
-        _restoreMoreInfoFocus();
-      } else if ((_renderedOverlay != nextOverlay &&
-              nextOverlay == PlayerOverlay.nowPlaying) ||
-          ((_renderedOverlay == PlayerOverlay.nowPlaying || leavingTracks) &&
-              nextOverlay == PlayerOverlay.osd)) {
-        _focusTvAction(
-          first: nextOverlay == PlayerOverlay.nowPlaying && !leavingTracks,
-        );
-      }
+    }
+    final leavingInfo =
+        !_isHandheld &&
+        _renderedOverlay == PlayerOverlay.programInfo &&
+        nextOverlay != PlayerOverlay.programInfo;
+    if (leavingInfo && _canOwnFocus && _rootFocus.hasFocus) {
+      _rootFocus.requestFocus();
+    }
+    if (leavingInfo && nextOverlay == PlayerOverlay.nowPlaying) {
+      _restoreMoreInfoFocus();
+    } else if (_isTv &&
+        ((_renderedOverlay != nextOverlay &&
+                nextOverlay == PlayerOverlay.nowPlaying) ||
+            ((_renderedOverlay == PlayerOverlay.nowPlaying || leavingTracks) &&
+                nextOverlay == PlayerOverlay.osd))) {
+      _focusTvAction(
+        first: nextOverlay == PlayerOverlay.nowPlaying && !leavingTracks,
+      );
     }
     if (_portrait && widget.controller.sleepPickerOpen) {
       _portraitPicker = _PlayerControl.sleep;
@@ -646,6 +649,19 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         event.logicalKey == LogicalKeyboardKey.goBack) {
       if (event is KeyDownEvent) controller.showOsd();
       return KeyEventResult.handled;
+    }
+    // More info opens its reader here. Elsewhere in Now playing Enter still
+    // collapses the shelf and Space still toggles playback.
+    if (_isDesktop &&
+        controller.overlay == PlayerOverlay.nowPlaying &&
+        !controller.sleepPickerOpen &&
+        _controls[_PlayerControl.moreInfo]!.hasPrimaryFocus &&
+        {
+          LogicalKeyboardKey.enter,
+          LogicalKeyboardKey.numpadEnter,
+          LogicalKeyboardKey.space,
+        }.contains(event.logicalKey)) {
+      return KeyEventResult.ignored;
     }
     var tvOsdAtBottom = false;
     if (_isTv &&
@@ -977,8 +993,11 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         return;
       }
       final invoker = _controls[_PlayerControl.moreInfo]!;
+      final close = _controls[_PlayerControl.close]!;
       if (_isLiveControl(invoker)) {
         invoker.requestFocus();
+      } else if (!_isTv) {
+        (_isLiveControl(close) ? close : _rootFocus).requestFocus();
       } else {
         final actions = _availableTvActions;
         (actions.isEmpty ? _rootFocus : _controls[actions.first]!)
@@ -1203,7 +1222,9 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
               onTap: () {
                 if (controller.overlay == PlayerOverlay.miniGuide) {
                   controller.closeOverlay();
-                } else if (_trackOverlayType(controller.overlay) != null) {
+                } else if (_trackOverlayType(controller.overlay) != null ||
+                    (_isDesktop &&
+                        controller.overlay == PlayerOverlay.programInfo)) {
                   controller.closeOverlay();
                 } else if (controller.sleepPickerOpen) {
                   controller.closeOverlay();
@@ -3306,9 +3327,10 @@ class _NowPlaying extends StatelessWidget {
                                   height: 1.45,
                                 );
                             final summary = item.summary;
+                            final offersMoreInfo = !DeviceProfile.of(context)
+                                .isHandheld;
                             var summaryClamped = false;
-                            if (DeviceProfile.of(context).isTv &&
-                                summary != null) {
+                            if (offersMoreInfo && summary != null) {
                               summaryClamped = TextMeasure.exceedsMaxLines(
                                 text: summary,
                                 style: summaryStyle,
@@ -3394,19 +3416,12 @@ class _NowPlaying extends StatelessWidget {
                                         key: const Key(
                                           'player-now-playing-summary',
                                         ),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodyLarge
-                                            ?.copyWith(
-                                              color: roles.primaryText,
-                                              fontSize: 21,
-                                              height: 1.45,
-                                            ),
+                                        style: summaryStyle,
                                       ),
                                     ),
                                   ),
                                 ],
-                                if (DeviceProfile.of(context).isTv &&
+                                if (offersMoreInfo &&
                                     (summaryClamped || cast.length > 4)) ...[
                                   const SizedBox(height: 8),
                                   TextButton(
@@ -5865,8 +5880,9 @@ class _TracksState extends State<_Tracks> {
   }
 }
 
-/// TV's explicit readonly focus owner keeps arrows reading long content rather
-/// than moving between individual cast rows. Close is the only action.
+/// The explicit readonly focus owner keeps arrows reading long content rather
+/// than moving between individual cast rows. Close is the only action. Desktop
+/// also reads with the wheel, trackpad and scrollbar, so it has no remote hint.
 class _NowPlayingInfo extends StatefulWidget {
   const _NowPlayingInfo({required this.controller, required this.program});
   final PlayerCoordinator controller;
@@ -5958,245 +5974,262 @@ class _NowPlayingInfoState extends State<_NowPlayingInfo> {
           ? LineupTypography.tvTextFloor
           : null,
     );
+    final profile = DeviceProfile.of(context);
+    final desktop = !profile.isTv && !profile.isHandheld;
     final view = Material(
       type: MaterialType.transparency,
       child: FocusScope(
         onKeyEvent: _key,
-        child: _PlaybackDrawer(
-          controller: widget.controller,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'More info',
-                      style: Theme.of(context).textTheme.headlineSmall,
+        child: GestureDetector(
+          // A click on the drawer is not a click on the picture behind it.
+          onTap: desktop ? () {} : null,
+          excludeFromSemantics: true,
+          child: _PlaybackDrawer(
+            controller: widget.controller,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'More info',
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
                     ),
-                  ),
-                  TextButton(
-                    key: const Key('player-more-info-close'),
-                    style: _overlayCloseStyle(context),
-                    focusNode: _close,
-                    onPressed: widget.controller.closeOverlay,
-                    child: _OverlayCloseLabel(
-                      style: LineupTypography.tvLabelStyle(context),
+                    TextButton(
+                      key: const Key('player-more-info-close'),
+                      style: _overlayCloseStyle(context),
+                      focusNode: _close,
+                      onPressed: widget.controller.closeOverlay,
+                      child: _OverlayCloseLabel(
+                        style: LineupTypography.tvLabelStyle(context),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              Expanded(
-                child: Focus(
-                  focusNode: _reader,
-                  autofocus: true,
-                  child: AnimatedBuilder(
-                    animation: _reader,
-                    builder: (context, _) {
-                      final roles = LineupTheme.of(context);
-                      final focused = LineupFocusScope.visible(
-                        context,
-                        _reader.hasPrimaryFocus,
-                      );
-                      return Semantics(
-                        label: 'Program information',
-                        focusable: true,
-                        focused: _reader.hasPrimaryFocus,
-                        child: LineupFocusFrame(
-                          focused: focused,
-                          child: Padding(
-                            padding: roles.largeFocusIndicators
-                                ? const EdgeInsets.all(
-                                    LineupFocusFrame.contentClearance,
-                                  )
-                                : EdgeInsets.zero,
-                            child: DecoratedBox(
-                              key: const Key('player-more-info-reading'),
-                              decoration: BoxDecoration(
-                                border: Border(
-                                  left: BorderSide(
-                                    color: focused
-                                        ? roles.focusedSurface
-                                        : roles.subtleBorder,
-                                    width: 4,
+                  ],
+                ),
+                const SizedBox(height: 24),
+                Expanded(
+                  child: Focus(
+                    focusNode: _reader,
+                    autofocus: true,
+                    child: AnimatedBuilder(
+                      animation: _reader,
+                      builder: (context, _) {
+                        final roles = LineupTheme.of(context);
+                        final focused = LineupFocusScope.visible(
+                          context,
+                          _reader.hasPrimaryFocus,
+                        );
+                        return Semantics(
+                          label: 'Program information',
+                          focusable: true,
+                          focused: _reader.hasPrimaryFocus,
+                          child: LineupFocusFrame(
+                            focused: focused,
+                            child: Padding(
+                              padding: roles.largeFocusIndicators
+                                  ? const EdgeInsets.all(
+                                      LineupFocusFrame.contentClearance,
+                                    )
+                                  : EdgeInsets.zero,
+                              child: DecoratedBox(
+                                key: const Key('player-more-info-reading'),
+                                decoration: BoxDecoration(
+                                  border: Border(
+                                    left: BorderSide(
+                                      color: focused
+                                          ? roles.focusedSurface
+                                          : roles.subtleBorder,
+                                      width: 4,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              child: RawScrollbar(
-                                key: const Key('player-more-info-scrollbar'),
-                                controller: _scroll,
-                                thumbVisibility: true,
-                                thumbColor: focused
-                                    ? roles.focusedSurface
-                                    : roles.secondaryText.withValues(alpha: .5),
-                                thickness: 4,
-                                radius: const Radius.circular(2),
-                                child: Builder(
-                                  builder: (context) {
-                                    final ink = LineupTheme.of(context);
-                                    return SingleChildScrollView(
-                                      key: const Key('player-more-info-scroll'),
-                                      controller: _scroll,
-                                      padding: const EdgeInsets.fromLTRB(
-                                        20,
-                                        4,
-                                        20,
-                                        16,
-                                      ),
-                                      child: DefaultTextStyle.merge(
-                                        style: TextStyle(
-                                          color: ink.primaryText,
+                                child: RawScrollbar(
+                                  key: const Key('player-more-info-scrollbar'),
+                                  controller: _scroll,
+                                  thumbVisibility: true,
+                                  thumbColor: focused
+                                      ? roles.focusedSurface
+                                      : roles.secondaryText.withValues(
+                                          alpha: .5,
                                         ),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            if (item.showTitle
-                                                case final series?)
-                                              Text(
-                                                series,
-                                                style: TextStyle(
-                                                  color: ink.secondaryText,
-                                                  shadows: const [],
-                                                ),
-                                              ),
-                                            Text(
-                                              item.title,
-                                              style: LineupTypography
-                                                  .programTitle
-                                                  .copyWith(
-                                                    color: ink.primaryText,
+                                  // Wide enough to grab with a mouse.
+                                  thickness: desktop ? 8 : 4,
+                                  radius: Radius.circular(desktop ? 4 : 2),
+                                  child: Builder(
+                                    builder: (context) {
+                                      final ink = LineupTheme.of(context);
+                                      return SingleChildScrollView(
+                                        key: const Key(
+                                          'player-more-info-scroll',
+                                        ),
+                                        controller: _scroll,
+                                        padding: const EdgeInsets.fromLTRB(
+                                          20,
+                                          4,
+                                          20,
+                                          16,
+                                        ),
+                                        child: DefaultTextStyle.merge(
+                                          style: TextStyle(
+                                            color: ink.primaryText,
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              if (item.showTitle
+                                                  case final series?)
+                                                Text(
+                                                  series,
+                                                  style: TextStyle(
+                                                    color: ink.secondaryText,
                                                     shadows: const [],
                                                   ),
-                                            ),
-                                            if (editorial.isNotEmpty) ...[
-                                              const SizedBox(height: 8),
-                                              Text(
-                                                editorial,
-                                                style: TextStyle(
-                                                  color: ink.secondaryText,
-                                                  shadows: const [],
                                                 ),
-                                              ),
-                                            ],
-                                            if (badges.isNotEmpty) ...[
-                                              const SizedBox(height: 12),
-                                              Wrap(
-                                                spacing: 8,
-                                                runSpacing: 8,
-                                                children: [
-                                                  for (final badge in badges)
-                                                    _NowPlayingBadge(
-                                                      label: badge,
-                                                    ),
-                                                ],
-                                              ),
-                                            ],
-                                            if (item.summary
-                                                case final summary?) ...[
-                                              const SizedBox(height: 16),
                                               Text(
-                                                summary,
-                                                key: const Key(
-                                                  'player-more-info-summary',
-                                                ),
-                                                style: Theme.of(context)
-                                                    .textTheme
-                                                    .bodyLarge
-                                                    ?.copyWith(
-                                                      color: ink.primaryText,
-                                                      shadows: const [],
-                                                      height: 1.45,
-                                                    ),
-                                              ),
-                                            ],
-                                            if (cast.isNotEmpty) ...[
-                                              const SizedBox(height: 24),
-                                              Text(
-                                                'Cast',
-                                                style: Theme.of(context)
-                                                    .textTheme
-                                                    .titleMedium
-                                                    ?.copyWith(
+                                                item.title,
+                                                style: LineupTypography
+                                                    .programTitle
+                                                    .copyWith(
                                                       color: ink.primaryText,
                                                       shadows: const [],
                                                     ),
                                               ),
-                                              for (
-                                                var i = 0;
-                                                i < cast.length;
-                                                i++
-                                              )
-                                                Padding(
-                                                  key: ValueKey(
-                                                    'player-more-info-cast-$i',
+                                              if (editorial.isNotEmpty) ...[
+                                                const SizedBox(height: 8),
+                                                Text(
+                                                  editorial,
+                                                  style: TextStyle(
+                                                    color: ink.secondaryText,
+                                                    shadows: const [],
                                                   ),
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        vertical: 8,
+                                                ),
+                                              ],
+                                              if (badges.isNotEmpty) ...[
+                                                const SizedBox(height: 12),
+                                                Wrap(
+                                                  spacing: 8,
+                                                  runSpacing: 8,
+                                                  children: [
+                                                    for (final badge in badges)
+                                                      _NowPlayingBadge(
+                                                        label: badge,
                                                       ),
-                                                  child: Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .stretch,
-                                                    children: [
-                                                      Text(cast[i].name),
-                                                      if (cast[i].role
-                                                          case final role?)
-                                                        Text(
-                                                          role,
-                                                          style: TextStyle(
-                                                            color: ink
-                                                                .secondaryText,
-                                                          ),
-                                                        ),
-                                                    ],
-                                                  ),
+                                                  ],
                                                 ),
+                                              ],
+                                              if (item.summary
+                                                  case final summary?) ...[
+                                                const SizedBox(height: 16),
+                                                Text(
+                                                  summary,
+                                                  key: const Key(
+                                                    'player-more-info-summary',
+                                                  ),
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .bodyLarge
+                                                      ?.copyWith(
+                                                        color: ink.primaryText,
+                                                        shadows: const [],
+                                                        height: 1.45,
+                                                      ),
+                                                ),
+                                              ],
+                                              if (cast.isNotEmpty) ...[
+                                                const SizedBox(height: 24),
+                                                Text(
+                                                  'Cast',
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .titleMedium
+                                                      ?.copyWith(
+                                                        color: ink.primaryText,
+                                                        shadows: const [],
+                                                      ),
+                                                ),
+                                                for (
+                                                  var i = 0;
+                                                  i < cast.length;
+                                                  i++
+                                                )
+                                                  Padding(
+                                                    key: ValueKey(
+                                                      'player-more-info-cast-$i',
+                                                    ),
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          vertical: 8,
+                                                        ),
+                                                    child: Column(
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .stretch,
+                                                      children: [
+                                                        Text(cast[i].name),
+                                                        if (cast[i].role
+                                                            case final role?)
+                                                          Text(
+                                                            role,
+                                                            style: TextStyle(
+                                                              color: ink
+                                                                  .secondaryText,
+                                                            ),
+                                                          ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                              ],
                                             ],
-                                          ],
+                                          ),
                                         ),
-                                      ),
-                                    );
-                                  },
+                                      );
+                                    },
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 20),
-                child: Stack(
-                  children: [
-                    // Keep the same footer height even when the full hint
-                    // would wrap at the current width and text scale.
-                    if (!_hasOverflow)
-                      Opacity(
-                        opacity: 0,
-                        child: Text(scrollHint, style: hintStyle),
-                      ),
-                    Text(
-                      _hasOverflow ? scrollHint : 'Back Close',
-                      key: const Key('player-more-info-hint'),
-                      style: hintStyle,
+                if (!desktop)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 20),
+                    child: Stack(
+                      children: [
+                        // Keep the same footer height even when the full hint
+                        // would wrap at the current width and text scale.
+                        if (!_hasOverflow)
+                          Opacity(
+                            opacity: 0,
+                            child: Text(scrollHint, style: hintStyle),
+                          ),
+                        Text(
+                          _hasOverflow ? scrollHint : 'Back Close',
+                          key: const Key('player-more-info-hint'),
+                          style: hintStyle,
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
-            ],
+                  ),
+              ],
+            ),
           ),
         ),
       ),
     );
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: _updateOverflow,
-      child: view,
+      // The reader draws the only scrollbar.
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: view,
+      ),
     );
   }
 }
