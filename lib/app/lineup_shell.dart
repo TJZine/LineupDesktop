@@ -1868,10 +1868,13 @@ class _LineupShellState extends State<LineupShell> {
         ? Column(
             children: [
               Expanded(
-                child: MediaQuery.removePadding(
-                  context: context,
-                  removeBottom: showTabs,
-                  child: paintedRoute,
+                // Below the Scaffold, which has already taken the keyboard.
+                child: Builder(
+                  builder: (context) => MediaQuery.removePadding(
+                    context: context,
+                    removeBottom: showTabs,
+                    child: paintedRoute,
+                  ),
                 ),
               ),
               if (showTabs &&

@@ -563,6 +563,33 @@ void main() {
     },
   );
 
+  for (final (size, keyboard) in const [
+    (Size(915, 412), 240.0),
+    (Size(960, 600), 300.0),
+    (Size(1280, 800), 350.0),
+    (Size(412, 915), 300.0),
+  ]) {
+    navigationTest('the Guide in the shell loses the keyboard once at $size', (
+      tester,
+    ) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = size;
+      addTearDown(tester.view.reset);
+      final fixture = _ready();
+      await tester.pumpWidget(fixture.build());
+      await tester.pumpAndSettle();
+      if (find.byType(HandheldTabBar).evaluate().isNotEmpty) {
+        await tab(tester, 'guide');
+      }
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      await tester.pumpAndSettle();
+      final list = tester.getRect(find.byKey(const Key('guide-schedule-list')));
+      expect(list.height, greaterThanOrEqualTo(47.9));
+      expect(list.bottom, closeTo(size.height - keyboard, 1));
+    });
+  }
+
   navigationTest(
     'resize keeps the Settings element and selection while transferring its output',
     (tester) async {
