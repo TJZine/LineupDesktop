@@ -224,6 +224,7 @@ class ChannelsViewState extends State<ChannelsView> {
   }
 
   void openNew() {
+    _actionsGeneration++;
     if (_saving) return;
     setState(() {
       _studioKey = GlobalKey<ChannelStudioViewState>();
@@ -236,6 +237,7 @@ class ChannelsViewState extends State<ChannelsView> {
   }
 
   void _open(Channel channel) => setState(() {
+    _actionsGeneration++;
     _studioKey = GlobalKey<ChannelStudioViewState>();
     _studioMode = channel.builderKey == null
         ? ChannelStudioMode.editCustom
@@ -530,7 +532,13 @@ class ChannelsViewState extends State<ChannelsView> {
     if (stacked) {
       final directory = _stackedDirectory(channels, matching, visible);
       return NotificationListener<ScrollNotification>(
-        onNotification: _anchor.cancelOnDrag,
+        onNotification: (notification) {
+          if (notification is UserScrollNotification &&
+              notification.direction != ScrollDirection.idle) {
+            _actionsGeneration++;
+          }
+          return _anchor.cancelOnDrag(notification);
+        },
         child: _mode == _DirectoryMode.reorder
             ? _layoutReorderPage(directory)
             : directory,
@@ -1229,6 +1237,7 @@ class ChannelsViewState extends State<ChannelsView> {
             handheldMaxContent,
             constraints.maxWidth - 2 * handheldGutter,
           );
+          final notice = _error == null ? null : LineupNotice(message: _error!);
           final room = HandheldListRoom.resolve(
             context,
             availableHeight: constraints.maxHeight,
@@ -1236,6 +1245,7 @@ class ChannelsViewState extends State<ChannelsView> {
             pageBarHeight:
                 (navigation?.height ?? 0) + bar.naturalHeight(context, width),
             chipsHeight: 10 + HandheldFilterChip.heightOf(context) + 8,
+            overviewHeight: notice?.naturalHeight(context, width) ?? 0,
           );
           final filters = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1245,7 +1255,7 @@ class ChannelsViewState extends State<ChannelsView> {
               const Divider(height: 8),
             ],
           );
-          final short = !room.pinChips;
+          final short = !room.pinOverview;
           final typing = short && View.of(context).viewInsets.bottom > 0;
           final search = SizedBox(
             key: _searchSlot,
@@ -1269,9 +1279,9 @@ class ChannelsViewState extends State<ChannelsView> {
                 ),
                 if (!typing) SliverToBoxAdapter(child: filters),
               ],
-              if (_error != null)
+              if (short && notice != null)
                 SliverToBoxAdapter(
-                  child: LineupNotice(key: _scrollingError, message: _error!),
+                  child: KeyedSubtree(key: _scrollingError, child: notice),
                 ),
               if (visible.isEmpty)
                 SliverToBoxAdapter(
@@ -1296,6 +1306,7 @@ class ChannelsViewState extends State<ChannelsView> {
           return page([
             if (!short) ...[bar, search, filters],
             Expanded(child: directory),
+            if (!short) ?notice,
           ], pinNavigation: !short);
         },
       ),
@@ -1414,6 +1425,7 @@ class ChannelsViewState extends State<ChannelsView> {
   }
 
   void _beginSelection([String? id]) => setState(() {
+    _actionsGeneration++;
     _mode = _DirectoryMode.selection;
     _selectedIds.clear();
     if (id != null) _selectedIds.add(id);
@@ -1523,6 +1535,7 @@ class ChannelsViewState extends State<ChannelsView> {
   );
 
   Future<void> _stackedMoreActions() async {
+    _actionsGeneration++;
     final action = await showHandheldChoiceSheet(
       context,
       title: 'Channels',
@@ -1711,10 +1724,7 @@ class ChannelsViewState extends State<ChannelsView> {
             );
           }
         } catch (_) {
-          if (mounted) {
-            setState(() => _error = 'The favorite could not be saved.');
-            if (stacked) _revealDirectoryError(generation);
-          }
+          _showDirectoryError('The favorite could not be saved.', generation);
         }
       case _RowAction.edit:
         _open(channel);
@@ -1725,11 +1735,16 @@ class ChannelsViewState extends State<ChannelsView> {
     }
   }
 
-  void _revealDirectoryError(int generation) {
+  void _showDirectoryError(String message, int generation) {
+    if (!mounted) return;
+    setState(() => _error = message);
+    if (!handheldStacked(context)) return;
+    // Only inline notices need to scroll. A newer interaction owns the
+    // directory even if this save finished in the meantime.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || generation != _actionsGeneration) return;
       final error = _scrollingError.currentContext;
-      if (error != null) Scrollable.ensureVisible(error);
+      if (error != null) unawaited(Scrollable.ensureVisible(error));
     });
   }
 
@@ -2600,6 +2615,7 @@ class ChannelsViewState extends State<ChannelsView> {
       'Delete ${selected.length} ${selected.length == 1 ? 'channel' : 'channels'}',
     );
     if (!confirmed || !mounted) return;
+    final generation = ++_actionsGeneration;
     setState(() => _saving = true);
     try {
       await widget.controller.deleteChannels(expectedChannels: selected);
@@ -2615,17 +2631,17 @@ class ChannelsViewState extends State<ChannelsView> {
       selected = widget.controller.channels
           .where((channel) => _selectedIds.contains(channel.id))
           .toList(growable: false);
-      setState(
-        () => _error = selected.isEmpty
+      _showDirectoryError(
+        selected.isEmpty
             ? 'The selected channels already changed or were removed.'
             : 'The selected channels changed. Review them and confirm deletion again.',
+        generation,
       );
     } catch (_) {
-      if (mounted) {
-        setState(
-          () => _error = 'The channels could not be deleted. No lineup changes were saved.',
-        );
-      }
+      _showDirectoryError(
+        'The channels could not be deleted. No lineup changes were saved.',
+        generation,
+      );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -2636,6 +2652,7 @@ class ChannelsViewState extends State<ChannelsView> {
       !_sameOrder(_reorderBase.map((channel) => channel.id), _reorderIds);
 
   void _beginReorder() {
+    _actionsGeneration++;
     _setView(_DirectoryView.channelOrder);
     setState(() {
       _mode = _DirectoryMode.reorder;
@@ -2935,6 +2952,7 @@ class ChannelsViewState extends State<ChannelsView> {
     final deletionAnchorIndex = _sortedChannels().indexWhere(
       (item) => item.id == channel.id,
     );
+    final generation = ++_actionsGeneration;
     setState(() => _saving = true);
     try {
       await widget.controller.deleteChannels(expectedChannels: [channel]);
@@ -2943,11 +2961,13 @@ class ChannelsViewState extends State<ChannelsView> {
       _focusAfterDeletion(channel.id, preferredIndex: deletionAnchorIndex);
     } catch (_) {
       if (!mounted) return;
-      setState(
-        () => _error =
-            'The channel could not be deleted. No lineup changes were saved.',
+      _showDirectoryError(
+        'The channel could not be deleted. No lineup changes were saved.',
+        generation,
       );
-      _restoreNavigationFocus(preferredId: channel.id);
+      if (!handheldStacked(context)) {
+        _restoreNavigationFocus(preferredId: channel.id);
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }

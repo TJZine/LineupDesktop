@@ -181,6 +181,111 @@ void main() {
     expect(storage.readState(horizontal.context.storageContext), 30.0);
   });
 
+  for (final short in [false, true]) {
+    for (final selection in [false, true]) {
+      _handheldTest(
+        'failed deletion is visible from the end, selection=$selection short=$short',
+        (tester) async {
+          if (short) {
+            (await _playingDirectory(tester)).fail = true;
+          } else {
+            _window(tester, const Size(412, 915), 2);
+            await tester.runAsync(loadPinnedTestFonts);
+            final fixture = _DirectoryFixture(count: 40);
+            fixture.controller.fail = true;
+            await fixture.pump(tester, 1);
+          }
+          final position = _directoryPosition(tester);
+          position.jumpTo(position.maxScrollExtent);
+          await tester.pumpAndSettle();
+          if (selection) {
+            await tester.longPress(
+              _key('channel-row-channel-40').hitTestable(),
+            );
+            await tester.pumpAndSettle();
+            if (short) {
+              _directoryPosition(tester).jumpTo(0);
+              await tester.pumpAndSettle();
+            }
+            await _tap(tester, find.byTooltip('Delete selected'));
+          } else {
+            await _tap(tester, find.byTooltip('Actions for Channel 40'));
+            await _tap(tester, find.text('Delete…'));
+          }
+          final before = _directoryPosition(tester).pixels;
+          await _tap(
+            tester,
+            find.widgetWithText(
+              FilledButton,
+              selection ? 'Delete 1 channel' : 'Delete channel',
+            ),
+          );
+          final error = find.textContaining('could not be deleted.');
+          expect(error.hitTestable(), findsOneWidget);
+          final bounds = tester.getRect(error);
+          if (short) {
+            expect(
+              bounds.top,
+              greaterThanOrEqualTo(tester.getBottomLeft(_search).dy),
+            );
+            expect(
+              bounds.bottom,
+              lessThanOrEqualTo(tester.getBottomLeft(_directory).dy),
+            );
+          } else {
+            expect(
+              bounds.top,
+              greaterThanOrEqualTo(tester.getBottomLeft(_directory).dy),
+            );
+            expect(_directoryPosition(tester).pixels, closeTo(before, 1));
+          }
+        },
+      );
+    }
+  }
+
+  for (final interruption in ['drag', 'reorder', 'another action']) {
+    _handheldTest('late favorite failure cannot scroll after $interruption', (
+      tester,
+    ) async {
+      final controller = await _playingDirectory(tester);
+      controller.pending = Completer<void>();
+      final position = _directoryPosition(tester);
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Actions for Channel 40'));
+      await _tap(tester, find.text('Favorite'));
+      switch (interruption) {
+        case 'drag':
+          await tester.dragFrom(
+            tester.getBottomLeft(_directory) + const Offset(150, -80),
+            const Offset(0, 65),
+          );
+          await tester.pumpAndSettle();
+        case 'reorder':
+          _directoryPosition(tester).jumpTo(0);
+          await tester.pumpAndSettle();
+          await _startReorder(tester);
+          await tester.drag(_reorder, const Offset(0, -500));
+          await tester.pumpAndSettle();
+        default:
+          await _tap(tester, find.byTooltip('Actions for Channel 40'));
+          await _back(tester);
+      }
+      final scroll = interruption == 'reorder'
+          ? tester
+                .widget<ReorderableListView>(_reorder)
+                .scrollController!
+                .position
+          : _directoryPosition(tester);
+      final offset = scroll.pixels;
+      expect(offset, greaterThan(100));
+      controller.pending!.completeError(StateError('save failed'));
+      await tester.pumpAndSettle();
+      expect(scroll.pixels, closeTo(offset, 1));
+    });
+  }
+
   for (final (size, dpr) in _windows) {
     for (final scale in [1.0, 1.3, 2.0]) {
       _handheldTest('Channels ${size.width}×${size.height} @$dpr text $scale', (
@@ -1202,6 +1307,12 @@ class _DirectoryController extends FixtureController {
     if (fail) throw StateError('save failed');
     await pending?.future;
     await super.setFavorite(channelId, favorite);
+  }
+
+  @override
+  Future<void> deleteChannels({required List<Channel> expectedChannels}) async {
+    if (fail) throw StateError('delete failed');
+    await super.deleteChannels(expectedChannels: expectedChannels);
   }
 
   @override
