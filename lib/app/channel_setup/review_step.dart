@@ -1271,17 +1271,33 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     return sliver.constraints.precedingScrollExtent;
   }
 
-  // Reserve only the space required to align a short result below its filters.
-  Widget _filterTail() => SliverLayoutBuilder(
-    builder: (context, constraints) => SliverToBoxAdapter(
-      child: SizedBox(
-        height: math.max(
-          0,
-          constraints.viewportMainAxisExtent -
-              (constraints.precedingScrollExtent - _filtersOffset),
+  // A short viewport may only have space for the first result. Measure
+  // the actual first row, including any wrapping, badges and change lines.
+  // Null means row zero is still outside the lazy list's cache.
+  double? get _searchOffset {
+    final filters = _filtersOffset;
+    final rows = _handheldRows;
+    if (!_searchOpen || rows == null) return filters;
+    final first = rows.firstChild;
+    if (first == null || rows.indexOf(first) != 0) return null;
+    final start = rows.constraints.precedingScrollExtent;
+    final required = start - filters + first.size.height;
+    return required > rows.constraints.viewportMainAxisExtent ? start : filters;
+  }
+
+  // Reserve just enough space to align even a one-result search.
+  Widget _filterTail({required bool hasResults}) => SliverLayoutBuilder(
+    builder: (context, constraints) {
+      final start = hasResults
+          ? _searchOffset ?? _filtersOffset
+          : _filtersOffset;
+      final results = constraints.precedingScrollExtent - start;
+      return SliverToBoxAdapter(
+        child: SizedBox(
+          height: math.max(0, constraints.viewportMainAxisExtent - results),
         ),
-      ),
-    ),
+      );
+    },
   );
 
   void _reviewRemovals() {
@@ -1293,7 +1309,16 @@ class SetupReviewStepState extends State<SetupReviewStep> {
 
   void _jumpToFilters() {
     _anchor.jumpAfterLayout(() {
-      _rosterScroll.jumpTo(_filtersOffset);
+      final offset = _searchOffset;
+      _rosterScroll.jumpTo(offset ?? _filtersOffset);
+      if (offset == null) {
+        // Opening search from far down the list builds row zero on the
+        // next layout. A drag or plan replacement still cancels this jump.
+        _anchor.jumpAfterLayout(() {
+          final target = _searchOffset;
+          if (target != null) _rosterScroll.jumpTo(target);
+        });
+      }
       final chip = _chipKeys[_selectedFilter]!.currentContext;
       if (chip != null) {
         final horizontal = Scrollable.of(chip, axis: Axis.horizontal);
@@ -1348,7 +1373,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     },
   );
 
-  bool _scrollingBar = false;
+  double _keyboardInset = 0;
 
   Widget _stackedRoster(List<Widget> intro, BoxConstraints constraints) {
     final review = widget.review;
@@ -1372,17 +1397,18 @@ class SetupReviewStepState extends State<SetupReviewStep> {
           ? HandheldListRoom.searchFieldHeight(context) + gap
           : 0,
     );
-    final scrollBar = bar != null && !room.pinPageBar && !room.searchOnly;
-    // A keyboard can move the page bar into or out of the scrollable
-    // after search opens. Keep an aligned filter at the top in that frame.
-    if (scrollBar != _scrollingBar &&
+    // Opening the keyboard can shrink the results after the first search
+    // jump. Recheck an aligned jump only while the keyboard is growing.
+    // Closing it or scrolling the list never moves content inside the list.
+    final inset = View.of(context).viewInsets.bottom;
+    if (inset > _keyboardInset &&
         _searchOpen &&
         _rosterScroll.hasClients &&
         _filtersKey.currentContext != null &&
         (_rosterScroll.offset - _filtersOffset).abs() < 1) {
       _jumpToFilters();
     }
-    _scrollingBar = scrollBar;
+    _keyboardInset = inset;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1401,7 +1427,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
             key: const ValueKey('channel-setup-review-roster'),
             slivers: [
               _reviewIntro([
-                if (scrollBar) bar,
+                if (bar != null && !room.pinPageBar && inset == 0) bar,
                 const HandheldStepProgress(step: 3, label: 'Review'),
                 for (final child in intro) gutter(child),
               ]),
@@ -1501,7 +1527,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                   },
                 ),
               const SliverToBoxAdapter(child: SizedBox(height: 24)),
-              _filterTail(),
+              _filterTail(hasResults: entries.isNotEmpty),
             ],
           ),
         ),
@@ -1708,7 +1734,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                   return index < 0 ? null : index;
                 },
               ),
-            if (pinned) _filterTail(),
+            if (pinned) _filterTail(hasResults: entries.isNotEmpty),
             if (includeRemoval && _missingSources.isNotEmpty)
               SliverToBoxAdapter(
                 child: Padding(

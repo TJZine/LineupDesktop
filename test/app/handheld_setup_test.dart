@@ -398,6 +398,58 @@ void main() {
     },
   );
 
+  for (final closeSearch in [false, true]) {
+    _handheldTest(
+      'Review long roster keeps aligned and scrolled rows when closing ${closeSearch ? 'search' : 'keyboard'}',
+      (tester) async {
+        _window(tester, const Size(800, 360), 3);
+        await tester.runAsync(loadPinnedTestFonts);
+        final controller = _SetupController(
+          channels: [for (var i = 1; i <= 80; i++) _channel(i)],
+        );
+        addTearDown(controller.dispose);
+        await _pumpSetup(tester, controller, scale: 1);
+        await _tap(tester, _key('scan-selected-libraries'));
+        await _tap(tester, _key('continue-ready-libraries'));
+        await _tap(tester, _key('review-channels'));
+        final roster = tester.element(_roster);
+        for (final scrolled in [false, true]) {
+          await _tap(tester, _openSearch);
+          await tester.tap(_search);
+          tester.view.viewInsets = const FakeViewPadding(bottom: 720);
+          await tester.pumpAndSettle();
+          await tester.enterText(_search, 'Test channel');
+          await tester.pumpAndSettle();
+          expect(tester.element(_roster), same(roster));
+          expect(find.byType(HandheldPageBar), findsNothing);
+          final first = _topRow(tester);
+          expect(first, 'review-channel-channel-1');
+          if (scrolled) {
+            await tester.drag(_roster, const Offset(0, -380));
+            await tester.pumpAndSettle();
+          }
+          final anchor = _topRow(tester);
+          if (scrolled) expect(anchor, isNot(first));
+          double offset() =>
+              tester.getTopLeft(_key(anchor)).dy -
+              tester.getTopLeft(_roster).dy;
+          final before = offset();
+          if (closeSearch) {
+            await tester.tap(_closeSearch);
+          } else {
+            FocusManager.instance.primaryFocus?.unfocus();
+          }
+          tester.view.resetViewInsets();
+          await tester.pumpAndSettle();
+          expect(tester.element(_roster), same(roster));
+          expect(find.byType(HandheldPageBar), findsOneWidget);
+          expect(_topRow(tester), anchor);
+          expect(offset(), closeTo(before, 1));
+          if (!closeSearch) await _tap(tester, _closeSearch);
+        }
+      },
+    );
+  }
   for (final (size, dpr, side) in [
     (const Size(800, 360), 3.0, 28.0),
     (const Size(915, 412), 2.625, 36.0),
@@ -450,10 +502,15 @@ void main() {
             greaterThanOrEqualTo((size.height - height - 48).clamp(0, 48) - .1),
           );
           expect(roster.bottom, lessThanOrEqualTo(size.height - height + .1));
-          expect(
-            tester.getTopLeft(find.byType(HandheldChipRow)).dy,
-            closeTo(roster.top, 2),
+          final row = tester.getRect(
+            find
+                .descendant(
+                  of: _roster,
+                  matching: find.byType(HandheldStackedRow),
+                )
+                .first,
           );
+          expect(row.top, closeTo(roster.top, 2));
         }
         await _tap(tester, _closeSearch);
         tester.view.resetViewInsets();
