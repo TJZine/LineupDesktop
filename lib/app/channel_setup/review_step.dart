@@ -610,15 +610,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                             widget.onApply();
                           }
                         : null,
-                    child: profile.isHandheld
-                        ? Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Text(
-                              _applyLabel(review.mode, _firstSetup),
-                              textAlign: TextAlign.center,
-                            ),
-                          )
-                        : Text(_applyLabel(review.mode, _firstSetup)),
+                    child: Text(_applyLabel(review.mode, _firstSetup)),
                   ),
           ),
         ),

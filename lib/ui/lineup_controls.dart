@@ -131,6 +131,7 @@ class LineupCompactControls extends StatelessWidget {
       tier,
       compact: true,
       focusVisible: LineupFocusScope.visible(context),
+      handheld: DeviceProfile.of(context).isHandheld,
     );
     return Theme(
       data: theme.copyWith(
@@ -1266,6 +1267,7 @@ class LineupDestructiveButton extends StatelessWidget {
       LineupTheme.of(context),
       LineupButtonTier.destructive,
       focusVisible: LineupFocusScope.visible(context),
+      handheld: DeviceProfile.of(context).isHandheld,
     ),
     onPressed: onPressed,
     child: child,

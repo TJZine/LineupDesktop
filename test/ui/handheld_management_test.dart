@@ -197,6 +197,71 @@ void main() {
     }
   });
 
+  androidWidgetTest('a wrapped button label is centered clear of its frame', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view
+      ..physicalSize = const Size(360, 800)
+      ..devicePixelRatio = 1;
+    await tester.runAsync(loadPinnedTestFonts);
+    const long = 'Replace saved version with my draft and keep it';
+    Future<void> pump(DeviceProfile profile, double textScale) =>
+        tester.pumpWidget(
+          _app(
+            profile: profile,
+            textScale: textScale,
+            child: SingleChildScrollView(
+              child: SizedBox(
+                width: 260,
+                child: Column(
+                  children: [
+                    for (final label in ['Save', long]) ...[
+                      OutlinedButton(onPressed: () {}, child: Text(label)),
+                      FilledButton.icon(
+                        onPressed: () {},
+                        icon: const Icon(Icons.add),
+                        label: Text(label),
+                      ),
+                    ],
+                    LineupDestructiveButton(
+                      onPressed: () {},
+                      child: const Text(long),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+    final buttons = find.byWidgetPredicate((w) => w is ButtonStyleButton);
+    Finder label(int index) => find.descendant(
+      of: buttons.at(index),
+      matching: find.byWidgetPredicate(
+        (w) => w is RichText && w.text.toPlainText().length > 1,
+      ),
+    );
+    for (final scale in [1.0, 2.0]) {
+      await pump(_handheld, scale);
+      for (final index in [2, 3, 4]) {
+        final box = tester.getSize(buttons.at(index));
+        final paragraph = tester.renderObject<RenderParagraph>(label(index));
+        expect(box.height - paragraph.size.height, greaterThanOrEqualTo(15.9));
+        expect(paragraph.textAlign, TextAlign.center);
+      }
+      if (scale == 1) {
+        for (final index in [0, 1]) {
+          expect(tester.getSize(buttons.at(index)).height, closeTo(56, .01));
+        }
+      }
+    }
+    await pump(_desktop, 1);
+    expect(
+      tester.renderObject<RenderParagraph>(label(2)).textAlign,
+      TextAlign.start,
+    );
+  });
+
   androidWidgetTest('B0 keeps profile and canvas composition boundaries', (
     tester,
   ) async {

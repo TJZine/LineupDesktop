@@ -458,6 +458,7 @@ Future<bool> confirmDestructiveAction(
               LineupTheme.of(context),
               LineupButtonTier.destructive,
               focusVisible: LineupFocusScope.visible(context),
+              handheld: DeviceProfile.of(context).isHandheld,
             ),
             onPressed: () => Navigator.pop(context, true),
             child: Text(confirmLabel),

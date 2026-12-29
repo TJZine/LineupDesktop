@@ -897,11 +897,18 @@ void main() {
 
       await changeMode('Replace generated channels');
       final label = find.descendant(of: _apply, matching: find.byType(Text));
-      expect(tester.widget<Text>(label).textAlign, TextAlign.center);
+      expect(
+        tester
+            .renderObject<RenderParagraph>(
+              find.descendant(of: label, matching: find.byType(RichText)),
+            )
+            .textAlign,
+        TextAlign.center,
+      );
       final buttonBox = tester.getRect(_apply);
       final labelBox = tester.getRect(label);
-      expect(labelBox.top - buttonBox.top, greaterThanOrEqualTo(5.3));
-      expect(buttonBox.bottom - labelBox.bottom, greaterThanOrEqualTo(5.3));
+      expect(labelBox.top - buttonBox.top, greaterThanOrEqualTo(7.1));
+      expect(buttonBox.bottom - labelBox.bottom, greaterThanOrEqualTo(7.1));
       await _tap(tester, _consent);
       await _tap(tester, _openSearch);
       await tester.enterText(_search, 'not here');
