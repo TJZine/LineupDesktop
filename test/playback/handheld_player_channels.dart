@@ -111,6 +111,7 @@ void _handheldChannelTests(
       Finder control(String name) => find.byKey(Key('handheld-player-$name'));
       for (final (size, scale, split) in const [
         (Size(600, 700), 1.0, true),
+        (Size(600, 601), 1.3, true),
         (Size(600, 839), 1.3, true),
         (Size(600, 840), 1.0, false),
         (Size(599, 700), 1.0, false),
