@@ -51,12 +51,10 @@ void main() {
         await f.tapEdge(now, right: true);
         expect(f.guide.windowStart, start);
         await f.tapEdge(_key('guide-hours'));
-        await t.tap(find.text('3 hours').hitTestable().last);
-        await t.pumpAndSettle();
+        await f.choose('2 hours', '3 hours');
         expect(f.guide.guideHours, 3);
         await f.tapEdge(_key('guide-channel-filter'), right: true);
-        await t.tap(find.text('Custom').hitTestable().last);
-        await t.pumpAndSettle();
+        await f.choose('All channels', 'Custom');
         expect(f.guide.channelFilterKey.value, 'custom');
         if (size.width == 960 && scale > 1) {
           expect(
@@ -117,12 +115,10 @@ void main() {
         await f.tapEdge(search, right: true);
         expect(t.widget<TextField>(search).focusNode!.hasFocus, isTrue);
         await f.tapEdge(_key('channels-filter'));
-        await t.tap(find.text('Custom').hitTestable().last);
-        await t.pumpAndSettle();
+        await f.choose('All channels', 'Custom');
         expect(find.text('Custom').hitTestable(), findsWidgets);
         await f.tapEdge(_key('channels-view'), right: true);
-        await t.tap(find.text('Grouped by source').hitTestable().last);
-        await t.pumpAndSettle();
+        await f.choose('Channel order', 'Grouped by source');
         expect(
           find.text('Your lineup, grouped by where each channel comes from.'),
           findsOneWidget,
@@ -200,6 +196,34 @@ class _Fixture {
     await t.pumpAndSettle();
   }
 
+  // The closed trigger and its popup have separate geometry.
+  Future<void> choose(String first, String second) async {
+    Rect option(String label) {
+      final item = find
+          .ancestor(
+            of: find.text(label).hitTestable().last,
+            matching: find.byType(InkWell),
+          )
+          .first;
+      expectHandheldTarget(t, item, touch: true);
+      return transformedBounds(item);
+    }
+
+    final upper = option(first);
+    final lower = option(second);
+    expect(upper.bottom, closeTo(lower.top, .01));
+    await t.tapAt(lower.topCenter + const Offset(0, .5));
+    await t.pumpAndSettle();
+  }
+
+  Rect transformedBounds(Finder finder) {
+    final box = t.renderObject<RenderBox>(finder);
+    return MatrixUtils.transformRect(
+      box.getTransformTo(null),
+      Offset.zero & box.size,
+    );
+  }
+
   Rect bounds(Finder visual) {
     final target = find
         .ancestor(of: visual, matching: find.byType(LineupTouchTarget))
@@ -210,10 +234,7 @@ class _Fixture {
       box.size.shortestSide,
       greaterThanOrEqualTo(size.width == 960 ? 54 : 60),
     );
-    return MatrixUtils.transformRect(
-      box.getTransformTo(null),
-      Offset.zero & box.size,
-    );
+    return transformedBounds(target);
   }
 
   Future<void> tapEdge(Finder visual, {bool right = false}) async {

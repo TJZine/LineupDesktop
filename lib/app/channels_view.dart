@@ -2135,6 +2135,7 @@ class ChannelsViewState extends State<ChannelsView> {
     final roles = LineupTheme.of(context);
     final menuTheme = tv ? Theme.of(context) : null;
     final handheld = DeviceProfile.of(context).isHandheld;
+    final touch = LineupTouchTarget.headerExtentOf(context);
     final filterBox = SizedBox(
       width: 180 * textScale.clamp(1, 1.5),
       child: LineupDropdownBox(
@@ -2145,6 +2146,7 @@ class ChannelsViewState extends State<ChannelsView> {
             key: const Key('channels-filter'),
             focusNode: handheld ? _filterFocus : null,
             value: _filter,
+            itemHeight: handheld ? null : kMinInteractiveDimension,
             isExpanded: true,
             style: tv
                 ? _channelBodyStyle(context)
@@ -2153,12 +2155,15 @@ class ChannelsViewState extends State<ChannelsView> {
             iconEnabledColor: tv ? LineupTheme.of(context).secondaryText : null,
             selectedItemBuilder: (_) => [
               for (final entry in entries)
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(
-                    entry.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                SizedBox(
+                  height: handheld ? kMinInteractiveDimension : null,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      entry.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
             ],
@@ -2179,6 +2184,7 @@ class ChannelsViewState extends State<ChannelsView> {
               ],
               _filter,
               menuTheme: menuTheme,
+              minimumHeight: touch,
             ),
             onChanged: _saving
                 ? null
@@ -2254,17 +2260,19 @@ class ChannelsViewState extends State<ChannelsView> {
                       .copyWith(color: LineupTheme.of(context).primaryText)
                 : viewStyle,
             iconEnabledColor: tv ? LineupTheme.of(context).secondaryText : null,
-            // A finite item height keeps DropdownButton's selected row and
-            // arrow centered inside the outer box, including scaled text.
-            itemHeight: viewItemHeight,
+            // Handheld menu rows grow independently of the closed trigger.
+            itemHeight: handheld ? null : viewItemHeight,
             selectedItemBuilder: (_) => [
               for (final label in viewLabels)
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                SizedBox(
+                  height: handheld ? viewItemHeight : null,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
             ],
@@ -2290,6 +2298,7 @@ class ChannelsViewState extends State<ChannelsView> {
               ],
               _view,
               menuTheme: menuTheme,
+              minimumHeight: touch,
             ),
             onChanged: _saving
                 ? null

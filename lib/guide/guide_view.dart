@@ -2358,6 +2358,7 @@ class _GuideControls extends StatelessWidget {
         : selected.label;
     Widget menuItemContent(Widget child) => child;
     final pickerLabel = activeLabel == null ? selected.label : 'Channel filter';
+    final touch = LineupTouchTarget.headerExtentOf(context);
     final pickerBox = SizedBox(
       width: pickerWidth,
       height: controlHeight,
@@ -2399,13 +2400,17 @@ class _GuideControls extends StatelessWidget {
                         ),
                       ),
                   ],
-                  items: lineupMenuItems([
-                    for (final entry in entries)
-                      DropdownMenuItem(
-                        value: entry.key,
-                        child: _channelFilterOptionLabel(entry),
-                      ),
-                  ], selected.key),
+                  items: lineupMenuItems(
+                    [
+                      for (final entry in entries)
+                        DropdownMenuItem(
+                          value: entry.key,
+                          child: _channelFilterOptionLabel(entry),
+                        ),
+                    ],
+                    selected.key,
+                    minimumHeight: touch,
+                  ),
                   onChanged: (filter) {
                     if (filter != null) controller.setChannelFilter(filter);
                   },
@@ -2465,7 +2470,6 @@ class _GuideControls extends StatelessWidget {
       0.0,
       (controlHeight - searchLineHeight) / 2,
     );
-    final touch = LineupTouchTarget.headerExtentOf(context);
     Widget search(double width) => SizedBox(
       key: searchEditorKey,
       width: width,
@@ -2670,7 +2674,9 @@ class _GuideControls extends StatelessWidget {
                       : null,
                   isDense: enlargedControls,
                   iconSize: 24,
-                  itemHeight: enlargedControls ? null : controlHeight,
+                  itemHeight: enlargedControls || handheld
+                      ? null
+                      : controlHeight,
                   padding: null,
                   value:
                       LineupSettings.guideHoursOptions.contains(
@@ -2683,7 +2689,15 @@ class _GuideControls extends StatelessWidget {
                     for (final hours in LineupSettings.guideHoursOptions)
                       Align(
                         alignment: Alignment.centerLeft,
-                        child: Text('$hours hours'),
+                        child: handheld && !enlargedControls
+                            ? SizedBox(
+                                height: controlHeight,
+                                child: Center(
+                                  widthFactor: 1,
+                                  child: Text('$hours hours'),
+                                ),
+                              )
+                            : Text('$hours hours'),
                       ),
                   ],
                   items: lineupMenuItems(
@@ -2700,6 +2714,7 @@ class _GuideControls extends StatelessWidget {
                         ? controller.guideHours
                         : null,
                     menuTheme: menuTheme,
+                    minimumHeight: touch,
                   ),
                   onChanged: (hours) {
                     if (hours != null) unawaited(_saveHours(context, hours));

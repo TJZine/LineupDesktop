@@ -792,6 +792,7 @@ List<DropdownMenuItem<T>> lineupMenuItems<T>(
   List<DropdownMenuItem<T>>? items,
   T? selected, {
   ThemeData? menuTheme,
+  double minimumHeight = 0,
 }) => [
   // A focused trigger may have a local ink theme. Its popup rows need the
   // caller's base theme before applying their own independent focus ink.
@@ -803,7 +804,20 @@ List<DropdownMenuItem<T>> lineupMenuItems<T>(
       child: LineupDropdownMenuRow._dropdownButton(
         selected: item.value == selected,
         menuTheme: menuTheme,
-        child: item.child,
+        child: minimumHeight == 0
+            ? item.child
+            : ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight:
+                      minimumHeight -
+                      LineupDropdownMenuRow.contentPadding.vertical,
+                ),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  heightFactor: 1,
+                  child: item.child,
+                ),
+              ),
       ),
     ),
 ];
