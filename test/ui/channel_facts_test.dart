@@ -139,14 +139,43 @@ void main() {
     );
     expect(
       result.fit((s) => s.length < 55),
-      'TV Shows · … · Newest first · Unwatched only · Shuffle',
+      'TV Shows · Newest first · Unwatched only · Shuffle…',
     );
     expect(
       result.fit((s) => s.length < 40),
-      'TV Shows · Newest first · … · Shuffle',
+      'TV Shows · Newest first · Shuffle…',
     );
-    expect(result.fit((s) => s.length < 20), endsWith('… · Shuffle'));
+    expect(result.fit((s) => s.length < 20), 'TV Shows · Shuffle…');
   });
+
+  test(
+    'one trailing ellipsis keeps source longest, then playback and Custom',
+    () {
+      final result = facts(
+        _channel(
+          const LibrarySource(
+            libraryId: 'tv',
+            libraryType: PlexLibraryType.show,
+            filters: {
+              LibraryFilter.genre: ['Comedy', 'Family'],
+            },
+            includeWatched: false,
+          ),
+          custom: true,
+        ),
+      );
+      for (final expected in [
+        'TV Shows · Comedy · Unwatched only · Shuffle · Custom…',
+        'TV Shows · Unwatched only · Shuffle · Custom…',
+        'TV Shows · Shuffle · Custom…',
+        'TV Shows · Shuffle…',
+        'TV Shows…',
+        'TV Sh…',
+      ]) {
+        expect(result.fit((s) => s.length <= expected.length), expected);
+      }
+    },
+  );
 
   test('generated person channels omit their canonical filter identity', () {
     final result = facts(

@@ -48,7 +48,7 @@ final _drag = _key('reorder-drag-channel-1');
 
 void main() {
   _handheldTest(
-    'compact facts keep playback and ownership with the whole spoken line',
+    'compact facts retain a source prefix with the whole spoken line',
     (tester) async {
       _window(tester, const Size(360, 800), 3);
       await tester.runAsync(loadPinnedTestFonts);
@@ -69,10 +69,11 @@ void main() {
       final row = _key('channel-row-channel-2');
       final facts = find.descendant(
         of: row,
-        matching: find.textContaining('In order · Custom', findRichText: true),
+        matching: find.textContaining('AReally', findRichText: true),
       );
       final paragraph = tester.renderObject<RenderParagraph>(facts);
-      expect(paragraph.text.toPlainText(), contains('…'));
+      expect(paragraph.text.toPlainText(), endsWith('…'));
+      expect(paragraph.text.toPlainText(), isNot(contains('In order')));
       expect(paragraph.maxLines, 1);
       expect(
         tester.getSemantics(row).label,
