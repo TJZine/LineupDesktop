@@ -6,7 +6,6 @@ import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/channels/channel.dart';
 import 'package:lineup_desktop/persistence/app_store.dart';
 import 'package:lineup_desktop/persistence/lineup_backup.dart';
-import 'package:lineup_desktop/persistence/lineup_backup_store.dart';
 
 import '../support/lineup_backup_fixture.dart';
 import '../support/synthetic_device.dart';
@@ -39,14 +38,8 @@ void main() {
   Future<String> saved() async => lineupFingerprint(
     (await FileAppStore(directory).load()).state.lineupFor(device.scope),
   );
-  Future<bool> replace(
-    LineupBackup next, {
-    LineupCopyReason reason = LineupCopyReason.receive,
-  }) => device.coordinator.replaceLineup(
-    next,
-    expected: current(),
-    reason: reason,
-  );
+  Future<bool> replace(LineupBackup next) =>
+      device.coordinator.replaceLineup(next, expected: current());
 
   test(
     'the new lineup is saved, loaded and ready, with the old one copied',
@@ -62,8 +55,7 @@ void main() {
       expect(device.lineup.channelOrder, ChannelOrder.grouped);
       expect(device.plex.scans, scans + 2);
       final copies = await device.lineup.copies!.list(device.scope);
-      expect(copies.single.reason, LineupCopyReason.receive);
-      expect(lineupFingerprint(copies.single.backup!.lineup), before);
+      expect(lineupFingerprint(copies.single.lineup), before);
       expect(await device.coordinator.tune('channel-5'), isTrue);
     },
   );
@@ -85,16 +77,12 @@ void main() {
       expect(await device.lineup.previousLineup(), isNull);
       await replace(incoming());
       final after = current();
-      await replace(
-        (await device.lineup.previousLineup())!.backup!,
-        reason: LineupCopyReason.undo,
-      );
+      await replace((await device.lineup.previousLineup())!);
       expect(current(), before);
       expect(await saved(), before);
       expect(device.lineup.stage, SetupStage.ready);
       final forward = await device.lineup.previousLineup();
-      expect(forward!.reason, LineupCopyReason.undo);
-      expect(lineupFingerprint(forward.backup!.lineup), after);
+      expect(lineupFingerprint(forward!.lineup), after);
     },
   );
 
@@ -145,7 +133,6 @@ void main() {
         () => device.coordinator.replaceLineup(
           incoming(),
           expected: 'an older lineup',
-          reason: LineupCopyReason.receive,
         ),
         isA<ChannelStateConflictException>(),
       ),
@@ -196,11 +183,7 @@ void main() {
       expectedBase: device.lineup.channels.first,
     );
     await expectLater(
-      device.coordinator.replaceLineup(
-        incoming(),
-        expected: expected,
-        reason: LineupCopyReason.receive,
-      ),
+      device.coordinator.replaceLineup(incoming(), expected: expected),
       throwsA(isA<ChannelStateConflictException>()),
     );
     await renamed;

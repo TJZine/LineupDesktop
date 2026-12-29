@@ -12,7 +12,6 @@ import '../channels/channel.dart';
 import '../diagnostics/diagnostics.dart';
 import '../guide/guide_controller.dart';
 import '../persistence/lineup_backup.dart';
-import '../persistence/lineup_backup_store.dart';
 import '../plex/plex_models.dart';
 import '../plex/plex_transcode.dart';
 import 'native_player.dart';
@@ -2664,9 +2663,8 @@ class PlayerCoordinator extends ChangeNotifier with WidgetsBindingObserver {
   Future<bool> replaceLineup(
     LineupBackup next, {
     required String expected,
-    required LineupCopyReason reason,
   }) async {
-    await lineup.replaceLineup(next, expected: expected, reason: reason);
+    await lineup.replaceLineup(next, expected: expected);
     return reloadLineup();
   }
 

@@ -17,32 +17,30 @@ void main() {
   setUp(() async {
     directory = await Directory.systemTemp.createTemp('lineup-copies');
     now = DateTime.utc(2026, 12, 29, 6);
-    store = LineupBackupStore(directory, clock: () => now);
+    store = LineupBackupStore(directory);
   });
   tearDown(() => directory.delete(recursive: true));
 
   LineupBackup numbered(int number, {LineupScope scope = backupScope}) =>
-      backupOf([
-        backupChannels.first.copyWith(name: 'Lineup $number'),
-      ], scope: scope);
+      backupOf(
+        [backupChannels.first.copyWith(name: 'Lineup $number')],
+        scope: scope,
+        createdAt: now,
+      );
 
-  Future<LineupCopy?> keep(int number, {LineupScope scope = backupScope}) {
+  Future<void> keep(int number, {LineupScope scope = backupScope}) {
     now = now.add(const Duration(minutes: 1));
-    return store.keep(numbered(number, scope: scope), LineupCopyReason.receive);
+    return store.keep(numbered(number, scope: scope));
   }
 
-  Future<List<String?>> names([LineupScope scope = backupScope]) async => [
-    for (final copy in await store.list(scope))
-      copy.backup?.lineup.channels.first.name,
+  Future<List<String>> names([LineupScope scope = backupScope]) async => [
+    for (final copy in await store.list(scope)) copy.lineup.channels.first.name,
   ];
 
   Directory folder() => directory.listSync().whereType<Directory>().single;
 
   test('a lineup with no channels adds no copy', () async {
-    expect(
-      await store.keep(backupOf(const []), LineupCopyReason.receive),
-      isNull,
-    );
+    await store.keep(backupOf(const []));
     expect(await store.list(backupScope), isEmpty);
     expect(directory.listSync(), isEmpty);
   });
@@ -58,15 +56,14 @@ void main() {
       'Lineup 4',
       'Lineup 3',
     ]);
-    final newest = (await store.list(backupScope)).first;
-    expect(newest.createdAt, now);
-    expect(newest.reason, LineupCopyReason.receive);
+    expect((await store.list(backupScope)).first.createdAt, now);
   });
 
   test('the same lineup twice in a row is one copy', () async {
-    final first = await keep(1);
-    final again = await keep(1);
-    expect(again!.createdAt, first!.createdAt);
+    await keep(1);
+    final made = now;
+    await keep(1);
+    expect((await store.list(backupScope)).single.createdAt, made);
     expect(await names(), ['Lineup 1']);
     await keep(2);
     await keep(1);
@@ -74,9 +71,9 @@ void main() {
   });
 
   test('two copies in the same millisecond both survive, in order', () async {
-    await store.keep(numbered(1), LineupCopyReason.undo);
+    await store.keep(numbered(1));
     now = now.add(const Duration(microseconds: 400));
-    await store.keep(numbered(2), LineupCopyReason.receive);
+    await store.keep(numbered(2));
     expect(await names(), ['Lineup 2', 'Lineup 1']);
   });
 
@@ -97,7 +94,7 @@ void main() {
       () async {
         await keep(1);
         final failed = IOOverrides.runZoned(
-          () => store.keep(numbered(2), LineupCopyReason.receive),
+          () => store.keep(numbered(2)),
           createFile: (path) => _FailingFile(
             Zone.root.run(() => File(path)),
             failsWhenRenaming: failsWhenRenaming,
@@ -118,37 +115,27 @@ void main() {
       await keep(1);
       void write(String name, List<int> bytes) =>
           File('${folder().path}/$name').writeAsBytesSync(bytes);
-      write('20270101T000000000Z-000-receive.json', utf8.encode('damaged'));
+      write('20270101T000000000Z-000.json', utf8.encode('damaged'));
       write(
-        '20270102T000000000Z-000-receive.json',
+        '20270102T000000000Z-000.json',
         utf8.encode('{"format":"lineup-backup","version":2}'),
       );
-      write(
-        '20260101T000000000Z-000-delete.json',
-        encodeLineupBackup(numbered(9)),
-      );
-      write('20270103T000000000Z-000-receive.json.tmp', utf8.encode('partial'));
+      write('20260101T000000000Z-000.json', encodeLineupBackup(numbered(9)));
+      write('20270103T000000000Z-000.json.tmp', utf8.encode('partial'));
       write('notes.txt', utf8.encode('mine'));
-      expect(await names(), [null, null, 'Lineup 1', 'Lineup 9']);
-      expect((await store.list(backupScope)).last.reason, isNull);
+      expect(await names(), ['Lineup 1', 'Lineup 9']);
       for (var number = 2; number <= 6; number++) {
         await keep(number);
       }
       expect(await names(), [
-        null,
-        null,
         'Lineup 6',
         'Lineup 5',
         'Lineup 4',
         'Lineup 3',
         'Lineup 2',
       ]);
-      expect(File('${folder().path}/notes.txt').existsSync(), isTrue);
-      expect(
-        File('${folder().path}/20270103T000000000Z-000-receive.json.tmp')
-            .existsSync(),
-        isTrue,
-      );
+      // The four above and the five that are kept.
+      expect(folder().listSync(), hasLength(9));
     },
   );
 
@@ -162,7 +149,7 @@ void main() {
     for (final entry in directory.listSync(recursive: true)) {
       expect(
         entry.path.substring(directory.path.length),
-        matches(RegExp(r'^/[0-9a-f]{64}(/\d{8}T\d{9}Z-000-receive\.json)?$')),
+        matches(RegExp(r'^/[0-9a-f]{64}(/\d{8}T\d{9}Z-000\.json)?$')),
       );
     }
   });

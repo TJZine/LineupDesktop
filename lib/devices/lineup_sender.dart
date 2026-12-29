@@ -83,15 +83,14 @@ class LineupSender {
     for (final candidate in address == null ? await scan() : [address]) {
       try {
         final link = _current = await _open(candidate);
-        final pairing = await pairDevices(
+        return await pairDevices(
           link,
           isTv: false,
           name: name,
           pairings: pairings,
           confirm: confirm,
+          address: candidate,
         );
-        await pairings.save(pairing.at(candidate));
-        return pairing.at(candidate);
       } on LinkException catch (error) {
         if (address != null ||
             error.problem == LinkProblem.declined ||
@@ -156,9 +155,9 @@ class LineupSender {
     throw refusal ?? const LinkException(LinkProblem.unreachable);
   }
 
-  /// Opens [channel] on a TV that [look] found, sending the lineup in [backup] only if the TV's
-  /// channel differs. This computer should keep playing until the outcome says
-  /// that the TV is.
+  /// Opens [channel] on a TV that [look] found. The lineup in [backup] goes
+  /// along only if the TV's channel differs. This computer should keep playing
+  /// until the outcome says that the TV is.
   ///
   /// [programId] and [programStart] say what is on here at [at], so the TV can
   /// tell whether its library list is out of date.

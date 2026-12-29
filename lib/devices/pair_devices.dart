@@ -21,14 +21,15 @@ typedef ConfirmCode = Future<bool> Function(String code, String otherName);
 /// from this conversation. Someone in the middle has two conversations, and
 /// so two codes. The TV first commits to its random number without showing it,
 /// which leaves them one guess in a million rather than time to search for a
-/// match. Both people-facing sides must agree, because each can only vouch for
-/// its own screen.
+/// match. The person has to agree on both, because each can only vouch for its
+/// own screen. [address] is where the computer found the TV.
 Future<DevicePairing> pairDevices(
   DeviceLink link, {
   required bool isTv,
   required String name,
   required DevicePairings pairings,
   required ConfirmCode confirm,
+  String? address,
   Duration timeout = pairingTimeout,
 }) async {
   Future<Map<String, Object?>> receive([
@@ -105,6 +106,7 @@ Future<DevicePairing> pairDevices(
         key: _bytes(given['key'], 32),
         device: _name(other['device']),
         name: otherName,
+        address: address,
       );
       await pairings.save(pairing);
       await link.send({'saved': true});

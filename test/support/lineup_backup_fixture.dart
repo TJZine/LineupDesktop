@@ -12,8 +12,9 @@ LineupBackup backupOf(
   LineupScope scope = backupScope,
   Set<String> libraryIds = const {'1', '2'},
   ChannelOrder order = ChannelOrder.mixed,
+  DateTime? createdAt,
 }) => LineupBackup(
-  createdAt: DateTime.utc(2026, 12, 29, 6),
+  createdAt: createdAt ?? DateTime.utc(2026, 12, 29, 6),
   appVersion: '0.2.0',
   platform: 'windows',
   scope: scope,

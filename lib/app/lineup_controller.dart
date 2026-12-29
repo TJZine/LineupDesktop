@@ -2022,7 +2022,6 @@ class LineupController extends ChangeNotifier {
   Future<void> replaceLineup(
     LineupBackup next, {
     required String expected,
-    required LineupCopyReason reason,
   }) async {
     final operation = _mutationScope;
     await _queueScopeOperation(operation, () async {
@@ -2038,7 +2037,7 @@ class LineupController extends ChangeNotifier {
       if (next.lineup.channels.isEmpty) {
         throw const FormatException('A lineup needs at least one channel');
       }
-      await copies!.keep(current, reason);
+      await copies!.keep(current);
       if (!_isCurrentMutationScope(operation)) {
         throw const LineupScopeSuperseded();
       }
@@ -2053,16 +2052,13 @@ class LineupController extends ChangeNotifier {
 
   /// The newest copy that differs from the lineup in use, for Undo. After an
   /// undo that is the lineup the undo replaced.
-  Future<LineupCopy?> previousLineup() async {
+  Future<LineupBackup?> previousLineup() async {
     final current = lineupBackup();
     final saved = copies;
     if (current == null || saved == null) return null;
     final fingerprint = lineupFingerprint(current.lineup);
     for (final copy in await saved.list(current.scope)) {
-      final backup = copy.backup;
-      if (backup != null && lineupFingerprint(backup.lineup) != fingerprint) {
-        return copy;
-      }
+      if (lineupFingerprint(copy.lineup) != fingerprint) return copy;
     }
     return null;
   }

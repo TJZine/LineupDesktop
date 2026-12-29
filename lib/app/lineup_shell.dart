@@ -183,6 +183,7 @@ class _LineupShellState extends State<LineupShell> {
         Navigator.of(context).popUntil((route) => route.isFirst);
         return _tuneFromGuide(channelId);
       },
+      isEditing: () => _destination == ShellDestination.channels,
     );
     _receiverLifecycle = AppLifecycleListener(
       onHide: () => unawaited(receiver.setOpen(false)),

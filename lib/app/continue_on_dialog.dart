@@ -198,8 +198,8 @@ class _ContinueOnDialogState extends State<ContinueOnDialog> {
         ContinueOutcome.otherLineup => _otherLineup,
         ContinueOutcome.keptItsLineup => null,
         ContinueOutcome.couldNotReplace =>
-          '${tv.name} couldn’t save a copy of its own lineup first, so nothing '
-              'was changed there.',
+          '${tv.name} couldn’t take your lineup, so nothing was changed '
+              'there. Try again, or update Lineup on both.',
         ContinueOutcome.couldNotLoad =>
           '${tv.name} has your lineup but couldn’t read the Plex libraries. '
               'Check Lineup on the TV.',

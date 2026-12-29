@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -26,8 +27,10 @@ void main() {
   late LineupSender sender;
   late LineupReceiver receiver;
   late Wire wire;
+  late bool tvIsEditing;
 
   setUp(() async {
+    tvIsEditing = false;
     TestWidgetsFlutterBinding.ensureInitialized();
     directory = await Directory.systemTemp.createTemp('lineup-continue');
     computer = SyntheticDevice(Directory('${directory.path}/computer'));
@@ -47,6 +50,7 @@ void main() {
       watch: tv.coordinator.tune,
       port: 0,
       answerLimit: const Duration(milliseconds: 400),
+      isEditing: () => tvIsEditing,
     );
     await receiver.setOpen(true);
     await receiver.setPairingOpen(true);
@@ -326,6 +330,14 @@ void main() {
     });
   });
 
+  test('someone changing channels on the TV is asked first', () async {
+    await start(tvChannels: backupChannels.take(2).toList());
+    tvIsEditing = true;
+    final before = lineupOn(tv);
+    expect(await continueOn('channel-5'), ContinueOutcome.declined);
+    expect(lineupOn(tv), before);
+  });
+
   test('an old library list on the TV is read again first', () async {
     await start();
     // The TV read its libraries before one movie was added.
@@ -342,6 +354,23 @@ void main() {
     expect(steps, [ContinueStep.readingLibraries]);
     expect(tv.plex.scans, greaterThan(scans));
     await expectSameProgram('channel-1');
+  });
+
+  test('a TV that is left while it reads does not start playing', () async {
+    await start();
+    tv.plex.media = tv.plex.media.skip(1).toList();
+    expect(await tv.coordinator.reloadLineup(), isTrue);
+    final gate = Completer<void>();
+    tv.plex.scanGate = gate.future;
+    final outcome = continueOn(
+      'channel-1',
+      onStep: (_) async {
+        await receiver.setOpen(false);
+        gate.complete();
+      },
+    );
+    expect(await outcome, ContinueOutcome.declined);
+    expect(tv.player.loads, isEmpty);
   });
 
   test('a TV that still finds other programs says so', () async {

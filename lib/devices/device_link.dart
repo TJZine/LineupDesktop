@@ -280,11 +280,9 @@ class DeviceLink {
     try {
       final result = body();
       return await (timeout == null ? result : result.timeout(timeout));
-    } on LinkException {
+    } catch (error) {
       _socket.destroy();
-      rethrow;
-    } catch (_) {
-      _socket.destroy();
+      if (error is LinkException && error.problem != LinkProblem.lost) rethrow;
       throw LinkException(otherwise);
     }
   }

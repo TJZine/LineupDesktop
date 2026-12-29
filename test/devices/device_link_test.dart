@@ -212,6 +212,16 @@ void main() {
         _fails(LinkProblem.unreachable),
       );
     });
+
+    test('so is something else that hangs up', () async {
+      final other = await ServerSocket.bind('127.0.0.1', 0);
+      other.listen((socket) => socket.destroy());
+      await expectLater(
+        DeviceLink.open('127.0.0.1', port: other.port),
+        _fails(LinkProblem.unreachable),
+      );
+      await other.close();
+    });
   });
 
   group('pairing', () {

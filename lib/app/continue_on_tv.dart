@@ -218,7 +218,7 @@ Future<void> confirmPreviousLineup(
   }
   final local = MaterialLocalizations.of(context);
   final time = copy.createdAt.toLocal();
-  final count = copy.backup!.lineup.channels.length;
+  final count = copy.lineup.channels.length;
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(

@@ -7,7 +7,6 @@ import '../app/lineup_controller.dart';
 import '../channels/channel.dart';
 import '../channels/scheduler.dart';
 import '../persistence/lineup_backup.dart';
-import '../persistence/lineup_backup_store.dart';
 import '../playback/native_player.dart' show PlayerState;
 import '../playback/player_coordinator.dart';
 import 'device_link.dart';
@@ -24,7 +23,7 @@ class ReceiverPrompt {
   /// The code to compare, while pairing.
   final String? code;
 
-  /// The channel to switch to, when the TV is already playing.
+  /// The channel to switch to, when the TV is already in use.
   final String? channel;
   final _answer = Completer<bool>();
 
@@ -44,6 +43,7 @@ class LineupReceiver extends ChangeNotifier {
     required this.pairings,
     required this.name,
     required this.watch,
+    this.isEditing,
     this.port = lineupPort,
     this.answerLimit = const Duration(seconds: 30),
   });
@@ -63,6 +63,9 @@ class LineupReceiver extends ChangeNotifier {
 
   /// Tunes a channel and brings the Player to the front.
   final Future<void> Function(String channelId) watch;
+
+  /// Whether someone is changing channels here, who should be asked first.
+  final bool Function()? isEditing;
   final int port;
   final Duration answerLimit;
 
@@ -124,9 +127,8 @@ class LineupReceiver extends ChangeNotifier {
       final previous = await lineup.previousLineup();
       if (current == null || previous == null) return false;
       return await player.replaceLineup(
-        previous.backup!,
+        previous,
         expected: lineupFingerprint(current.lineup),
-        reason: LineupCopyReason.undo,
       );
     } catch (_) {
       return false;
@@ -151,7 +153,8 @@ class LineupReceiver extends ChangeNotifier {
         ..listen((socket) => unawaited(_serve(socket)), onError: (_) {});
       _unavailable = false;
     } catch (_) {
-      // Either storage or the port failed. The page says so and offers Retry.
+      // Either storage or the port failed. Add a computer says so, and tries
+      // again whenever it is opened.
       _unavailable = true;
     }
     _changed();
@@ -186,7 +189,7 @@ class LineupReceiver extends ChangeNotifier {
       } else {
         await _answer(link, computer);
       }
-    } on LinkException {
+    } catch (_) {
       // The computer hears about it, or has already gone.
     } finally {
       link?.close();
@@ -291,7 +294,7 @@ class LineupReceiver extends ChangeNotifier {
       if (match() != null && player.watchingChannelId == wanted.channelId) {
         return ContinueOutcome.playing;
       }
-      if (player.hasPlaybackIntent) {
+      if (player.hasPlaybackIntent || (isEditing?.call() ?? false)) {
         await link.send({'step': 'asking'});
         final asked = _show(
           ReceiverPrompt._(computer: computer.name, channel: wanted.channel),
@@ -322,8 +325,8 @@ class LineupReceiver extends ChangeNotifier {
         if (channel == null) return ContinueOutcome.couldNotLoad;
         same = await wanted.isOn(lineup, channel);
       }
-      // Nobody is waiting any more, and the computer is still playing.
-      if (gone.isCompleted) return ContinueOutcome.declined;
+      // The computer has gone and is still playing, or this TV was left.
+      if (gone.isCompleted || !_open) return ContinueOutcome.declined;
       unawaited(watch(channel.id));
       if (!await _playing(channel.id)) return ContinueOutcome.couldNotPlay;
       return same
@@ -358,7 +361,6 @@ class LineupReceiver extends ChangeNotifier {
       loaded = await player.replaceLineup(
         decodeLineupBackup(bytes),
         expected: before,
-        reason: LineupCopyReason.receive,
       );
     } catch (_) {
       // Not readable, not for this profile, changed meanwhile, or no copy could
@@ -366,7 +368,11 @@ class LineupReceiver extends ChangeNotifier {
       return ContinueOutcome.couldNotReplace;
     }
     if (lineup.lineupBackup() case final now?) {
-      await pairings.saveReceivedLineup(lineupFingerprint(now.lineup));
+      try {
+        await pairings.saveReceivedLineup(lineupFingerprint(now.lineup));
+      } catch (_) {
+        // The computer will ask before replacing it, though nothing changed.
+      }
     }
     return loaded ? null : ContinueOutcome.couldNotLoad;
   }
