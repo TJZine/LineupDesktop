@@ -184,6 +184,10 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   /// case the parent still claims Back so it cannot fall through to the dirty
   /// Studio leave guard and discard the draft.
   bool cancelPendingChoice() {
+    if (_scheduleOpen.value) {
+      _closeSchedule();
+      return true;
+    }
     final programming = _programmingKey.currentState;
     if (programming != null) {
       final cancelled = programming.cancelPendingChoice();
@@ -246,6 +250,9 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (_scheduleOpen.value && !handheldStacked(context)) {
+      _scheduleOpen.value = false;
+    }
     if (!_initialPresentation) return;
     _initialPresentation = false;
     _isTv = DeviceProfile.of(context).isTv;
@@ -729,7 +736,17 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
                       offstage: open,
                       child: ExcludeFocus(excluding: open, child: editor!),
                     ),
-                    if (open) SafeArea(child: airCheck(compact: true)),
+                    if (open)
+                      CallbackShortcuts(
+                        bindings: {
+                          const SingleActivator(LogicalKeyboardKey.escape):
+                              _closeSchedule,
+                        },
+                        child: Focus(
+                          autofocus: true,
+                          child: SafeArea(child: airCheck(compact: true)),
+                        ),
+                      ),
                   ],
                 ),
               ),

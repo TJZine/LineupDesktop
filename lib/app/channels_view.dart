@@ -444,7 +444,7 @@ class ChannelsViewState extends State<ChannelsView> {
         canPop: AndroidBackScope.claims(context),
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop && !AndroidBackScope.claims(context)) {
-            unawaited(closeStudio());
+            unawaited(profile.isHandheld ? _handleStudioBack() : closeStudio());
           }
         },
         child: Focus(

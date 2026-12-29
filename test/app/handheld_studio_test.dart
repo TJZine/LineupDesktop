@@ -518,6 +518,22 @@ void main() {
             expect(find.text('Show selected'), findsOneWidget);
           }
 
+          final schedule = find.byKey(const Key('studio-schedule-row'));
+          await tester.ensureVisible(schedule);
+          await tester.pumpAndSettle();
+          await tester.tap(schedule);
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('studio-schedule-page')), findsOneWidget);
+          if (useArrow) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          } else {
+            await tester.binding.handlePopRoute();
+          }
+          await tester.pumpAndSettle();
+          expect(schedule, findsOneWidget);
+          expect(find.text('Discard changes?'), findsNothing);
+          if (draft == 'pending choice')
+            expect(find.text('Show selected'), findsOneWidget);
           if (useArrow) {
             final back = find.byTooltip('Back to Channels').last;
             await _reachable(tester, back, touch: true);
