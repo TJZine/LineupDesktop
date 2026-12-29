@@ -662,6 +662,12 @@ void _portraitPlayerCases(
       ),
     );
     expect(paragraph.didExceedMaxLines, isFalse);
+    // Its Close stays in the window while the synopsis scrolls.
+    expectHandheldTarget(
+      tester,
+      find.widgetWithText(OutlinedButton, 'Close'),
+      touch: true,
+    );
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
   });

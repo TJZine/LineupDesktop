@@ -20,12 +20,17 @@ import '../support/material_tooltip.dart';
 import '../support/ui_fixture.dart';
 
 final _origin = DateTime(2026, 1, 15, 9);
+final _longSynopsis = List.filled(
+  40,
+  'Every complete sentence is available.',
+).join(' ');
 final _items = [
   for (var i = 0; i < 16; i++)
     ChannelItem(
       id: 'item-$i',
       title: 'Program $i',
       showTitle: i == 1 ? 'Harbor Lights' : null,
+      summary: i == 1 ? _longSynopsis : null,
       duration: const Duration(hours: 1),
     ),
 ];
@@ -251,6 +256,78 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('handheld-program-sheet')), findsNothing);
+  });
+
+  testWidgets('A long synopsis is whole above pinned buttons', (tester) async {
+    await _mount(tester);
+    final horizontal = tester
+        .state<ScrollableState>(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.right,
+          ),
+        )
+        .position;
+    horizontal.jumpTo(horizontal.maxScrollExtent / 24);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.bySemanticsLabel(RegExp(r'^Harbor Lights.*channel 1\.')).first,
+    );
+    await tester.pumpAndSettle();
+    final sheet = find.byKey(const Key('handheld-program-sheet'));
+    final buttons = [
+      find.byKey(const Key('handheld-program-watch')),
+      find.widgetWithText(OutlinedButton, 'Close'),
+    ];
+    final scroll = find.descendant(
+      of: sheet,
+      matching: find.byType(SingleChildScrollView),
+    );
+    final synopsis = find.descendant(
+      of: sheet,
+      matching: find.text(_longSynopsis, findRichText: true),
+    );
+    final paragraph = tester.renderObject<RenderParagraph>(synopsis);
+    expect(paragraph.maxLines, isNull);
+    expect(paragraph.didExceedMaxLines, isFalse);
+    void expectPinned() {
+      for (final button in buttons) {
+        expectHandheldTarget(tester, button, touch: true);
+        expect(
+          tester.getTopLeft(button).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(scroll).dy),
+        );
+      }
+    }
+
+    expectPinned();
+    final places = [for (final button in buttons) tester.getRect(button)];
+    final position = tester
+        .state<ScrollableState>(
+          find.descendant(of: scroll, matching: find.byType(Scrollable)),
+        )
+        .position;
+    expect(position.maxScrollExtent, greaterThan(800));
+    await tester.drag(scroll, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(position.pixels, greaterThan(0));
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expectPinned();
+    expect([for (final button in buttons) tester.getRect(button)], places);
+    final note = find.descendant(
+      of: sheet,
+      matching: find.textContaining('Airs at', findRichText: true),
+    );
+    expect(
+      tester.getBottomLeft(note).dy,
+      lessThanOrEqualTo(tester.getBottomLeft(scroll).dy + .01),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.tap(buttons.last);
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
   });
 
   testWidgets('The sheet keeps the available part of a short chain', (

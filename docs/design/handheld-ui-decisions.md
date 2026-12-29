@@ -551,9 +551,11 @@ Wide windows keep the desktop compositions.
     fading into it), a drag handle, and a 104 cu poster;
   - "N · Channel", the title (Instrument 30), the episode, and either
     "start–end · Nm left" or "start–end · N min";
-  - media badges and up to 6 lines of synopsis;
+  - media badges and the whole synopsis, however long (amended December 29,
+    2026, final review; the Player opens the same sheet);
   - for a later program: "Airs at 11:00 PM. Watching tunes channel 2 now.";
-  - actions: "Watch channel N" (filled) and Close.
+  - actions: "Watch channel N" (filled) and Close, pinned below the scrolling
+    content (December 29, 2026).
 - **States:**
   - a loading row shows "Loading schedule…";
   - a failed row shows "Schedule unavailable" with Retry;
