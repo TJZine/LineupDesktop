@@ -40,6 +40,55 @@ const _windows = [
 ];
 
 void main() {
+  for (final deleted in [true, false]) {
+    testWidgets(
+      'An outside ${deleted ? 'deletion' : 'edit'} returns to the retained draft',
+      (tester) async {
+        _window(tester, const Size(360, 800), 3);
+        await tester.runAsync(loadPinnedTestFonts);
+        final controller = _StudioController(scenario: _studioScenario());
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(_studio(controller, 2));
+        await tester.pumpAndSettle();
+        final name = find.byKey(const Key('studio-name'));
+        await tester.enterText(name, 'My draft');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        final row = find.byKey(const Key('studio-schedule-row'));
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        final original = controller.channels.single;
+        controller.replace([original.copyWith()]);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('studio-schedule-page')), findsOneWidget);
+        controller.replace([
+          if (!deleted) original.copyWith(name: 'Their edit'),
+        ]);
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            deleted
+                ? 'This channel was deleted'
+                : 'Another edit was saved first',
+          ),
+          findsOneWidget,
+        );
+        expect(tester.widget<TextFormField>(name).controller!.text, 'My draft');
+        expect(find.text('Save changes'), findsNothing);
+        expect(
+          controller.channels,
+          isA<List<Channel>>().having(
+            (c) => c.length,
+            'length',
+            deleted ? 0 : 1,
+          ),
+        );
+      },
+    );
+  }
+
   testWidgets('Studio opens a single schedule without resolving or reloading', (
     tester,
   ) async {
@@ -652,6 +701,14 @@ LineupScenario _studioScenario({
 
 class _StudioController extends FixtureController {
   _StudioController({super.scenario});
+
+  List<Channel>? _replacement;
+  @override
+  List<Channel> get channels => _replacement ?? super.channels;
+  void replace(List<Channel> next) {
+    _replacement = next;
+    notifyListeners();
+  }
 
   int loads = 0;
   int inventoryReads = 0;

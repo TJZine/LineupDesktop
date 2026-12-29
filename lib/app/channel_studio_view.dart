@@ -205,6 +205,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   void initState() {
     super.initState();
     _loadInitial();
+    widget.controller.addListener(_checkScheduleBase);
     _verification = AirCheckVerification(
       loadSchedule: (channel) => widget.controller.loadScheduleFor(channel),
       clock: _clock,
@@ -320,6 +321,11 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   @override
   void didUpdateWidget(ChannelStudioView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_checkScheduleBase);
+      widget.controller.addListener(_checkScheduleBase);
+      _checkScheduleBase();
+    }
     _updateVerification();
   }
 
@@ -417,6 +423,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   void dispose() {
     _verification.removeListener(_verificationChanged);
     _verification.dispose();
+    widget.controller.removeListener(_checkScheduleBase);
     _scheduleOpen.dispose();
     _scheduleRow.dispose();
     _name.dispose();
@@ -438,6 +445,36 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     number: _number.text,
     libraries: _selectedLibraries,
   );
+
+  bool _baseChanged(Channel? current) =>
+      _session.expectedBase != null &&
+      (current == null ||
+          !canonicalChannelValueEquals(
+            current.toJson(),
+            _session.expectedBase!.toJson(),
+          ));
+
+  String _retainDraft(Channel? current) {
+    _baseDeleted = current == null;
+    _conflict = !_baseDeleted;
+    return _baseDeleted
+        ? 'This channel was deleted while you were editing. It will not be recreated.'
+        : 'This channel changed while you were editing. Choose the saved version or deliberately replace it with your retained draft.';
+  }
+
+  void _checkScheduleBase() {
+    if (!_scheduleOpen.value || _saving) return;
+    final current = _currentBase;
+    if (!_baseChanged(current)) return;
+    _scheduleOpen.value = false;
+    setState(() {
+      _success = null;
+      _error = _retainDraft(current);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _recoveryKey.currentState?.focusPrimary();
+    });
+  }
 
   void _closeSchedule() {
     _scheduleOpen.value = false;
@@ -1051,21 +1088,10 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     } catch (error) {
       if (!mounted) return;
       final current = _currentBase;
-      final stale =
-          _session.expectedBase != null &&
-          (current == null ||
-              !canonicalChannelValueEquals(
-                current.toJson(),
-                _session.expectedBase!.toJson(),
-              ));
       setState(() {
         _saving = false;
-        _baseDeleted = stale && current == null;
-        _conflict = stale && current != null;
-        _error = _baseDeleted
-            ? 'This channel was deleted while you were editing. It will not be recreated.'
-            : _conflict
-            ? 'This channel changed while you were editing. Choose the saved version or deliberately replace it with your retained draft.'
+        _error = _baseChanged(current)
+            ? _retainDraft(current)
             : safeFormError(
                 error,
                 'The channel could not be saved. No lineup changes were saved.',
