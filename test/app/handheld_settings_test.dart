@@ -100,6 +100,48 @@ void main() {
     });
   }
 
+  _h4Test('a save error and the row lines keep the text edges', (tester) async {
+    _window(tester, const Size(360, 800), 1, 1);
+    await _pump(
+      tester,
+      UiFixture(profile: _handheld, controller: _FailingSettings()),
+    );
+    await _openSettings(tester);
+    await _tap(tester, find.text('Appearance'));
+    final title = find.text('Use title artwork', findRichText: true).first;
+    await _tap(tester, title);
+    final error = find.textContaining('The previous value was restored');
+    await tester.ensureVisible(error);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(error).dx,
+      closeTo(tester.getTopLeft(title).dx, .5),
+    );
+    Rect line(Finder label) => tester.getRect(
+      find
+          .ancestor(
+            of: label,
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Container &&
+                  switch (w.decoration) {
+                    BoxDecoration(border: Border(:final bottom)) =>
+                      bottom.width > 0 && bottom.style == BorderStyle.solid,
+                    _ => false,
+                  },
+            ),
+          )
+          .first,
+    );
+    final toggle = line(title);
+    final field = line(
+      find.text('Guide information background', findRichText: true).first,
+    );
+    expect(tester.getTopLeft(error).dy - toggle.bottom, closeTo(8 * .9, .1));
+    expect(toggle.left, closeTo(field.left, .1));
+    expect(toggle.right, closeTo(field.right, .1));
+  });
+
   _h4Test('touch to keyboard paints the choice and switch focus ring', (
     tester,
   ) async {
@@ -1486,6 +1528,16 @@ void _h4Test(String name, WidgetTesterCallback body) {
       debugDefaultTargetPlatformOverride = null;
     }
   });
+}
+
+class _FailingSettings extends FixtureController {
+  _FailingSettings()
+    : super(scenario: const LineupScenario(stage: SetupStage.ready));
+
+  @override
+  Future<void> updateSettings(
+    LineupSettings Function(LineupSettings) change,
+  ) async => throw StateError('failure');
 }
 
 Future<void> _pump(WidgetTester tester, UiFixture fixture) async {
