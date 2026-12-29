@@ -14809,8 +14809,10 @@ void main() {
       String? summary,
       int cast = 6,
       DateTime Function()? now,
+      bool controls = false,
     }) => _Fixture(
       PlayerState.playing,
+      dvrControlsEnabled: controls,
       guideClock: now ?? () => DateTime(2026, 1, 15, 12),
       preferClearLogos: false,
       richItemOverride: _fixtureItem(
@@ -14874,13 +14876,15 @@ void main() {
     testWidgets('opens from the keyboard and returns focus every way out', (
       tester,
     ) async {
-      final fixture = reading();
+      // With playback controls on, Space elsewhere pauses.
+      final fixture = reading(controls: true);
       await pump(tester, fixture);
       final commands = fixture.native.transportCommands;
       for (final (open, leave) in [
         (LogicalKeyboardKey.enter, 'escape'),
         (LogicalKeyboardKey.space, 'close'),
         (LogicalKeyboardKey.numpadEnter, 'picture'),
+        (LogicalKeyboardKey.enter, 'fade'),
       ]) {
         await tabToMoreInfo(tester);
         await key(tester, open);
@@ -14906,6 +14910,15 @@ void main() {
             await tester.tap(find.byKey(const Key('player-more-info-close')));
           case 'picture':
             await tester.tapAt(const Offset(200, 300));
+          case 'fade':
+            // The edge of the drawer still looks like picture.
+            await tester.tapAt(
+              _drawnRect(
+                    tester,
+                    find.byKey(const Key('playback-options-fade')),
+                  ).centerLeft +
+                  const Offset(8, 0),
+            );
         }
         await tester.pumpAndSettle();
         expect(fixture.player.overlay, PlayerOverlay.nowPlaying, reason: leave);
@@ -14913,11 +14926,37 @@ void main() {
       }
       expect(fixture.native.transportCommands, commands);
 
-      // Elsewhere in the shelf Space and Enter keep their Player meanings.
+      // Elsewhere in the shelf Enter keeps its Player meaning.
       await key(tester, LogicalKeyboardKey.tab);
       expect(focusLabel(), isNot('Player moreInfo'));
       await key(tester, LogicalKeyboardKey.enter);
       expect(fixture.player.overlay, PlayerOverlay.osd);
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.dispose();
+    });
+
+    testWidgets('returns to a More info that needs scrolling to', (
+      tester,
+    ) async {
+      final fixture = reading();
+      await pump(tester, fixture, size: const Size(800, 600), scale: 1.6);
+      final shelf = find.ancestor(of: more, matching: find.byType(Scrollable));
+      expect(shelf, findsOneWidget);
+      // What is drawn, without the padding around it.
+      final button = find.descendant(of: more, matching: find.byType(Material));
+      expect(
+        _drawnRect(tester, button).bottom,
+        greaterThan(_drawnRect(tester, shelf).bottom),
+      );
+      await tabToMoreInfo(tester);
+      await key(tester, LogicalKeyboardKey.enter);
+      expect(fixture.player.overlay, PlayerOverlay.programInfo);
+      await key(tester, LogicalKeyboardKey.escape);
+      expect(focusLabel(), 'Player moreInfo');
+      expect(
+        _drawnRect(tester, button).bottom,
+        lessThanOrEqualTo(_drawnRect(tester, shelf).bottom + .1),
+      );
       await tester.pumpWidget(const SizedBox.shrink());
       fixture.dispose();
     });
