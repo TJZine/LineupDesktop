@@ -602,7 +602,15 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                             widget.onApply();
                           }
                         : null,
-                    child: Text(_applyLabel(review.mode, _firstSetup)),
+                    child: profile.isHandheld
+                        ? Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Text(
+                              _applyLabel(review.mode, _firstSetup),
+                              textAlign: TextAlign.center,
+                            ),
+                          )
+                        : Text(_applyLabel(review.mode, _firstSetup)),
                   ),
           ),
         ),
@@ -744,8 +752,14 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                     final choice = LineupSegmentedControl<bool>(
                       key: ValueKey('missing-source-choice-${channel.id}'),
                       segments: const [
-                        ButtonSegment(value: false, label: Text('Keep')),
-                        ButtonSegment(value: true, label: Text('Remove')),
+                        ButtonSegment(
+                          value: false,
+                          label: _ReviewSegmentLabel('Keep'),
+                        ),
+                        ButtonSegment(
+                          value: true,
+                          label: _ReviewSegmentLabel('Remove'),
+                        ),
                       ],
                       selected: {
                         widget.review.removeSourceIds.contains(channel.id),
@@ -863,15 +877,15 @@ class SetupReviewStepState extends State<SetupReviewStep> {
               segments: const [
                 ButtonSegment(
                   value: ChannelBuildMode.merge,
-                  label: Text('Update and add'),
+                  label: _ReviewSegmentLabel('Update and add'),
                 ),
                 ButtonSegment(
                   value: ChannelBuildMode.replace,
-                  label: Text('Replace generated channels'),
+                  label: _ReviewSegmentLabel('Replace generated channels'),
                 ),
                 ButtonSegment(
                   value: ChannelBuildMode.append,
-                  label: Text('Add as new channels'),
+                  label: _ReviewSegmentLabel('Add as new channels'),
                 ),
               ],
               selected: {widget.review.mode},
@@ -1940,6 +1954,23 @@ class SetupReviewStepState extends State<SetupReviewStep> {
           before.includeSpecials != after.includeSpecials)
         'Playback: ${_playbackLabel(before)} → ${_playbackLabel(after)}',
     ];
+  }
+}
+
+class _ReviewSegmentLabel extends StatelessWidget {
+  const _ReviewSegmentLabel(this.label);
+  final String label;
+  @override
+  Widget build(BuildContext context) {
+    final text = Text(label);
+    if (!DeviceProfile.of(context).isHandheld) return text;
+    // SegmentedButton does not forward minimumSize to its individual
+    // buttons. Reserve the hit area inside each segment instead.
+    final extent = LineupTouchTarget.headerExtentOf(context);
+    return ConstrainedBox(
+      constraints: BoxConstraints(minWidth: extent, minHeight: extent),
+      child: Center(widthFactor: 1, heightFactor: 1, child: text),
+    );
   }
 }
 

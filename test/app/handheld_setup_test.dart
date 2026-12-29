@@ -327,6 +327,47 @@ void main() {
   });
 
   _handheldTest(
+    'Review segments respond at both edges of their 48 dp targets',
+    (tester) async {
+      _window(tester, const Size(1280, 800), 2);
+      await tester.runAsync(loadPinnedTestFonts);
+      final controller = _SetupController(missingSource: true);
+      addTearDown(controller.dispose);
+      await _pumpSetup(tester, controller, scale: 1);
+      await _tap(tester, _key('scan-selected-libraries'));
+      await _tap(tester, _key('continue-ready-libraries'));
+      await _tap(tester, _key('review-channels'));
+      SetupReview review() =>
+          tester.widget<SetupReviewStep>(find.byType(SetupReviewStep)).review;
+      Future<void> edge(String label, double dy) async {
+        final target = find.text(label);
+        final control = label == 'Keep' || label == 'Remove'
+            ? _key('missing-source-choice-channel-100')
+            : _key('review-build-method');
+        await tester.ensureVisible(control);
+        await tester.pumpAndSettle();
+        await tester.tapAt(tester.getCenter(target) + Offset(0, dy));
+        await tester.pumpAndSettle();
+      }
+
+      for (final dy in [-23.0, 23.0]) {
+        await edge('Remove', dy);
+        expect(review().counts.removed, 1);
+        await edge('Keep', dy);
+        expect(review().counts.removed, 0);
+        for (final (label, mode) in [
+          ('Replace generated channels', ChannelBuildMode.replace),
+          ('Add as new channels', ChannelBuildMode.append),
+          ('Update and add', ChannelBuildMode.merge),
+        ]) {
+          await edge(label, dy);
+          expect(review().mode, mode);
+        }
+      }
+    },
+  );
+
+  _handheldTest(
     'Review touch scroll keeps its row and search across B0 flips',
     (tester) async {
       _window(tester, const Size(1280, 800), 2);
@@ -577,6 +618,12 @@ void main() {
       }
 
       await changeMode('Replace generated channels');
+      final label = find.descendant(of: _apply, matching: find.byType(Text));
+      expect(tester.widget<Text>(label).textAlign, TextAlign.center);
+      final buttonBox = tester.getRect(_apply);
+      final labelBox = tester.getRect(label);
+      expect(labelBox.top - buttonBox.top, greaterThanOrEqualTo(5.3));
+      expect(buttonBox.bottom - labelBox.bottom, greaterThanOrEqualTo(5.3));
       await _tap(tester, _consent);
       await _tap(tester, _openSearch);
       await tester.enterText(_search, 'not here');
@@ -986,6 +1033,7 @@ class _ReviewFixture extends StatelessWidget {
 class _SetupController extends FixtureController {
   _SetupController({
     this.scanStatus = LibraryScanStatus.idle,
+    this.missingSource = false,
     List<Channel>? channels,
   }) : super(
          scenario: LineupScenario(
@@ -1018,6 +1066,9 @@ class _SetupController extends FixtureController {
        );
 
   final LibraryScanStatus scanStatus;
+  final bool missingSource;
+  @override
+  bool isGeneratedSourceConfirmedGone(Channel channel) => missingSource;
   bool failApply = false;
   int applied = 0;
   int switched = 0;
