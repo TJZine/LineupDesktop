@@ -733,6 +733,8 @@ class _GuideViewState extends State<GuideView>
     return KeyEventResult.ignored;
   }
 
+  double _keyboardInset = 0;
+
   ScrollController _scrollFor(
     double rowHeight, {
     bool compositionChanged = false,
@@ -751,6 +753,10 @@ class _GuideViewState extends State<GuideView>
       return created;
     }
 
+    final inset = View.of(context).viewInsets.bottom;
+    final keyboardMoved =
+        DeviceProfile.of(context).isHandheld && inset != _keyboardInset;
+    _keyboardInset = inset;
     final previousRowHeight = _effectiveRowHeight;
     if (previousRowHeight == null ||
         (previousRowHeight == rowHeight && !compositionChanged)) {
@@ -785,8 +791,11 @@ class _GuideViewState extends State<GuideView>
                     : handheldRowPosition * currentRowHeight)
                 .clamp(0.0, maxOffset);
         // A row-count drop can push a visible focused row past the last
-        // visible row; scroll only as far as that row needs.
-        if (focusWasVisible && !_focusedRowVisible(offset, currentRowHeight)) {
+        // visible row; scroll only as far as that row needs. The keyboard
+        // hides rows only for a while, so the first row stays first.
+        if (!keyboardMoved &&
+            focusWasVisible &&
+            !_focusedRowVisible(offset, currentRowHeight)) {
           final index = widget.controller.focusedChannelIndex;
           offset = ((index - _visibleRows + 1) * currentRowHeight).clamp(
             0.0,
@@ -1945,12 +1954,15 @@ class _GuideViewState extends State<GuideView>
                       ),
                       chipsHeight: policy.timeHeaderHeight,
                     );
-                    return _schedule(
-                      policy,
-                      channels,
-                      compositionChanged: changed,
-                      pinRuler: room.pinChips,
-                      searchHeight: room.searchHeight,
+                    return ColoredBox(
+                      color: roles.deepBackground,
+                      child: _schedule(
+                        policy,
+                        channels,
+                        compositionChanged: changed,
+                        pinRuler: room.pinChips,
+                        searchHeight: room.searchHeight,
+                      ),
                     );
                   }
                   if (failureStrip != null) {

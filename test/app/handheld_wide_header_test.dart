@@ -197,6 +197,43 @@ void main() {
     }
   }
 
+  testWidgets(
+    'Guide keeps its first channel when the keyboard hides the focus',
+    (t) async {
+      final f = _Fixture(t, const Size(960, 600), 1, count: 32);
+      await f.pump(
+        GuideView(
+          controller: f.guide,
+          watchingChannelId: 'synthetic-guide',
+          onClose: (_, _) {},
+          onOpenMenu: (_, _) {},
+          onTune: (_) async {},
+        ),
+      );
+      final list = _key('guide-schedule-list');
+      double top(int index) =>
+          f.transformedBounds(_key('guide-row-cursor-row-$index')).top;
+      f.guide.moveVertical(3);
+      await t.pumpAndSettle();
+      expect(f.guide.focusedChannelIndex, 3);
+      final origin = f.transformedBounds(list).top;
+      final rowOne = top(1) - origin;
+      await t.tap(_key('guide-channel-search'));
+      t.view.viewInsets = const FakeViewPadding(bottom: 600);
+      await t.pumpAndSettle();
+      ScrollPosition position() => t
+          .state<ScrollableState>(
+            find.descendant(of: list, matching: find.byType(Scrollable)).first,
+          )
+          .position;
+      expect(position().pixels, closeTo(0, .1));
+      t.view.viewInsets = FakeViewPadding.zero;
+      await t.pumpAndSettle();
+      expect(position().pixels, closeTo(0, .1));
+      expect(top(1) - f.transformedBounds(list).top, closeTo(rowOne, 1));
+    },
+  );
+
   testWidgets('Guide menu selection survives keyboard dismissal', (t) async {
     final f = _Fixture(t, const Size(915, 412), 1);
     await f.pump(
