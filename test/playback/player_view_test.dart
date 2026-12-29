@@ -14627,6 +14627,133 @@ void main() {
     }
   }
 
+  for (final (control, tracks, room) in const [
+    ('audio', 2, true),
+    ('audio', 6, false),
+    ('sleep', 2, true),
+  ]) {
+    testWidgets(
+      'TV $control picker clears both action rows, $tracks audio tracks',
+      (tester) async {
+        await tester.runAsync(loadPinnedTestFonts);
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(1920, 1080);
+        addTearDown(tester.view.reset);
+        final fixture = _Fixture(PlayerState.playing, profile: tvProfile);
+        addTearDown(fixture.dispose);
+        expect(await fixture.player.tune('channel'), isTrue);
+        List<PlayerTrack> tracksWith(String? subtitle) => [
+          for (var id = 1; id <= tracks; id++)
+            PlayerTrack(
+              id: id,
+              type: PlayerTrackType.audio,
+              selected: id == 1,
+              language: 'en',
+              // Three lines each leave no room above both rows.
+              title: tracks == 2 || subtitle == null
+                  ? null
+                  : 'Commentary $id with ${List.filled(20, 'everyone').join(' ')}',
+              codec: 'aac',
+            ),
+          PlayerTrack(
+            id: 20,
+            type: PlayerTrackType.subtitle,
+            selected: true,
+            language: 'es',
+            title: subtitle,
+          ),
+          // A second Spanish track, so the action names the selected one.
+          if (subtitle != null)
+            const PlayerTrack(
+              id: 21,
+              type: PlayerTrackType.subtitle,
+              selected: false,
+              language: 'es',
+              title: 'Original',
+            ),
+        ];
+        fixture.native.emitTracks(
+          tracksWith(
+            'Commentary with the director, the writers and several members of the original cast and crew',
+          ),
+        );
+        fixture.player.showOsd();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: LineupTheme.forName(
+              LineupThemeName.emberSteel,
+              formFactor: tvProfile.formFactor,
+            ),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(1.3)),
+              child: _playerTvCanvasBuilder(context, child),
+            ),
+            home: PlayerView(
+              controller: fixture.player,
+              openGuide: () {},
+              openMenu: (_, _) {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final button = find.byKey(Key('player-osd-$control'));
+        final subtitles = find.byKey(const Key('player-osd-subtitles'));
+        final popup = find.byKey(
+          Key(
+            control == 'sleep' ? 'sleep-timer-picker' : 'player-track-popover',
+          ),
+        );
+        Rect rect(Finder finder) => _drawnRect(tester, finder);
+        RenderObject anchor() {
+          var node = tester.renderObject(subtitles);
+          while (!'${node.runtimeType}'.contains('PickerAnchor')) {
+            node = node.parent!;
+          }
+          return node;
+        }
+
+        Future<void> open() async {
+          tester.widget<TextButton>(button).focusNode!.requestFocus();
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.select);
+          await tester.pumpAndSettle();
+          expect(popup, findsOneWidget);
+          expect(rect(popup).right, closeTo(rect(button).right, .1));
+        }
+
+        expect(rect(subtitles).bottom, lessThan(rect(button).top));
+        expect(anchor(), isNot(paintsNothing));
+        await open();
+        if (room) {
+          expect(rect(popup).bottom, closeTo(rect(subtitles).top - 8, .1));
+          expect(anchor(), isNot(paintsNothing));
+        } else {
+          expect(rect(popup).bottom, closeTo(rect(button).top - 8, .1));
+          expect(anchor(), paintsNothing);
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(popup, findsNothing);
+        expect(
+          tester.widget<TextButton>(button).focusNode!.hasPrimaryFocus,
+          isTrue,
+        );
+        expect(anchor(), isNot(paintsNothing));
+
+        // With one row the picker stays right above its action.
+        fixture.native.emitTracks(tracksWith(null));
+        await tester.pumpAndSettle();
+        expect(rect(subtitles).top, closeTo(rect(button).top, .1));
+        await open();
+        expect(rect(popup).bottom, closeTo(rect(button).top - 8, .1));
+        expect(anchor(), isNot(paintsNothing));
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
   for (final (name, tv, size, poster) in const [
     ('desktop', false, Size(1280, 720), true),
     ('desktop without the poster', false, Size(540, 720), false),

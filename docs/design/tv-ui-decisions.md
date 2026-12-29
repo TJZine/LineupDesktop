@@ -420,6 +420,10 @@ Player polish, approved 2026-12-29 (shared with desktop):
   last row makes the end land there. Scrolling between them stays free.
 - In Now playing, **More info** starts its text where the synopsis and the cast
   start. Only its focus and hover shape reaches further left.
+- When the actions take more than one row, the short track and Sleep popovers open
+  above all rows over their action. Where they don't fit there, they stay right
+  above their action and the actions of each row they cover are hidden until they
+  close. One row is unchanged (TV only).
 
 ### Option M1 (recommended): one meaning per key
 

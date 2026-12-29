@@ -171,6 +171,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     _PlayerControl.sleep: _PickerAnchorHandle(),
     _PlayerControl.audio: _PickerAnchorHandle(),
     _PlayerControl.subtitles: _PickerAnchorHandle(),
+    _PlayerControl.playback: _PickerAnchorHandle(),
   };
   Timer? _visibleClockTimer;
   var _appActive = true;
@@ -2422,7 +2423,12 @@ class _Osd extends StatelessWidget {
                 runSpacing: 6,
                 children: [
                   if (!handheld && transportActions.isNotEmpty)
-                    actionGroup(transportActions),
+                    DeviceProfile.of(context).isTv
+                        ? _PickerAnchor(
+                            handle: pickerAnchors[_PlayerControl.playback]!,
+                            child: actionGroup(transportActions),
+                          )
+                        : actionGroup(transportActions),
                   SizedBox(
                     width: handheld ? width : math.min(standardWidth, width),
                     child: Wrap(
@@ -2592,6 +2598,9 @@ class _Osd extends StatelessWidget {
               ? safe.copyWith(bottom: bottomInset)
               : MediaQuery.paddingOf(context),
           anchor: pickerAnchors[anchor],
+          actionAnchors: DeviceProfile.of(context).isTv
+              ? pickerAnchors.values.toList(growable: false)
+              : const [],
           timingAnchor: timingAnchor,
           waitForAnchor: sleepOpen && DeviceProfile.of(context).isTv,
           preferredWidth: type != null
@@ -4934,6 +4943,7 @@ class _PlayerPickerLayout extends StatelessWidget {
     required this.panel,
     required this.insets,
     required this.anchor,
+    required this.actionAnchors,
     required this.timingAnchor,
     required this.waitForAnchor,
     required this.preferredWidth,
@@ -4945,6 +4955,7 @@ class _PlayerPickerLayout extends StatelessWidget {
   final Widget panel;
   final EdgeInsets insets;
   final _PickerAnchorHandle? anchor;
+  final List<_PickerAnchorHandle> actionAnchors;
   final _PickerAnchorHandle timingAnchor;
   final bool waitForAnchor;
   final double preferredWidth;
@@ -4959,6 +4970,7 @@ class _PlayerPickerLayout extends StatelessWidget {
         handheld: DeviceProfile.of(context).isHandheld,
         steps: steps,
         anchor: anchor,
+        actionAnchors: actionAnchors,
         timingAnchor: timingAnchor,
         waitForAnchor: waitForAnchor,
         preferredWidth: preferredWidth,
@@ -5057,6 +5069,20 @@ class _RenderPickerAnchor extends RenderProxyBox {
     if (identical(_handle.attachedBox, this)) _handle.attachedBox = null;
   }
 
+  var _covered = false;
+
+  /// Hides an action under a picker, whose surface would let it show through.
+  void cover(bool value) {
+    if (_covered == value) return;
+    _covered = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (!_covered) super.paint(context, offset);
+  }
+
   // RenderBox.size only permits a layout read by the direct parent.
   var laidOutSize = Size.zero;
 
@@ -5076,6 +5102,7 @@ class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
     required this.handheld,
     required this.steps,
     required this.anchor,
+    required this.actionAnchors,
     required this.timingAnchor,
     required this.waitForAnchor,
     required this.insets,
@@ -5089,6 +5116,9 @@ class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
        );
 
   final _PickerAnchorHandle? anchor;
+
+  /// The actions the picker must not cover, where they can take several rows.
+  final List<_PickerAnchorHandle> actionAnchors;
   final _PickerAnchorHandle timingAnchor;
   final bool waitForAnchor;
   final EdgeInsets insets;
@@ -5121,6 +5151,14 @@ class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
       );
       positionChild(_PickerSlot.steps, bounds.topLeft);
     }
+    final actions = [
+      for (final handle in actionAnchors)
+        if (_anchorBounds(handle) case final bounds?)
+          (box: handle.attachedBox!, bounds: bounds),
+    ];
+    for (final action in actions) {
+      action.box.cover(false);
+    }
     if (!hasChild(_PickerSlot.popover)) return;
 
     final target = _anchorBounds(anchor);
@@ -5137,7 +5175,7 @@ class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
       insets.left + width,
       math.max(insets.left + width, size.width - insets.right),
     );
-    final bottom = math.max(
+    var bottom = math.max(
       insets.top,
       math.min(target?.top ?? safeBottom, safeBottom) - gap,
     );
@@ -5146,6 +5184,25 @@ class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
       BoxConstraints.tightFor(width: width)
           .copyWith(maxHeight: bottom - insets.top),
     );
+    // Actions that wrap leave rows between the picker and its own action. The
+    // picker goes above them all, or hides those it has to cover.
+    final above = [
+      for (final action in actions)
+        if (target != null && action.bounds.bottom <= target.top) action,
+    ];
+    final place =
+        Offset(right - popover.width, bottom - popover.height) & popover;
+    if (above.any((action) => action.bounds.overlaps(place))) {
+      final clear =
+          above.map((action) => action.bounds.top).reduce(math.min) - gap;
+      if (popover.height <= clear - insets.top) {
+        bottom = clear;
+      } else {
+        for (final action in above) {
+          action.box.cover(action.bounds.bottom > place.top);
+        }
+      }
+    }
     positionChild(
       _PickerSlot.popover,
       // The new compact Sleep button attaches after this layout during
