@@ -1,0 +1,228 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lineup_desktop/app/channel_studio_view.dart';
+import 'package:lineup_desktop/app/channels_view.dart';
+import 'package:lineup_desktop/app/lineup_controller.dart';
+import 'package:lineup_desktop/channels/channel_filter.dart';
+import 'package:lineup_desktop/guide/guide_controller.dart';
+import 'package:lineup_desktop/guide/guide_view.dart';
+import 'package:lineup_desktop/playback/player_coordinator.dart';
+import 'package:lineup_desktop/settings/lineup_settings.dart';
+import 'package:lineup_desktop/ui/app_theme.dart';
+import 'package:lineup_desktop/ui/lineup_canvas.dart';
+import 'package:lineup_desktop/ui/lineup_controls.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../support/golden_test_support.dart';
+import '../support/handheld_probe.dart';
+import '../support/ui_fixture.dart';
+
+const _profile = DeviceProfile(
+  host: TargetPlatform.android,
+  formFactor: FormFactor.handheld,
+);
+Finder _key(String key) => find.byKey(Key(key));
+
+void main() {
+  setUpAll(loadPinnedTestFonts);
+  for (final size in const [Size(960, 600), Size(1280, 800)]) {
+    for (final scale in [1.0, 1.3, 2.0]) {
+      testWidgets('Wide Guide header ${size.width}, text $scale', (t) async {
+        final f = _Fixture(t, size, scale);
+        var closed = 0;
+        await f.pump(
+          GuideView(
+            controller: f.guide,
+            watchingChannelId: 'synthetic-guide',
+            onClose: (_, _) => closed++,
+            onTune: (_) async {},
+            onOpenMenu: (_, _) {},
+          ),
+        );
+        final start = f.guide.windowStart;
+        final later = _key('guide-later');
+        final earlier = _key('guide-earlier');
+        final now = _key('guide-now');
+        await f.tapEdge(later);
+        expect(f.guide.windowStart, start.add(const Duration(minutes: 30)));
+        await f.tapEdge(earlier, right: true);
+        expect(f.guide.windowStart, start);
+        await f.tapEdge(later);
+        await f.tapEdge(now, right: true);
+        expect(f.guide.windowStart, start);
+        await f.tapEdge(_key('guide-hours'));
+        await t.tap(find.text('3 hours').hitTestable().last);
+        await t.pumpAndSettle();
+        expect(f.guide.guideHours, 3);
+        await f.tapEdge(_key('guide-channel-filter'), right: true);
+        await t.tap(find.text('Custom').hitTestable().last);
+        await t.pumpAndSettle();
+        expect(f.guide.channelFilterKey.value, 'custom');
+        if (size.width == 960 && scale > 1) {
+          expect(
+            f.bounds(_key('guide-channel-filter')).bottom,
+            lessThanOrEqualTo(f.bounds(_key('guide-channel-search')).top + .01),
+          );
+        }
+        await f.tapEdge(find.byTooltip('Remove channel filter'), right: true);
+        expect(f.guide.channelFilterKey, ChannelFilter.all);
+        final search = _key('guide-channel-search');
+        final open = _key('guide-search-button');
+        if (open.evaluate().isNotEmpty) {
+          await f.tapEdge(open);
+        } else {
+          await f.tapEdge(search);
+        }
+        expect(t.widget<TextField>(search).focusNode!.hasFocus, isTrue);
+        await t.enterText(search, 'Synth');
+        await t.pumpAndSettle();
+        expect(f.guide.searchQuery, isNotEmpty);
+        final clear = find.byTooltip('Clear search');
+        expect(
+          (f.bounds(search).right - f.bounds(clear).left).abs(),
+          lessThan(.01),
+        );
+        await f.tapEdge(clear);
+        expect(f.guide.searchQuery, isEmpty);
+        await f.tapEdge(_key('guide-back-to-player'));
+        expect(closed, 1);
+        await t.pumpWidget(const SizedBox.shrink());
+      });
+    }
+  }
+
+  for (final empty in [false, true]) {
+    testWidgets('Wide Channels header, empty $empty', (t) async {
+      final f = _Fixture(t, const Size(1280, 800), 1, empty: empty);
+      final menu = FocusNode();
+      addTearDown(menu.dispose);
+      final player = PlayerCoordinator(
+        player: FixturePlayer(),
+        lineup: f.lineup,
+        guide: f.guide,
+        clock: f.clock,
+      );
+      addTearDown(player.dispose);
+      await f.pump(
+        ChannelsView(
+          controller: f.lineup,
+          player: player,
+          onOpenPlayer: () {},
+          onOpenMenu: (_, _) {},
+          menuFocusNode: menu,
+        ),
+      );
+      if (!empty) {
+        final search = _key('channels-search');
+        await f.tapEdge(search, right: true);
+        expect(t.widget<TextField>(search).focusNode!.hasFocus, isTrue);
+        await f.tapEdge(_key('channels-filter'));
+        await t.tap(find.text('Custom').hitTestable().last);
+        await t.pumpAndSettle();
+        expect(find.text('Custom').hitTestable(), findsWidgets);
+        await f.tapEdge(_key('channels-view'), right: true);
+        await t.tap(find.text('Grouped by source').hitTestable().last);
+        await t.pumpAndSettle();
+        expect(
+          find.text('Your lineup, grouped by where each channel comes from.'),
+          findsOneWidget,
+        );
+        await f.tapEdge(find.text('Select'), right: true);
+        expect(find.text('Select all matching'), findsOneWidget);
+        await t.tap(find.text('Cancel'));
+        await t.pumpAndSettle();
+        await f.tapEdge(find.text('Reorder channels'));
+        expect(_key('channels-reorder-list'), findsOneWidget);
+        await t.tap(find.text('Cancel'));
+        await t.pumpAndSettle();
+      }
+      await f.tapEdge(
+        find.text(empty ? 'Generate lineup…' : 'Update lineup…'),
+        right: true,
+      );
+      expect(f.lineup.stage, SetupStage.channelSetup);
+      await f.tapEdge(find.text('Add a custom channel'));
+      expect(find.byType(ChannelStudioView), findsOneWidget);
+      await t.pumpWidget(const SizedBox.shrink());
+    });
+  }
+}
+
+class _Fixture {
+  _Fixture(this.t, this.size, this.scale, {bool empty = false}) {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    t.view
+      ..devicePixelRatio = 2
+      ..physicalSize = size * 2
+      ..padding = const FakeViewPadding(top: 48, bottom: 48)
+      ..viewPadding = const FakeViewPadding(top: 48, bottom: 48);
+    addTearDown(t.view.reset);
+    lineup = FixtureController(
+      scenario: LineupScenario(
+        stage: SetupStage.ready,
+        settings: const LineupSettings(reduceMotion: true),
+        channels: [if (!empty) syntheticGuideChannel()],
+      ),
+    );
+    guide = GuideController(lineup: lineup, clock: clock);
+    addTearDown(lineup.dispose);
+    addTearDown(guide.dispose);
+  }
+
+  final WidgetTester t;
+  final Size size;
+  final double scale;
+  late final FixtureController lineup;
+  late final GuideController guide;
+  DateTime clock() => DateTime.utc(2026, 1, 15, 9);
+
+  Future<void> pump(Widget child) async {
+    await t.pumpWidget(
+      MaterialApp(
+        theme: LineupTheme.forName(
+          LineupThemeName.emberSteel,
+          formFactor: FormFactor.handheld,
+        ),
+        builder: (context, navigator) => DeviceProfileScope(
+          profile: _profile,
+          child: MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: AndroidFontScale(scale),
+              disableAnimations: true,
+            ),
+            child: LineupCanvas(child: navigator!),
+          ),
+        ),
+        home: Scaffold(body: SafeArea(child: child)),
+      ),
+    );
+    await t.pumpAndSettle();
+  }
+
+  Rect bounds(Finder visual) {
+    final target = find
+        .ancestor(of: visual, matching: find.byType(LineupTouchTarget))
+        .first;
+    expectHandheldTarget(t, target, touch: true);
+    final box = t.renderObject<RenderBox>(target);
+    expect(
+      box.size.shortestSide,
+      greaterThanOrEqualTo(size.width == 960 ? 54 : 60),
+    );
+    return MatrixUtils.transformRect(
+      box.getTransformTo(null),
+      Offset.zero & box.size,
+    );
+  }
+
+  Future<void> tapEdge(Finder visual, {bool right = false}) async {
+    final rect = bounds(visual);
+    await t.tapAt(
+      right
+          ? rect.bottomRight - const Offset(.5, .5)
+          : rect.topLeft + const Offset(.5, .5),
+    );
+    await t.pumpAndSettle();
+  }
+}

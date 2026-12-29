@@ -142,6 +142,8 @@ class ChannelsViewState extends State<ChannelsView> {
   final _stackedActionsFocus = <String, FocusNode>{};
   List<String> _lastChannelOrder = const [];
   final _addFocus = FocusNode(debugLabel: 'Add a custom channel');
+  final _filterFocus = FocusNode(debugLabel: 'Channel filter');
+  final _viewFocus = FocusNode(debugLabel: 'Channel view');
   final _selectionFocus = FocusNode(debugLabel: 'Select channels');
   final _reorderFocus = FocusNode(debugLabel: 'Reorder channels');
   Future<bool>? _leaveRequest;
@@ -417,6 +419,8 @@ class ChannelsViewState extends State<ChannelsView> {
     _directoryScroll.dispose();
     _searchFocus.dispose();
     _addFocus.dispose();
+    _filterFocus.dispose();
+    _viewFocus.dispose();
     _selectionFocus.dispose();
     _reorderFocus.dispose();
     for (final node in [..._openFocus.values, ..._stackedActionsFocus.values]) {
@@ -605,22 +609,26 @@ class ChannelsViewState extends State<ChannelsView> {
                         runSpacing: 8,
                         alignment: WrapAlignment.end,
                         children: [
-                          OutlinedButton(
-                            focusNode: widget.focusNode,
-                            onPressed: _saving
-                                ? null
-                                : widget.controller.enterChannelSetup,
-                            child: Text(
-                              'Update lineup…',
-                              style: actionLabelStyle,
+                          LineupTouchTarget.button(
+                            OutlinedButton(
+                              focusNode: widget.focusNode,
+                              onPressed: _saving
+                                  ? null
+                                  : widget.controller.enterChannelSetup,
+                              child: Text(
+                                'Update lineup…',
+                                style: actionLabelStyle,
+                              ),
                             ),
                           ),
-                          FilledButton(
-                            focusNode: _addFocus,
-                            onPressed: _saving ? null : openNew,
-                            child: Text(
-                              'Add a custom channel',
-                              style: actionLabelStyle,
+                          LineupTouchTarget.button(
+                            FilledButton(
+                              focusNode: _addFocus,
+                              onPressed: _saving ? null : openNew,
+                              child: Text(
+                                'Add a custom channel',
+                                style: actionLabelStyle,
+                              ),
                             ),
                           ),
                         ],
@@ -685,26 +693,30 @@ class ChannelsViewState extends State<ChannelsView> {
                               icon: Icons.view_list,
                               title: 'Build your first channel',
                               message: 'Generate a lineup from Plex or create one custom channel.',
-                              action: FilledButton.icon(
-                                focusNode: widget.focusNode,
-                                onPressed: _saving
-                                    ? null
-                                    : widget.controller.enterChannelSetup,
-                                icon: const Icon(Icons.auto_awesome_outlined),
-                                label: Text(
-                                  'Generate lineup…',
-                                  style: actionLabelStyle,
+                              action: LineupTouchTarget.button(
+                                FilledButton.icon(
+                                  focusNode: widget.focusNode,
+                                  onPressed: _saving
+                                      ? null
+                                      : widget.controller.enterChannelSetup,
+                                  icon: const Icon(Icons.auto_awesome_outlined),
+                                  label: Text(
+                                    'Generate lineup…',
+                                    style: actionLabelStyle,
+                                  ),
                                 ),
                               ),
                             ),
                             const SizedBox(height: 8),
-                            OutlinedButton.icon(
-                              focusNode: _addFocus,
-                              onPressed: _saving ? null : openNew,
-                              icon: const Icon(Icons.add),
-                              label: Text(
-                                'Add a custom channel',
-                                style: actionLabelStyle,
+                            LineupTouchTarget.button(
+                              OutlinedButton.icon(
+                                focusNode: _addFocus,
+                                onPressed: _saving ? null : openNew,
+                                icon: const Icon(Icons.add),
+                                label: Text(
+                                  'Add a custom channel',
+                                  style: actionLabelStyle,
+                                ),
                               ),
                             ),
                           ],
@@ -2063,7 +2075,8 @@ class ChannelsViewState extends State<ChannelsView> {
     final tv = DeviceProfile.of(context).isTv;
     final roles = LineupTheme.of(context);
     final menuTheme = tv ? Theme.of(context) : null;
-    final filters = SizedBox(
+    final handheld = DeviceProfile.of(context).isHandheld;
+    final filterBox = SizedBox(
       width: 180 * textScale.clamp(1, 1.5),
       child: LineupDropdownBox(
         compact: true,
@@ -2071,6 +2084,7 @@ class ChannelsViewState extends State<ChannelsView> {
         child: Builder(
           builder: (context) => DropdownButton<ChannelFilterKey>(
             key: const Key('channels-filter'),
+            focusNode: handheld ? _filterFocus : null,
             value: _filter,
             isExpanded: true,
             style: tv
@@ -2124,6 +2138,11 @@ class ChannelsViewState extends State<ChannelsView> {
         ),
       ),
     );
+    final filters = LineupTouchTarget.dropdown(
+      focusNode: _filterFocus,
+      enabled: !_saving,
+      child: filterBox,
+    );
     final viewStyle = tv
         ? _channelBodyStyle(context).copyWith(color: roles.primaryText)
         : Theme.of(context).textTheme.titleMedium!;
@@ -2158,7 +2177,7 @@ class ChannelsViewState extends State<ChannelsView> {
           kMinInteractiveDimension,
           double.infinity,
         );
-    final view = SizedBox(
+    final viewBox = SizedBox(
       width: viewWidth,
       child: LineupDropdownBox(
         compact: true,
@@ -2166,6 +2185,7 @@ class ChannelsViewState extends State<ChannelsView> {
         child: Builder(
           builder: (context) => DropdownButton<_DirectoryView>(
             key: const Key('channels-view'),
+            focusNode: handheld ? _viewFocus : null,
             value: _view,
             isExpanded: true,
             underline: const SizedBox.shrink(),
@@ -2221,34 +2241,48 @@ class ChannelsViewState extends State<ChannelsView> {
         ),
       ),
     );
+    final view = LineupTouchTarget.dropdown(
+      focusNode: _viewFocus,
+      enabled: !_saving,
+      child: viewBox,
+    );
     final actions = [
-      OutlinedButton(
-        focusNode: _selectionFocus,
-        onPressed: _saving ? null : _beginSelection,
-        child: const Text('Select'),
+      LineupTouchTarget.button(
+        OutlinedButton(
+          focusNode: _selectionFocus,
+          onPressed: _saving ? null : _beginSelection,
+          child: const Text('Select'),
+        ),
       ),
-      OutlinedButton(
-        focusNode: _reorderFocus,
-        onPressed: _saving ? null : _beginReorder,
-        child: const Text('Reorder channels'),
+      LineupTouchTarget.button(
+        OutlinedButton(
+          focusNode: _reorderFocus,
+          onPressed: _saving ? null : _beginReorder,
+          child: const Text('Reorder channels'),
+        ),
       ),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
-        final search = Semantics(
-          container: true,
-          label: 'Search channels',
-          child: LineupTextFieldActivation(
-            focusNode: _searchFocus,
-            enabled: !_saving,
-            builder: (fieldContext, fieldFocus, finishEditing) => TextField(
-              onEditingComplete: finishEditing,
-              key: const Key('channels-search'),
+        final search = LineupTouchTarget.header(
+          onPressed: _saving ? null : _searchFocus.requestFocus,
+          child: Semantics(
+            container: true,
+            label: 'Search channels',
+            child: LineupTextFieldActivation(
+              focusNode: _searchFocus,
               enabled: !_saving,
-              controller: _search,
-              focusNode: fieldFocus,
-              style: _channelBodyStyle(fieldContext),
-              decoration: InputDecoration(hintText: 'Search by name or number'),
+              builder: (fieldContext, fieldFocus, finishEditing) => TextField(
+                onEditingComplete: finishEditing,
+                key: const Key('channels-search'),
+                enabled: !_saving,
+                controller: _search,
+                focusNode: fieldFocus,
+                style: _channelBodyStyle(fieldContext),
+                decoration: InputDecoration(
+                  hintText: 'Search by name or number',
+                ),
+              ),
             ),
           ),
         );

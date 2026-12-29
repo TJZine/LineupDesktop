@@ -18,15 +18,54 @@ class LineupTouchTarget extends StatelessWidget {
     required this.child,
     required this.onPressed,
     super.key,
-  });
+  }) : _header = false;
 
+  // Header measurement and layout use the same whole-canvas-unit budget.
+  const LineupTouchTarget.header({
+    required this.child,
+    required this.onPressed,
+    super.key,
+  }) : _header = true;
+
+  LineupTouchTarget.button(ButtonStyleButton button, {Key? key})
+    : this.header(key: key, child: button, onPressed: button.onPressed);
+
+  LineupTouchTarget.icon(IconButton button, {Key? key})
+    : this.header(key: key, child: button, onPressed: button.onPressed);
+
+  // The decorated box and its padding are outside DropdownButton's own
+  // recognizer. Forward taps there to the same action as keyboard activation.
+  LineupTouchTarget.dropdown({
+    required FocusNode focusNode,
+    required Widget child,
+    bool enabled = true,
+    Key? key,
+  }) : this.header(
+         key: key,
+         child: child,
+         onPressed: enabled
+             ? () {
+                 final context = focusNode.context;
+                 if (context != null) {
+                   Actions.handler(context, const ActivateIntent())?.call();
+                 }
+               }
+             : null,
+       );
+
+  static double headerExtentOf(BuildContext context) =>
+      LineupCanvas.minimumTouchExtentOf(context).ceilToDouble();
+
+  final bool _header;
   final Widget child;
   final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
     if (!DeviceProfile.of(context).isHandheld) return child;
-    final extent = LineupCanvas.minimumTouchExtentOf(context);
+    final extent = _header
+        ? headerExtentOf(context)
+        : LineupCanvas.minimumTouchExtentOf(context);
     return LayoutBuilder(
       builder: (context, constraints) => MergeSemantics(
         child: GestureDetector(
