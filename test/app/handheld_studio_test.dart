@@ -42,6 +42,40 @@ const _windows = [
 ];
 
 void main() {
+  testWidgets('Library switches end where the fields end', (tester) async {
+    _window(tester, const Size(412, 915), 2);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _StudioController(
+      scenario: _studioScenario(
+        source: const LibrarySource(
+          libraryId: 'movies',
+          libraryType: PlexLibraryType.movie,
+        ),
+      ),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_studio(controller, 1));
+    await tester.pumpAndSettle();
+    final watched = find.byKey(const Key('studio-filter-include-watched'));
+    await tester.scrollUntilVisible(
+      watched,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('studio-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(
+      tester.getTopRight(watched).dx,
+      closeTo(
+        tester.getTopRight(find.byKey(const Key('studio-library-search'))).dx,
+        .5,
+      ),
+    );
+  });
+
   testWidgets('Stacked actions read Tune in, Save, Duplicate from the left', (
     tester,
   ) async {
