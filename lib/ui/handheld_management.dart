@@ -1295,6 +1295,8 @@ class _HandheldChoiceRow<T> extends StatelessWidget {
       child: LineupRowSurface(
         selected: false,
         child: InkWell(
+          // The row surface draws focus; the theme's ink hides the label.
+          focusColor: Colors.transparent,
           autofocus: autofocus,
           canRequestFocus: choice.enabled,
           onFocusChange: (focused) {

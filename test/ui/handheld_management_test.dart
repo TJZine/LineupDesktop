@@ -8,7 +8,6 @@ import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/app_ui.dart';
 import 'package:lineup_desktop/ui/handheld_management.dart';
-import 'package:lineup_desktop/ui/handheld_text.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
 
 import '../../test/support/golden_test_support.dart';
