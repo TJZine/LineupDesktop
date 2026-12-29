@@ -1945,18 +1945,12 @@ class SetupReviewStepState extends State<SetupReviewStep> {
           ),
           Expanded(
             flex: _sourceFlex,
-            // The two-part label stays on one line, as in Manage channels.
-            child: widget.channelSource == null
-                ? Text(_columnSource(entry.channel), style: metaStyle)
-                : Padding(
-                    padding: const EdgeInsetsDirectional.only(end: 16),
-                    child: Text(
-                      _columnSource(entry.channel),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: metaStyle,
-                    ),
-                  ),
+            child: Padding(
+              padding: EdgeInsetsDirectional.only(
+                end: widget.channelSource == null ? 0 : 16,
+              ),
+              child: Text(_columnSource(entry.channel), style: metaStyle),
+            ),
           ),
           Expanded(
             flex: 16,

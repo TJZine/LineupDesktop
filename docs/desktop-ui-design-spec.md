@@ -532,9 +532,9 @@ performance evidence or final pixel specifications.
   their protected status is explained separately.
 - Roster columns: number, full wrapping name, source, playback and change. Keep
   headers visible while the roster scrolls; preserve lazy production rendering.
-  Source reads as it does in Manage channels (“Genre · Movies”), on one line, and
-  its column is wide enough for both parts (December 29; desktop and TV). Sources
-  that share a label show their libraries in the expanded change.
+  Source reads as it does in Manage channels (“Genre · Movies”). Its column fits
+  both parts at the usual sizes and wraps when it can't (December 29; desktop and
+  TV). Sources that share a label show their libraries in the expanded change.
   Updated entries disclose only changed fields with before-to-after values and
   a disclosure indicator that follows expanded state.
 - Bottom method, explanation, Back and primary action retain stable placement.

@@ -22,10 +22,10 @@ Changes appear in the preview while they save. A save failure restores the previ
 
 For **Style**, choose **Standard**, **Drop shadow**, **Classic box**, **High contrast**, or **Light**. **Custom** means your current style differs from the presets. Presets preserve **Size**, **Position**, **Font**, **Bold**, and both subtitle toggles.
 
-Adjust **Size** from 50% to 300% and choose a **Position** on the main page. Open **Customize** to change text, edges, background, and window. Choose **Back** to return to the main page with focus on **Customize**.
+Adjust **Size** from 50% to 300% and choose a **Position** on the main page. Open **Customize** to change text, edges, background, and window. Choose **‹ Subtitles**, or **Back** on a phone or tablet, to return to the main page with focus on **Customize**.
 
-- For text, set **Color**, **Opacity**, **Font**, and **Bold**. All seven fonts come with Lineup.
-- In the edges group, choose a **Style** and a **Color**. Edge color is available when the style is above **None**.
+- For text, set **Text color**, **Opacity**, **Font**, and **Bold**. All seven fonts come with Lineup.
+- In the edges group, choose a **Style** and an **Edge color**. Edge color is available when the style is above **None**. Phones and tablets call both text and edge color **Color**.
 - The background paints behind each line. The window paints one box behind the caption. Each **Color** control becomes available when its **Opacity** is above **Off**.
 
 **Reset to standard** restores all Lineup subtitle preferences and keeps your choice for **Use device subtitle settings**.
