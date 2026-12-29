@@ -1504,6 +1504,32 @@ class _GuideViewState extends State<GuideView>
     return metrics.height <= 72 && requiredWidth <= width;
   }
 
+  OutlinedButton _retrySchedules() => OutlinedButton(
+    focusNode: _retryFocus,
+    onPressed: () {
+      widget.controller.retryFailedRows();
+      (widget.focusNode ?? _guideFocus).requestFocus();
+    },
+    child: const Text('Retry'),
+  );
+
+  Widget _inlineScheduleFailure() => Align(
+    alignment: Alignment.topCenter,
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Flexible(
+          child: Semantics(
+            header: true,
+            child: const Text("Schedules couldn’t load"),
+          ),
+        ),
+        const SizedBox(width: 12),
+        LineupTouchTarget.button(_retrySchedules()),
+      ],
+    ),
+  );
+
   Widget _schedule(
     GuideLayoutPolicy policy,
     List<Channel> channels, {
@@ -1571,6 +1597,23 @@ class _GuideViewState extends State<GuideView>
                             widget.controller.row(channel.id).state ==
                             GuideLoadState.error,
                       );
+              // In a shallow handheld grid an overlay would cover the only
+              // results. Keep the same retry-all action in the rows instead.
+              final inlineFailure =
+                  _allVisibleFailed &&
+                  DeviceProfile.of(context).isHandheld &&
+                  View.of(context).viewInsets.bottom > 0 &&
+                  (searchHeight != null ||
+                      constraints.maxHeight - rulerHeight <
+                          2 * policy.rowHeight);
+              Widget? replacement(int index) {
+                if (!_allVisibleFailed) return null;
+                if (inlineFailure && index == visible.first) {
+                  return _inlineScheduleFailure();
+                }
+                return const SizedBox.expand();
+              }
+
               _scheduleViewportRequest();
               final timelineWidth = policy.timelineWidthFor(
                 constraints.maxWidth,
@@ -1582,7 +1625,7 @@ class _GuideViewState extends State<GuideView>
                 controller: widget.controller,
                 clock: _presentationClock,
                 railWidth: policy.channelRailWidth,
-                hideSchedule: _allVisibleFailed,
+                replacement: replacement(index),
                 showProvenance: showProvenance,
                 largeRail: largeRail,
                 onTune: widget.onTune,
@@ -1666,7 +1709,7 @@ class _GuideViewState extends State<GuideView>
                       Expanded(child: roster),
                     ],
                   ),
-                  if (_allVisibleFailed)
+                  if (_allVisibleFailed && !inlineFailure)
                     Positioned(
                       left: policy.channelRailWidth + _guideTimelineGutter,
                       right: 0,
@@ -1712,15 +1755,7 @@ class _GuideViewState extends State<GuideView>
                                 }
                                 return KeyEventResult.ignored;
                               },
-                              child: OutlinedButton(
-                                focusNode: _retryFocus,
-                                onPressed: () {
-                                  widget.controller.retryFailedRows();
-                                  (widget.focusNode ?? _guideFocus)
-                                      .requestFocus();
-                                },
-                                child: const Text('Retry'),
-                              ),
+                              child: _retrySchedules(),
                             ),
                           ],
                         ),
@@ -3842,7 +3877,7 @@ class _GuideRow extends StatelessWidget {
     required this.numberColumnWidth,
     required this.showProvenance,
     required this.largeRail,
-    required this.hideSchedule,
+    required this.replacement,
     required this.onTune,
     required this.activityPulse,
     required this.onGridKey,
@@ -3855,7 +3890,7 @@ class _GuideRow extends StatelessWidget {
   final double numberColumnWidth;
   final bool showProvenance;
   final bool largeRail;
-  final bool hideSchedule;
+  final Widget? replacement;
   final Future<void> Function(String channelId) onTune;
   final Animation<double> activityPulse;
   final FocusOnKeyEventCallback onGridKey;
@@ -3870,17 +3905,17 @@ class _GuideRow extends StatelessWidget {
           controller.focusedProgramId == null,
       channel.id == controller.selectedChannelId,
     ),
-    child: hideSchedule
-        ? const SizedBox.expand()
-        : _Programs(
-            channel: channel,
-            data: controller.row(channel.id),
-            controller: controller,
-            clock: clock,
-            onTune: onTune,
-            activityPulse: activityPulse,
-            onGridKey: onGridKey,
-          ),
+    child:
+        replacement ??
+        _Programs(
+          channel: channel,
+          data: controller.row(channel.id),
+          controller: controller,
+          clock: clock,
+          onTune: onTune,
+          activityPulse: activityPulse,
+          onGridKey: onGridKey,
+        ),
     builder: (context, programs) => _build(context, programs!),
   );
 

@@ -228,6 +228,49 @@ void main() {
     await t.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('Short Guide scrolls failed schedules and Retry with the rows', (
+    t,
+  ) async {
+    final attempts = <String, int>{};
+    final f = _Fixture(
+      t,
+      const Size(915, 412),
+      2,
+      count: 10,
+      loadSchedule: (channel) async {
+        attempts.update(channel.id, (i) => i + 1, ifAbsent: () => 1);
+        throw StateError('offline');
+      },
+    );
+    t.view
+      ..padding = const FakeViewPadding(left: 72, right: 72)
+      ..viewPadding = const FakeViewPadding(left: 72, right: 72);
+    await f.pump(
+      GuideView(
+        controller: f.guide,
+        onClose: (_, _) {},
+        onOpenMenu: (_, _) {},
+        onTune: (_) async {},
+      ),
+    );
+    await t.tap(_key('guide-channel-search'));
+    t.view.viewInsets = const FakeViewPadding(bottom: 600);
+    await t.pumpAndSettle();
+    final list = _key('guide-schedule-list');
+    final retry = find
+        .descendant(of: list, matching: find.text('Retry'))
+        .hitTestable();
+    expect(retry, findsOneWidget);
+    await t.drag(list, const Offset(0, -110));
+    await t.pumpAndSettle();
+    expect(t.widget<ListView>(list).controller!.offset, greaterThan(0));
+    expect(retry, findsOneWidget);
+    await t.tap(retry);
+    await t.pumpAndSettle();
+    expect(attempts['synthetic-guide'], 2);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('A long press on the outer edge shows only the tooltip', (
     t,
   ) async {
