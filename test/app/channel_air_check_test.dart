@@ -1,7 +1,7 @@
 import 'package:lineup_desktop/app/lineup_controller.dart';
 
 import 'dart:async';
-import 'dart:ui' show SemanticsAction;
+import 'dart:ui' show PointerDeviceKind, SemanticsAction;
 
 // Clock fixtures intentionally reassign their local time source.
 // ignore_for_file: prefer_final_locals
@@ -1875,6 +1875,310 @@ void main() {
       );
     },
   );
+
+  for (final (surface, profile) in [
+    ('desktop', desktopProfile),
+    ('wide tablet', _tabletProfile),
+    ('TV', tvProfile),
+  ]) {
+    for (final notices in [false, true]) {
+      testWidgets(
+        'keys keep the focus in sight in the schedule panel on $surface${notices ? ' below notices' : ''}',
+        (tester) async {
+          final panel = _PanelKeys(tester, profile);
+          addTearDown(panel.controller.dispose);
+          await panel.pump();
+          if (notices) {
+            // Fills the panel, so that the first row starts below it.
+            panel.issue = List.filled(
+              150,
+              'Choose other programming.',
+            ).join(' ');
+            await panel.pump();
+            expect(panel.scroll.pixels, 0);
+            expect(panel.firstRow, findsNothing);
+          }
+
+          await panel.goTo('Program 20');
+          expect(panel.scroll.pixels, greaterThan(400));
+          await panel.key(panel.choose);
+          panel.expectFocus(panel.link);
+          expect(panel.row('Program 20'), findsNothing);
+
+          await panel.key(panel.choose);
+          expect(_PanelKeys.backToNow, findsNothing);
+          panel.expectFocus(panel.firstRow);
+
+          // On now: there is no way back to offer.
+          await panel.key(panel.choose);
+          expect(_PanelKeys.backToNow, findsNothing);
+          panel.expectFocus(panel.firstRow);
+
+          await panel.goTo('Program 20');
+          await panel.key(panel.choose);
+          panel.expectFocus(panel.link);
+          panel.now = DateTime.utc(2026, 1, 1, 5, 10);
+          if (notices) {
+            await panel.pump();
+          } else {
+            await tester.pump(const Duration(seconds: 30));
+            await tester.pumpAndSettle();
+          }
+          expect(_PanelKeys.backToNow, findsNothing);
+          panel.expectFocus(panel.firstRow);
+          expect(
+            find.descendant(
+              of: panel.firstRow,
+              matching: find.text('Program 20'),
+            ),
+            findsOneWidget,
+          );
+        },
+      );
+    }
+
+    testWidgets('without a row the focus goes to Retry preview on $surface', (
+      tester,
+    ) async {
+      final panel = _PanelKeys(tester, profile);
+      addTearDown(panel.controller.dispose);
+      final boundary = panel.now.add(const Duration(days: 1));
+      panel.controller.scheduleOverride = buildSchedule(
+        const [
+          ChannelItem(
+            id: 'long',
+            title: 'Long',
+            duration: Duration(microseconds: 8640000000000000000),
+          ),
+        ],
+        mode: PlaybackMode.sequential,
+        seed: 1,
+        transition: ScheduleTransition(
+          boundary: boundary,
+          legacyCycleItems: (panel.channel.source as ManualSource).items,
+        ),
+      );
+      await panel.pump();
+      await panel.goToFirst();
+      for (var i = 0; i < 8; i++) {
+        await panel.key(LogicalKeyboardKey.arrowDown);
+      }
+      await panel.key(panel.choose);
+      panel.expectFocus(panel.link);
+      panel.now = boundary;
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      expect(find.byType(LineupNavigationRow), findsNothing);
+      panel.expectFocus(panel.retry);
+    });
+
+    testWidgets(
+      'without a row or a retry nothing takes the focus on $surface',
+      (tester) async {
+        final panel = _PanelKeys(tester, profile);
+        addTearDown(panel.controller.dispose);
+        await panel.pump();
+        await panel.goTo('Program 20');
+        await panel.key(panel.choose);
+        panel.issue = 'Choose available programming.';
+        await panel.pump();
+        panel.expectFocus(panel.link);
+        panel.now = panel.now.add(const Duration(days: 2));
+        await panel.pump();
+        expect(find.byType(LineupNavigationRow), findsNothing);
+        expect(find.text('Choose available programming.'), findsOneWidget);
+        expect(find.textContaining('Retry'), findsNothing);
+        final focus = FocusManager.instance.primaryFocus!.context;
+        expect(
+          find.descendant(
+            of: _PanelKeys.list,
+            matching: find.byElementPredicate((element) => element == focus),
+          ),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('Back to now brings the first row back into the page', (
+    tester,
+  ) async {
+    final panel = _PanelKeys(tester, desktopProfile)
+      ..highContrast = true
+      ..below = 800;
+    addTearDown(panel.controller.dispose);
+    await panel.pump();
+    await panel.goTo('Program 20');
+    await panel.key(panel.choose);
+    panel.expectFocus(panel.link);
+    final page = Scrollable.of(tester.element(find.byType(ChannelAirCheck)))
+        .position;
+    page.jumpTo(tester.getRect(panel.link).top);
+    await tester.pumpAndSettle();
+    await panel.key(panel.choose);
+    panel.expectFocus(panel.firstRow);
+  });
+
+  for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
+    testWidgets('a ${kind.name} opens a program without moving the focus', (
+      tester,
+    ) async {
+      final panel = _PanelKeys(tester, desktopProfile);
+      addTearDown(panel.controller.dispose);
+      await panel.pump();
+      await panel.goTo('Program 20');
+      await tester.tap(panel.row('Program 20'), kind: kind);
+      await tester.pumpAndSettle();
+      expect(_PanelKeys.backToNow, findsOneWidget);
+      expect(panel.focused(panel.link), isFalse);
+      await tester.tap(_PanelKeys.backToNow, kind: kind);
+      await tester.pumpAndSettle();
+      expect(panel.scroll.pixels, 0);
+      expect(panel.focused(panel.firstRow), isFalse);
+    });
+
+    testWidgets('a ${kind.name} keeps its place when Back to now goes', (
+      tester,
+    ) async {
+      final panel = _PanelKeys(tester, desktopProfile);
+      addTearDown(panel.controller.dispose);
+      await panel.pump();
+      // The link gets the focus from a key, then the pointer takes over.
+      await panel.goTo('Program 20');
+      await panel.key(panel.choose);
+      panel.expectFocus(panel.link);
+      final pointer = await tester.createGesture(kind: kind);
+      await pointer.down(tester.getTopLeft(_PanelKeys.list));
+      await pointer.up();
+      panel.scroll.jumpTo(150);
+      await tester.pumpAndSettle();
+      panel.now = DateTime.utc(2026, 1, 1, 5, 10);
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      expect(_PanelKeys.backToNow, findsNothing);
+      expect(panel.scroll.pixels, 150);
+      expect(panel.focused(panel.firstRow), isFalse);
+    });
+  }
+}
+
+const _tabletProfile = DeviceProfile(
+  host: TargetPlatform.android,
+  formFactor: FormFactor.handheld,
+);
+
+/// The wide schedule panel, used with keys only.
+class _PanelKeys {
+  _PanelKeys(this.tester, this.profile);
+
+  final WidgetTester tester;
+  final DeviceProfile profile;
+  final controller = _AirController();
+  final channel = _channel(
+    items: [
+      for (var i = 10; i < 30; i++)
+        ChannelItem(
+          id: 'program-$i',
+          title: 'Program $i',
+          summary: 'A scene from the program. ' * 12,
+          duration: const Duration(minutes: 30),
+        ),
+    ],
+  );
+  DateTime now = DateTime.utc(2026, 1, 1, 0, 10);
+  String? issue;
+  bool highContrast = false;
+  double below = 0;
+
+  static final list = find.byKey(const Key('air-check-schedule-list'));
+  static final backToNow = find.text('Back to now');
+
+  LogicalKeyboardKey get choose =>
+      profile.isTv ? LogicalKeyboardKey.select : LogicalKeyboardKey.enter;
+
+  ScrollPosition get scroll =>
+      tester.widget<CustomScrollView>(list).controller!.position;
+
+  Future<void> pump() async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1280, 800);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      _airCheck(
+        controller,
+        channel,
+        clock: () => now,
+        profile: profile,
+        focusScope: true,
+        sourceIssue: issue,
+        highContrast: highContrast,
+        below: below,
+        theme: LineupTheme.forName(
+          LineupThemeName.emberSteel,
+          formFactor: profile.formFactor,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> key(LogicalKeyboardKey key) async {
+    await tester.sendKeyEvent(key);
+    await tester.pumpAndSettle();
+  }
+
+  Finder row(String title) => find.ancestor(
+    of: find.descendant(of: list, matching: find.text(title)),
+    matching: find.byType(LineupNavigationRow),
+  );
+  Finder get firstRow => row('ON NOW');
+
+  bool focused(Finder control) =>
+      control.evaluate().isNotEmpty &&
+      Focus.of(
+        tester.element(
+          find.descendant(of: control, matching: find.byType(Text)).first,
+        ),
+      ).hasPrimaryFocus;
+
+  Future<void> goToFirst() async {
+    for (var i = 0; i < 20 && !focused(firstRow); i++) {
+      await key(LogicalKeyboardKey.tab);
+    }
+    expect(focused(firstRow), isTrue);
+  }
+
+  Future<void> goTo(String title) async {
+    await goToFirst();
+    for (var i = 0; i < 20 && !focused(row(title)); i++) {
+      await key(LogicalKeyboardKey.arrowDown);
+    }
+    expect(focused(row(title)), isTrue);
+  }
+
+  /// [control] has the focus, and all of it can be seen.
+  void expectFocus(Finder control) {
+    expect(control, findsOneWidget);
+    expect(focused(control), isTrue);
+    expect(LineupFocusScope.visible(tester.element(control)), isTrue);
+    expectWhole(control);
+  }
+
+  void expectWhole(Finder control) {
+    final box = tester.getRect(control);
+    final viewport = tester.getRect(list);
+    final fade = highContrast
+        ? 0
+        : 28 * LineupCanvas.scaleOf(tester.element(list));
+    expect(box.top, greaterThanOrEqualTo(viewport.top - .1));
+    expect(box.top, greaterThanOrEqualTo(-.1));
+    expect(box.bottom, lessThanOrEqualTo(viewport.bottom - fade + .1));
+  }
+
+  Finder get link => find.widgetWithText(LineupInlineLink, 'Back to now');
+  Finder get retry => find.widgetWithText(LineupInlineLink, 'Retry preview');
 }
 
 Future<void> _revealAirProgram(WidgetTester tester, Finder row) async {
@@ -1921,6 +2225,10 @@ Widget _airCheck(
   Iterable<LocalizationsDelegate<dynamic>> localizationsDelegates = const [],
   bool hasUnsavedChanges = true,
   bool isTv = false,
+  DeviceProfile? profile,
+  bool focusScope = false,
+  bool highContrast = false,
+  double below = 0,
   ThemeData? theme,
 }) => MaterialApp(
   theme: theme,
@@ -1929,6 +2237,7 @@ Widget _airCheck(
     data: MediaQuery.of(context)
         .copyWith(
           alwaysUse24HourFormat: always24,
+          highContrast: highContrast,
           textScaler: TextScaler.linear(textScale),
         )
         .applyTextStyleOverrides(
@@ -1938,12 +2247,15 @@ Widget _airCheck(
           paragraphSpacingOverride: null,
         ),
     child: DeviceProfileScope(
-      profile: profileFor(isTv),
-      child: LineupCanvas(child: child!),
+      profile: profile ?? profileFor(isTv),
+      child: LineupCanvas(
+        child: focusScope ? LineupFocusScope(child: child!) : child!,
+      ),
     ),
   ),
   home: Scaffold(
     body: SingleChildScrollView(
+      padding: EdgeInsets.only(bottom: below),
       child: Align(
         alignment: Alignment.topCenter,
         child: SizedBox(

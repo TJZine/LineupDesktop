@@ -979,6 +979,9 @@ text 1.0, 1.3 and 2.0; stacked rows instead of desktop tables).
 - **Schedule preview's line (J4, December 30, 2026):** where the facts don't fit one
   line they wrap between facts, each one whole. A fact wider than the line wraps
   between its words. A message in its place is still cut to one line.
+- **Keyboard focus in the wide preview (J13, December 30, 2026):** on a wide tablet
+  the preview beside the editor follows the desktop rule in
+  `docs/desktop-ui-design-spec.md`. The phone page keeps its own.
 
 ### Item 5. Diagnostics
 

@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:lineup_desktop/platform/device_profile.dart';
 
 import '../channels/channel.dart';
@@ -141,6 +140,12 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     canRequestFocus: false,
     skipTraversal: true,
   );
+  final _firstRowFocus = FocusNode(
+    debugLabel: 'Air Check first program',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+  final _retryFocus = FocusNode(debugLabel: 'Air Check retry');
   final _selectionAnchor = GlobalKey();
   final _headerAnchor = GlobalKey();
   final _firstRowAnchor = GlobalKey();
@@ -220,7 +225,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     });
   }
 
-  void _revealInspectedProgram({required bool fromRemote}) {
+  void _revealInspectedProgram({required bool moveFocus}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scheduleScroll.hasClients) return;
       _scheduleScroll.jumpTo(0);
@@ -239,16 +244,33 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
           outer.position.maxScrollExtent,
         ),
       );
-      final backToNow = fromRemote && _backToNowFocus.parent != null
-          ? _backToNowFocus.context
-          : null;
-      if (backToNow != null) {
-        _backToNowFocus.requestFocus();
-        _revealScheduleChild(backToNow);
+      if (moveFocus && LineupFocusScope.visible(context)) {
+        _focusInPanel();
       } else {
         _revealScheduleChild(_selectionAnchor.currentContext);
       }
     });
+  }
+
+  /// Moves focus to Back to now, else to the first row, else to a retry link,
+  /// and brings it into view.
+  void _focusInPanel() {
+    final (node, target) = _backToNowFocus.parent != null
+        ? (_backToNowFocus, _backToNowFocus.context)
+        : _firstRowFocus.parent != null
+        ? (
+            _firstRowFocus.traversalDescendants.firstOrNull,
+            _firstRowAnchor.currentContext,
+          )
+        : (
+            _retryFocus.parent != null ? _retryFocus : null,
+            _retryFocus.context,
+          );
+    if (node == null || target == null) return;
+    node.requestFocus();
+    _revealScheduleChild(target);
+    // The editor around the panel scrolls too.
+    target.findRenderObject()?.showOnScreen();
   }
 
   void _revealScheduleChild(BuildContext? childContext) {
@@ -300,6 +322,21 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
         // when it opened.
         Focus.of(context, createDependency: false).requestFocus();
       }
+    });
+  }
+
+  /// The panel's rule for the same: the focus goes to the first row.
+  void _keepPanelFocusWithoutBackToNow() {
+    if (!_backToNowFocus.hasFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _backToNowFocus.parent != null ||
+          !_scheduleScroll.hasClients ||
+          !LineupFocusScope.visible(context)) {
+        return;
+      }
+      _scheduleScroll.jumpTo(0);
+      _focusInPanel();
     });
   }
 
@@ -358,6 +395,8 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     _synopsisFocus.dispose();
     _pageBackFocus.dispose();
     _laterFocus.dispose();
+    _firstRowFocus.dispose();
+    _retryFocus.dispose();
     super.dispose();
   }
 
@@ -416,6 +455,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
       Theme.of(context).scaffoldBackgroundColor,
     );
     _measureAvailableHeight();
+    _keepPanelFocusWithoutBackToNow();
     return Semantics(
       key: const Key('channel-air-check'),
       container: true,
@@ -540,7 +580,11 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
                             SliverOpacity(
                               key: const Key('air-check-schedule-content'),
                               opacity: _stale ? .5 : 1,
-                              sliver: _verticalSchedule(preview, now),
+                              sliver: Focus(
+                                focusNode: _laterFocus,
+                                includeSemantics: false,
+                                child: _verticalSchedule(preview, now),
+                              ),
                             ),
                           if (!MediaQuery.highContrastOf(context))
                             const SliverToBoxAdapter(
@@ -859,6 +903,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
               LineupFocusReveal(
                 child: LineupInlineLink(
                   horizontalPadding: _edgePadding,
+                  focusNode: _retryFocus,
                   onPressed: retry,
                   child: Text(
                     _retryableError ? 'Retry preview' : 'Retry comparison',
@@ -979,7 +1024,9 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
         final startLabel = labels.at(scheduled.start, context);
         final endLabel = labels.at(scheduled.end, context);
         final selected = program.id == _selectedId;
-        void activate({bool fromRemote = false}) {
+        void activate() {
+          // The panel jumps to its top, away from any focused row.
+          final moveFocus = _laterFocus.hasFocus;
           setState(() {
             _selectedId = program.id;
             _selectionFollowsNow = false;
@@ -987,7 +1034,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
           });
           // The detail lives above this lazy list; reveal it when inspected.
           _scheduleScroll.jumpTo(0);
-          _revealInspectedProgram(fromRemote: fromRemote);
+          _revealInspectedProgram(moveFocus: moveFocus);
         }
 
         final row = LineupFocusReveal(
@@ -1101,12 +1148,10 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
         );
         return KeyedSubtree(
           key: index == 0 ? _firstRowAnchor : null,
-          child: DeviceProfile.of(context).isTv
-              ? CallbackShortcuts(
-                  bindings: {
-                    const SingleActivator(LogicalKeyboardKey.select): () =>
-                        activate(fromRemote: true),
-                  },
+          child: index == 0
+              ? Focus(
+                  focusNode: _firstRowFocus,
+                  includeSemantics: false,
                   child: row,
                 )
               : row,

@@ -1145,6 +1145,13 @@ otherwise return to now with a short explanation. Preserve existing save
 validation requirements and explain a disabled Save near the action. An old
 preview must not be presented as validation of the current draft.
 
+Keyboard focus in the preview beside the editor, 2026-12-30 (J13; desktop, wide
+tablet and TV). Opening a program from a row with visible focus moves the focus to
+Back to now. A program that is on now has no such link, so the focus stays on its
+row, the first one. When Back to now had visible focus and is used or goes away, the
+focus goes to the first row, or to Retry when no row is left. Wherever the focus
+goes, it is scrolled into view, also below notices. Mouse and touch move neither.
+
 Schedule reach approved: six-hour extensions up to 24 future hours. User approved
 current-and-upcoming only: omit completed occurrences and do not add a past-program
 toggle in Studio. Keep the current occurrence's real start time even before now.
