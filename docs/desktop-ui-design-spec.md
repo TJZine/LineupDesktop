@@ -60,6 +60,10 @@ follow-ups. Their exclusion is not an unresolved requirement of this package.
   monitor/TV setup. Higher resolutions must retain the approved visual hierarchy,
   legibility and premium presentation while using the available workspace;
   do not leave a fixed small interface surrounded by empty margins.
+- An enabled, unchecked checkbox and an enabled, off switch stand out from the surface
+  they sit on: the outline by at least 3:1, and the switch's thumb by at least 3:1
+  against its track, in every theme. Both take the theme's muted text color. Checked,
+  indeterminate and disabled controls and the borders of cards and fields are unchanged.
 - Layout uses available screen width, with moderate growth in
   spacing and typography. The fixed centered workspace with large surrounding
   margins was rejected. Implement using logical window dimensions and text/display

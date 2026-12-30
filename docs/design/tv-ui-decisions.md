@@ -324,6 +324,11 @@ Resulting rail widths at 1920:
   - Selected uses `elevatedSurface` tint. Watched uses the "▸ Watching" label. Focused uses the fill.
   - Selected is subtle in Ember and Mint Noir. That is acceptable, because on TV focus and selection only diverge while focus is in the toolbar or rail. Flagged for the couch check, not as a defect.
 - **No change** for disabled controls (the alpha .22/.45 branch) or the O1 dark More info reader.
+- **Unchecked checkboxes and off switches (2026-12-30).** The outline has at least 3:1 against its
+  surface and the off thumb at least 3:1 against its track, in all four themes. At rest both take the
+  muted text color. On a focus fill both take the fill's ink and the off track takes the inset color,
+  also where the row owns the focus and not the control. Checked, indeterminate and disabled controls are
+  unchanged.
 - **Still unverified, and owned by N1–N4 audits rather than settled here:**
   - live theme apply in Settings while a control stays focused, including preview, cancel and restart;
   - disabled rows;

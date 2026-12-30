@@ -1167,3 +1167,7 @@ differ.
   applies when the Guide is wide and that a narrower Guide uses a fixed scale.
 - **Diagnostics (J5):** one Recording settings button, in the message while recording is off
   and in the events header while it is on.
+- **Unchecked checkboxes and off switches (J1):** the outline has at least 3:1 against
+  the surface it sits on, and an off switch's thumb at least 3:1 against its track, in all four
+  themes. Both take the theme's muted text color. Checked, indeterminate and disabled controls and
+  the borders of cards and fields are unchanged.
