@@ -209,6 +209,76 @@ void main() {
     });
   }
 
+  testWidgets('a count stays with its word', (tester) async {
+    await tester.runAsync(loadPinnedTestFonts);
+    final semantics = tester.ensureSemantics();
+    const cases = {
+      'By source: Collections 1 · Recently Added 3 · Genres 12': [
+        'Collections 1',
+        'Added 3',
+        'Genres 12',
+      ],
+      'Commentary · 6 channels · AAC': ['6 channels'],
+      'Rota · 1h 54m left': ['1h 54m left'],
+    };
+    for (final factor in [1.0, 2.0]) {
+      for (final MapEntry(key: facts, value: units) in cases.entries) {
+        for (var width = 240.0; width <= 420; width += 6) {
+          for (final text in [HandheldWordText(facts), FactsText(facts)]) {
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: LineupTheme.forName(LineupThemeName.emberSteel),
+                home: DeviceProfileScope(
+                  profile: const DeviceProfile(
+                    host: TargetPlatform.android,
+                    formFactor: FormFactor.handheld,
+                  ),
+                  child: MediaQuery(
+                    data: MediaQueryData(textScaler: AndroidFontScale(factor)),
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: DefaultTextStyle(
+                        style: LineupTypography.body,
+                        child: SizedBox(width: width, child: text),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            expectOneLine(_paragraph(tester), units);
+            expectTiedDots(_paragraph(tester));
+            expect(find.bySemanticsLabel(facts), findsOneWidget);
+          }
+        }
+      }
+    }
+    semantics.dispose();
+  });
+
+  testWidgets('a count never shrinks the text', (tester) async {
+    // The word is 108 wide at its full size and 162 with its count.
+    await _pump(tester, 130, const HandheldWordText('MMMM 3 · M'));
+    final paragraph = _paragraph(tester);
+    expect(paragraph.text.toPlainText(), startsWith('MMMM 3'));
+    expect(_glyphs(paragraph, 0, 1).single.width, closeTo(27, .01));
+    // One line keeps the plain string.
+    await _pump(tester, 400, const HandheldWordText('MM 3 · M', maxLines: 1));
+    expect(_paragraph(tester).text.toPlainText(), 'MM 3 · M');
+  });
+
+  test('a unit too long for a narrow phone keeps its ordinary space', () {
+    expect(
+      tieFacts('Genres 12 · 6 channels'),
+      'Genres\u00a012\u00a0· 6\u00a0channels',
+    );
+    expect(
+      tieFacts('Internationalization 12 · AAC'),
+      'Internationalization 12\u00a0· AAC',
+    );
+    expect(tieFacts('2 · Drama'), '2\u00a0· Drama');
+  });
+
   testWidgets('facts shared with TV and desktop keep their string there', (
     tester,
   ) async {
@@ -262,6 +332,9 @@ void main() {
     for (var width = 220.0; width <= 420; width += 5) {
       await pump(FormFactor.handheld, width);
       expectTiedDots(_paragraph(tester));
+      expectOneLine(_paragraph(tester), ['Channel', 'programs']);
+      // A 320 dp phone leaves a tab more than this.
+      if (width >= 300) expectOneLine(_paragraph(tester), ['programs · 12']);
       expect(
         find.bySemanticsLabel(RegExp(r'^Channel programs · 12$')),
         findsOneWidget,

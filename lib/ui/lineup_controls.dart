@@ -763,7 +763,9 @@ class LineupTab extends StatelessWidget {
                         ),
                       ),
                       TextSpan(
-                        text: handheld ? tieFactDots(suffix) : suffix,
+                        text: handheld
+                            ? suffix.replaceAll(' ', '\u00a0')
+                            : suffix,
                         semanticsLabel: handheld ? suffix : null,
                         style: LineupTypography.control.copyWith(
                           color: roles.mutedText,

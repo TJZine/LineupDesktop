@@ -575,7 +575,9 @@ class _AiringFacts extends StatelessWidget {
       final facts = '$range · $duration';
       final closed = tieFactDots('$range ·');
       return Text(
-        !fits(closed) && fits(range) ? '$range\n$duration' : tieFactDots(facts),
+        !fits(closed) && fits(range)
+            ? '$range\n${tieCounts(duration, fits: fits)}'
+            : tieFactDots(tieCounts(facts, fits: fits)),
         semanticsLabel: facts,
         style: style,
       );

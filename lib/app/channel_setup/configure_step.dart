@@ -585,7 +585,7 @@ class _SetupConfigureStepState extends State<SetupConfigureStep> {
             ),
             if (details.isNotEmpty)
               TextSpan(
-                text: tieFactDots(' · ${details.join(' · ')}'),
+                text: tieFacts(' · ${details.join(' · ')}'),
                 semanticsLabel: ' · ${details.join(' · ')}',
               ),
           ],

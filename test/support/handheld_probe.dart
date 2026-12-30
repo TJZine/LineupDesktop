@@ -93,6 +93,25 @@ void expectHandheldWords(Iterable<RenderParagraph> paragraphs) {
 }
 
 /// Verifies that every "·" is drawn on the line of the fact before it.
+/// Checks that each of [units], such as "Genres 12", stands on one line.
+void expectOneLine(RenderParagraph paragraph, Iterable<String> units) {
+  final content = paragraph.text
+      .toPlainText()
+      .replaceAll('\u2060', '\u200b')
+      .replaceAll('\u00a0', ' ');
+  for (final unit in units) {
+    final start = content.indexOf(unit);
+    expect(start, isNonNegative, reason: '"$unit" in "$content"');
+    final lines = paragraph
+        .getBoxesForSelection(
+          TextSelection(baseOffset: start, extentOffset: start + unit.length),
+        )
+        .map((box) => box.bottom.round())
+        .toSet();
+    expect(lines, hasLength(1), reason: '"$unit" in "$content"');
+  }
+}
+
 void expectTiedDots(RenderParagraph paragraph) {
   final content = paragraph.text.toPlainText();
   double line(int index) => paragraph

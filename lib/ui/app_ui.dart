@@ -14,7 +14,8 @@ import 'lineup_focus.dart';
 import 'lineup_controls.dart';
 import 'text_measure.dart';
 
-export 'handheld_text.dart' show FactsText, HandheldWordText, tieFactDots;
+export 'handheld_text.dart'
+    show FactsText, HandheldWordText, tieCounts, tieFactDots, tieFacts;
 export 'lineup_controls.dart';
 export 'lineup_focus.dart';
 export 'lineup_text_field_activation.dart';

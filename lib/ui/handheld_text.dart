@@ -13,6 +13,31 @@ String tieFactDots(String text) => text.replaceAll(' ·', _tiedDot);
 
 const _tiedDot = '\u00a0·';
 
+// A count at the start or the end of a fact: "6 channels", "1h 54m left",
+// "Genres 12".
+const _count = r'\d[\d,]*[hm]?';
+final _leadingCount = RegExp('(?<=^|· )(?:$_count )+[^\\s·]+');
+final _trailingCount = RegExp('[^\\s·]+(?: $_count)+(?= ·|\$)');
+
+/// Ties each count to the word it belongs to, so that a line never breaks
+/// between them. Where [fits] says the two don't fit one line, the ordinary
+/// space stays. For display only, like [tieFactDots].
+String tieCounts(String text, {required bool Function(String unit) fits}) {
+  String tie(Match match) {
+    final unit = match[0]!.replaceAll(' ', '\u00a0');
+    return fits(unit) ? unit : match[0]!;
+  }
+
+  return text
+      .replaceAllMapped(_leadingCount, tie)
+      .replaceAllMapped(_trailingCount, tie);
+}
+
+/// [tieCounts] and [tieFactDots] where the room isn't known. A unit this short
+/// fits the narrowest phone at the largest text, so no word breaks inside.
+String tieFacts(String text) =>
+    tieFactDots(tieCounts(text, fits: (unit) => unit.length <= 14));
+
 /// Facts joined by " · " in a [Text] shared with TV and desktop, which draw
 /// them unchanged. Handheld-only text uses [HandheldWordText] instead.
 class FactsText extends StatelessWidget {
@@ -35,7 +60,7 @@ class FactsText extends StatelessWidget {
   Widget build(BuildContext context) {
     final handheld = DeviceProfile.of(context).isHandheld;
     return Text(
-      handheld ? tieFactDots(text) : text,
+      handheld ? tieFacts(text) : text,
       semanticsLabel: handheld ? text : null,
       style: style,
       textAlign: textAlign,
@@ -61,7 +86,8 @@ typedef _Piece = ({
 
 /// Keeps every word on one line using the inherited scaler. The whole text takes
 /// the size its longest visible word needs, but never less than its unscaled
-/// size. A line never begins with the "·" between two facts.
+/// size. A line never begins with the "·" between two facts, and a count stays
+/// with its word where the two fit at the full size.
 class HandheldWordText extends StatelessWidget {
   const HandheldWordText(
     this.text, {
@@ -175,7 +201,15 @@ class HandheldWordText extends StatelessWidget {
     }
 
     final trimmed = trailing == null ? text : text.trimRight();
-    final content = maxLines == 1 ? trimmed : tieFactDots(trimmed);
+    final room = width - (trailing?.width ?? 0);
+    final content = maxLines == 1
+        ? trimmed
+        : tieFactDots(
+            tieCounts(
+              trimmed,
+              fits: (unit) => measure(unit, requested) <= room,
+            ),
+          );
     final pieces = <_Piece>[];
     final smallest = math.min(requested, floor);
     var size = requested;
