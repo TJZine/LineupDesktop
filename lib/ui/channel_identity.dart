@@ -107,21 +107,10 @@ class ChannelIdentity extends StatelessWidget {
     locale: Localizations.maybeLocaleOf(context),
   ).width;
 
-  /// The width of the whole number, icon, name and library on one line.
-  double lineWidth(BuildContext context) {
-    final library = libraryTag;
-    final name = nameStyle ?? const TextStyle();
-    return nameIndent(context) +
-        _drawnWidth(context, channel.name, name) +
-        (library == null
-            ? 0
-            : _tagGap(context) +
-                  _drawnWidth(
-                    context,
-                    '· $library',
-                    supportStyle ?? const TextStyle(),
-                  ));
-  }
+  /// The width of the number, icon and whole name on one line.
+  double nameLineWidth(BuildContext context) =>
+      nameIndent(context) +
+      _drawnWidth(context, channel.name, nameStyle ?? const TextStyle());
 
   double _tagGap(BuildContext context) =>
       MediaQuery.textScalerOf(context).scale(

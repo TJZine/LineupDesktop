@@ -13094,7 +13094,23 @@ void main() {
         await tester.pumpAndSettle();
         expect(whole(inRow(find.text('Watching'))), isTrue, reason: reason);
         expect(whole(inRow(find.text('Drama'))), isTrue, reason: reason);
-        expect(inRow(find.textContaining('· T')), findsOneWidget);
+        final column = find
+            .ancestor(
+              of: inRow(find.text('Watching')),
+              matching: find.byType(Row),
+            )
+            .first;
+        // The library never widens the column; the name and Watching do, at
+        // larger text only.
+        final width = tester.getSize(column).width;
+        expect(
+          width,
+          scale == 1
+              ? 250
+              : allOf(greaterThan(250), lessThan(250 * scale - 10)),
+          reason: reason,
+        );
+        expect(inRow(find.text('· TV Shows')), findsNothing, reason: reason);
         expect(tester.takeException(), isNull, reason: reason);
 
         // A name too long for the column gives way last, after the library.
@@ -13102,6 +13118,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(whole(inRow(find.text('Watching'))), isTrue, reason: reason);
         expect(inRow(find.textContaining('· T')), findsNothing);
+        expect(
+          tester.getSize(column).width,
+          closeTo(250 * scale, .01),
+          reason: reason,
+        );
         expect(tester.takeException(), isNull, reason: reason);
       }
     }

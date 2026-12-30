@@ -4210,31 +4210,35 @@ class _MiniGuideState extends State<_MiniGuide> {
             1,
       ),
     );
-    // The watched channel shows its whole name and Watching, and its library
-    // where the column can hold it. The column never grows past the wide one.
+    // Larger text widens the column just enough for the watched name and
+    // Watching. The library only gets the room that is left, and a long name is
+    // shortened before it pushes the other columns.
+    const standardChannelColumn = 250.0;
     const wideChannelColumn = 365.0;
     final watched = isTv || large
         ? null
         : controller.lineup.channels
               .where((channel) => channel.id == controller.watchingChannelId)
               .firstOrNull;
-    final channelColumnWidth = large
+    final double channelColumnWidth = large
         ? wideChannelColumn
         : watched == null
-        ? 250.0
+        ? standardChannelColumn
         : _MiniGuideRow.watchedIdentityWidth(
             context,
             ChannelIdentity(
               channel: watched,
-              libraryTag: ChannelIdentity.libraryTagFor(
-                watched,
-                controller.lineup.channels,
-              ),
               nameStyle: _MiniGuideRow.nameStyle(context),
               supportStyle: _MiniGuideRow.supportStyle(context),
               numberWidth: numberColumnWidth,
             ),
-          ).clamp(250.0, wideChannelColumn);
+          ).clamp(
+            standardChannelColumn,
+            math.min(
+              wideChannelColumn,
+              standardChannelColumn * layoutTextScale,
+            ),
+          );
     final actionLabelStyle = LineupTypography.tvLabelStyle(context);
     return DefaultTextStyle(
       style: theme.textTheme.bodyMedium!,
@@ -4535,7 +4539,7 @@ class _MiniGuideRow extends StatelessWidget {
     BuildContext context,
     ChannelIdentity identity,
   ) =>
-      (identity.lineWidth(context) +
+      (identity.nameLineWidth(context) +
               _watchingGap +
               _textWidth(
                 context,

@@ -1237,10 +1237,11 @@ The comparison proposed aligned Channel / On now / Up next columns, restrained
 progress indicators, separate browsing highlight and Watching state, wrapping
 names, explicit Full Guide and Close actions, and compact browse controls.
 The On now heading starts where its column's text starts (approved December 29).
-The watched channel shows its whole name and Watching, and its library where
-there is room (final review, December 29). Below the wide layout the channel
-column grows for them from 250 up to that layout's 365. Past that the library is
-shortened, then dropped, and the name gives way last.
+Watching is always whole on the watched channel; its library is shortened, then
+dropped, and the name gives way last (final review, December 29). Below the wide
+layout the channel column is 250 at standard text. Larger text widens it only as
+far as the watched name and Watching need, never for the library, up to 250 times
+the text scale and at most the wide layout's 365.
 User approved B's shaped gradient from `mini-guide-edge-blend.html`: maintain
 legibility behind all five rows and fade beyond the final controls. Exact
 darkness remains subject to real moving-footage/display validation; do not
