@@ -274,8 +274,6 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
   }
 
   void _backToNow(GuideProgram current) {
-    // Only the page draws its Back. The link itself disappears.
-    final moveFocus = widget.closeSchedule != null && _backToNowFocus.hasFocus;
     setState(() {
       _selectedId = current.id;
       _selectionFollowsNow = true;
@@ -284,8 +282,24 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     _scheduleScroll.jumpTo(0);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scheduleScroll.hasClients) return;
-      if (moveFocus) _pageBackFocus.requestFocus();
       _revealScheduleChild(_firstRowAnchor.currentContext);
+    });
+  }
+
+  /// Back to now goes when it is used, but also when its program comes on. Focus
+  /// must not be left on something out of sight.
+  void _keepFocusWithoutBackToNow() {
+    if (!_backToNowFocus.hasFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _backToNowFocus.parent != null) return;
+      if (LineupFocusScope.visible(context)) {
+        _scheduleScroll.jumpTo(0);
+        _pageBackFocus.requestFocus();
+      } else {
+        // After touch the page must not scroll. It takes the focus itself, as
+        // when it opened.
+        Focus.of(context, createDependency: false).requestFocus();
+      }
     });
   }
 
@@ -615,6 +629,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     AirCheckPreview? preview,
     DateTime now,
   ) {
+    _keepFocusWithoutBackToNow();
     Widget section(List<Widget> children) => SliverToBoxAdapter(
       child: Padding(
         padding: const EdgeInsets.symmetric(

@@ -925,6 +925,99 @@ void main() {
     expect(ring(), isFalse);
   });
 
+  for (final textScale in [1.0, 2.0]) {
+    for (final input in ['keyboard', 'touch', 'keyboard, then touch']) {
+      testWidgets(
+        'A program that comes on while open leaves focus in sight, $input at text $textScale',
+        (tester) async {
+          _window(tester, const Size(412, 480), 2.625);
+          await tester.runAsync(loadPinnedTestFonts);
+          final controller = _StudioController(
+            scenario: _studioScenario(summary: _longSummary),
+          );
+          addTearDown(controller.dispose);
+          var now = DateTime.utc(2026);
+          await tester.pumpWidget(
+            _studio(controller, textScale, clock: () => now),
+          );
+          await tester.pumpAndSettle();
+          final row = find.byKey(const Key('studio-schedule-row'));
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          await tester.tap(row);
+          await tester.pumpAndSettle();
+          final page = find.byKey(const Key('studio-schedule-page'));
+          final scroll = tester.widget<CustomScrollView>(page).controller!;
+          // The next First program, 75 minutes from now.
+          final later = find.descendant(
+            of: find.byType(LineupNavigationRow),
+            matching: find.text('First program'),
+          );
+          while (later.evaluate().isEmpty) {
+            scroll.jumpTo(scroll.offset + 50);
+            await tester.pumpAndSettle();
+          }
+          await tester.ensureVisible(later.first);
+          await tester.pumpAndSettle();
+          if (input == 'touch') {
+            await tester.tap(later.first);
+          } else {
+            Focus.of(tester.element(later.first)).requestFocus();
+            await tester.pumpAndSettle();
+            await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          }
+          await tester.pumpAndSettle();
+          final link = find.text('Back to now');
+          expect(
+            Focus.of(tester.element(link)).hasPrimaryFocus,
+            input != 'touch',
+          );
+          if (input != 'keyboard') {
+            await tester.drag(page, const Offset(0, -60));
+            await tester.pumpAndSettle();
+          }
+          final offset = scroll.offset;
+          final before = FocusManager.instance.primaryFocus;
+
+          now = now.add(const Duration(minutes: 76));
+          await tester.pump(const Duration(seconds: 30));
+          await tester.pumpAndSettle();
+          expect(link, findsNothing);
+          expect(find.textContaining('ON NOW'), findsOneWidget);
+          final ring = LineupFocusScope.visible(tester.element(page));
+          final back = find.descendant(
+            of: page,
+            matching: find.byIcon(Icons.arrow_back),
+          );
+          if (input == 'keyboard') {
+            expect(ring, isTrue);
+            expect(Focus.of(tester.element(back)).hasPrimaryFocus, isTrue);
+            expectHandheldTarget(tester, back);
+            await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+            await tester.pumpAndSettle();
+            expect(page, findsNothing);
+            return;
+          }
+          // Nothing moves under the finger, and no control out of sight waits
+          // for the next key.
+          expect(ring, isFalse);
+          expect(offset, greaterThan(0));
+          expect(scroll.offset, offset);
+          if (input == 'touch') {
+            expect(FocusManager.instance.primaryFocus, same(before));
+          }
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(page, findsOneWidget);
+          expect(find.textContaining('ON NOW'), findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(page, findsNothing);
+        },
+      );
+    }
+  }
+
   testWidgets('Schedule text lines up with the page edge', (tester) async {
     _window(tester, const Size(412, 915), 2);
     await tester.runAsync(loadPinnedTestFonts);
