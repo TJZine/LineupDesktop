@@ -1202,7 +1202,11 @@ class LineupFieldButton extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const Icon(Icons.keyboard_arrow_down, size: 20),
+                    Icon(
+                      Icons.keyboard_arrow_down,
+                      size: 20,
+                      color: onPressed == null ? roles.mutedText : null,
+                    ),
                   ],
                 ),
               );

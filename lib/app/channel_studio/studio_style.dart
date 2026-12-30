@@ -74,12 +74,19 @@ Widget _studioSelect<T>(
           value: value,
           choices: choices,
           onChanged: choices.isEmpty ? null : onChanged,
+          iconDisabledColor: LineupTheme.of(context).mutedText,
         )
       : lineupDropdownField<T>(
           context: context,
           key: key,
           initialValue: value,
           iconSize: 24,
+          icon: onChanged == null || choices.isEmpty
+              ? Icon(
+                  Icons.keyboard_arrow_down,
+                  color: Theme.of(context).disabledColor,
+                )
+              : null,
           itemHeight: null,
           style: style,
           decoration: decoration,

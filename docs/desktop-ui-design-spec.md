@@ -861,6 +861,9 @@ Add filter with visible removable criteria, visible Include watched items,
 matching-program count and inspectable results. Source ordering is separate from
 membership filters. If a library has no collections, explain that in the
 collection field without blocking whole-library or other-filter use.
+UI review decision, 2026-12-29 (final review R16, all platforms): the chevron of a disabled
+Studio field has the field's disabled text color.
+
 UI review decision, 2026-12-29 (item 15, desktop and TV): the Library editor has no
 Media type field, since the chosen library fixes it. Browse library keeps its own.
 
