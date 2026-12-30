@@ -707,7 +707,9 @@ class SettingsViewState extends State<SettingsView> {
                   (current, item) => current.copyWith(guideHours: item),
                   (onChanged) => _Dropdown<int>(
                     'Visible hours',
-                    'Choose how much of the schedule appears at once.',
+                    profile.isHandheld
+                        ? 'Choose how much of the schedule appears at once. This applies when the Guide is wide; a narrower Guide uses a fixed scale.'
+                        : 'Choose how much of the schedule appears at once.',
                     value.guideHours,
                     LineupSettings.guideHoursOptions,
                     (item) => switch (item) {

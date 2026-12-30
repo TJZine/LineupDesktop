@@ -424,6 +424,10 @@ void main() {
       final field = find.byKey(const ValueKey('settings-field-Visible hours'));
       await tester.ensureVisible(field);
       expect(find.text('Detailed (2 hours)'), findsOneWidget);
+      expect(
+        find.text('Choose how much of the schedule appears at once.'),
+        findsOneWidget,
+      );
       await tester.tap(field);
       await tester.pumpAndSettle();
 

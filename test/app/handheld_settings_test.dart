@@ -954,6 +954,13 @@ void main() {
         hasHours ? findsOneWidget : findsNothing,
       );
       expect(
+        find.text(
+          'Choose how much of the schedule appears at once. This applies when the Guide is wide; a narrower Guide uses a fixed scale.',
+          findRichText: true,
+        ),
+        hasHours ? findsOneWidget : findsNothing,
+      );
+      expect(
         find.text('Show channel sources', findRichText: true),
         findsOneWidget,
       );
