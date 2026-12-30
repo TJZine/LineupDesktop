@@ -114,6 +114,31 @@ void main() {
     expect(firstWidth(), closeTo(25, .01));
   });
 
+  for (final (name, emoji) in [
+    ('an emoji', '\u{1F3AC}'),
+    ('a flag', '\u{1F1E8}\u{1F1E6}'),
+    ('a family', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'),
+  ]) {
+    testWidgets('a word after $name is fitted', (tester) async {
+      for (final text in ['$emoji MMMM', '${emoji}A MMMM']) {
+        await _pump(tester, _fitWidth, HandheldWordText(text, maxLines: 2));
+        final paragraph = _paragraph(tester);
+        final start = paragraph.text.toPlainText().indexOf('MMMM');
+        final glyphs = _glyphs(paragraph, start, start + 4);
+        expect(glyphs, hasLength(4), reason: text);
+        expect(glyphs.map((glyph) => glyph.top).toSet(), hasLength(1));
+        expect(glyphs.first.width, closeTo(25, .01));
+      }
+      // Below the last line it still has no say.
+      await _pump(
+        tester,
+        _fitWidth,
+        HandheldWordText('Hi MMM ${emoji}MMMMMMMM', maxLines: 2),
+      );
+      expect(_glyphs(_paragraph(tester), 0, 1).single.width, closeTo(27, .01));
+    });
+  }
+
   testWidgets('a fitted word stays on one line in bold text', (tester) async {
     await tester.runAsync(loadPinnedTestFonts);
     final style = LineupTypography.body.copyWith(fontSize: 24);

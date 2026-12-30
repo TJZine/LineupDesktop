@@ -150,9 +150,13 @@ class HandheldWordText extends StatelessWidget {
         )
         ..maxLines = maxLines
         ..layout(maxWidth: width);
+      // Ask for the whole word. A part of an emoji has no boxes of its own.
       final hidden = painter
           .getBoxesForSelection(
-            TextSelection(baseOffset: start, extentOffset: start + 1),
+            TextSelection(
+              baseOffset: start,
+              extentOffset: start + display.length,
+            ),
           )
           .isEmpty;
       painter.maxLines = null;
