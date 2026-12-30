@@ -21,6 +21,7 @@ import '../ui/app_ui.dart';
 import '../ui/channel_facts.dart' show handheldChannelFacts;
 import '../ui/channel_identity.dart';
 import '../ui/handheld_management.dart';
+import '../ui/handheld_list_room.dart';
 import '../ui/lineup_canvas.dart';
 import '../ui/program_text.dart';
 import '../ui/text_measure.dart';
@@ -40,6 +41,7 @@ part 'handheld_guide_timeline.dart';
 const _guideNoMatchesMessage =
     'No matching channels\nTry another channel name or number.';
 const _guideTimelineGutter = 1.0;
+const _guideControlRowGap = 6.0;
 const _guideEdgeContentInset = 12.0;
 const _guideWatchingGap = 20.0;
 const _guideWatchingDateGap = 8.0;
@@ -78,6 +80,7 @@ class GuideLayoutPolicy {
     bool isTv = false,
     double? timeHeaderHeight,
     double? tvControlsHeight,
+    double? handheldControlsHeight,
     double tvRowFloor = 0,
     double tvInformationHeight = 0,
     double tvIdentityWidth = 0,
@@ -98,16 +101,18 @@ class GuideLayoutPolicy {
         (mergedBar
             ? 10
             : 10 +
-                  (tvControlsHeight ??
+                  (handheldControlsHeight ??
+                      tvControlsHeight ??
                       controlsHeight(size, textScale: textScale))) +
         (timeHeaderHeight ?? 38 * textScale);
     final minimumRowHeight = math.max(58 * textScale, tvRowFloor);
     final available = math.max(0.0, height - chromeHeight);
     final pictureControlHeight = controlHeight(size, textScale: textScale);
     final pictureControlsHeight =
-        controlsWrapForWidth(math.max(0.0, width - 40), textScale: textScale)
-        ? pictureControlHeight * 2
-        : math.max(56.0, pictureControlHeight);
+        handheldControlsHeight ??
+        (controlsWrapForWidth(math.max(0.0, width - 40), textScale: textScale)
+            ? pictureControlHeight * 2
+            : math.max(56.0, pictureControlHeight));
     final pictureAvailable = math.max(
       0.0,
       height -
@@ -728,6 +733,8 @@ class _GuideViewState extends State<GuideView>
     return KeyEventResult.ignored;
   }
 
+  double _keyboardInset = 0;
+
   ScrollController _scrollFor(
     double rowHeight, {
     bool compositionChanged = false,
@@ -746,6 +753,10 @@ class _GuideViewState extends State<GuideView>
       return created;
     }
 
+    final inset = View.of(context).viewInsets.bottom;
+    final keyboardMoved =
+        DeviceProfile.of(context).isHandheld && inset != _keyboardInset;
+    _keyboardInset = inset;
     final previousRowHeight = _effectiveRowHeight;
     if (previousRowHeight == null ||
         (previousRowHeight == rowHeight && !compositionChanged)) {
@@ -780,8 +791,11 @@ class _GuideViewState extends State<GuideView>
                     : handheldRowPosition * currentRowHeight)
                 .clamp(0.0, maxOffset);
         // A row-count drop can push a visible focused row past the last
-        // visible row; scroll only as far as that row needs.
-        if (focusWasVisible && !_focusedRowVisible(offset, currentRowHeight)) {
+        // visible row; scroll only as far as that row needs. The keyboard
+        // hides rows only for a while, so the first row stays first.
+        if (!keyboardMoved &&
+            focusWasVisible &&
+            !_focusedRowVisible(offset, currentRowHeight)) {
           final index = widget.controller.focusedChannelIndex;
           offset = ((index - _visibleRows + 1) * currentRowHeight).clamp(
             0.0,
@@ -943,9 +957,9 @@ class _GuideViewState extends State<GuideView>
         _rowHeightAdjustmentScheduled) {
       return;
     }
-    final first = scroll.hasClients
-        ? ((scroll.offset + 0.000001) / rowHeight).floor()
-        : 0;
+    final offset = scroll.hasClients ? scroll.offset : 0.0;
+    final row = ((offset + 0.000001) / rowHeight).floor();
+    final first = DeviceProfile.of(context).isHandheld ? math.max(0, row) : row;
     if (scroll.hasClients) {
       widget.controller.rememberVerticalOffset(scroll.offset, rowHeight);
     }
@@ -1405,29 +1419,33 @@ class _GuideViewState extends State<GuideView>
   double _filterPickerWidth(GuideLayoutPolicy policy) =>
       policy.channelRailWidth - _guideEdgeContentInset * 2;
 
-  Widget _controls(GuideLayoutPolicy policy, {bool merged = false}) =>
-      _GuideControls(
-        key: const Key('guide-control-content'),
-        controller: widget.controller,
-        pickerWidth: _filterPickerWidth(policy),
-        onNow: _returnToNow,
-        searchController: _searchController,
-        searchEditorKey: _searchEditorKey,
-        channelFilterFocus: _channelFilterFocus,
-        searchFocus: _searchFocus,
-        earlierFocus: _earlierFocus,
-        nowFocus: _nowFocus,
-        laterFocus: _laterFocus,
-        hoursFocus: _hoursFocus,
-        clearSearchFocus: _clearSearchFocus,
-        removeChannelFilterFocus: _removeChannelFilterFocus,
-        onSearchKey: _searchKey,
-        onKeyEvent: _toolbarKey,
-        merged: merged,
-        searchExpanded: _showSearchEditor,
-        searchButtonFocus: _searchButtonFocus,
-        onOpenSearch: _openSearch,
-      );
+  Widget _controls(
+    GuideLayoutPolicy policy, {
+    bool merged = false,
+    bool searchOnly = false,
+  }) => _GuideControls(
+    key: const Key('guide-control-content'),
+    controller: widget.controller,
+    pickerWidth: _filterPickerWidth(policy),
+    onNow: _returnToNow,
+    searchController: _searchController,
+    searchEditorKey: _searchEditorKey,
+    channelFilterFocus: _channelFilterFocus,
+    searchFocus: _searchFocus,
+    earlierFocus: _earlierFocus,
+    nowFocus: _nowFocus,
+    laterFocus: _laterFocus,
+    hoursFocus: _hoursFocus,
+    clearSearchFocus: _clearSearchFocus,
+    removeChannelFilterFocus: _removeChannelFilterFocus,
+    onSearchKey: _searchKey,
+    onKeyEvent: _toolbarKey,
+    merged: merged,
+    searchOnly: searchOnly,
+    searchExpanded: _showSearchEditor,
+    searchButtonFocus: _searchButtonFocus,
+    onOpenSearch: _openSearch,
+  );
 
   bool _barFits(BuildContext context, double width, GuideLayoutPolicy policy) {
     final scaler = MediaQuery.textScalerOf(context);
@@ -1441,7 +1459,9 @@ class _GuideViewState extends State<GuideView>
     final metrics = _GuideControlsMetrics.resolve(
       context,
       widget.controller,
-      width,
+      DeviceProfile.of(context).isHandheld
+          ? width - _guideEdgeContentInset * 2
+          : width,
       _filterPickerWidth(policy),
     );
     final lockup =
@@ -1459,6 +1479,7 @@ class _GuideViewState extends State<GuideView>
       date,
       theme.textTheme.bodyMedium!.copyWith(fontSize: 18),
     );
+    final target = math.max(48.0, LineupTouchTarget.headerExtentOf(context));
     final closeWidth = _showBackToPlayer
         ? 8 +
               math.max(
@@ -1474,13 +1495,13 @@ class _GuideViewState extends State<GuideView>
                 label.label,
                 theme.textTheme.bodyMedium!.copyWith(fontSize: 16),
               ) +
-              48 +
+              target +
               8;
     final controlsWidth =
         _filterPickerWidth(policy) +
         8 +
         labelWidth +
-        math.max(340.0, metrics.navigationWidth + 8 + 48);
+        math.max(340.0, metrics.navigationWidth + 8 + target);
     final trailingGap =
         widget.watchingChannelId != null &&
             widget.controller.lineup.settings.nowWatchingBanner &&
@@ -1492,11 +1513,58 @@ class _GuideViewState extends State<GuideView>
     return metrics.height <= 72 && requiredWidth <= width;
   }
 
+  OutlinedButton _retrySchedules() => OutlinedButton(
+    focusNode: _retryFocus,
+    onPressed: () {
+      widget.controller.retryFailedRows();
+      (widget.focusNode ?? _guideFocus).requestFocus();
+    },
+    child: const Text('Retry'),
+  );
+
+  // Arrow keys leave Retry for the rows beside it.
+  Widget _retryInSchedule(Widget retry) => Focus(
+    onKeyEvent: (node, event) {
+      if (event is! KeyDownEvent) return KeyEventResult.ignored;
+      final step = switch (event.logicalKey) {
+        LogicalKeyboardKey.arrowLeft => 0,
+        LogicalKeyboardKey.arrowUp => -1,
+        LogicalKeyboardKey.arrowDown => 1,
+        _ => null,
+      };
+      if (step == null) return KeyEventResult.ignored;
+      (widget.focusNode ?? _guideFocus).requestFocus();
+      if (step != 0) widget.controller.moveVertical(step);
+      return KeyEventResult.handled;
+    },
+    child: retry,
+  );
+
+  Widget _inlineScheduleFailure() => Align(
+    alignment: Alignment.topCenter,
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Flexible(
+          child: Semantics(
+            header: true,
+            child: const Text("Schedules couldn’t load"),
+          ),
+        ),
+        const SizedBox(width: 12),
+        _retryInSchedule(LineupTouchTarget.button(_retrySchedules())),
+      ],
+    ),
+  );
+
   Widget _schedule(
     GuideLayoutPolicy policy,
     List<Channel> channels, {
     required bool compositionChanged,
+    double? searchHeight,
+    bool pinRuler = true,
   }) {
+    final pinnedRulerHeight = pinRuler ? policy.timeHeaderHeight : 0.0;
     final scroll = _scrollFor(
       policy.rowHeight,
       compositionChanged: compositionChanged,
@@ -1513,7 +1581,17 @@ class _GuideViewState extends State<GuideView>
     return Column(
       key: _scheduleKey,
       children: [
-        if (!_mergedBar)
+        if (searchHeight != null)
+          SizedBox(
+            height: searchHeight,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: _guideEdgeContentInset,
+              ),
+              child: _controls(policy, searchOnly: true),
+            ),
+          )
+        else if (!_mergedBar)
           Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: _guideEdgeContentInset,
@@ -1523,17 +1601,18 @@ class _GuideViewState extends State<GuideView>
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
+              final offset = scroll.hasClients ? scroll.offset : 0.0;
               final visible = GuideGeometry.visibleRows(
-                scrollOffset: scroll.hasClients ? scroll.offset : 0,
+                // Dividing a whole-row offset can land just below its row.
+                scrollOffset: offset + 0.000001,
                 viewportHeight:
-                    constraints.maxHeight - policy.timeHeaderHeight + 0.000001,
+                    constraints.maxHeight - pinnedRulerHeight + 0.000001,
                 rowHeight: policy.rowHeight,
                 totalRows: channels.length,
               );
               _visibleRows = visible.count;
-              final offset = scroll.hasClients ? scroll.offset : 0.0;
               final lastVisible =
-                  ((offset + constraints.maxHeight - policy.timeHeaderHeight) /
+                  ((offset + constraints.maxHeight - pinnedRulerHeight) /
                           policy.rowHeight)
                       .ceil()
                       .clamp(0, channels.length);
@@ -1547,10 +1626,91 @@ class _GuideViewState extends State<GuideView>
                             widget.controller.row(channel.id).state ==
                             GuideLoadState.error,
                       );
+              // In a shallow handheld grid an overlay would cover the only
+              // results. Keep the same retry-all action in the rows instead.
+              final inlineFailure =
+                  _allVisibleFailed &&
+                  DeviceProfile.of(context).isHandheld &&
+                  (searchHeight != null ||
+                      constraints.maxHeight - pinnedRulerHeight <
+                          2 * policy.rowHeight);
+              // Without a program there is nothing to time, so the ruler makes
+              // room where Retry doesn't fit under it. It gives up one row at
+              // most: a second one could hold programs that did load.
+              final retryHeight =
+                  math.max(
+                    56,
+                    GuideLayoutPolicy.controlHeight(
+                      constraints.biggest,
+                      textScale: textScale,
+                    ),
+                  ) +
+                  4;
+              final showRuler =
+                  pinRuler &&
+                  !(inlineFailure &&
+                      constraints.maxHeight - pinnedRulerHeight < retryHeight);
+              final rulerHeight = showRuler
+                  ? policy.timeHeaderHeight
+                  : pinRuler
+                  ? math.max(0.0, constraints.maxHeight - policy.rowHeight)
+                  : 0.0;
+              Widget? replacement(int index) {
+                if (!_allVisibleFailed) return null;
+                if (inlineFailure && index == visible.first) {
+                  return _inlineScheduleFailure();
+                }
+                return const SizedBox.expand();
+              }
+
               _scheduleViewportRequest();
               final timelineWidth = policy.timelineWidthFor(
                 constraints.maxWidth,
               );
+              Widget row(BuildContext context, int index) => _GuideRow(
+                channel: channels[index],
+                numberColumnWidth: _numberColumnWidth,
+                watchingChannelId: widget.watchingChannelId,
+                controller: widget.controller,
+                clock: _presentationClock,
+                railWidth: policy.channelRailWidth,
+                replacement: replacement(index),
+                showProvenance: showProvenance,
+                largeRail: largeRail,
+                onTune: widget.onTune,
+                activityPulse: _activityPulse,
+                onGridKey: _gridKey,
+              );
+              final ruler = ListenableBuilder(
+                listenable: Listenable.merge([
+                  widget.controller.focus,
+                  _presentationClock,
+                ]),
+                builder: (context, _) => _TimeHeader(
+                  controller: widget.controller,
+                  railWidth: policy.channelRailWidth,
+                  height: policy.timeHeaderHeight,
+                ),
+              );
+              final empty = Center(
+                child: _GuideNoMatches(
+                  onClearSearch: _clearSearchAction,
+                  focusNode: _clearResultsSearchFocus,
+                ),
+              );
+              final roster = channels.isEmpty
+                  ? empty
+                  : ListView.builder(
+                      key: const Key('guide-schedule-list'),
+                      controller: scroll,
+                      physics: _GuideRowScrollPhysics(
+                        rowHeight: policy.rowHeight,
+                      ),
+                      padding: EdgeInsets.zero,
+                      itemExtent: policy.rowHeight,
+                      itemCount: channels.length,
+                      itemBuilder: row,
+                    );
               return Stack(
                 children: [
                   ListenableBuilder(
@@ -1567,7 +1727,8 @@ class _GuideViewState extends State<GuideView>
                           widget.controller.windowEnd
                               .difference(widget.controller.windowStart)
                               .inMicroseconds;
-                      if (channels.isEmpty ||
+                      if (inlineFailure ||
+                          channels.isEmpty ||
                           !(fraction >= 0 && fraction < 1)) {
                         return const SizedBox.shrink();
                       }
@@ -1576,7 +1737,7 @@ class _GuideViewState extends State<GuideView>
                             policy.channelRailWidth +
                             _guideTimelineGutter +
                             timelineWidth * fraction,
-                        top: policy.timeHeaderHeight / 2,
+                        top: rulerHeight / 2,
                         bottom: 0,
                         child: Semantics(
                           container: true,
@@ -1594,57 +1755,15 @@ class _GuideViewState extends State<GuideView>
                   ),
                   Column(
                     children: [
-                      ListenableBuilder(
-                        listenable: Listenable.merge([
-                          widget.controller.focus,
-                          _presentationClock,
-                        ]),
-                        builder: (context, _) => _TimeHeader(
-                          controller: widget.controller,
-                          railWidth: policy.channelRailWidth,
-                          height: policy.timeHeaderHeight,
-                        ),
-                      ),
-                      Expanded(
-                        child: channels.isEmpty
-                            ? Center(
-                                child: _GuideNoMatches(
-                                  onClearSearch: _clearSearchAction,
-                                  focusNode: _clearResultsSearchFocus,
-                                ),
-                              )
-                            : ListView.builder(
-                                key: const Key('guide-schedule-list'),
-                                controller: scroll,
-                                physics: _GuideRowScrollPhysics(
-                                  rowHeight: policy.rowHeight,
-                                ),
-                                padding: EdgeInsets.zero,
-                                itemExtent: policy.rowHeight,
-                                itemCount: channels.length,
-                                itemBuilder: (context, index) => _GuideRow(
-                                  channel: channels[index],
-                                  numberColumnWidth: _numberColumnWidth,
-                                  watchingChannelId: widget.watchingChannelId,
-                                  controller: widget.controller,
-                                  clock: _presentationClock,
-                                  railWidth: policy.channelRailWidth,
-                                  hideSchedule: _allVisibleFailed,
-                                  showProvenance: showProvenance,
-                                  largeRail: largeRail,
-                                  onTune: widget.onTune,
-                                  activityPulse: _activityPulse,
-                                  onGridKey: _gridKey,
-                                ),
-                              ),
-                      ),
+                      if (showRuler) ruler else SizedBox(height: rulerHeight),
+                      Expanded(child: roster),
                     ],
                   ),
-                  if (_allVisibleFailed)
+                  if (_allVisibleFailed && !inlineFailure)
                     Positioned(
                       left: policy.channelRailWidth + _guideTimelineGutter,
                       right: 0,
-                      top: policy.timeHeaderHeight,
+                      top: rulerHeight,
                       bottom: 0,
                       child: Center(
                         child: Column(
@@ -1659,43 +1778,7 @@ class _GuideViewState extends State<GuideView>
                               ),
                             ),
                             const SizedBox(height: 12),
-                            Focus(
-                              onKeyEvent: (node, event) {
-                                if (event is! KeyDownEvent) {
-                                  return KeyEventResult.ignored;
-                                }
-                                if (event.logicalKey ==
-                                    LogicalKeyboardKey.arrowLeft) {
-                                  (widget.focusNode ?? _guideFocus)
-                                      .requestFocus();
-                                  return KeyEventResult.handled;
-                                }
-                                if (event.logicalKey ==
-                                        LogicalKeyboardKey.arrowUp ||
-                                    event.logicalKey ==
-                                        LogicalKeyboardKey.arrowDown) {
-                                  (widget.focusNode ?? _guideFocus)
-                                      .requestFocus();
-                                  widget.controller.moveVertical(
-                                    event.logicalKey ==
-                                            LogicalKeyboardKey.arrowUp
-                                        ? -1
-                                        : 1,
-                                  );
-                                  return KeyEventResult.handled;
-                                }
-                                return KeyEventResult.ignored;
-                              },
-                              child: OutlinedButton(
-                                focusNode: _retryFocus,
-                                onPressed: () {
-                                  widget.controller.retryFailedRows();
-                                  (widget.focusNode ?? _guideFocus)
-                                      .requestFocus();
-                                },
-                                child: const Text('Retry'),
-                              ),
-                            ),
+                            _retryInSchedule(_retrySchedules()),
                           ],
                         ),
                       ),
@@ -1816,7 +1899,8 @@ class _GuideViewState extends State<GuideView>
                   );
                 }
                 _mergedBar = _barFits(context, outer.maxWidth, policy);
-                if (_mergedBar) {
+                final handheld = DeviceProfile.of(context).isHandheld;
+                if (_mergedBar || handheld) {
                   policy = GuideLayoutPolicy.forSize(
                     outer.biggest,
                     hasPicture: widget.pictureInPicture != null,
@@ -1833,8 +1917,76 @@ class _GuideViewState extends State<GuideView>
                     tvPictureMinimum: isTv
                         ? _tvSchema!.pictureMinimum
                         : Size.zero,
-                    mergedBar: true,
+                    mergedBar: _mergedBar,
+                    handheldControlsHeight: handheld && !_mergedBar
+                        ? _GuideControlsMetrics.resolve(
+                            context,
+                            widget.controller,
+                            outer.maxWidth - _guideEdgeContentInset * 2,
+                            _filterPickerWidth(policy),
+                          ).height
+                        : null,
                   );
+                }
+                var failureStrip = widget.handheldFailureStrip;
+                if (handheld) {
+                  final controlsHeight = _mergedBar
+                      ? 72.0
+                      : GuideLayoutPolicy.toolbarHeight(outer.biggest) +
+                            _GuideControlsMetrics.resolve(
+                              context,
+                              widget.controller,
+                              outer.maxWidth - _guideEdgeContentInset * 2,
+                              _filterPickerWidth(policy),
+                            ).height;
+                  final minimum = LineupCanvas.minimumTouchExtentOf(context);
+                  final stripBudget =
+                      outer.maxHeight -
+                      controlsHeight -
+                      10 -
+                      policy.timeHeaderHeight -
+                      policy.showcaseHeight -
+                      minimum;
+                  final typing = View.of(context).viewInsets.bottom > 0;
+                  final stripMinimum = failureStrip == null
+                      ? 0.0
+                      : HandheldNowStrip.heightOf(context);
+                  if (typing && stripBudget < stripMinimum) {
+                    // Keep the editor and the same roster mounted. With the
+                    // keyboard up only the time ruler competes for row space.
+                    final room = HandheldListRoom.resolve(
+                      context,
+                      availableHeight: outer.maxHeight,
+                      searchHeight: math.max(
+                        LineupTouchTarget.headerExtentOf(context),
+                        GuideLayoutPolicy.controlHeight(
+                          outer.biggest,
+                          textScale: MediaQuery.textScalerOf(context).scale(1),
+                        ),
+                      ),
+                      chipsHeight: policy.timeHeaderHeight,
+                    );
+                    return ColoredBox(
+                      color: roles.deepBackground,
+                      child: _schedule(
+                        policy,
+                        channels,
+                        compositionChanged: changed,
+                        pinRuler: room.pinChips,
+                        searchHeight: room.searchHeight,
+                      ),
+                    );
+                  }
+                  if (failureStrip != null) {
+                    // Failure text has no line cap. Let it take its natural
+                    // height up to the space available above a usable grid.
+                    failureStrip = ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: math.max(minimum, stripBudget),
+                      ),
+                      child: SingleChildScrollView(child: failureStrip),
+                    );
+                  }
                 }
                 final schedule = _schedule(
                   policy,
@@ -1846,7 +1998,7 @@ class _GuideViewState extends State<GuideView>
                   style: theme.textTheme.bodyMedium!,
                   child: _ClassicGuideSurface(
                     color: roles.deepBackground,
-                    failureStrip: widget.handheldFailureStrip,
+                    failureStrip: failureStrip,
                     showcaseHeight: policy.showcaseHeight,
                     toolbar: _toolbar(
                       controls: _mergedBar
@@ -2024,11 +2176,13 @@ class _Toolbar extends StatelessWidget {
             if (showBackToPlayer) ...[
               const SizedBox(width: 8),
               Builder(
-                builder: (invokerContext) => TextButton(
-                  key: const Key('guide-back-to-player'),
-                  focusNode: closeFocus,
-                  onPressed: () => onClose(invokerContext, closeFocus),
-                  child: const Text('Back to player'),
+                builder: (invokerContext) => LineupTouchTarget.button(
+                  TextButton(
+                    key: const Key('guide-back-to-player'),
+                    focusNode: closeFocus,
+                    onPressed: () => onClose(invokerContext, closeFocus),
+                    child: const Text('Back to player'),
+                  ),
                 ),
               ),
             ],
@@ -2053,6 +2207,7 @@ typedef _GuideControlsKey = ({
   String? channelFilterLabel,
   double width,
   double pickerWidth,
+  double touchExtent,
 });
 
 @visibleForTesting
@@ -2107,6 +2262,7 @@ class _GuideControlsMetrics {
           : selected.label,
       width: width,
       pickerWidth: pickerWidth,
+      touchExtent: LineupTouchTarget.headerExtentOf(context),
     );
   }
 
@@ -2143,12 +2299,13 @@ class _GuideControlsMetrics {
         const EdgeInsets.all(8);
     final iconMinimum =
         iconStyle?.minimumSize?.resolve({}) ?? const Size(48, 48);
+    final target = math.max(48.0, key.touchExtent);
     final iconWidth = math.max(
-      48.0,
+      target,
       math.max(iconMinimum.width, 24 + iconPadding.horizontal),
     );
     final iconHeight = math.max(
-      48.0,
+      target,
       math.max(iconMinimum.height, 24 + iconPadding.vertical),
     );
     final hours = [
@@ -2162,7 +2319,10 @@ class _GuideControlsMetrics {
         2 * LineupDropdownBox.borderWidth;
     final navigationWidth =
         iconWidth * 2 +
-        math.max(minimum.width, now.width + buttonPadding.horizontal) +
+        math.max(
+          math.max(key.touchExtent, minimum.width),
+          now.width + buttonPadding.horizontal,
+        ) +
         8 +
         hoursWidth;
     final navigationHeight = math.max(
@@ -2175,14 +2335,21 @@ class _GuideControlsMetrics {
     final label = key.channelFilterLabel;
     final labelStyle = theme.textTheme.bodyMedium!.copyWith(fontSize: 16);
     final remaining = width - pickerWidth - 8 - 340 - 8 - navigationWidth;
-    var wrap = remaining < 0;
-    if (label != null) {
+    final handheld = key.touchExtent > 0;
+    var wrap =
+        remaining < 0 ||
+        (handheld &&
+            GuideLayoutPolicy.controlsWrapForWidth(
+              width,
+              textScale: key.scaler.scale(1),
+            ));
+    if (!wrap && label != null) {
       final clipped = TextMeasure.exceedsMaxLines(
         text: label,
         style: labelStyle,
         textScaler: MediaQuery.textScalerOf(context),
         textDirection: direction,
-        maxLines: 2,
+        maxLines: handheld ? 1 : 2,
         ellipsis: '…',
         maxWidth: math.max(0.0, remaining - iconWidth),
       );
@@ -2207,7 +2374,9 @@ class _GuideControlsMetrics {
     return _GuideControlsMetrics(
       wrap,
       wrap
-          ? math.max(controlHeight, labelHeight) + navigationHeight
+          ? math.max(math.max(key.touchExtent, controlHeight), labelHeight) +
+                (handheld ? _guideControlRowGap : 0) +
+                navigationHeight
           : math.max(navigationHeight, labelHeight),
       navigationWidth,
     );
@@ -2242,11 +2411,13 @@ class _GuideControls extends StatelessWidget {
     required this.onSearchKey,
     required this.onKeyEvent,
     this.merged = false,
+    this.searchOnly = false,
     this.searchExpanded = false,
     this.searchButtonFocus,
     this.onOpenSearch,
   });
   final bool merged;
+  final bool searchOnly;
   final bool searchExpanded;
   final FocusNode? searchButtonFocus;
   final VoidCallback? onOpenSearch;
@@ -2327,7 +2498,8 @@ class _GuideControls extends StatelessWidget {
         : selected.label;
     Widget menuItemContent(Widget child) => child;
     final pickerLabel = activeLabel == null ? selected.label : 'Channel filter';
-    final picker = SizedBox(
+    final touch = LineupTouchTarget.headerExtentOf(context);
+    final pickerBox = SizedBox(
       width: pickerWidth,
       height: controlHeight,
       child: DropdownButtonHideUnderline(
@@ -2368,13 +2540,17 @@ class _GuideControls extends StatelessWidget {
                         ),
                       ),
                   ],
-                  items: lineupMenuItems([
-                    for (final entry in entries)
-                      DropdownMenuItem(
-                        value: entry.key,
-                        child: _channelFilterOptionLabel(entry),
-                      ),
-                  ], selected.key),
+                  items: lineupMenuItems(
+                    [
+                      for (final entry in entries)
+                        DropdownMenuItem(
+                          value: entry.key,
+                          child: _channelFilterOptionLabel(entry),
+                        ),
+                    ],
+                    selected.key,
+                    minimumHeight: touch,
+                  ),
                   onChanged: (filter) {
                     if (filter != null) controller.setChannelFilter(filter);
                   },
@@ -2383,28 +2559,44 @@ class _GuideControls extends StatelessWidget {
         ),
       ),
     );
+    final handheld = DeviceProfile.of(context).isHandheld;
+    final picker = LineupTouchTarget.dropdown(
+      key: handheld ? GlobalObjectKey(channelFilterFocus) : null,
+      focusNode: channelFilterFocus,
+      child: pickerBox,
+    );
     final label = activeLabel == null
         ? const SizedBox.shrink()
         : Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Flexible(
-                child: Text(
-                  activeLabel,
-                  key: const Key('guide-active-channel-filter-label'),
-                  maxLines: merged ? 1 : 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 16, color: roles.mutedText),
-                ),
+                child: handheld
+                    ? HandheldWordText(
+                        activeLabel,
+                        key: const Key('guide-active-channel-filter-label'),
+                        maxLines: merged ? 1 : 2,
+                        style: TextStyle(fontSize: 16, color: roles.mutedText),
+                      )
+                    : Text(
+                        activeLabel,
+                        key: const Key('guide-active-channel-filter-label'),
+                        maxLines: merged ? 1 : 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 16, color: roles.mutedText),
+                      ),
               ),
-              IconButton(
-                tooltip: 'Remove channel filter',
-                focusNode: removeChannelFilterFocus,
-                onPressed: () => controller.setChannelFilter(ChannelFilter.all),
-                iconSize: 17,
-                icon: const Icon(
-                  Icons.close,
-                  semanticLabel: 'Remove channel filter',
+              LineupTouchTarget.icon(
+                IconButton(
+                  tooltip: 'Remove channel filter',
+                  focusNode: removeChannelFilterFocus,
+                  onPressed: () =>
+                      controller.setChannelFilter(ChannelFilter.all),
+                  iconSize: 17,
+                  icon: const Icon(
+                    Icons.close,
+                    semanticLabel: 'Remove channel filter',
+                  ),
                 ),
               ),
             ],
@@ -2422,78 +2614,112 @@ class _GuideControls extends StatelessWidget {
     Widget search(double width) => SizedBox(
       key: searchEditorKey,
       width: width,
-      height: controlHeight,
+      height: math.max(touch, controlHeight),
       child: ValueListenableBuilder<TextEditingValue>(
         valueListenable: searchController,
-        builder: (context, value, child) => TextFieldTapRegion(
-          child: Stack(
-            children: [
-              Focus(
-                onKeyEvent: onSearchKey,
-                child: LineupTextFieldActivation(
-                  focusNode: searchFocus,
-                  finishEditingOnEscape: false,
-                  builder: (fieldContext, fieldFocus, finishEditing) =>
-                      TextField(
-                        onEditingComplete: finishEditing,
-                        key: const Key('guide-channel-search'),
-                        style: searchStyle.copyWith(
-                          color: LineupTheme.of(fieldContext).primaryText,
-                        ),
-                        textAlignVertical: TextAlignVertical.center,
-                        controller: searchController,
-                        focusNode: fieldFocus,
-                        decoration: InputDecoration(
-                          hintText: 'Search channels',
-                          hintStyle: searchStyle.copyWith(
-                            color: LineupTheme.of(fieldContext).mutedText,
-                          ),
-                          isDense: true,
-                          constraints: BoxConstraints.tightFor(
-                            height: controlHeight,
-                          ),
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: searchVerticalPadding,
-                          ),
-                          // Reserve the suffix slot while keeping its action outside
-                          // the native text field's leaf semantics and key handler.
-                          suffixIcon: value.text.isEmpty
-                              ? null
-                              : const SizedBox.shrink(),
-                        ),
-                      ),
+        builder: (context, value, child) {
+          final field = Focus(
+            onKeyEvent: onSearchKey,
+            child: LineupTextFieldActivation(
+              focusNode: searchFocus,
+              finishEditingOnEscape: false,
+              builder: (fieldContext, fieldFocus, finishEditing) => TextField(
+                onEditingComplete: finishEditing,
+                key: const Key('guide-channel-search'),
+                style: searchStyle.copyWith(
+                  color: LineupTheme.of(fieldContext).primaryText,
+                ),
+                textAlignVertical: TextAlignVertical.center,
+                controller: searchController,
+                focusNode: fieldFocus,
+                decoration: InputDecoration(
+                  hintText: 'Search channels',
+                  hintStyle: searchStyle.copyWith(
+                    color: LineupTheme.of(fieldContext).mutedText,
+                  ),
+                  isDense: true,
+                  constraints: BoxConstraints.tightFor(height: controlHeight),
+                  contentPadding: EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: searchVerticalPadding,
+                  ),
+                  filled: handheld ? false : null,
+                  enabledBorder: handheld ? InputBorder.none : null,
+                  focusedBorder: handheld ? InputBorder.none : null,
+                  // TV and desktop reserve the existing overlay slot.
+                  suffixIcon: !handheld && value.text.isNotEmpty
+                      ? const SizedBox.shrink()
+                      : null,
                 ),
               ),
-              if (value.text.isNotEmpty)
-                PositionedDirectional(
-                  end: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: Theme.of(context).visualDensity
-                      .effectiveConstraints(
-                        const BoxConstraints(
-                          minWidth: kMinInteractiveDimension,
+            ),
+          );
+          final clear = IconButton(
+            tooltip: 'Clear search',
+            focusNode: clearSearchFocus,
+            onPressed: () {
+              searchController.clear();
+              searchFocus.requestFocus();
+            },
+            icon: Icon(Icons.close, size: 17, semanticLabel: 'Clear search'),
+          );
+          return TextFieldTapRegion(
+            child: handheld
+                ? Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      // Only the decoration spans the two targets. The editor and
+                      // clear button each own their full, disjoint hit area.
+                      IgnorePointer(
+                        child: ListenableBuilder(
+                          listenable: searchFocus,
+                          builder: (context, _) => InputDecorator(
+                            expands: true,
+                            isFocused: searchFocus.hasFocus,
+                            decoration: InputDecoration(
+                              constraints: BoxConstraints.tightFor(
+                                height: controlHeight,
+                              ),
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          ),
                         ),
-                      )
-                      .minWidth,
-                  child: IconButton(
-                    tooltip: 'Clear search',
-                    focusNode: clearSearchFocus,
-                    onPressed: () {
-                      searchController.clear();
-                      searchFocus.requestFocus();
-                    },
-                    icon: Icon(
-                      Icons.close,
-                      size: 17,
-                      semanticLabel: 'Clear search',
-                    ),
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: LineupTouchTarget.search(
+                              focusNode: searchFocus,
+                              child: field,
+                            ),
+                          ),
+                          if (value.text.isNotEmpty)
+                            LineupTouchTarget.icon(clear),
+                        ],
+                      ),
+                    ],
+                  )
+                : Stack(
+                    children: [
+                      field,
+                      if (value.text.isNotEmpty)
+                        PositionedDirectional(
+                          end: 0,
+                          top: 0,
+                          bottom: 0,
+                          width: Theme.of(context).visualDensity
+                              .effectiveConstraints(
+                                const BoxConstraints(
+                                  minWidth: kMinInteractiveDimension,
+                                ),
+                              )
+                              .minWidth,
+                          child: clear,
+                        ),
+                    ],
                   ),
-                ),
-            ],
-          ),
-        ),
+          );
+        },
       ),
     );
     final now = controller.now;
@@ -2505,19 +2731,22 @@ class _GuideControls extends StatelessWidget {
               : 'Now →'
         : 'Now';
     final navigation = Row(
+      key: handheld ? GlobalObjectKey(hoursFocus) : null,
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton(
-          key: const Key('guide-earlier'),
-          focusNode: earlierFocus,
-          tooltip: 'Earlier by 30 minutes',
-          onPressed: controller.canBrowseEarlier
-              ? () => controller.moveWindow(-1)
-              : null,
-          iconSize: 24,
-          icon: const Icon(
-            Icons.chevron_left,
-            semanticLabel: 'Earlier by 30 minutes',
+        LineupTouchTarget.icon(
+          IconButton(
+            key: const Key('guide-earlier'),
+            focusNode: earlierFocus,
+            tooltip: 'Earlier by 30 minutes',
+            onPressed: controller.canBrowseEarlier
+                ? () => controller.moveWindow(-1)
+                : null,
+            iconSize: 24,
+            icon: const Icon(
+              Icons.chevron_left,
+              semanticLabel: 'Earlier by 30 minutes',
+            ),
           ),
         ),
         // Give this tooltip its own origin. Merging sibling portal identifiers
@@ -2528,100 +2757,134 @@ class _GuideControls extends StatelessWidget {
           child: Tooltip(
             message: returnToLive ? 'Return to live' : 'Now',
             excludeFromSemantics: true,
-            child: TextButton(
-              key: const Key('guide-now'),
-              focusNode: nowFocus,
-              style: returnToLive
-                  ? LineupTheme.buttonStyle(
-                      roles,
-                      LineupButtonTier.secondary,
-                    ).copyWith(
-                      shape: WidgetStatePropertyAll(
-                        RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
+            child: LineupTouchTarget.button(
+              TextButton(
+                key: const Key('guide-now'),
+                focusNode: nowFocus,
+                style: returnToLive
+                    ? LineupTheme.buttonStyle(
+                        roles,
+                        LineupButtonTier.secondary,
+                      ).copyWith(
+                        shape: WidgetStatePropertyAll(
+                          RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
                         ),
-                      ),
-                    )
-                  : null,
-              onPressed: onNow,
-              child: Text(
-                nowLabel,
-                semanticsLabel: returnToLive ? 'Return to live' : null,
+                      )
+                    : null,
+                onPressed: onNow,
+                child: Text(
+                  nowLabel,
+                  semanticsLabel: returnToLive ? 'Return to live' : null,
+                ),
               ),
             ),
           ),
         ),
-        IconButton(
-          key: const Key('guide-later'),
-          focusNode: laterFocus,
-          tooltip: 'Later by 30 minutes',
-          onPressed: () => controller.moveWindow(1),
-          iconSize: 24,
-          icon: const Icon(
-            Icons.chevron_right,
-            semanticLabel: 'Later by 30 minutes',
+        LineupTouchTarget.icon(
+          IconButton(
+            key: const Key('guide-later'),
+            focusNode: laterFocus,
+            tooltip: 'Later by 30 minutes',
+            onPressed: () => controller.moveWindow(1),
+            iconSize: 24,
+            icon: const Icon(
+              Icons.chevron_right,
+              semanticLabel: 'Later by 30 minutes',
+            ),
           ),
         ),
         SizedBox(width: 8),
-        DropdownButtonHideUnderline(
-          child: LineupDropdownBox(
-            compact: true,
-            enabled: true,
-            child: Builder(
-              builder: (context) => DropdownButton<int>(
-                key: const Key('guide-hours'),
-                focusNode: hoursFocus,
-                style: DeviceProfile.of(context).isTv
-                    ? controlStyle.copyWith(
-                        color: LineupTheme.of(context).primaryText,
-                      )
-                    : controlStyle,
-                iconEnabledColor: DeviceProfile.of(context).isTv
-                    ? LineupTheme.of(context).secondaryText
-                    : null,
-                isDense: enlargedControls,
-                iconSize: 24,
-                itemHeight: enlargedControls ? null : controlHeight,
-                padding: null,
-                value:
-                    LineupSettings.guideHoursOptions.contains(
-                      controller.guideHours,
-                    )
-                    ? controller.guideHours
-                    : null,
-                hint: const Text('Hours'),
-                selectedItemBuilder: (context) => [
-                  for (final hours in LineupSettings.guideHoursOptions)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text('$hours hours'),
-                    ),
-                ],
-                items: lineupMenuItems(
-                  [
-                    for (final hours in LineupSettings.guideHoursOptions)
-                      DropdownMenuItem(
-                        value: hours,
-                        child: menuItemContent(Text('$hours hours')),
-                      ),
-                  ],
-                  LineupSettings.guideHoursOptions.contains(
+        LineupTouchTarget.dropdown(
+          focusNode: hoursFocus,
+          child: DropdownButtonHideUnderline(
+            child: LineupDropdownBox(
+              insetFocusRing: handheld,
+              compact: true,
+              enabled: true,
+              child: Builder(
+                builder: (context) => DropdownButton<int>(
+                  key: const Key('guide-hours'),
+                  focusNode: hoursFocus,
+                  style: DeviceProfile.of(context).isTv
+                      ? controlStyle.copyWith(
+                          color: LineupTheme.of(context).primaryText,
+                        )
+                      : controlStyle,
+                  iconEnabledColor: DeviceProfile.of(context).isTv
+                      ? LineupTheme.of(context).secondaryText
+                      : null,
+                  isDense: enlargedControls,
+                  iconSize: 24,
+                  itemHeight: enlargedControls || handheld
+                      ? null
+                      : controlHeight,
+                  padding: null,
+                  value:
+                      LineupSettings.guideHoursOptions.contains(
                         controller.guideHours,
                       )
                       ? controller.guideHours
                       : null,
-                  menuTheme: menuTheme,
+                  hint: const Text('Hours'),
+                  selectedItemBuilder: (context) => [
+                    for (final hours in LineupSettings.guideHoursOptions)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: handheld && !enlargedControls
+                            ? SizedBox(
+                                height: controlHeight,
+                                child: Center(
+                                  widthFactor: 1,
+                                  child: Text('$hours hours'),
+                                ),
+                              )
+                            : Text('$hours hours'),
+                      ),
+                  ],
+                  items: lineupMenuItems(
+                    [
+                      for (final hours in LineupSettings.guideHoursOptions)
+                        DropdownMenuItem(
+                          value: hours,
+                          child: menuItemContent(Text('$hours hours')),
+                        ),
+                    ],
+                    LineupSettings.guideHoursOptions.contains(
+                          controller.guideHours,
+                        )
+                        ? controller.guideHours
+                        : null,
+                    menuTheme: menuTheme,
+                    minimumHeight: touch,
+                  ),
+                  onChanged: (hours) {
+                    if (hours != null) unawaited(_saveHours(context, hours));
+                  },
+                  dropdownColor: roles.elevatedSurface,
                 ),
-                onChanged: (hours) {
-                  if (hours != null) unawaited(_saveHours(context, hours));
-                },
-                dropdownColor: roles.elevatedSurface,
               ),
             ),
           ),
         ),
       ],
     );
+    if (searchOnly) {
+      return Column(
+        children: [
+          Expanded(child: search(double.infinity)),
+          // An inset can arrive after a popup opens. Disposing the button
+          // would discard its route before the user can make a selection.
+          if (ModalRoute.isCurrentOf(context) == false)
+            Offstage(
+              child: ExcludeFocus(
+                child: Column(children: [picker, navigation]),
+              ),
+            ),
+        ],
+      );
+    }
     if (merged) {
       return Focus(
         canRequestFocus: false,
@@ -2638,14 +2901,16 @@ class _GuideControls extends StatelessWidget {
             else ...[
               navigation,
               const SizedBox(width: 8),
-              IconButton(
-                key: const Key('guide-search-button'),
-                focusNode: searchButtonFocus,
-                tooltip: 'Search channels',
-                onPressed: onOpenSearch,
-                icon: const Icon(
-                  Icons.search,
-                  semanticLabel: 'Search channels',
+              LineupTouchTarget.icon(
+                IconButton(
+                  key: const Key('guide-search-button'),
+                  focusNode: searchButtonFocus,
+                  tooltip: 'Search channels',
+                  onPressed: onOpenSearch,
+                  icon: const Icon(
+                    Icons.search,
+                    semanticLabel: 'Search channels',
+                  ),
                 ),
               ),
             ],
@@ -2659,7 +2924,7 @@ class _GuideControls extends StatelessWidget {
       onKeyEvent: onKeyEvent,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final measured = DeviceProfile.of(context).isTv
+          final measured = DeviceProfile.of(context).isTv || handheld
               ? _GuideControlsMetrics.resolve(
                   context,
                   controller,
@@ -2682,6 +2947,7 @@ class _GuideControls extends StatelessWidget {
                     Expanded(child: label),
                   ],
                 ),
+                if (handheld) const SizedBox(height: _guideControlRowGap),
                 Row(
                   children: [
                     Expanded(child: search(double.infinity)),
@@ -3636,7 +3902,7 @@ class _GuideRow extends StatelessWidget {
     required this.numberColumnWidth,
     required this.showProvenance,
     required this.largeRail,
-    required this.hideSchedule,
+    required this.replacement,
     required this.onTune,
     required this.activityPulse,
     required this.onGridKey,
@@ -3649,7 +3915,7 @@ class _GuideRow extends StatelessWidget {
   final double numberColumnWidth;
   final bool showProvenance;
   final bool largeRail;
-  final bool hideSchedule;
+  final Widget? replacement;
   final Future<void> Function(String channelId) onTune;
   final Animation<double> activityPulse;
   final FocusOnKeyEventCallback onGridKey;
@@ -3664,17 +3930,17 @@ class _GuideRow extends StatelessWidget {
           controller.focusedProgramId == null,
       channel.id == controller.selectedChannelId,
     ),
-    child: hideSchedule
-        ? const SizedBox.expand()
-        : _Programs(
-            channel: channel,
-            data: controller.row(channel.id),
-            controller: controller,
-            clock: clock,
-            onTune: onTune,
-            activityPulse: activityPulse,
-            onGridKey: onGridKey,
-          ),
+    child:
+        replacement ??
+        _Programs(
+          channel: channel,
+          data: controller.row(channel.id),
+          controller: controller,
+          clock: clock,
+          onTune: onTune,
+          activityPulse: activityPulse,
+          onGridKey: onGridKey,
+        ),
     builder: (context, programs) => _build(context, programs!),
   );
 

@@ -68,6 +68,8 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
   SetupReviewFilter _reviewFilter = SetupReviewFilter.all;
   bool _restoreReviewFilter = false;
   String _reviewSearch = '';
+  final _reviewKey = GlobalKey<SetupReviewStepState>();
+  final _reviewSearchButton = FocusNode(debugLabel: 'Open review search');
   bool _discoveryRetry = false;
   String? _notice;
   String? _error;
@@ -117,6 +119,7 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
 
   @override
   void dispose() {
+    _reviewSearchButton.dispose();
     _libraryEntryFocus.dispose();
     super.dispose();
   }
@@ -224,6 +227,7 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
       return true;
     }
     if (_step == _SetupStep.review) {
+      if (_reviewKey.currentState?.dismissSearch() == true) return true;
       _backToConfigure();
       return true;
     }
@@ -252,6 +256,13 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.backspace && _editableTextOwnsBackspace()) {
       return KeyEventResult.ignored;
+    }
+    if (_step == _SetupStep.review &&
+        DeviceProfile.of(context).isHandheld &&
+        (key == LogicalKeyboardKey.escape ||
+            key == LogicalKeyboardKey.goBack)) {
+      handleBack();
+      return KeyEventResult.handled;
     }
     if (!_isTv ||
         ![
@@ -449,6 +460,8 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
                             const SizedBox(height: 32),
                           ],
                           if (_error != null &&
+                              (_step != _SetupStep.review ||
+                                  !DeviceProfile.of(context).isHandheld) &&
                               phase is! Failed &&
                               _step != _SetupStep.libraries) ...[
                             LineupNotice(message: _error!),
@@ -463,34 +476,44 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
               ),
             ),
           );
+    final scaffold = Scaffold(
+      body: Material(
+        color: LineupTheme.of(context).deepBackground,
+        child: resultState
+            ? SetupResultAtmosphere(
+                applying: phase is Applying,
+                failed: phase is Failed,
+                child: page,
+              )
+            : page,
+      ),
+    );
+    // Keep Escape in the Review step when a touch dismisses the keyboard
+    // without transferring focus to another control.
+    if (_step == _SetupStep.review && DeviceProfile.of(context).isHandheld) {
+      return FocusScope(
+        autofocus: true,
+        onKeyEvent: _navigationKey,
+        child: scaffold,
+      );
+    }
     return Focus(
       // Route descendant Back keys without becoming a directional focus target.
       canRequestFocus: false,
       onKeyEvent: _navigationKey,
-      child: Scaffold(
-        body: Material(
-          color: LineupTheme.of(context).deepBackground,
-          child: resultState
-              ? SetupResultAtmosphere(
-                  applying: phase is Applying,
-                  failed: phase is Failed,
-                  child: page,
-                )
-              : page,
-        ),
-      ),
+      child: scaffold,
     );
   }
 
   // Keep the active step mounted when the handheld composition changes.
-  Widget _stage() => KeyedSubtree(
+  Widget _stage({HandheldPageBar? reviewBar}) => KeyedSubtree(
     key: _stageKey,
     child: KeyedSubtree(
       key: const ValueKey('channel-setup-stage'),
       child: switch (_step) {
         _SetupStep.libraries => _libraryStep(),
         _SetupStep.configure => _configureStep(),
-        _SetupStep.review => _reviewStep(),
+        _SetupStep.review => _reviewStep(reviewBar),
         _SetupStep.result => _resultStep(),
       },
     ),
@@ -513,6 +536,13 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
         controller.canSwitchServer &&
         !_committingLibraries &&
         controller.libraryScanStatus != LibraryScanStatus.scanning;
+    final bar = HandheldPageBar(
+      title: title,
+      actions: [if (_step == _SetupStep.review) _reviewSearchAction()],
+      onBack: !libraries || canCancel ? handleBack : null,
+      backTooltip: backLabel,
+      backIcon: libraries ? Icons.close : Icons.arrow_back,
+    );
     return SafeArea(
       bottom: false,
       child: Center(
@@ -521,33 +551,42 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
           constraints: const BoxConstraints(
             maxWidth: handheldMaxContent + 2 * handheldGutter,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              HandheldPageBar(
-                title: title,
-                onBack: !libraries || canCancel ? handleBack : null,
-                backTooltip: backLabel,
-                backIcon: libraries ? Icons.close : Icons.arrow_back,
-              ),
-              HandheldStepProgress(
-                step: _step.index + 1,
-                label: const ['Libraries', 'Configure', 'Review'][_step.index],
-              ),
-              if (_error != null && !libraries)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    handheldGutter,
-                    0,
-                    handheldGutter,
-                    12,
-                  ),
-                  child: LineupNotice(message: _error!),
+          child: _step == _SetupStep.review
+              ? _stage(reviewBar: bar)
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    bar,
+                    HandheldStepProgress(
+                      step: _step.index + 1,
+                      label: libraries ? 'Libraries' : 'Configure',
+                    ),
+                    if (_error != null && !libraries)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          handheldGutter,
+                          0,
+                          handheldGutter,
+                          12,
+                        ),
+                        child: LineupNotice(message: _error!),
+                      ),
+                    Expanded(child: _stage()),
+                  ],
                 ),
-              Expanded(child: _stage()),
-            ],
-          ),
         ),
+      ),
+    );
+  }
+
+  Widget _reviewSearchAction() {
+    void open() => _reviewKey.currentState?.openSearch();
+    return LineupTouchTarget.icon(
+      IconButton(
+        tooltip: 'Search channels',
+        focusNode: _reviewSearchButton,
+        icon: const Icon(Icons.search),
+        onPressed: open,
       ),
     );
   }
@@ -557,6 +596,9 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
     if (_step == _SetupStep.review) {
       return _configurationHeader(
         titleText: 'Review channels',
+        action: DeviceProfile.of(context).isHandheld
+            ? _reviewSearchAction()
+            : null,
         subtitleText: _firstSetup
             ? 'Check your channels before creating your lineup.'
             : 'Check what changes and what stays.',
@@ -598,36 +640,48 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
   Widget _configurationHeader({
     String titleText = 'Choose channels',
     String? subtitleText,
-  }) => Column(
-    key: const ValueKey('channel-setup-header'),
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Semantics(
-        header: true,
-        child: Text(
-          titleText,
-          style: LineupTypography.pageTitle.copyWith(
-            color: LineupTheme.of(context).primaryText,
-          ),
+    Widget? action,
+  }) {
+    final title = Semantics(
+      header: true,
+      child: Text(
+        titleText,
+        style: LineupTypography.pageTitle.copyWith(
+          color: LineupTheme.of(context).primaryText,
         ),
       ),
-      if (subtitleText != '') ...[
-        const SizedBox(height: 10),
-        Text(
-          subtitleText ??
-              switch (_configurationSection) {
-                0 => 'Choose which kinds of channels Lineup builds from your libraries.',
-                1 => 'Choose how your generated channels will play.',
-                _ => 'Choose the size and balance of your generated lineup.',
-              },
-          style: LineupTypography.body.copyWith(
-            height: 1.4,
-            color: LineupTheme.of(context).secondaryText,
+    );
+    return Column(
+      key: const ValueKey('channel-setup-header'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (action == null)
+          title
+        else
+          Row(
+            children: [
+              Expanded(child: title),
+              action,
+            ],
           ),
-        ),
+        if (subtitleText != '') ...[
+          const SizedBox(height: 10),
+          Text(
+            subtitleText ??
+                switch (_configurationSection) {
+                  0 => 'Choose which kinds of channels Lineup builds from your libraries.',
+                  1 => 'Choose how your generated channels will play.',
+                  _ => 'Choose the size and balance of your generated lineup.',
+                },
+            style: LineupTypography.body.copyWith(
+              height: 1.4,
+              color: LineupTheme.of(context).secondaryText,
+            ),
+          ),
+        ],
       ],
-    ],
-  );
+    );
+  }
 
   Widget _libraryStep() => SetupLibraryStep(
     data: SetupLibraryData(
@@ -999,11 +1053,17 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
     });
   }
 
-  Widget _reviewStep() {
+  Widget _reviewStep(HandheldPageBar? reviewBar) {
     final review = _review;
     if (review == null) return const SizedBox.shrink();
     final phase = _phase;
+    final handheld = DeviceProfile.of(context).isHandheld;
+    if (handheld) _reviewFilter = _reviewFilter.availableFor(review.counts);
     return SetupReviewStep(
+      key: handheld ? _reviewKey : null,
+      pageBar: reviewBar,
+      error: handheld ? _error : null,
+      searchButton: handheld ? _reviewSearchButton : null,
       review: review,
       notice: _notice,
       removalConfirmed: phase is Reviewing && phase.confirmed,
@@ -1016,7 +1076,7 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
       onSearchChanged: (search) => setState(() => _reviewSearch = search),
       isGeneratedSourceConfirmedGone:
           widget.controller.isGeneratedSourceConfirmedGone,
-      onBack: _backToConfigure,
+      onBack: handheld ? handleBack : _backToConfigure,
       onModeChanged: _changeReviewMode,
       onRemovalChanged: _changeReviewRemoval,
       onRemovalConfirmationChanged: (confirmed) => setState(() {

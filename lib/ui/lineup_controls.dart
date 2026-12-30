@@ -18,16 +18,81 @@ class LineupTouchTarget extends StatelessWidget {
     required this.child,
     required this.onPressed,
     super.key,
-  });
+  }) : _header = false;
 
+  // Header measurement and layout use the same whole-canvas-unit budget.
+  const LineupTouchTarget.header({
+    required this.child,
+    required this.onPressed,
+    super.key,
+  }) : _header = true;
+
+  LineupTouchTarget.button(ButtonStyleButton button, {Key? key})
+    : this.header(key: key, child: button, onPressed: button.onPressed);
+
+  LineupTouchTarget.icon(IconButton button, {Key? key})
+    : this.header(key: key, child: button, onPressed: button.onPressed);
+
+  // The decorated box and its padding are outside DropdownButton's own
+  // recognizer. Forward taps there to the same action as keyboard activation.
+  LineupTouchTarget.dropdown({
+    required FocusNode focusNode,
+    required Widget child,
+    bool enabled = true,
+    Key? key,
+  }) : this.header(
+         key: key,
+         child: child,
+         onPressed: enabled
+             ? () {
+                 final context = focusNode.context;
+                 if (context != null) {
+                   Actions.handler(context, const ActivateIntent())?.call();
+                 }
+               }
+             : null,
+       );
+
+  // Android can hide the IME while the editor keeps primary focus. Use
+  // the same keyboard request as a tap inside the TextField in that case.
+  LineupTouchTarget.search({
+    required FocusNode focusNode,
+    required Widget child,
+    bool enabled = true,
+    Key? key,
+  }) : this.header(
+         key: key,
+         child: child,
+         onPressed: !enabled
+             ? null
+             : () {
+                 final editor = focusNode.context
+                     ?.findAncestorStateOfType<EditableTextState>();
+                 if (editor != null) {
+                   editor.requestKeyboard();
+                 } else {
+                   focusNode.requestFocus();
+                 }
+               },
+       );
+
+  static double headerExtentOf(BuildContext context) =>
+      LineupCanvas.minimumTouchExtentOf(context).ceilToDouble();
+
+  final bool _header;
   final Widget child;
   final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
     if (!DeviceProfile.of(context).isHandheld) return child;
-    final extent = LineupCanvas.minimumTouchExtentOf(context);
-    return LayoutBuilder(
+    final extent = _header
+        ? headerExtentOf(context)
+        : LineupCanvas.minimumTouchExtentOf(context);
+    final tooltip = _header && child is IconButton
+        ? (child as IconButton).tooltip
+        : null;
+    final target = LayoutBuilder(
       builder: (context, constraints) => MergeSemantics(
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -38,12 +103,19 @@ class LineupTouchTarget extends StatelessWidget {
             child: Center(
               widthFactor: 1,
               heightFactor: 1,
-              child: ConstrainedBox(constraints: constraints, child: child),
+              child: ConstrainedBox(
+                constraints: constraints,
+                child: tooltip == null
+                    ? child
+                    : TooltipVisibility(visible: false, child: child),
+              ),
             ),
           ),
         ),
       ),
     );
+    if (tooltip == null) return target;
+    return Tooltip(message: tooltip, child: target);
   }
 }
 
@@ -753,6 +825,7 @@ List<DropdownMenuItem<T>> lineupMenuItems<T>(
   List<DropdownMenuItem<T>>? items,
   T? selected, {
   ThemeData? menuTheme,
+  double minimumHeight = 0,
 }) => [
   // A focused trigger may have a local ink theme. Its popup rows need the
   // caller's base theme before applying their own independent focus ink.
@@ -764,7 +837,20 @@ List<DropdownMenuItem<T>> lineupMenuItems<T>(
       child: LineupDropdownMenuRow._dropdownButton(
         selected: item.value == selected,
         menuTheme: menuTheme,
-        child: item.child,
+        child: minimumHeight == 0
+            ? item.child
+            : ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight:
+                      minimumHeight -
+                      LineupDropdownMenuRow.contentPadding.vertical,
+                ),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  heightFactor: 1,
+                  child: item.child,
+                ),
+              ),
       ),
     ),
 ];
@@ -981,11 +1067,16 @@ class LineupDropdownBox extends StatefulWidget {
     required this.child,
     required this.enabled,
     this.compact = false,
+    this.insetFocusRing = false,
     super.key,
   });
   final Widget child;
   final bool enabled;
   final bool compact;
+
+  /// Paint the thicker ring over the inside edge so the layout border
+  /// always contributes [borderWidth] on each side.
+  final bool insetFocusRing;
   @override
   State<LineupDropdownBox> createState() => _LineupDropdownBoxState();
 }
@@ -1012,6 +1103,15 @@ class _LineupDropdownBoxState extends State<LineupDropdownBox> {
         curve: Curves.easeOut,
         constraints: BoxConstraints(minHeight: widget.compact ? 44 : 56),
         padding: LineupDropdownBox.contentPadding(compact: widget.compact),
+        foregroundDecoration: widget.insetFocusRing
+            ? BoxDecoration(
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: focusRing ? roles.focusBorder : Colors.transparent,
+                  width: roles.focusBorderWidth,
+                ),
+              )
+            : null,
         decoration: BoxDecoration(
           color: focusFill ? roles.focusedSurface : roles.onFocus,
           borderRadius: BorderRadius.circular(8),
@@ -1021,7 +1121,7 @@ class _LineupDropdownBoxState extends State<LineupDropdownBox> {
                 : widget.enabled
                 ? roles.defaultBorder
                 : roles.defaultBorder.withValues(alpha: .5),
-            width: focusRing
+            width: focusRing && !widget.insetFocusRing
                 ? roles.focusBorderWidth
                 : LineupDropdownBox.borderWidth,
           ),

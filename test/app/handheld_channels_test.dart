@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show CheckedState, SemanticsAction;
 
 import 'package:flutter/foundation.dart';
@@ -9,6 +10,8 @@ import 'package:lineup_desktop/app/channels_view.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/channels/channel.dart';
 import 'package:lineup_desktop/channels/channel_filter.dart';
+import 'package:lineup_desktop/channels/scheduler.dart';
+import 'package:lineup_desktop/playback/native_player.dart';
 import 'package:lineup_desktop/playback/player_coordinator.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
@@ -45,6 +48,408 @@ final _move = find.byTooltip('Move Documentaries');
 final _drag = _key('reorder-drag-channel-1');
 
 void main() {
+  _handheldTest(
+    'compact facts retain a source prefix with the whole spoken line',
+    (tester) async {
+      _window(tester, const Size(360, 800), 3);
+      await tester.runAsync(loadPinnedTestFonts);
+      final fixture = _DirectoryFixture();
+      const title = 'AReallyLongLibraryTitleThatCannotPossiblyFitInThisRow';
+      fixture.controller.fixtureActor.replaceChannels([
+        Channel(
+          id: 'channel-2',
+          number: 2,
+          name: 'Test',
+          source: const PlaylistSource(title),
+          playbackMode: PlaybackMode.sequential,
+          anchor: DateTime.utc(2026),
+          shuffleSeed: 2,
+        ),
+      ]);
+      await fixture.pump(tester, 1);
+      final row = _key('channel-row-channel-2');
+      final facts = find.descendant(
+        of: row,
+        matching: find.textContaining('AReally', findRichText: true),
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(facts);
+      expect(paragraph.text.toPlainText(), endsWith('…'));
+      expect(paragraph.text.toPlainText(), isNot(contains('In order')));
+      expect(paragraph.maxLines, 1);
+      expect(
+        tester.getSemantics(row).label,
+        contains('$title · In order · Custom'),
+      );
+      expect(
+        tester.getTopLeft(facts).dx,
+        greaterThan(tester.getCenter(find.text('2', findRichText: true)).dx),
+      );
+      await fixture.pump(tester, 2);
+      expect(
+        tester.getSemantics(row).label,
+        contains('$title · In order · Custom'),
+      );
+    },
+  );
+
+  _handheldTest(
+    'short Channels reserves rows below search with playback, a failed save and the keyboard',
+    (tester) async {
+      final controller = await _playingDirectory(tester);
+      controller.fail = true;
+      final mini = _key('handheld-mini-player');
+      void checkRoom() {
+        expect(tester.takeException(), isNull);
+        expect(tester.getRect(_directory).height, greaterThanOrEqualTo(47.99));
+        expectHandheldTarget(tester, _search, touch: true);
+      }
+
+      checkRoom();
+      final bar = find.byType(HandheldPageBar);
+      final chips = find.byType(HandheldChipRow);
+      expect(
+        tester.getBottomLeft(bar).dy,
+        lessThanOrEqualTo(tester.getTopLeft(_search).dy + .1),
+      );
+      expect(
+        tester.getBottomLeft(_search).dy,
+        lessThanOrEqualTo(tester.getTopLeft(chips).dy),
+      );
+      final position = _directoryPosition(tester);
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(_search).dy,
+        closeTo(tester.getTopLeft(_directory).dy, .1),
+      );
+      final actions = find.byTooltip('Actions for Channel 40');
+      await _tap(tester, actions);
+      await _tap(tester, find.text('Favorite'));
+      checkRoom();
+      final error = find.text('The favorite could not be saved.');
+      expect(find.descendant(of: _directory, matching: error), findsOneWidget);
+      expect(error.hitTestable(), findsOneWidget);
+      expect(
+        tester.getTopLeft(error).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(_search).dy),
+      );
+      expect(
+        tester.getBottomLeft(error).dy,
+        lessThanOrEqualTo(tester.getBottomLeft(_directory).dy),
+      );
+      await tester.tap(_search);
+      await tester.pumpAndSettle();
+      final editor = tester.state<EditableTextState>(find.byType(EditableText));
+      await tester.enterText(_search, 'Doc');
+      for (final height in [240.0, 300.0]) {
+        tester.view.viewInsets = FakeViewPadding(bottom: height * 3);
+        await tester.pumpAndSettle();
+        expect(mini, findsNothing);
+        expect(chips, findsNothing);
+        expect(bar, findsNothing);
+        expect(_directoryPosition(tester).context, same(position.context));
+        expect(
+          tester.state<EditableTextState>(find.byType(EditableText)),
+          same(editor),
+        );
+        expect(tester.testTextInput.isVisible, isTrue);
+        expectHandheldTarget(tester, _search, touch: true);
+        expect(find.byTooltip('Clear search').hitTestable(), findsOneWidget);
+        if (height == 240) checkRoom();
+      }
+    },
+  );
+
+  for (final scale in [1.0, 2.0]) {
+    _handheldTest(
+      'typing in short Channels keeps the first visible row at text $scale',
+      (tester) async {
+        final controller = await _playingDirectory(tester, scale: scale);
+        final position = _directoryPosition(tester);
+        position.jumpTo(position.maxScrollExtent / 2);
+        await tester.pumpAndSettle();
+        // The first row in sight, and where it stands. The field covers the
+        // rows only while it is pinned inside the list.
+        (Key, double) first() {
+          final pinned = find
+              .descendant(of: _directory, matching: _search)
+              .evaluate()
+              .isNotEmpty;
+          final top = pinned
+              ? tester.getBottomLeft(_search).dy
+              : tester.getTopLeft(_directory).dy;
+          final row = find
+              .byWidgetPredicate((widget) {
+                final key = widget.key;
+                return key is ValueKey<String> &&
+                    key.value.startsWith('channel-row-');
+              })
+              .evaluate()
+              .map((element) => find.byKey(element.widget.key!))
+              .firstWhere((row) => tester.getBottomLeft(row).dy > top + 1);
+          return (
+            row.evaluate().single.widget.key!,
+            tester.getTopLeft(row).dy - top,
+          );
+        }
+
+        final (row, distance) = first();
+        expect(row, isNot(const ValueKey('channel-row-channel-1')));
+        void checkFirst() {
+          final (key, now) = first();
+          expect(key, row);
+          expect(now, closeTo(distance, 1));
+        }
+
+        await tester.tap(_search);
+        await tester.pumpAndSettle();
+        checkFirst();
+        for (final height in [120.0, 240.0, 0.0]) {
+          tester.view.viewInsets = FakeViewPadding(bottom: height * 3);
+          await tester.pumpAndSettle();
+          checkFirst();
+        }
+        // A failure that arrives late takes its place above the rows.
+        controller.fail = true;
+        final actions = find.byWidgetPredicate(
+          (widget) =>
+              widget is IconButton &&
+              (widget.tooltip ?? '').startsWith('Actions for'),
+        );
+        await tester.tap(actions.hitTestable().first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Favorite'));
+        await tester.drag(_directory, const Offset(0, -8), warnIfMissed: false);
+        await tester.pumpAndSettle();
+        // Rows kept in place can leave the notice above the visible part.
+        final error = find.text(
+          'The favorite could not be saved.',
+          skipOffstage: false,
+        );
+        expect(error, findsOneWidget);
+        await tester.tap(_search);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 720);
+        await tester.pumpAndSettle();
+        expect(error, findsNothing);
+        final viewport = tester.getRect(_directory);
+        final (visible, _) = first();
+        expect(
+          tester.getTopLeft(find.byKey(visible)).dy,
+          lessThan(viewport.bottom - 24),
+        );
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+        expect(error, findsOneWidget);
+      },
+    );
+  }
+
+  for (final scale in [1.0, 2.0]) {
+    for (final offset in [0.0, 100.0]) {
+      _handheldTest(
+        'the keyboard keeps the first channel and then the title from offset $offset at text $scale',
+        (tester) async {
+          await _playingDirectory(tester, scale: scale);
+          final position = _directoryPosition(tester);
+          position.jumpTo(offset);
+          await tester.pumpAndSettle();
+          final first = _key('channel-row-channel-1');
+          await tester.tap(_search);
+          tester.view.viewInsets = const FakeViewPadding(bottom: 720);
+          await tester.pumpAndSettle();
+          expect(
+            tester.getTopLeft(first).dy,
+            closeTo(tester.getBottomLeft(_search).dy, 1),
+          );
+          tester.view.resetViewInsets();
+          await tester.pumpAndSettle();
+          expect(_directoryPosition(tester).pixels, closeTo(0, .1));
+          expect(_more.hitTestable(), findsOneWidget);
+          // One result is shorter than the controls that come back.
+          await tester.enterText(_search, 'Channel 40');
+          tester.view.viewInsets = const FakeViewPadding(bottom: 720);
+          await tester.pumpAndSettle();
+          tester.view.resetViewInsets();
+          await tester.pump();
+          final now = _directoryPosition(tester);
+          expect(now.pixels, inInclusiveRange(0, now.maxScrollExtent + .1));
+        },
+      );
+    }
+  }
+
+  _handheldTest('adding Favorites leaves keyboard focus on the Custom filter', (
+    tester,
+  ) async {
+    _window(tester, const Size(690, 840), 2);
+    final fixture = _DirectoryFixture();
+    await fixture.pump(tester, 1);
+    final custom = find.text('Custom (1)');
+    Focus.of(tester.element(custom)).requestFocus();
+    await tester.pumpAndSettle();
+    final focus = FocusManager.instance.primaryFocus;
+    await fixture.controller.setFavorite('channel-1', true);
+    await tester.pumpAndSettle();
+    expect(find.text('Favorites (1)'), findsOneWidget);
+    expect(Focus.of(tester.element(custom)), same(focus));
+    expect(focus!.hasPrimaryFocus, isTrue);
+  });
+
+  _handheldTest('the chip strip stores its own offset in a short directory', (
+    tester,
+  ) async {
+    await _playingDirectory(tester);
+    final vertical = _directoryPosition(tester);
+    final horizontal = tester
+        .state<ScrollableState>(
+          find.descendant(
+            of: find.byType(HandheldChipRow),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .position;
+    final ctx = vertical.context.storageContext;
+    final storage = PageStorage.of(ctx);
+    storage.writeState(ctx, 500.0);
+    storage.writeState(horizontal.context.storageContext, 30.0);
+    expect(storage.readState(ctx), 500.0);
+    expect(storage.readState(horizontal.context.storageContext), 30.0);
+  });
+
+  for (final short in [false, true]) {
+    for (final selection in [false, true]) {
+      _handheldTest(
+        'failed deletion is visible from the end, selection=$selection short=$short',
+        (tester) async {
+          if (short) {
+            (await _playingDirectory(tester)).fail = true;
+          } else {
+            _window(tester, const Size(412, 915), 2);
+            await tester.runAsync(loadPinnedTestFonts);
+            final fixture = _DirectoryFixture(count: 40);
+            fixture.controller.fail = true;
+            await fixture.pump(tester, 1);
+          }
+          final position = _directoryPosition(tester);
+          position.jumpTo(position.maxScrollExtent);
+          await tester.pumpAndSettle();
+          if (selection) {
+            await tester.longPress(
+              _key('channel-row-channel-40').hitTestable(),
+            );
+            await tester.pumpAndSettle();
+            if (short) {
+              _directoryPosition(tester).jumpTo(0);
+              await tester.pumpAndSettle();
+            }
+            await _tap(tester, find.byTooltip('Delete selected'));
+          } else {
+            await _tap(tester, find.byTooltip('Actions for Channel 40'));
+            await _tap(tester, find.text('Delete…'));
+          }
+          final before = _directoryPosition(tester).pixels;
+          final invoker = selection || short
+              ? null
+              : tester
+                    .widget<IconButton>(
+                      find.widgetWithIcon(IconButton, Icons.adaptive.more).last,
+                    )
+                    .focusNode;
+          await _tap(
+            tester,
+            find.widgetWithText(
+              FilledButton,
+              selection ? 'Delete 1 channel' : 'Delete channel',
+            ),
+          );
+          final error = find.textContaining('could not be deleted.');
+          expect(error.hitTestable(), findsOneWidget);
+          final bounds = tester.getRect(error);
+          if (short) {
+            expect(
+              bounds.top,
+              greaterThanOrEqualTo(tester.getBottomLeft(_search).dy),
+            );
+            expect(
+              bounds.bottom,
+              lessThanOrEqualTo(tester.getBottomLeft(_directory).dy),
+            );
+          } else {
+            expect(
+              bounds.top,
+              greaterThanOrEqualTo(tester.getBottomLeft(_directory).dy),
+            );
+            expect(_directoryPosition(tester).pixels, closeTo(before, 1));
+            if (!selection) expect(invoker!.hasPrimaryFocus, isTrue);
+          }
+        },
+      );
+    }
+  }
+
+  for (final interruption in ['drag', 'reorder', 'another action']) {
+    _handheldTest('late favorite failure cannot scroll after $interruption', (
+      tester,
+    ) async {
+      final controller = await _playingDirectory(tester);
+      controller.pending = Completer<void>();
+      final position = _directoryPosition(tester);
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      await _tap(tester, find.byTooltip('Actions for Channel 40'));
+      await _tap(tester, find.text('Favorite'));
+      switch (interruption) {
+        case 'drag':
+          await tester.dragFrom(
+            tester.getBottomLeft(_directory) + const Offset(150, -80),
+            const Offset(0, 65),
+          );
+          await tester.pumpAndSettle();
+        case 'reorder':
+          _directoryPosition(tester).jumpTo(0);
+          await tester.pumpAndSettle();
+          await _startReorder(tester);
+          await tester.drag(_reorder, const Offset(0, -500));
+          await tester.pumpAndSettle();
+        default:
+          await _tap(tester, find.byTooltip('Actions for Channel 40'));
+          await _back(tester);
+      }
+      final scroll = interruption == 'reorder'
+          ? tester
+                .widget<ReorderableListView>(_reorder)
+                .scrollController!
+                .position
+          : _directoryPosition(tester);
+      final offset = scroll.pixels;
+      expect(offset, greaterThan(100));
+      // The notice goes above the rows, so compare what is in sight.
+      final row = interruption == 'reorder'
+          ? null
+          : find.byKey(
+              find
+                  .byWidgetPredicate((widget) {
+                    final key = widget.key;
+                    return key is ValueKey<String> &&
+                        key.value.startsWith('channel-row-');
+                  })
+                  .hitTestable()
+                  .evaluate()
+                  .last
+                  .widget
+                  .key!,
+            );
+      final top = row == null ? null : tester.getTopLeft(row).dy;
+      controller.pending!.completeError(StateError('save failed'));
+      await tester.pumpAndSettle();
+      if (row == null) {
+        expect(scroll.pixels, closeTo(offset, 1));
+      } else {
+        expect(tester.getTopLeft(row).dy, closeTo(top!, 1));
+      }
+    });
+  }
+
   for (final (size, dpr) in _windows) {
     for (final scale in [1.0, 1.3, 2.0]) {
       _handheldTest('Channels ${size.width}×${size.height} @$dpr text $scale', (
@@ -59,6 +464,12 @@ void main() {
           find.byType(HandheldPageBar),
           stacked ? findsOneWidget : findsNothing,
         );
+        if (stacked) {
+          expect(
+            tester.getRect(find.byType(HandheldChipRow)).left,
+            closeTo(tester.getRect(_search).left, 0.1),
+          );
+        }
         await _imeTap(tester, _search);
         await _dismissIme(tester);
         if (stacked) {
@@ -528,6 +939,244 @@ void main() {
     );
   });
 
+  _handheldTest(
+    'row actions watch live and mark favorites in normal and selection rows',
+    (tester) async {
+      _window(tester, const Size(412, 915), 2);
+      await tester.runAsync(loadPinnedTestFonts);
+      final fixture = _DirectoryFixture();
+      await fixture.pump(tester, 1);
+      final actions = find.byTooltip('Actions for Documentaries');
+      for (var tunes = 1; tunes <= 2; tunes++) {
+        await _tap(tester, actions);
+        final labels = ['Watch', 'Favorite', 'Duplicate as custom', 'Delete…'];
+        final positions = labels
+            .map(
+              (label) =>
+                  tester.getCenter(find.text(label, findRichText: true)).dy,
+            )
+            .toList();
+        expect(positions, orderedEquals([...positions]..sort()));
+        await _tap(tester, find.text('Watch'));
+        expect(fixture.opened, tunes);
+        expect(fixture.native.loads, hasLength(tunes));
+      }
+      await _tap(tester, actions);
+      await _tap(tester, find.text('Favorite'));
+      expect(fixture.controller.channels.first.favorite, isTrue);
+      expect(find.text('Favorites (1)'), findsOneWidget);
+      final row = _key('channel-row-channel-1');
+      void marker() {
+        final icon = find.descendant(
+          of: row,
+          matching: find.byIcon(Icons.star),
+        );
+        expect(tester.widget<Icon>(icon).size, 18);
+        expect(
+          RegExp('Favorite').allMatches(tester.getSemantics(row).label),
+          hasLength(1),
+        );
+      }
+
+      marker();
+      await tester.longPress(row);
+      await tester.pumpAndSettle();
+      marker();
+      await _tap(tester, find.byTooltip('Cancel selection').last);
+      await _tap(tester, find.byTooltip('Actions for Late Night News'));
+      expect(find.text('Duplicate as custom'), findsNothing);
+      await _back(tester);
+      await _startReorder(tester);
+      expect(find.byIcon(Icons.star), findsNothing);
+    },
+  );
+
+  _handheldTest('a favorite line keeps the same height as an ordinary line', (
+    tester,
+  ) async {
+    _window(tester, const Size(360, 800), 3);
+    await tester.runAsync(loadPinnedTestFonts);
+    final fixture = _DirectoryFixture();
+    for (final (scale, name) in [
+      (1.0, 'History\nToday'),
+      (1.3, 'History\nToday'),
+      (2.0, 'History Documentary Today'),
+    ]) {
+      Future<double> rowHeight(bool favorite) async {
+        fixture.controller.fixtureActor.replaceChannels([
+          fixture.controller.channels.first.copyWith(
+            name: name,
+            favorite: favorite,
+          ),
+        ]);
+        await fixture.pump(tester, scale);
+        return tester.getSize(_key('channel-row-channel-1')).height;
+      }
+
+      final ordinary = await rowHeight(false);
+      expect(
+        await rowHeight(true),
+        closeTo(ordinary, .5),
+        reason: 'scale $scale',
+      );
+    }
+  });
+
+  _handheldTest('wrapped favorite keeps the star with its final word', (
+    tester,
+  ) async {
+    _window(tester, const Size(360, 800), 3);
+    await tester.runAsync(loadPinnedTestFonts);
+    final fixture = _DirectoryFixture();
+    for (final name in [
+      'Documentary and Discovery Today',
+      'History Documentary Today',
+      'Discovery II Today',
+      'Discovery A Today',
+      'Today',
+      'DiscoveryChannelChannelChannelChannelChannelToday',
+    ]) {
+      fixture.controller.fixtureActor.replaceChannels([
+        fixture.controller.channels.first.copyWith(name: name, favorite: true),
+      ]);
+      await fixture.pump(tester, 2);
+      final row = _key('channel-row-channel-1');
+      final title = tester
+          .renderObjectList<RenderParagraph>(
+            find.descendant(of: row, matching: find.byType(RichText)),
+          )
+          .singleWhere((p) => p.text.toPlainText().endsWith('y'));
+      final end = title.text.toPlainText().length;
+      final last = title
+          .getBoxesForSelection(
+            TextSelection(baseOffset: end - 1, extentOffset: end),
+          )
+          .single;
+      final star = title.globalToLocal(
+        tester.getCenter(find.byIcon(Icons.star)),
+      );
+      expect(star.dx - 9 - last.right, closeTo(8, 1));
+      expect(star.dy, closeTo((last.top + last.bottom) / 2, 2));
+      expect(tester.getSemantics(row).label, contains('$name, Favorite'));
+    }
+  });
+
+  _handheldTest(
+    'overlapping favorite removals restore the next surviving identity',
+    (tester) async {
+      _window(tester, const Size(412, 915), 2);
+      await tester.runAsync(loadPinnedTestFonts);
+      final fixture = _DirectoryFixture(count: 4);
+      final controller = fixture.controller;
+      controller.fixtureActor.replaceChannels([
+        for (final c in controller.channels) c.copyWith(favorite: true),
+      ]);
+      await fixture.pump(tester, 1);
+      await _tap(tester, find.text('Favorites (4)'));
+      controller.pending = Completer<void>();
+      for (final name in ['Documentaries', 'Late Night News']) {
+        await _tap(tester, find.byTooltip('Actions for $name'));
+        await _tap(tester, find.text('Remove from favorites'));
+      }
+      controller.pending!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Favorites (2)'), findsOneWidget);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'Actions for Weihnachtsfilmklassiker',
+      );
+    },
+  );
+
+  _handheldTest(
+    'favorite removal keeps failed choice and restores next, previous, then search',
+    (tester) async {
+      _window(tester, const Size(412, 915), 2);
+      await tester.runAsync(loadPinnedTestFonts);
+      final fixture = _DirectoryFixture();
+      final controller = fixture.controller;
+      controller.fixtureActor.replaceChannels([
+        for (final c in controller.channels) c.copyWith(favorite: true),
+      ]);
+      await fixture.pump(tester, 1);
+      await _tap(tester, find.text('Favorites (3)'));
+      Future<void> remove(String name) async {
+        await _tap(tester, find.byTooltip('Actions for $name'));
+        await _tap(tester, find.text('Remove from favorites'));
+      }
+
+      controller.fail = true;
+      await remove('Late Night News');
+      expect(find.text('The favorite could not be saved.'), findsOneWidget);
+      expect(find.text('Favorites (3)'), findsOneWidget);
+      expect(_key('channel-row-channel-2'), findsOneWidget);
+      controller.fail = false;
+      await remove('Late Night News');
+      expect(_key('channel-row-channel-2'), findsNothing);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'Actions for Weihnachtsfilmklassiker',
+      );
+      await remove('Weihnachtsfilmklassiker');
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'Actions for Documentaries',
+      );
+      await remove('Documentaries');
+      expect(find.textContaining('Favorites ('), findsNothing);
+      expect(
+        tester
+            .widget<HandheldFilterChip>(find.byType(HandheldFilterChip).first)
+            .selected,
+        isTrue,
+      );
+      expect(_key('channel-row-channel-2'), findsOneWidget);
+      expect(tester.widget<TextField>(_search).focusNode!.hasFocus, isTrue);
+    },
+  );
+
+  _handheldTest(
+    'favorite save respects newer focus and outside changes reset both filters',
+    (tester) async {
+      _window(tester, const Size(1280, 800), 2);
+      await tester.runAsync(loadPinnedTestFonts);
+      final fixture = _DirectoryFixture();
+      final controller = fixture.controller;
+      final original = controller.channels;
+      controller.fixtureActor.replaceChannels([
+        for (final c in original) c.copyWith(favorite: true),
+      ]);
+      await fixture.pump(tester, 2);
+      await _tap(tester, find.text('Favorites (3)'));
+      controller.pending = Completer<void>();
+      await _tap(tester, find.byTooltip('Actions for Late Night News'));
+      await _tap(tester, find.text('Remove from favorites'));
+      final search = tester.widget<TextField>(_search).focusNode!;
+      search.requestFocus();
+      await tester.pump();
+      controller.pending!.complete();
+      await tester.pumpAndSettle();
+      expect(search.hasFocus, isTrue);
+      expect(_key('channel-row-channel-2'), findsNothing);
+      controller.fixtureActor.replaceChannels(original);
+      await tester.pumpAndSettle();
+      expect(_key('channel-row-channel-2'), findsOneWidget);
+      expect(
+        tester
+            .widget<HandheldFilterChip>(find.byType(HandheldFilterChip).first)
+            .selected,
+        isTrue,
+      );
+      await fixture.pump(tester, 1);
+      expect(
+        tester
+            .widget<DropdownButton<ChannelFilterKey>>(_key('channels-filter'))
+            .value,
+        ChannelFilter.all,
+      );
+    },
+  );
+
   _handheldTest('B0 remembers layout-specific filters until another choice', (
     tester,
   ) async {
@@ -559,7 +1208,10 @@ void main() {
     await _tap(tester, filter);
     await _tap(tester, find.text('Favorites').last);
     await fixture.pump(tester, 2);
-    expect(selected('All'), isTrue);
+    expect(selected('Favorites'), isTrue);
+    expect(_key('channel-row-channel-1'), findsNothing);
+    await _tap(tester, chip('All'));
+    await _tap(tester, chip('Favorites'));
     await fixture.pump(tester, 1);
     expect(wideSelection(), ChannelFilter.favourites);
     expect(_key('channel-row-channel-1'), findsNothing);
@@ -656,6 +1308,47 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
+
+Future<_DirectoryController> _playingDirectory(
+  WidgetTester tester, {
+  double scale = 2,
+}) async {
+  _window(tester, const Size(800, 360), 3);
+  await tester.runAsync(loadPinnedTestFonts);
+  tester.view.padding = tester.view.viewPadding = const FakeViewPadding(
+    left: 84,
+    right: 84,
+  );
+  final controller = _DirectoryController(40, playing: true);
+  addTearDown(controller.dispose);
+  final fixture = UiFixture(
+    profile: _handheld,
+    player: FixturePlayer.preloaded()
+      ..emit(const PlayerStatus(state: PlayerState.playing, message: 'Ready')),
+    controller: controller,
+    guideClock: () => DateTime.utc(2026, 11, 3, 12),
+  );
+  await tester.pumpWidget(
+    Builder(
+      builder: (context) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: AndroidFontScale(scale)),
+        child: fixture.build(),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await _tap(tester, find.text('Channels').last);
+  final mini = _key('handheld-mini-player');
+  expect(mini, findsOneWidget);
+  return controller;
+}
+
+ScrollPosition _directoryPosition(WidgetTester tester) => tester
+    .state<ScrollableState>(
+      find.descendant(of: _directory, matching: find.byType(Scrollable)).first,
+    )
+    .position;
 
 Future<void> _startReorder(WidgetTester tester) async {
   await _tap(tester, _more, touch: true);
@@ -775,7 +1468,8 @@ String _topRow(WidgetTester tester, Finder list, String prefix) {
   return (visible.first.widget.key! as ValueKey<String>).value;
 }
 
-LineupScenario _scenario(int count) => LineupScenario(
+LineupScenario _scenario(int count, {bool playing = false}) => LineupScenario(
+  currentChannelId: playing ? 'channel-1' : null,
   stage: SetupStage.ready,
   settings: const LineupSettings(reduceMotion: true),
   channels: [
@@ -804,13 +1498,48 @@ LineupScenario _scenario(int count) => LineupScenario(
   ],
 );
 
+class _DirectoryController extends FixtureController {
+  _DirectoryController(int count, {bool playing = false})
+    : super(scenario: _scenario(count, playing: playing));
+  bool fail = false;
+  Completer<void>? pending;
+  @override
+  Future<void> setFavorite(String channelId, bool favorite) async {
+    if (fail) throw StateError('save failed');
+    await pending?.future;
+    await super.setFavorite(channelId, favorite);
+  }
+
+  @override
+  Future<void> deleteChannels({required List<Channel> expectedChannels}) async {
+    if (fail) throw StateError('delete failed');
+    await super.deleteChannels(expectedChannels: expectedChannels);
+  }
+
+  @override
+  Future<ScheduleIndex> loadScheduleFor(Channel channel) async {
+    if (channel.source case ManualSource(:final items)) {
+      return buildChannelSchedule(channel, items);
+    }
+    return super.loadScheduleFor(channel);
+  }
+
+  @override
+  LineupPlaybackRequest playbackFor(String itemId) =>
+      LineupPlaybackRequest.parts([
+        LineupPlaybackPart(uri: Uri.parse('test://media/$itemId')),
+      ]);
+}
+
 class _DirectoryFixture {
+  final native = FixturePlayer();
+  int opened = 0;
   _DirectoryFixture({int count = 3})
-    : controller = FixtureController(scenario: _scenario(count)) {
+    : controller = _DirectoryController(count) {
     DateTime clock() => DateTime.utc(2026, 11, 3, 12);
     final guide = GuideController(lineup: controller, clock: clock);
     player = PlayerCoordinator(
-      player: FixturePlayer(),
+      player: native,
       lineup: controller,
       guide: guide,
       clock: clock,
@@ -821,7 +1550,7 @@ class _DirectoryFixture {
     addTearDown(menuFocus.dispose);
   }
 
-  final FixtureController controller;
+  final _DirectoryController controller;
   final menuFocus = FocusNode();
   late final PlayerCoordinator player;
 
@@ -835,7 +1564,7 @@ class _DirectoryFixture {
             builder: (context, _) => ChannelsView(
               controller: controller,
               player: player,
-              onOpenPlayer: () {},
+              onOpenPlayer: () => opened++,
               onOpenMenu: (_, _) {},
               menuFocusNode: menuFocus,
               showNavigationMenu: !LineupCanvas.usesPortraitCompositionOf(

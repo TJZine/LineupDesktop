@@ -34,14 +34,12 @@ void main() {
   ];
   const playlists = [PlexPlaylist(id: '42', title: 'Movie Night', items: [])];
 
-  ({String source, String line}) facts(Channel channel) =>
+  HandheldChannelFacts facts(Channel channel) =>
       handheldChannelFacts(channel, libraries: libraries, playlists: playlists);
 
   test('Guide source is separate from playback and generated facts', () {
-    expect(facts(_channel(tv)), (
-      source: 'TV Shows',
-      line: 'TV Shows · Shuffle',
-    ));
+    expect(facts(_channel(tv)).source, 'TV Shows');
+    expect(facts(_channel(tv)).line, 'TV Shows · Shuffle');
   });
 
   test(
@@ -62,7 +60,7 @@ void main() {
                 libraryId: 'archive',
                 libraryType: PlexLibraryType.movie,
                 filters: {
-                  LibraryFilter.genre: ['Comedy', 'Drama', 'Family'],
+                  LibraryFilter.genre: [' comedy ', ' DRAMA', 'Family'],
                   LibraryFilter.collection: ['Staff picks'],
                 },
                 includeWatched: false,
@@ -77,8 +75,105 @@ void main() {
       expect(result.source, 'TV Shows + Classics');
       expect(
         result.line,
-        'TV Shows + Classics · Comedy · Family · Staff picks · Newest first · Unwatched only · Mini-marathons of 4 · Custom',
+        'TV Shows + Classics · Comedy · Family · Staff picks · Mini-marathons of 4 · Custom',
       );
+    },
+  );
+
+  test(
+    'mixed parts keep distinct titles, playlist fallback and unanimous rules',
+    () {
+      const library = LibrarySource(
+        libraryId: 'tv',
+        libraryType: PlexLibraryType.show,
+        includeWatched: false,
+        order: LibraryOrder.addedDescending,
+      );
+      final result = facts(
+        _channel(
+          const MixedSource(
+            sources: [
+              library,
+              PlaylistSource('42'),
+              ManualSource([]),
+              library,
+              PlaylistSource('lost'),
+            ],
+          ),
+        ),
+      );
+      expect(
+        result.line,
+        'TV Shows + Movie Night + 0 picked programs + lost · Newest first · Unwatched only · Shuffle',
+      );
+    },
+  );
+
+  test('resolve people before comparing across filters and shortening', () {
+    final result = handheldChannelFacts(
+      _channel(
+        const LibrarySource(
+          libraryId: 'tv',
+          libraryType: PlexLibraryType.show,
+          filters: {
+            LibraryFilter.actor: ['alex', 'taylor'],
+            LibraryFilter.director: [' ALEX SAMPLE '],
+          },
+          includeWatched: false,
+          order: LibraryOrder.addedDescending,
+        ),
+        name: 'Taylor Sample',
+      ),
+      libraries: libraries,
+      playlists: playlists,
+      resolveLabel: (library, filter, value) =>
+          switch ((library, filter, value)) {
+            ('tv', LibraryFilter.actor, 'alex') => 'Alex Sample',
+            ('tv', LibraryFilter.actor, 'taylor') => 'Taylor Sample',
+            _ => value,
+          },
+    );
+    expect(
+      result.line,
+      'TV Shows · Alex Sample · Newest first · Unwatched only · Shuffle',
+    );
+    expect(
+      result.fit((s) => s.length < 55),
+      'TV Shows · Newest first · Unwatched only · Shuffle…',
+    );
+    expect(
+      result.fit((s) => s.length < 40),
+      'TV Shows · Newest first · Shuffle…',
+    );
+    expect(result.fit((s) => s.length < 20), 'TV Shows · Shuffle…');
+  });
+
+  test(
+    'one trailing ellipsis keeps source longest, then playback and Custom',
+    () {
+      final result = facts(
+        _channel(
+          const LibrarySource(
+            libraryId: 'tv',
+            libraryType: PlexLibraryType.show,
+            filters: {
+              LibraryFilter.genre: ['Comedy', 'Family'],
+            },
+            includeWatched: false,
+          ),
+          custom: true,
+        ),
+      );
+      for (final expected in [
+        'TV Shows · Comedy · Unwatched only · Shuffle · Custom…',
+        'TV Shows · Unwatched only · Shuffle · Custom…',
+        'TV Shows · Shuffle · Custom…',
+        'TV Shows · Shuffle…',
+        'TV Shows…',
+        'TV Sh…',
+      ]) {
+        expect(result.fit((s) => s.length <= expected.length), expected);
+      }
     },
   );
 
@@ -109,10 +204,11 @@ void main() {
       (const ManualSource([item]), '1 picked program'),
       (ManualSource(List.filled(12, item)), '12 picked programs'),
     ]) {
-      expect(
-        facts(_channel(source, mode: PlaybackMode.sequential, custom: true)),
-        (source: label, line: '$label · In order · Custom'),
+      final result = facts(
+        _channel(source, mode: PlaybackMode.sequential, custom: true),
       );
+      expect(result.source, label);
+      expect(result.line, '$label · In order · Custom');
     }
   });
 }
