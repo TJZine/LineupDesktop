@@ -3772,6 +3772,172 @@ void main() {
     expect(focusOn(tester, find.text('Reorder channels')), isTrue);
   });
 
+  Future<void> pressSelect(WidgetTester tester) async {
+    await pressTv(tester, LogicalKeyboardKey.arrowDown);
+    await walkTo(tester, LogicalKeyboardKey.arrowRight, find.text('Select'));
+    await pressTv(tester, LogicalKeyboardKey.select);
+  }
+
+  bool onRow(WidgetTester tester, int channel) => focusOn(
+    tester,
+    find
+        .descendant(
+          of: find.byKey(ValueKey('channel-row-c$channel')),
+          matching: find.byType(ChannelIdentity),
+        )
+        .first,
+  );
+
+  ScrollPosition directory(WidgetTester tester) => tester
+      .widgetList<ListView>(
+        find.descendant(
+          of: find.byType(ChannelsView),
+          matching: find.byType(ListView),
+        ),
+      )
+      .first
+      .controller!
+      .position;
+
+  /// Leaves no earlier control for the focus to fall back to.
+  Future<void> pressSelectAfterReorder(WidgetTester tester) async {
+    await walkTo(
+      tester,
+      LogicalKeyboardKey.arrowRight,
+      find.text('Reorder channels'),
+    );
+    await pressTv(tester, LogicalKeyboardKey.select);
+    await pressTv(tester, LogicalKeyboardKey.arrowRight);
+    await pressTv(tester, LogicalKeyboardKey.arrowUp);
+    expect(focusOn(tester, find.text('Cancel')), isTrue);
+    await pressTv(tester, LogicalKeyboardKey.select);
+    expect(focusOn(tester, find.text('Reorder channels')), isTrue);
+    await pressTv(tester, LogicalKeyboardKey.arrowLeft);
+    expect(focusOn(tester, find.text('Select')), isTrue);
+    await pressTv(tester, LogicalKeyboardKey.select);
+  }
+
+  for (final afterReorder in [false, true]) {
+    testWidgets(
+      'Select on TV starts on the first channel, after Reorder $afterReorder',
+      (tester) async {
+        await openTvChannels(tester, 30);
+        if (afterReorder) {
+          await pressTv(tester, LogicalKeyboardKey.arrowDown);
+          await pressSelectAfterReorder(tester);
+        } else {
+          await pressSelect(tester);
+        }
+        expect(onRow(tester, 1), isTrue);
+        expect(directory(tester).pixels, 0);
+        expect(find.text('0 selected'), findsOneWidget);
+        await pressTv(tester, LogicalKeyboardKey.select);
+        expect(find.text('1 selected'), findsOneWidget);
+        expect(onRow(tester, 1), isTrue);
+        await pressTv(tester, LogicalKeyboardKey.arrowDown);
+        expect(onRow(tester, 2), isTrue);
+        await pressTv(tester, LogicalKeyboardKey.escape);
+        expect(focusOn(tester, find.text('Select')), isTrue);
+      },
+    );
+  }
+
+  for (final large in [false, true]) {
+    testWidgets('Select on TV leaves a scrolled list where it is, '
+        'large focus $large', (tester) async {
+      final fixture = await openTvChannels(tester, 30);
+      fixture.controller.fixtureActor.publishSettings(
+        fixture.controller.settings.copyWith(largeFocusIndicators: large),
+      );
+      await tester.pumpAndSettle();
+      await pressTv(tester, LogicalKeyboardKey.arrowDown);
+      await walkTo(tester, LogicalKeyboardKey.arrowRight, find.text('Select'));
+      for (final offset in [500.0, 511.0, 0.0]) {
+        directory(tester).jumpTo(offset);
+        await tester.pumpAndSettle();
+        await pressTv(tester, LogicalKeyboardKey.select);
+        expect(directory(tester).pixels, offset);
+        final view = tester.getRect(
+          find
+              .descendant(
+                of: find.byType(ChannelsView),
+                matching: find.byType(ListView),
+              )
+              .first,
+        );
+        Rect row(int channel) =>
+            tester.getRect(find.byKey(ValueKey('channel-row-c$channel')));
+        final focused = [
+          for (var i = 1; i <= 30; i++)
+            if (find.byKey(ValueKey('channel-row-c$i')).evaluate().isNotEmpty &&
+                onRow(tester, i))
+              i,
+        ].single;
+        expect(row(focused).top, greaterThanOrEqualTo(view.top - .01));
+        expect(row(focused).bottom, lessThanOrEqualTo(view.bottom + .01));
+        if (find
+            .byKey(ValueKey('channel-row-c${focused - 1}'))
+            .evaluate()
+            .isNotEmpty) {
+          expect(
+            row(focused - 1).top,
+            lessThan(view.top + (large ? 6 : 0)),
+            reason: 'the row before $focused is not whole in view',
+          );
+        }
+        expect(focused == 1, offset == 0);
+        await pressTv(tester, LogicalKeyboardKey.escape);
+        expect(focusOn(tester, find.text('Select')), isTrue);
+      }
+    });
+  }
+
+  testWidgets('Select on TV grouped by source starts on a channel, or on a '
+      'closed group', (tester) async {
+    await openTvChannels(tester, 4);
+    await _chooseDirectoryView(tester, 'Grouped by source');
+    final group = find.byKey(const ValueKey('channel-group-custom'));
+    final heading = find.descendant(of: group, matching: find.text('Custom'));
+    final first = find.byKey(const ValueKey('channel-row-c1'));
+    for (var round = 0; round < 2; round++) {
+      final open = first.evaluate().isNotEmpty;
+      Focus.of(tester.element(find.text('Select'))).requestFocus();
+      await tester.pumpAndSettle();
+      await pressTv(tester, LogicalKeyboardKey.select);
+      expect(find.text('0 selected'), findsOneWidget);
+      expect(open ? onRow(tester, 1) : focusOn(tester, heading), isTrue);
+      await pressTv(tester, LogicalKeyboardKey.escape);
+      await tester.tap(group);
+      await tester.pumpAndSettle();
+      expect(first.evaluate().isNotEmpty, !open);
+    }
+  });
+
+  for (final afterReorder in [false, true]) {
+    testWidgets('Select on TV without a match starts on Cancel, '
+        'after Reorder $afterReorder', (tester) async {
+      await openTvChannels(tester, 4);
+      await tester.enterText(find.byKey(const Key('channels-search')), 'zzz');
+      await tester.pumpAndSettle();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      if (afterReorder) {
+        await pressSelectAfterReorder(tester);
+      } else {
+        await walkTo(
+          tester,
+          LogicalKeyboardKey.arrowRight,
+          find.text('Select'),
+        );
+        await pressTv(tester, LogicalKeyboardKey.select);
+      }
+      expect(find.text('No matching channels'), findsOneWidget);
+      expect(focusOn(tester, find.text('Cancel')), isTrue);
+      await pressTv(tester, LogicalKeyboardKey.select);
+      expect(focusOn(tester, find.text('Select')), isTrue);
+    });
+  }
+
   testWidgets('no row keeps the fill of a row that left the selection', (
     tester,
   ) async {

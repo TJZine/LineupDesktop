@@ -706,6 +706,8 @@ event's line and reaches 12 units past its text on both sides; the details stay 
     pulled back to the cursor.
   - *Reorder channels* starts on the first row's first usable move control, or on Cancel with
     fewer than two channels.
+  - *Select in Manage channels* starts on the first channel row that is whole in view, else on the
+    first group heading in view, else on Cancel. The list keeps its position.
   - *Manage channels.* A row's fill belongs to its channel and leaves with it.
   - *Arrow keys.* After an arrow has moved the focus, the control that has it is whole in view:
     as little scrolling as needed, none if it already is, from its top if it is taller than the

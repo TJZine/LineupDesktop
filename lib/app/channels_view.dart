@@ -166,6 +166,7 @@ class ChannelsViewState extends State<ChannelsView> {
   final _filterFocus = FocusNode(debugLabel: 'Channel filter');
   final _viewFocus = FocusNode(debugLabel: 'Channel view');
   final _selectionFocus = FocusNode(debugLabel: 'Select channels');
+  final _selectionCancelFocus = FocusNode(debugLabel: 'Cancel selection');
   final _reorderFocus = FocusNode(debugLabel: 'Reorder channels');
   // On TV reordering starts on this channel's move down, or on Cancel where
   // nothing can move. The node stays with the channel, so the focus follows it.
@@ -455,6 +456,7 @@ class ChannelsViewState extends State<ChannelsView> {
     _filterFocus.dispose();
     _viewFocus.dispose();
     _selectionFocus.dispose();
+    _selectionCancelFocus.dispose();
     _reorderFocus.dispose();
     _reorderEntryFocus.dispose();
     for (final node in [..._openFocus.values, ..._stackedActionsFocus.values]) {
@@ -1521,6 +1523,47 @@ class ChannelsViewState extends State<ChannelsView> {
     if (id != null) _selectedIds.add(id);
   });
 
+  /// The toolbar's Select goes away with its focus. On TV the first row in
+  /// view gets it, so that the list stays where it is.
+  void _selectFromToolbar() {
+    _beginSelection();
+    if (!DeviceProfile.of(context).isTv) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _mode != _DirectoryMode.selection) return;
+      final entries = _directoryEntries(_matchingChannels(_sortedChannels()));
+      final target = [
+        for (final row in entries.whereType<Channel>()) _openFocus[row.id],
+        for (final group in entries.whereType<_DirectoryGroupHeader>())
+          _groupFocus[group.key],
+      ].where(_usableFocus).where((node) => _rowInView(node!)).firstOrNull;
+      (target ?? _selectionCancelFocus).requestFocus();
+    });
+  }
+
+  /// Whether the row of [node] can have the focus without scrolling the list.
+  bool _rowInView(FocusNode node) {
+    RenderObject? row;
+    node.context!.visitAncestorElements((element) {
+      if (element.widget is LineupRowSurface) row = element.findRenderObject();
+      return row == null;
+    });
+    final viewport = RenderAbstractViewport.maybeOf(row);
+    final box = row;
+    if (box is! RenderBox || viewport == null) return false;
+    final position = _directoryScroll.position;
+    final rect = (Offset.zero & box.size).inflate(
+      LineupTheme.of(context).largeFocusIndicators
+          ? LineupFocusFrame.contentClearance
+          : 0,
+    );
+    double offset(double alignment) => viewport
+        .getOffsetToReveal(box, alignment, rect: rect)
+        .offset
+        .clamp(position.minScrollExtent, position.maxScrollExtent);
+    return offset(1) <= position.pixels + .01 &&
+        offset(0) >= position.pixels - .01;
+  }
+
   Widget _stackedChannelRow(Channel channel, bool selecting) {
     _noteVisibleHealth(channel.id);
     final controller = widget.controller;
@@ -2410,7 +2453,7 @@ class ChannelsViewState extends State<ChannelsView> {
       LineupTouchTarget.button(
         OutlinedButton(
           focusNode: _selectionFocus,
-          onPressed: _saving ? null : _beginSelection,
+          onPressed: _saving ? null : _selectFromToolbar,
           child: const Text('Select'),
         ),
       ),
@@ -2596,6 +2639,7 @@ class ChannelsViewState extends State<ChannelsView> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     TextButton(
+                      focusNode: _selectionCancelFocus,
                       onPressed: _saving ? null : _cancelSelection,
                       child: const Text('Cancel'),
                     ),
