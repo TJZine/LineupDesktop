@@ -1564,7 +1564,7 @@ class _GuideViewState extends State<GuideView>
     double? searchHeight,
     bool pinRuler = true,
   }) {
-    final rulerHeight = pinRuler ? policy.timeHeaderHeight : 0.0;
+    final pinnedRulerHeight = pinRuler ? policy.timeHeaderHeight : 0.0;
     final scroll = _scrollFor(
       policy.rowHeight,
       compositionChanged: compositionChanged,
@@ -1605,13 +1605,14 @@ class _GuideViewState extends State<GuideView>
               final visible = GuideGeometry.visibleRows(
                 // Dividing a whole-row offset can land just below its row.
                 scrollOffset: offset + 0.000001,
-                viewportHeight: constraints.maxHeight - rulerHeight + 0.000001,
+                viewportHeight:
+                    constraints.maxHeight - pinnedRulerHeight + 0.000001,
                 rowHeight: policy.rowHeight,
                 totalRows: channels.length,
               );
               _visibleRows = visible.count;
               final lastVisible =
-                  ((offset + constraints.maxHeight - rulerHeight) /
+                  ((offset + constraints.maxHeight - pinnedRulerHeight) /
                           policy.rowHeight)
                       .ceil()
                       .clamp(0, channels.length);
@@ -1631,8 +1632,16 @@ class _GuideViewState extends State<GuideView>
                   _allVisibleFailed &&
                   DeviceProfile.of(context).isHandheld &&
                   (searchHeight != null ||
-                      constraints.maxHeight - rulerHeight <
+                      constraints.maxHeight - pinnedRulerHeight <
                           2 * policy.rowHeight);
+              // Without a program there is nothing to time. The ruler makes
+              // room for the row that holds Retry when it doesn't fit whole.
+              final showRuler =
+                  pinRuler &&
+                  !(inlineFailure &&
+                      constraints.maxHeight - pinnedRulerHeight <
+                          policy.rowHeight);
+              final rulerHeight = showRuler ? policy.timeHeaderHeight : 0.0;
               Widget? replacement(int index) {
                 if (!_allVisibleFailed) return null;
                 if (inlineFailure && index == visible.first) {
@@ -1733,7 +1742,7 @@ class _GuideViewState extends State<GuideView>
                   ),
                   Column(
                     children: [
-                      if (pinRuler) ruler,
+                      if (showRuler) ruler,
                       Expanded(child: roster),
                     ],
                   ),

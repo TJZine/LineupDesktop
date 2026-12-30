@@ -348,24 +348,23 @@ void main() {
             ),
           );
           final list = _key('guide-schedule-list');
-          void checkRetry(String where) {
+          // Search and Retry are each a touch target high. Where the keyboard
+          // leaves less than both, Retry begins whole and scrolls.
+          void checkRetry(String where, {double keyboard = 0}) {
             expect(t.takeException(), isNull, reason: where);
             final grid = f.transformedBounds(list);
+            final room = size.height - 24 - keyboard >= 48 + 56;
             final retry = find.widgetWithText(OutlinedButton, 'Retry');
             expect(retry, findsOneWidget, reason: where);
             final heading = find.text("Schedules couldn’t load");
             for (final part in [retry, heading]) {
               final box = f.transformedBounds(part);
               expect(box.top, greaterThan(grid.top - .1), reason: where);
-              // The smallest grids show part of a row, and scroll.
-              expect(
-                box.bottom,
-                lessThan(
-                  grid.height < 60 ? grid.bottom + 40 : grid.bottom + .1,
-                ),
-                reason: where,
-              );
+              if (room) {
+                expect(box.bottom, lessThan(grid.bottom + .1), reason: where);
+              }
             }
+            if (room) f.transformedBounds(retry.hitTestable());
           }
 
           checkRetry('at rest');
@@ -375,15 +374,18 @@ void main() {
           await t.pumpAndSettle();
           // Every whole-row offset, among them those whose division by the row
           // height lands just below the row.
-          for (final height in [size.height < 400 ? 240.0 : 300.0, 0.0]) {
-            t.view.viewInsets = FakeViewPadding(bottom: height * 2);
+          for (final height in [300.0, 240.0, 0.0]) {
+            if (size.height - height < 100) continue;
+            t.view
+              ..viewInsets = FakeViewPadding(bottom: height * 2)
+              ..padding = FakeViewPadding(top: 48, bottom: height > 0 ? 0 : 48);
             await t.pumpAndSettle();
             final extent = t.widget<ListView>(list).itemExtent!;
             final position = t.widget<ListView>(list).controller!.position;
             for (var row = 0; row * extent <= position.maxScrollExtent; row++) {
               position.jumpTo(row * extent);
               await t.pumpAndSettle();
-              checkRetry('keyboard $height, row $row');
+              checkRetry('keyboard $height, row $row', keyboard: height);
             }
           }
           await t.pumpWidget(const SizedBox.shrink());
