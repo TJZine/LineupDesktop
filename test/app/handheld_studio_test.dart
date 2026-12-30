@@ -21,6 +21,7 @@ import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/handheld_management.dart';
 import 'package:lineup_desktop/ui/lineup_controls.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
+import 'package:lineup_desktop/ui/lineup_focus.dart';
 
 import '../support/golden_test_support.dart';
 import '../support/handheld_probe.dart';
@@ -822,6 +823,108 @@ void main() {
     );
   }
 
+  for (final (title, cut) in [
+    ('First program', true),
+    ('Second program', false),
+  ]) {
+    for (final textScale in [1.0, 2.0]) {
+      testWidgets(
+        'Enter far down the schedule moves focus with the page${cut ? '' : ' without Read more'} at text $textScale',
+        (tester) async {
+          // Too short for the details at large text.
+          _window(tester, Size(412, textScale > 1 ? 480 : 915), 2.625);
+          await tester.runAsync(loadPinnedTestFonts);
+          final controller = _StudioController(
+            scenario: _studioScenario(summary: _longSummary),
+          );
+          addTearDown(controller.dispose);
+          await tester.pumpWidget(_studio(controller, textScale));
+          await tester.pumpAndSettle();
+          final row = await _focusLaterProgram(tester, title);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(row.hasFocus, isFalse);
+          expect(find.text('Read more'), cut ? findsOneWidget : findsNothing);
+          final now = find.text('Back to now');
+          expect(Focus.of(tester.element(now)).hasPrimaryFocus, isTrue);
+          expect(LineupFocusScope.visible(tester.element(now)), isTrue);
+          expectHandheldTarget(tester, now);
+          final scroll = tester.widget<CustomScrollView>(
+            find.byKey(const Key('studio-schedule-page')),
+          );
+          if (cut) {
+            expect(scroll.controller!.offset > 0, textScale > 1);
+          }
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(now, findsNothing);
+          expect(find.textContaining('ON NOW'), findsOneWidget);
+          final page = find.byKey(const Key('studio-schedule-page'));
+          final back = find.descendant(
+            of: page,
+            matching: find.byIcon(Icons.arrow_back),
+          );
+          expect(Focus.of(tester.element(back)).hasPrimaryFocus, isTrue);
+          expectHandheldTarget(tester, back);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(page, findsNothing);
+        },
+      );
+    }
+  }
+
+  testWidgets('Tapping a later program shows no focus and leaves none behind', (
+    tester,
+  ) async {
+    _window(tester, const Size(412, 915), 2.625);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _StudioController(scenario: _studioScenario());
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_studio(controller, 1));
+    await tester.pumpAndSettle();
+    final focused = await _focusLaterProgram(tester, 'Second program');
+    final page = find.byKey(const Key('studio-schedule-page'));
+    final scroll = tester.widget<CustomScrollView>(page).controller!;
+    final offset = scroll.offset;
+    final other = find.descendant(
+      of: page,
+      matching: find.text('First program'),
+    );
+    final now = find.text('Back to now');
+    bool ring() => LineupFocusScope.visible(tester.element(page));
+
+    // Nothing on the page has focus, so a tap must not give it to anything.
+    focused.unfocus();
+    await tester.pumpAndSettle();
+    final before = FocusManager.instance.primaryFocus;
+    await tester.tap(other.last);
+    await tester.pumpAndSettle();
+    expect(now, findsOneWidget);
+    expect(FocusManager.instance.primaryFocus, same(before));
+    expect(ring(), isFalse);
+    await tester.tap(now);
+    await tester.pumpAndSettle();
+    expect(now, findsNothing);
+    expect(FocusManager.instance.primaryFocus, same(before));
+    expect(ring(), isFalse);
+
+    // A row focused earlier would stay focused out of sight.
+    scroll.jumpTo(offset);
+    await tester.pumpAndSettle();
+    Focus.of(
+      tester.element(
+        find.descendant(of: page, matching: find.text('Second program')).last,
+      ),
+    ).requestFocus();
+    await tester.pumpAndSettle();
+    await tester.tap(other.last);
+    await tester.pumpAndSettle();
+    expect(Focus.of(tester.element(now)).hasPrimaryFocus, isTrue);
+    expect(ring(), isFalse);
+  });
+
   testWidgets('Schedule text lines up with the page edge', (tester) async {
     _window(tester, const Size(412, 915), 2);
     await tester.runAsync(loadPinnedTestFonts);
@@ -1559,6 +1662,33 @@ Future<void> _reachable(
   }
   await tester.pumpAndSettle();
   expectHandheldTarget(tester, control, touch: touch);
+}
+
+/// Opens the schedule with a day of programs and puts keyboard focus on the
+/// last one called [title], several screens down.
+Future<FocusNode> _focusLaterProgram(WidgetTester tester, String title) async {
+  final row = find.byKey(const Key('studio-schedule-row'));
+  await tester.ensureVisible(row);
+  await tester.pumpAndSettle();
+  await tester.tap(row);
+  await tester.pumpAndSettle();
+  final verification = tester
+      .widget<ChannelAirCheck>(find.byType(ChannelAirCheck))
+      .verification;
+  while (verification.futureHours < 24) {
+    verification.extendHorizon();
+    await tester.pumpAndSettle();
+  }
+  final page = find.byKey(const Key('studio-schedule-page'));
+  final scroll = tester.widget<CustomScrollView>(page).controller!;
+  scroll.jumpTo(scroll.position.maxScrollExtent);
+  await tester.pumpAndSettle();
+  expect(scroll.offset, greaterThan(scroll.position.viewportDimension));
+  final program = find.descendant(of: page, matching: find.text(title)).last;
+  final node = Focus.of(tester.element(program))..requestFocus();
+  await tester.pumpAndSettle();
+  expect(node.hasPrimaryFocus, isTrue);
+  return node;
 }
 
 void _window(WidgetTester tester, Size size, double dpr) {

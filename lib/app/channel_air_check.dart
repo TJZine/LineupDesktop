@@ -135,6 +135,12 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
   final _scheduleScroll = ScrollController();
   final _backToNowFocus = FocusNode(debugLabel: 'Air Check Back to now');
   final _synopsisFocus = FocusNode(debugLabel: 'Air Check synopsis');
+  final _pageBackFocus = FocusNode(debugLabel: 'Schedule page Back');
+  final _laterFocus = FocusNode(
+    debugLabel: 'Later programs',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
   final _selectionAnchor = GlobalKey();
   final _headerAnchor = GlobalKey();
   final _firstRowAnchor = GlobalKey();
@@ -268,6 +274,8 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
   }
 
   void _backToNow(GuideProgram current) {
+    // Only the page draws its Back. The link itself disappears.
+    final moveFocus = widget.closeSchedule != null && _backToNowFocus.hasFocus;
     setState(() {
       _selectedId = current.id;
       _selectionFollowsNow = true;
@@ -276,6 +284,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     _scheduleScroll.jumpTo(0);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scheduleScroll.hasClients) return;
+      if (moveFocus) _pageBackFocus.requestFocus();
       _revealScheduleChild(_firstRowAnchor.currentContext);
     });
   }
@@ -333,6 +342,8 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     _scheduleScroll.dispose();
     _backToNowFocus.dispose();
     _synopsisFocus.dispose();
+    _pageBackFocus.dispose();
+    _laterFocus.dispose();
     super.dispose();
   }
 
@@ -627,6 +638,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
               title: 'Schedule preview',
               subtitle: widget.channel.name,
               onBack: close,
+              backFocusNode: _pageBackFocus,
               backTooltip: 'Back to Studio',
             ),
           ),
@@ -662,7 +674,11 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
               padding: EdgeInsets.zero,
               sliver: SliverOpacity(
                 opacity: _stale ? .5 : 1,
-                sliver: _laterPrograms(preview, now),
+                sliver: Focus(
+                  focusNode: _laterFocus,
+                  includeSemantics: false,
+                  child: _laterPrograms(preview, now),
+                ),
               ),
             ),
             section([
@@ -697,6 +713,8 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
         final start = labels.at(airing.start, context);
         final date = _dateContext(airing.start);
         void inspect() {
+          // The page jumps to its top, away from any focused program.
+          final moveFocus = _laterFocus.hasFocus;
           setState(() {
             _selectedId = program.id;
             _selectionFollowsNow = false;
@@ -705,7 +723,15 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
           _scheduleScroll.jumpTo(0);
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted || !_scheduleScroll.hasClients) return;
-            _revealScheduleChild(_selectionAnchor.currentContext);
+            if (!moveFocus) {
+              _revealScheduleChild(_selectionAnchor.currentContext);
+            } else if (_backToNowFocus.parent != null) {
+              _backToNowFocus.requestFocus();
+              _revealScheduleChild(_backToNowFocus.context);
+            } else {
+              // The program came on just now: there is no link back to it.
+              _pageBackFocus.requestFocus();
+            }
           });
         }
 
