@@ -607,6 +607,23 @@ and confirmation remain explicit despite a tiny bar segment. Use singular/plural
 copy correctly. Approved enlarged-text fallback: allow the page to scroll at 720p when needed
 to keep every detail and action accessible. Normal-size layouts retain the fixed
 overview and footer. Production focus/scroll checks remain required.
+
+UI review decision, 2026-12-29 (final review R1, desktop): Review measures its panels
+instead of going by window height or text size. The overview and Source not found stay above
+the scrolling roster only while the roster still shows its header and two whole rows. When
+sources are missing or channels are being removed and the full panels leave less, both take
+a compact form: no change bar, tighter spacing, and the Source not found title beside its
+explanation. When even that leaves less, the panels scroll with the roster. The removal
+confirmation always stays whole above the footer. Going back to a roomier layout takes a
+little more height than leaving it, so small changes don't switch the layout. A switch keeps
+focus, search, tab and confirmation.
+
+In a window too short for that (all of them are smaller than 800 × 600), more of the page
+scrolls, one part at a time: first the confirmation, then the page header, and last the two
+actions, which then follow the confirmation, before the table. The confirmation's sentence and
+checkbox fit in view together, checked down to 640 × 360 at text 2.0. When a part changes
+place, what is being read stays, and the control that has the focus is brought into view.
+
 Synthetic reference: `review-edge-cases.html`. These checks are not Flutter or
 physical Windows validation.
 
@@ -850,6 +867,9 @@ Add filter with visible removable criteria, visible Include watched items,
 matching-program count and inspectable results. Source ordering is separate from
 membership filters. If a library has no collections, explain that in the
 collection field without blocking whole-library or other-filter use.
+UI review decision, 2026-12-29 (final review R16, all platforms): the chevron of a disabled
+Studio field has the field's disabled text color.
+
 UI review decision, 2026-12-29 (item 15, desktop and TV): the Library editor has no
 Media type field, since the chosen library fixes it. Browse library keeps its own.
 
@@ -1195,6 +1215,10 @@ its softer outer tail. Do not introduce scene-reactive opacity or blur. Exact
 strength on moving footage remains physical acceptance work; protected OSD/Now
 Playing geometry remains outside this package.
 
+Final UI review, 2026-12-29 (R9, desktop and TV): in Now playing, **More info**
+starts its text where the synopsis and the cast start. Only its focus and hover
+shape reaches further left.
+
 Refined comparison: `mini-guide-edge-blend.html` holds the five-channel layout
 constant and offers A continuous fade versus B shaped fade (recommended), with
 bright/dark coast and busy city-light synthetic backgrounds. Both remove the
@@ -1219,6 +1243,11 @@ The comparison proposed aligned Channel / On now / Up next columns, restrained
 progress indicators, separate browsing highlight and Watching state, wrapping
 names, explicit Full Guide and Close actions, and compact browse controls.
 The On now heading starts where its column's text starts (approved December 29).
+Watching is always whole on the watched channel; its library is shortened, then
+dropped, and the name gives way last (final review, December 29). Below the wide
+layout the channel column is 250 at standard text. Larger text widens it only as
+far as the watched name and Watching need, never for the library, up to 250 times
+the text scale and at most the wide layout's 365.
 User approved B's shaped gradient from `mini-guide-edge-blend.html`: maintain
 legibility behind all five rows and fade beyond the final controls. Exact
 darkness remains subject to real moving-footage/display validation; do not

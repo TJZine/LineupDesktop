@@ -1548,7 +1548,7 @@ void main() {
 
         if (filtered) {
           expect(browse, findsNothing);
-          expect(find.textContaining('0 of 1 shown'), findsOneWidget);
+          expect(find.textContaining('0\u00a0of 1 shown'), findsOneWidget);
         } else {
           expect(browse, findsOneWidget);
         }

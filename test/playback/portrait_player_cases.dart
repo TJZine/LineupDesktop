@@ -630,7 +630,7 @@ void _portraitPlayerCases(
         final sheet = timing(find.byKey(const Key('handheld-program-sheet')));
         expect((lines(details, label), lines(sheet, label)), (1, 1));
         expect(lines(sheet, '12:15 AM'), 1);
-        expect(lines(sheet, '· $label'), 1);
+        expectTiedDots(sheet);
       },
     );
   }
@@ -662,6 +662,12 @@ void _portraitPlayerCases(
       ),
     );
     expect(paragraph.didExceedMaxLines, isFalse);
+    // Its Close stays in the window while the synopsis scrolls.
+    expectHandheldTarget(
+      tester,
+      find.widgetWithText(OutlinedButton, 'Close'),
+      touch: true,
+    );
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
   });
@@ -851,4 +857,107 @@ void _portraitPlayerCases(
     // The pending load receives only the final viewer intent on release.
     expect(f.native.pausedValues, [false]);
   });
+
+  handheldTest('a disabled track tile dims its value with its label', (
+    tester,
+  ) async {
+    final f = _Fixture(
+      PlayerState.playing,
+      profile: _handheldPlayerProfile,
+      tracks: const [
+        PlayerTrack(
+          id: 1,
+          type: PlayerTrackType.subtitle,
+          selected: true,
+          language: 'en',
+        ),
+        PlayerTrack(
+          id: 2,
+          type: PlayerTrackType.audio,
+          selected: true,
+          language: 'en',
+        ),
+      ],
+    );
+    await show(tester, f);
+    await f.player.tune('channel');
+    f.native.emitState(PlayerState.playing);
+    await tester.pumpAndSettle();
+    final roles = LineupTheme.of(tester.element(control('subtitles')));
+    List<Color?> colors(String tile) => [
+      for (final text in tester.widgetList<RichText>(
+        find.descendant(
+          of: control(tile),
+          matching: find.byWidgetPredicate(
+            (w) => w is RichText && w.text.style?.fontFamily != 'MaterialIcons',
+          ),
+        ),
+      ))
+        text.text.style!.color,
+    ];
+    for (final tile in ['subtitles', 'audio']) {
+      expect(colors(tile), [roles.primaryText, roles.secondaryText]);
+    }
+    await f.player.stop();
+    await tester.pumpAndSettle();
+    for (final tile in ['subtitles', 'audio']) {
+      expect(tester.widget<TextButton>(control(tile)).onPressed, isNull);
+      expect(colors(tile), [roles.mutedText, roles.mutedText]);
+    }
+    expect(colors('sleep'), [roles.primaryText, roles.secondaryText]);
+  });
+
+  for (final scale in [1.0, 2.0]) {
+    handheldTest('track details stay with their own label at text $scale', (
+      tester,
+    ) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        tracks: [
+          for (final (index, language) in ['en', 'fr', 'de'].indexed)
+            PlayerTrack(
+              id: index + 1,
+              type: PlayerTrackType.audio,
+              selected: index == 0,
+              language: language,
+              codec: 'aac',
+              channelCount: 6,
+            ),
+        ],
+      );
+      await show(tester, f, scale: scale);
+      await f.player.tune('channel');
+      f.native.emitState(PlayerState.playing);
+      await tester.pumpAndSettle();
+      f.player.showTracks(PlayerTrackType.audio);
+      await tester.pumpAndSettle();
+      final rows = find.byType(HandheldSheetRow);
+      expect(rows, findsNWidgets(3));
+      final unit = LineupCanvas.scaleOf(tester.element(rows.first));
+      final lines = [
+        for (var row = 0; row < 3; row++)
+          [
+            for (final text
+                in find
+                    .descendant(
+                      of: rows.at(row),
+                      matching: find.byType(HandheldWordText),
+                    )
+                    .evaluate())
+              tester.getRect(find.byWidget(text.widget)),
+          ],
+      ];
+      for (var row = 0; row < 2; row++) {
+        final [label, detail] = lines[row];
+        final inside = detail.top - label.bottom;
+        final outside = lines[row + 1].first.top - detail.bottom;
+        if (scale == 1) {
+          expect(tester.getSize(rows.at(row)).height, closeTo(64, .01));
+        } else {
+          expect(outside - inside, greaterThanOrEqualTo(8 * unit));
+        }
+      }
+    });
+  }
 }

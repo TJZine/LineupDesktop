@@ -20,6 +20,7 @@ void main() {
     FixtureController controller, {
     bool isTv = false,
     bool largeFocus = false,
+    LineupThemeName theme = LineupThemeName.emberSteel,
     VoidCallback? onRecordingSettings,
     PlayerState playbackState = PlayerState.stopped,
     PlayerTelemetry? telemetry,
@@ -31,7 +32,7 @@ void main() {
         child: MaterialApp(
           builder: LineupCanvas.builder,
           theme: LineupTheme.forName(
-            LineupThemeName.emberSteel,
+            theme,
             largeFocusIndicators: largeFocus,
             formFactor: profileFor(isTv).formFactor,
           ),
@@ -918,6 +919,106 @@ void main() {
                 .dx,
             closeTo(tester.getTopLeft(message).dx, .1),
           );
+        },
+      );
+    }
+  }
+
+  for (final theme in LineupThemeName.values) {
+    for (final large in [false, true]) {
+      testWidgets(
+        'TV fills a focused event, collapsed and expanded, in ${theme.label} '
+        '(large $large)',
+        (tester) async {
+          final previous = FocusManager.instance.highlightStrategy;
+          FocusManager.instance.highlightStrategy =
+              FocusHighlightStrategy.alwaysTouch;
+          addTearDown(() => FocusManager.instance.highlightStrategy = previous);
+          tester.view
+            ..physicalSize = const Size(1920, 1080)
+            ..devicePixelRatio = 2;
+          addTearDown(tester.view.reset);
+          final controller = FixtureController();
+          addTearDown(controller.dispose);
+          controller.diagnostics.enabled = true;
+          controller.diagnostics.add(DiagnosticEvent.operationFailed, {
+            'code': 'unexpected',
+          });
+          await show(
+            tester,
+            controller,
+            isTv: true,
+            largeFocus: large,
+            theme: theme,
+          );
+          final message = find.text('Operation failed');
+          final tile = find.ancestor(
+            of: message,
+            matching: find.byType(ListTile),
+          );
+          final area = find.descendant(of: tile, matching: find.byType(Text));
+          final roles = LineupTheme.of(
+            tester.element(find.byType(DiagnosticsView)),
+          );
+          final place = tester.getRect(message);
+          void expectFocused(bool focused) {
+            final tileTheme = ListTileTheme.of(tester.element(tile));
+            expect(
+              tileTheme.tileColor,
+              focused ? roles.focusedSurface : isNot(roles.focusedSurface),
+            );
+            if (focused) {
+              const box = Rect.fromLTWH(0, 0, 100, 64);
+              expect(
+                tileTheme.shape!
+                    .getOuterPath(box, textDirection: TextDirection.ltr)
+                    .getBounds(),
+                const Rect.fromLTRB(-12, 0, 112, 64),
+              );
+              for (final text in area.evaluate()) {
+                expect(
+                  (text.widget as Text).style!.color,
+                  isIn([roles.onFocus, roles.focusSecondaryText]),
+                );
+              }
+              expect(
+                IconTheme.of(
+                  tester.element(
+                    find.descendant(
+                      of: tile,
+                      matching: find.byIcon(Icons.expand_more),
+                    ),
+                  ),
+                ).color,
+                roles.onFocus,
+              );
+            } else {
+              expect(tileTheme.shape, isNull);
+              expect(tester.widget<Text>(message).style!.color, isNull);
+            }
+          }
+
+          expectFocused(false);
+          for (var i = 0; i < 10; i++) {
+            if (Focus.of(tester.element(message)).hasPrimaryFocus) break;
+            await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+            await tester.pumpAndSettle();
+          }
+          expect(Focus.of(tester.element(message)).hasPrimaryFocus, isTrue);
+          expectFocused(true);
+          expect(tester.getRect(message).left, place.left);
+          await tester.sendKeyEvent(LogicalKeyboardKey.select);
+          await tester.pumpAndSettle();
+          final details = find.text('Code: unexpected', findRichText: true);
+          expect(details, findsOneWidget);
+          expectFocused(true);
+          expect(
+            LineupTheme.of(tester.element(details)).primaryText,
+            roles.primaryText,
+          );
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+          await tester.pumpAndSettle();
+          expectFocused(false);
         },
       );
     }

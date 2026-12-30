@@ -1,25 +1,265 @@
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../platform/device_profile.dart';
 import 'resolved_text_style.dart';
 import 'text_measure.dart';
+
+/// Ties each "·" to the text before it, so that a wrapped line can end with a
+/// dot but never begin with one. For display only: spoken text and search keep
+/// the ordinary space.
+String tieFactDots(String text) => text.replaceAll(' ·', _tiedDot);
+
+const _tiedDot = '\u00a0·';
+
+// A count at the start or the end of a fact: "6 channels", "1h 54m left",
+// "Genres 12".
+const _count = r'\d[\d,]*[hm]?';
+final _leadingCount = RegExp('(?<=^|· )(?:$_count )+[^\\s·]+');
+final _trailingCount = RegExp('[^\\s·]+(?: $_count)+(?= ·|\$)');
+
+/// Ties each count to the word it belongs to, so that a line never breaks
+/// between them. Where [fits] says the two don't fit one line, the ordinary
+/// space stays. For display only, like [tieFactDots].
+String tieCounts(String text, {required bool Function(String unit) fits}) {
+  String tie(Match match) {
+    final unit = match[0]!.replaceAll(' ', '\u00a0');
+    return fits(unit) ? unit : match[0]!;
+  }
+
+  return text
+      .replaceAllMapped(_leadingCount, tie)
+      .replaceAllMapped(_trailingCount, tie);
+}
+
+/// [tieCounts] and [tieFactDots] for facts joined by "·" in [maxWidth]. A unit
+/// that doesn't fit keeps its ordinary space, and a dot that doesn't fit beside
+/// its word gives way to the line break, so no word breaks inside. Other text,
+/// such as a title, stays as it is.
+String tieFacts(
+  BuildContext context,
+  String text, {
+  required double maxWidth,
+  TextStyle? style,
+}) => _factsPainter(context, text, style: style).tie(maxWidth);
+
+final _wordBeforeDot = RegExp('([\\S\u00a0]+) ·( |\$)');
+
+/// Facts joined by " · " in a [Text] shared with TV and desktop, which draw
+/// them unchanged. Handheld-only text uses [HandheldWordText] instead.
+class FactsText extends StatelessWidget {
+  const FactsText(
+    this.text, {
+    this.style,
+    this.textAlign,
+    this.maxLines,
+    this.overflow,
+    super.key,
+  });
+
+  final String text;
+  final TextStyle? style;
+  final TextAlign? textAlign;
+  final int? maxLines;
+  final TextOverflow? overflow;
+
+  @override
+  Widget build(BuildContext context) {
+    final handheld = DeviceProfile.of(context).isHandheld;
+    Text draw(String shown) => Text(
+      shown,
+      semanticsLabel: handheld ? text : null,
+      style: style,
+      textAlign: textAlign,
+      maxLines: maxLines,
+      overflow: overflow,
+    );
+    if (!handheld || !text.contains(' ·')) return draw(text);
+    final painter = _factsPainter(
+      context,
+      text,
+      style: style,
+      maxLines: maxLines,
+    );
+    return _FactsLayout(
+      painter: painter,
+      builder: (_, constraints) => draw(painter.tie(constraints.maxWidth)),
+    );
+  }
+}
+
+_FactsPainter _factsPainter(
+  BuildContext context,
+  String text, {
+  TextStyle? style,
+  int? maxLines,
+}) => _FactsPainter(
+  text,
+  style: resolvedTextStyle(context, style),
+  textDirection: Directionality.of(context),
+  textScaler: MediaQuery.textScalerOf(context),
+  locale: Localizations.maybeLocaleOf(context),
+  maxLines: maxLines ?? DefaultTextStyle.of(context).maxLines,
+);
+
+/// Measures facts as a [Text] draws them.
+class _FactsPainter {
+  const _FactsPainter(
+    this.text, {
+    required this.style,
+    required this.textDirection,
+    required this.textScaler,
+    required this.locale,
+    required this.maxLines,
+  });
+
+  final String text;
+  final TextStyle style;
+  final TextDirection textDirection;
+  final TextScaler textScaler;
+  final Locale? locale;
+  final int? maxLines;
+
+  T _paint<T>(T Function(TextPainter painter) read) {
+    final painter = TextPainter(
+      textDirection: textDirection,
+      textScaler: textScaler,
+      locale: locale,
+      maxLines: maxLines,
+    );
+    try {
+      return read(painter);
+    } finally {
+      painter.dispose();
+    }
+  }
+
+  String tie(double maxWidth) {
+    if (!text.contains(' ·')) return text;
+    return _paint((painter) {
+      bool fits(String unit) {
+        if (maxWidth == double.infinity || maxLines == 1) return true;
+        painter
+          ..text = TextSpan(text: unit, style: style)
+          ..layout();
+        return painter.width <= maxWidth;
+      }
+
+      return tieCounts(text, fits: fits)
+          .replaceAllMapped(
+            _wordBeforeDot,
+            (match) => fits('${match[1]}$_tiedDot')
+                ? '${match[1]}$_tiedDot${match[2]}'
+                : '${match[1]}\n',
+          )
+          .replaceAll(' ·', _tiedDot);
+    });
+  }
+
+  /// The tied text laid out in [constraints].
+  T layout<T>(
+    BoxConstraints constraints,
+    T Function(TextPainter painter) read,
+  ) => _paint((painter) {
+    painter
+      ..text = TextSpan(text: tie(constraints.maxWidth), style: style)
+      ..layout(minWidth: constraints.minWidth, maxWidth: constraints.maxWidth);
+    return read(painter);
+  });
+}
+
+/// A [LayoutBuilder] for facts that also works under [IntrinsicHeight] and in
+/// dialogs, where Flutter asks for a size before there is a width.
+class _FactsLayout extends ConstrainedLayoutBuilder<BoxConstraints> {
+  const _FactsLayout({required this.painter, required super.builder});
+
+  final _FactsPainter painter;
+
+  @override
+  _RenderFactsLayout createRenderObject(BuildContext context) =>
+      _RenderFactsLayout(painter);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderFactsLayout renderObject,
+  ) => renderObject.painter = painter;
+}
+
+class _RenderFactsLayout extends RenderProxyBox
+    with
+        RenderObjectWithLayoutCallbackMixin,
+        RenderAbstractLayoutBuilderMixin<BoxConstraints, RenderBox> {
+  _RenderFactsLayout(this._painter);
+
+  _FactsPainter _painter;
+  set painter(_FactsPainter value) {
+    _painter = value;
+    markNeedsLayout();
+  }
+
+  @override
+  double computeMinIntrinsicWidth(double height) => _painter.layout(
+    const BoxConstraints(maxWidth: 0),
+    (painter) => painter.minIntrinsicWidth,
+  );
+
+  @override
+  double computeMaxIntrinsicWidth(double height) => _painter.layout(
+    const BoxConstraints(),
+    (painter) => painter.maxIntrinsicWidth,
+  );
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      computeMaxIntrinsicHeight(width);
+
+  @override
+  double computeMaxIntrinsicHeight(double width) => _painter.layout(
+    BoxConstraints(maxWidth: width),
+    (painter) => painter.height,
+  );
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) =>
+      constraints.constrain(_painter.layout(constraints, (p) => p.size));
+
+  @override
+  double? computeDryBaseline(
+    BoxConstraints constraints,
+    TextBaseline baseline,
+  ) => _painter.layout(
+    constraints,
+    (painter) => painter.computeDistanceToActualBaseline(baseline),
+  );
+
+  @override
+  void performLayout() {
+    runLayoutCallback();
+    super.performLayout();
+  }
+}
 
 enum HandheldUnfitWord { ellipsis, lastResortBreak }
 
 /// A word, or a part of one between separators, with the gap before it.
-/// [display] is the word joined so that it can't break inside.
+/// [display] is the word joined so that it can't break inside. [dot] is whether
+/// a "·" follows it, which never counts toward the size.
 typedef _Piece = ({
   String gap,
   String word,
   String display,
   double room,
   bool fits,
+  bool dot,
 });
 
 /// Keeps every word on one line using the inherited scaler. The whole text takes
 /// the size its longest visible word needs, but never less than its unscaled
-/// size.
+/// size. A line never begins with the "·" between two facts, and a count stays
+/// with its word where the two fit at the full size.
 class HandheldWordText extends StatelessWidget {
   const HandheldWordText(
     this.text, {
@@ -132,7 +372,16 @@ class HandheldWordText extends StatelessWidget {
       return floor + low * step;
     }
 
-    final content = trailing == null ? text : text.trimRight();
+    final trimmed = trailing == null ? text : text.trimRight();
+    final room = width - (trailing?.width ?? 0);
+    final content = maxLines == 1 || !trimmed.contains(' ·')
+        ? trimmed
+        : tieFactDots(
+            tieCounts(
+              trimmed,
+              fits: (unit) => measure(unit, requested) <= room,
+            ),
+          );
     final pieces = <_Piece>[];
     final smallest = math.min(requested, floor);
     var size = requested;
@@ -163,18 +412,26 @@ class HandheldWordText extends StatelessWidget {
       return hidden;
     }
 
+    // A dot that doesn't fit beside its word gives way to the line break.
+    bool keepsDot(String display, double room) =>
+        measure('$display$_tiedDot', size) <= room;
+
     var hidden = false;
     void addPiece(String gap, String word, double room) {
+      final dot = word.endsWith(_tiedDot);
+      if (dot) word = word.substring(0, word.length - _tiedDot.length);
       var display = word;
       double? fitted;
       if (!hidden) {
         display = keepTogether(word);
-        hidden = startsHidden(gap, display);
+        final lead = before.endsWith('\n') ? '' : gap;
+        hidden = startsHidden(lead, display);
       }
       if (!hidden) {
         fitted = fittingSize(display, room);
         size = math.min(size, fitted ?? smallest);
-        before = '$before$gap$display';
+        before = '$before${before.endsWith('\n') ? '' : gap}$display';
+        if (dot) before += keepsDot(display, room) ? _tiedDot : '\n';
       }
       pieces.add((
         gap: gap,
@@ -182,6 +439,7 @@ class HandheldWordText extends StatelessWidget {
         display: display,
         room: room,
         fits: hidden || fitted != null,
+        dot: dot,
       ));
     }
 
@@ -265,12 +523,19 @@ class HandheldWordText extends StatelessWidget {
     }
 
     try {
+      var broken = false;
       for (final (index, piece) in pieces.indexed) {
-        if (piece.gap.isNotEmpty) spans.add(TextSpan(text: piece.gap));
+        if (piece.gap.isNotEmpty && !broken) {
+          spans.add(TextSpan(text: piece.gap));
+        }
         if (trailing case final marker? when index == pieces.length - 1) {
           appendMarked(piece, marker);
         } else {
           spans.add(TextSpan(text: visible(piece)));
+          // Only the final size tells whether the dot fits.
+          broken =
+              piece.dot && !(piece.fits && keepsDot(piece.display, piece.room));
+          if (piece.dot) spans.add(TextSpan(text: broken ? '\n' : _tiedDot));
         }
       }
       if (end < content.length) {

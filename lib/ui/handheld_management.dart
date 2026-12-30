@@ -462,7 +462,7 @@ class HandheldStepProgress extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              FactsText(
                 'Step $step of 3 · $label',
                 style: LineupTypography.small.copyWith(
                   color: roles.secondaryText,
@@ -1449,7 +1449,10 @@ class _HandheldSelectFieldState<T> extends State<HandheldSelectField<T>> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Icon(Icons.expand_more, color: roles.secondaryText),
+                  Icon(
+                    Icons.expand_more,
+                    color: open == null ? roles.mutedText : roles.secondaryText,
+                  ),
                 ],
               ),
             ),

@@ -1,8 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lineup_desktop/platform/device_profile.dart';
+import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/handheld_text.dart';
+import 'package:lineup_desktop/ui/lineup_controls.dart';
 
 import '../support/golden_test_support.dart';
 import '../support/handheld_probe.dart';
@@ -10,6 +13,11 @@ import '../support/handheld_probe.dart';
 // Four 25-unit glyphs with less than one fitting step to spare. An exact 100
 // would depend on how each platform rounds the measured width.
 const _fitWidth = 100.2;
+
+const _handheld = DeviceProfile(
+  host: TargetPlatform.android,
+  formFactor: FormFactor.handheld,
+);
 
 void main() {
   testWidgets('one text takes the size its longest word needs', (tester) async {
@@ -164,6 +172,327 @@ void main() {
     );
     expectHandheldWords([_paragraph(tester)]);
     expect(_paragraph(tester).size.width, lessThanOrEqualTo(width * 1.4));
+  });
+
+  const facts = 'Harbor Lights · S2 E2 · 24m · Newest first · Shuffle';
+  for (final factor in [1.0, 2.0]) {
+    testWidgets('no line begins with a dot at text $factor', (tester) async {
+      await tester.runAsync(loadPinnedTestFonts);
+      final semantics = tester.ensureSemantics();
+      var wrapped = 0;
+      for (var width = 120.0; width <= 420; width += 7) {
+        for (final text in const [HandheldWordText(facts), FactsText(facts)]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LineupTheme.forName(LineupThemeName.emberSteel),
+              home: DeviceProfileScope(
+                profile: const DeviceProfile(
+                  host: TargetPlatform.android,
+                  formFactor: FormFactor.handheld,
+                ),
+                child: MediaQuery(
+                  data: MediaQueryData(textScaler: AndroidFontScale(factor)),
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: DefaultTextStyle(
+                      style: LineupTypography.body,
+                      child: SizedBox(width: width, child: text),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          final paragraph = _paragraph(tester);
+          expectTiedDots(paragraph);
+          if (paragraph.size.height > 80) wrapped++;
+          expect(find.bySemanticsLabel(facts), findsOneWidget);
+        }
+      }
+      expect(wrapped, greaterThan(0));
+      semantics.dispose();
+    });
+  }
+
+  testWidgets('a count stays with its word', (tester) async {
+    await tester.runAsync(loadPinnedTestFonts);
+    final semantics = tester.ensureSemantics();
+    const cases = {
+      'By source: Collections 1 · Recently Added 3 · Genres 12': [
+        'Collections 1',
+        'Added 3',
+        'Genres 12',
+      ],
+      'By source: Collections 100 · Recently Added 100 · Genres 12': [
+        'Collections 100',
+        'Added 100',
+        'Genres 12',
+      ],
+      'Commentary · 6 channels · AAC': ['6 channels'],
+      'Rota · 1h 54m left': ['1h 54m left'],
+    };
+    final wide = <String>{};
+    for (final factor in [1.0, 2.0]) {
+      for (final MapEntry(key: facts, value: units) in cases.entries) {
+        for (var width = 204.0; width <= 420; width += 6) {
+          for (final text in [HandheldWordText(facts), FactsText(facts)]) {
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: LineupTheme.forName(LineupThemeName.emberSteel),
+                home: DeviceProfileScope(
+                  profile: const DeviceProfile(
+                    host: TargetPlatform.android,
+                    formFactor: FormFactor.handheld,
+                  ),
+                  child: MediaQuery(
+                    data: MediaQueryData(textScaler: AndroidFontScale(factor)),
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: DefaultTextStyle(
+                        style: LineupTypography.body,
+                        child: SizedBox(width: width, child: text),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            final paragraph = _paragraph(tester);
+            final fitting = [
+              for (final unit in units)
+                if (TextPainter.computeWidth(
+                      text: TextSpan(text: unit, style: LineupTypography.body),
+                      textDirection: TextDirection.ltr,
+                      textScaler: AndroidFontScale(factor),
+                    ) <
+                    width - 1)
+                  unit,
+            ];
+            if (width >= 240) wide.addAll(fitting);
+            expectOneLine(paragraph, fitting);
+            expectTiedDots(paragraph);
+            expectHandheldWords([paragraph]);
+            expect(find.bySemanticsLabel(facts), findsOneWidget);
+          }
+        }
+      }
+    }
+    expect(wide, cases.values.expand((units) => units).toSet());
+    semantics.dispose();
+  });
+
+  testWidgets('an emoji, a joined count and a trailing dot keep their lines', (
+    tester,
+  ) async {
+    await tester.runAsync(loadPinnedTestFonts);
+    final semantics = tester.ensureSemantics();
+    const facts = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467} Collections 100 · ';
+    final style = LineupTypography.body.copyWith(fontSize: 24);
+    var wrapped = 0;
+    for (var width = 200.0; width <= 420; width += 6) {
+      for (final maxLines in [null, 3]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: DeviceProfileScope(
+              profile: _handheld,
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: width,
+                  child: HandheldWordText(
+                    facts,
+                    style: style,
+                    maxLines: maxLines,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final paragraph = _paragraph(tester);
+        expectOneLine(paragraph, ['Collections 100']);
+        expectTiedDots(paragraph);
+        expect(paragraph.didExceedMaxLines, isFalse);
+        if (paragraph.size.height > 50) wrapped++;
+        expect(find.bySemanticsLabel(facts), findsOneWidget);
+      }
+    }
+    expect(wrapped, greaterThan(0));
+    semantics.dispose();
+  });
+
+  testWidgets('a count never shrinks the text', (tester) async {
+    // The word is 108 wide at its full size and 162 with its count.
+    await _pump(tester, 130, const HandheldWordText('MMMM 3 · M'));
+    final paragraph = _paragraph(tester);
+    expect(paragraph.text.toPlainText(), startsWith('MMMM 3'));
+    expect(_glyphs(paragraph, 0, 1).single.width, closeTo(27, .01));
+    // One line keeps the plain string.
+    await _pump(tester, 400, const HandheldWordText('MM 3 · M', maxLines: 1));
+    expect(_paragraph(tester).text.toPlainText(), 'MM 3 · M');
+  });
+
+  // Ahem letters and spaces are 27 wide here.
+  testWidgets('facts keep an ordinary space where a count has no room', (
+    tester,
+  ) async {
+    Future<String> shown(String facts, double width) async {
+      await _pump(
+        tester,
+        width,
+        DeviceProfileScope(profile: _handheld, child: FactsText(facts)),
+      );
+      expect(find.bySemanticsLabel(facts), findsOneWidget);
+      return _paragraph(tester).text.toPlainText(includeSemanticsLabels: false);
+    }
+
+    const facts = 'Genres 12 · 6 channels';
+    // The ten characters of "6 channels" need 270, "Genres 12 ·" needs 297.
+    expect(await shown(facts, 310), 'Genres\u00a012\u00a0· 6\u00a0channels');
+    expect(await shown(facts, 280), 'Genres\u00a012\n6\u00a0channels');
+    expect(await shown(facts, 255), 'Genres\u00a012\n6 channels');
+    expect(await shown(facts, 230), 'Genres 12\u00a0· 6 channels');
+    expect(await shown('2 · Drama', 310), '2\u00a0· Drama');
+    // Only joined facts have counts to tie.
+    expect(await shown('Blade Runner 2049', 600), 'Blade Runner 2049');
+    expect(await shown('1 selected', 600), '1 selected');
+  });
+
+  testWidgets('facts have a size where one is asked for before the width', (
+    tester,
+  ) async {
+    const facts = 'By source: Collections 100 · Recently Added 100';
+    for (final width in [90.0, 200.0, 330.0, 800.0]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DeviceProfileScope(
+            profile: _handheld,
+            child: DefaultTextStyle(
+              style: const TextStyle(fontFamily: 'Ahem', fontSize: 14),
+              child: Align(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: width),
+                  child: const IntrinsicWidth(
+                    child: IntrinsicHeight(
+                      child: Column(children: [FactsText(facts)]),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull, reason: '$width');
+      final box = tester.renderObject<RenderBox>(find.byType(FactsText));
+      final constraints = box.constraints;
+      expect(box.getDryLayout(constraints), box.size, reason: '$width');
+      expect(
+        box.getMaxIntrinsicHeight(box.size.width),
+        box.size.height,
+        reason: '$width',
+      );
+      expect(
+        box.getDryBaseline(constraints, TextBaseline.alphabetic),
+        _paragraph(tester).getDryBaseline(constraints, TextBaseline.alphabetic),
+        reason: '$width',
+      );
+    }
+  });
+
+  testWidgets('facts shared with TV and desktop keep their string there', (
+    tester,
+  ) async {
+    for (final formFactor in [FormFactor.tv, FormFactor.desktop]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DeviceProfileScope(
+            profile: DeviceProfile(
+              host: TargetPlatform.android,
+              formFactor: formFactor,
+            ),
+            child: const FactsText(facts),
+          ),
+        ),
+      );
+      final text = tester.widget<Text>(find.text(facts));
+      expect(text.semanticsLabel, isNull);
+    }
+  });
+
+  testWidgets('a wrapped tab never begins a line with its count dot', (
+    tester,
+  ) async {
+    await tester.runAsync(loadPinnedTestFonts);
+    final semantics = tester.ensureSemantics();
+    Future<void> pump(FormFactor formFactor, double width) => tester.pumpWidget(
+      MaterialApp(
+        theme: LineupTheme.forName(LineupThemeName.emberSteel),
+        home: DeviceProfileScope(
+          profile: DeviceProfile(
+            host: TargetPlatform.android,
+            formFactor: formFactor,
+          ),
+          child: MediaQuery(
+            data: const MediaQueryData(textScaler: AndroidFontScale(2)),
+            child: Center(
+              child: SizedBox(
+                width: width,
+                child: LineupTab(
+                  label: 'Channel programs',
+                  count: 12,
+                  selected: true,
+                  onPressed: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var width = 220.0; width <= 420; width += 5) {
+      await pump(FormFactor.handheld, width);
+      expectTiedDots(_paragraph(tester));
+      expectOneLine(_paragraph(tester), ['Channel', 'programs']);
+      // A 320 dp phone leaves a tab more than this.
+      if (width >= 300) expectOneLine(_paragraph(tester), ['programs · 12']);
+      expect(
+        find.bySemanticsLabel(RegExp(r'^Channel programs · 12$')),
+        findsOneWidget,
+      );
+    }
+    for (final formFactor in [FormFactor.tv, FormFactor.desktop]) {
+      await pump(formFactor, 300);
+      expect(_paragraph(tester).text.toPlainText(), 'Channel programs · 12');
+    }
+    semantics.dispose();
+  });
+
+  testWidgets('a word without room for its dot stays whole', (tester) async {
+    // Five 14-unit glyphs fit; the space and the dot after them don't.
+    await _pump(
+      tester,
+      80,
+      const HandheldWordText('MMMMM · M', style: TextStyle(fontSize: 14)),
+    );
+    final content = _paragraph(tester).text.toPlainText();
+    expect(content, isNot(contains('…')));
+    expect(content.replaceAll('\u2060', ''), 'MMMMM\nM');
+  });
+
+  testWidgets('a dot never shrinks the text', (tester) async {
+    // The word is 108 wide at its full size and 162 with its dot. That pair
+    // would only fit 130 at a size of 21.
+    await _pump(tester, 130, const HandheldWordText('MMMM · M'));
+    final paragraph = _paragraph(tester);
+    expect(paragraph.text.toPlainText(), 'MMMM\nM');
+    expect(_glyphs(paragraph, 0, 1).single.width, closeTo(27, .01));
+
+    // A longer word shrinks everything, and the first dot fits again.
+    await _pump(tester, 130, const HandheldWordText('MMM · MMMMMM'));
+    final shrunk = _paragraph(tester);
+    expect(shrunk.text.toPlainText(), 'MMM\u00a0· MMMMMM');
+    expect(_glyphs(shrunk, 0, 1).single.width, lessThan(22));
   });
 
   testWidgets('last resort breaks an unfit word at its unscaled size', (

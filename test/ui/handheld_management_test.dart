@@ -665,6 +665,75 @@ void main() {
   );
 
   androidWidgetTest(
+    'the arrow of a disabled select has the color of its text',
+    (tester) async {
+      Future<(Color, Color?)> colors({
+        required bool wide,
+        required bool enabled,
+      }) async {
+        await tester.pumpWidget(
+          _app(
+            profile: _handheld,
+            child: Scaffold(
+              body: Builder(
+                builder: (context) => wide
+                    ? lineupDropdownField<String>(
+                        context: context,
+                        key: const Key('select'),
+                        initialValue: 'auto',
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'auto',
+                            child: Text('Automatic'),
+                          ),
+                        ],
+                        onChanged: enabled ? (_) {} : null,
+                      )
+                    : HandheldSelectField<String>(
+                        key: const Key('select'),
+                        label: 'Playback mode',
+                        value: 'auto',
+                        choices: const [
+                          HandheldChoice(value: 'auto', label: 'Automatic'),
+                        ],
+                        onChanged: enabled ? (_) {} : null,
+                      ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final icon = find.descendant(
+          of: find.byKey(const Key('select')),
+          matching: find.byType(Icon),
+        );
+        return (
+          tester.widget<Icon>(icon).color ??
+              IconTheme.of(tester.element(icon)).color!,
+          tester
+              .widget<RichText>(
+                find.descendant(
+                  of: find.text('Automatic'),
+                  matching: find.byType(RichText),
+                ),
+              )
+              .text
+              .style!
+              .color,
+        );
+      }
+
+      // Wide tablets use the fields they share with desktop.
+      for (final wide in [false, true]) {
+        final (arrow, text) = await colors(wide: wide, enabled: false);
+        expect(arrow, text, reason: 'wide $wide');
+        final (enabledArrow, _) = await colors(wide: wide, enabled: true);
+        expect(arrow, isNot(enabledArrow), reason: 'wide $wide');
+      }
+    },
+  );
+
+  androidWidgetTest(
     'choice sheet and select field activate with selection semantics',
     (tester) async {
       tester.view
