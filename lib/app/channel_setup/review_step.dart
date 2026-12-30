@@ -837,11 +837,16 @@ class SetupReviewStepState extends State<SetupReviewStep> {
         ? math.max(0, _leastRosterHeight - slack)
         : _leastRosterHeight;
     if (room - header - consent >= least) return _ReviewScroll.table;
-    final whole = math.max(consent, _leastRosterHeight);
+    // Its sentence and its checkbox, without the space around them.
+    final whole = math.max(
+      widget.review.counts.removed > 0
+          ? consent - _consentTop - 2 * _consentPadding
+          : 0,
+      _leastPageHeight,
+    );
     double back(_ReviewScroll scroll) =>
         previous != null && previous.index > scroll.index ? slack : 0;
-    if (MediaQuery.textScalerOf(context).scale(1) <= _largestCommonText ||
-        room - header >= whole + back(_ReviewScroll.consent)) {
+    if (room - header >= whole + back(_ReviewScroll.consent)) {
       return _ReviewScroll.consent;
     }
     return room >= whole + back(_ReviewScroll.header)
@@ -939,13 +944,11 @@ class SetupReviewStepState extends State<SetupReviewStep> {
         previous.scroll != scroll &&
         _rosterScroll.hasClients &&
         _rosterScroll.offset > 0) {
-      // The same for the parts of the page around them.
+      // The same for the parts below the header, which itself leaves as much
+      // height above the scrolled content as it adds to it.
       double above(_ReviewScroll scroll) =>
           (scroll != _ReviewScroll.table && review.counts.removed > 0
               ? consent + _consentGap
-              : 0) +
-          (scroll.index >= _ReviewScroll.header.index
-              ? heights[_ReviewPart.header] ?? 0
               : 0) +
           (scroll == _ReviewScroll.page
               ? _footerGap + heights[_ReviewPart.footer]! + _consentGap
@@ -1079,7 +1082,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
       ),
     );
     return Padding(
-      padding: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.only(top: _consentTop),
       child: Material(
         color: roles.primarySurface,
         shape: RoundedRectangleBorder(
@@ -1087,7 +1090,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
           side: BorderSide(color: roles.subtleBorder),
         ),
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(_consentPadding),
           child: Wrap(
             spacing: 16,
             runSpacing: 8,
@@ -2375,11 +2378,13 @@ const _compactSourceGap = 4.0;
 
 /// The least height worth scrolling Review in above the pinned consent.
 const _leastRosterHeight = 80.0;
-const _footerGap = 12.0;
-const _consentGap = 12.0;
 
-/// Up to here the header and the footer stay in place in any window.
-const _largestCommonText = 1.5;
+/// The least height worth keeping the header and the actions in place for.
+const _leastPageHeight = 64.0;
+const _footerGap = 12.0;
+const _consentTop = 16.0;
+const _consentPadding = 12.0;
+const _consentGap = 12.0;
 
 /// The parts of desktop Review that scroll, each with those before it.
 enum _ReviewScroll { table, consent, header, page }

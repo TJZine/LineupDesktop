@@ -4823,10 +4823,18 @@ void main() {
     }
   }
 
-  for (final size in const [Size(640, 480), Size(640, 360)]) {
+  for (final (size, text) in const [
+    (Size(640, 480), 2.0),
+    (Size(640, 360), 1.0),
+    (Size(640, 360), 1.3),
+    (Size(640, 360), 1.5),
+    (Size(640, 360), 2.0),
+  ]) {
     for (final replace in [false, true]) {
       testWidgets('Review keeps everything in reach at ${size.width.toInt()}x'
-          '${size.height.toInt()}, text 2.0, replace $replace', (tester) async {
+          '${size.height.toInt()}, text $text, replace $replace', (
+        tester,
+      ) async {
         await tester.runAsync(loadPinnedTestFonts);
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         final controller = _SetupController(channels: [_missingSource(0)]);
@@ -4848,7 +4856,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(focus.hasFocus, isTrue);
 
-        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        tester.platformDispatcher.textScaleFactorTestValue = text;
         tester.view.physicalSize = size;
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
@@ -4859,7 +4867,9 @@ void main() {
         final message = find.text(
           '1 existing generated channel will be removed.',
         );
-        await tester.ensureVisible(message);
+        await tester.ensureVisible(
+          find.ancestor(of: message, matching: find.byType(Wrap)).first,
+        );
         await tester.pumpAndSettle();
         for (final part in [message, confirmation]) {
           final rect = tester.getRect(part);
