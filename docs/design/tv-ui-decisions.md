@@ -672,22 +672,15 @@ event's line and reaches 12 units past its text on both sides; the details stay 
 - **Diagnostics (J5).** One Recording settings button: in the message while recording is off,
   in the events header while it is on. If recording changes while that button has the focus,
   the focus moves to the other one.
-
-**Joint review, December 30, 2026 (J6).** Review's missing sources and the removal
-
-**Joint review, December 30, 2026 (J6, J9).** Review's missing sources and the removal
-confirmation stand after the overview and before the tabs, search and rows, missing sources
-first, as on desktop. Everything stays one scrolling list, and the remote visits the controls
-in that order. Search keeps the entry focus and is brought into view with the confirmation
-right above it. From Search the confirmation is reached through the tabs. After the last row,
-Down goes to the footer.
-
-While only the confirmation is missing, the footer line reads "Confirm the removals above to
-continue", wherever the focus is. At all other times the "Press right" hint of section 5
-applies unchanged, and so do the rules for Right, Up, Down and consent.
-
-The arrow of a focused Review row that opens has the ink of the focus fill, open and closed.
-
-**Joint review, December 30, 2026 (J12).** On every platform the sign-in footer has no dot
-and no status while the code is expired or sign-in has failed; see
-[the desktop second pass](../desktop-ui-second-pass.md).
+- **Review (J6).** Missing sources and the removal confirmation stand after the overview and
+  before the tabs, search and rows, missing sources first, as on desktop. Everything stays one
+  scrolling list, and the remote visits the controls in that order. Search keeps the entry
+  focus and is brought into view with the confirmation right above it. From Search the
+  confirmation is reached through the tabs. After the last row, Down goes to the footer.
+  While only the confirmation is missing, the footer line reads "Confirm the removals above to
+  continue", wherever the focus is. At all other times the "Press right" hint of section 5
+  applies unchanged, and so do the rules for Right, Up, Down and consent.
+- **Review's arrows (J9).** The arrow of a focused row that opens has the ink of the focus
+  fill, open and closed.
+- **Sign-in (J12).** On every platform the footer has no dot and no status while the code is
+  expired or sign-in has failed; see [the desktop second pass](../desktop-ui-second-pass.md).
