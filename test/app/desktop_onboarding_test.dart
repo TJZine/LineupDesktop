@@ -1142,6 +1142,40 @@ void main() {
       find.byKey(const Key('profile-pin-progress')),
     );
     expect(progress.properties.label, '1 of 4 digits entered');
+
+    // No arrow stops on the keypad as a whole, which would show no focus.
+    final keypad = tester
+        .widget<Focus>(find.byKey(const Key('profile-pin-keyboard-owner')))
+        .focusNode!;
+    for (final route in [
+      [LogicalKeyboardKey.arrowUp, LogicalKeyboardKey.arrowUp],
+      [LogicalKeyboardKey.arrowRight, LogicalKeyboardKey.arrowRight],
+    ]) {
+      final digit = tester.widget<Focus>(
+        find
+            .descendant(
+              of: find.byKey(const Key('profile-pin-sheet')),
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Focus &&
+                    widget.focusNode?.debugLabel == 'Profile PIN digit 1',
+              ),
+            )
+            .first,
+      );
+      digit.focusNode!.requestFocus();
+      await tester.pump();
+      for (final key in [
+        ...route,
+        LogicalKeyboardKey.arrowRight,
+        LogicalKeyboardKey.arrowDown,
+        LogicalKeyboardKey.arrowDown,
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(keypad.hasPrimaryFocus, isFalse, reason: '$route, $key');
+      }
+    }
   });
 
   testWidgets('NAV-I2 desktop picker ignores non-Back navigation keys', (

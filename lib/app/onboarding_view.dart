@@ -2887,6 +2887,8 @@ class _ProfilePinStepState extends State<_ProfilePinStep> {
         // TV traversal starts on the real digit control; this ancestor still
         // owns number and Back routing without competing for autofocus.
         autofocus: !isTv,
+        // The arrows would stop on the whole keypad, which shows no focus.
+        skipTraversal: isTv,
         onKeyEvent: _key,
         child: SizedBox(
           key: const Key('profile-pin-sheet'),
