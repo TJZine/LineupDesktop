@@ -1,15 +1,18 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/app/channels_view.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
+import 'package:lineup_desktop/app/diagnostics_view.dart';
 import 'package:lineup_desktop/app/handheld_navigation.dart';
 import 'package:lineup_desktop/app/navigation_shortcuts.dart';
 import 'package:lineup_desktop/app/settings_view.dart';
 import 'package:lineup_desktop/channels/channel.dart';
 import 'package:lineup_desktop/channels/scheduler.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
+import 'package:lineup_desktop/licenses/licenses_view.dart';
 import 'package:lineup_desktop/playback/player_coordinator.dart';
 import 'package:lineup_desktop/playback/native_player.dart';
 import 'package:lineup_desktop/playback/native_video_surface.dart';
@@ -19,6 +22,7 @@ import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
 import 'package:lineup_desktop/ui/lineup_controls.dart';
 
+import '../support/golden_test_support.dart';
 import '../support/ui_fixture.dart';
 
 const _handheld = DeviceProfile(
@@ -302,6 +306,130 @@ void main() {
     );
   }
 
+  for (final (size, playing) in const [
+    (Size(360, 800), false),
+    (Size(412, 915), true),
+    (Size(690, 840), false),
+    (Size(800, 1280), false),
+  ]) {
+    navigationTest(
+      'page titles share one line and pages run to the bottom bars at $size${playing ? ' while playing' : ''}',
+      (tester) async {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = size
+          ..padding = const FakeViewPadding(top: 32, bottom: 24)
+          ..viewPadding = const FakeViewPadding(top: 32, bottom: 24);
+        addTearDown(tester.view.reset);
+        await tester.runAsync(loadPinnedTestFonts);
+        final fixture = playing
+            ? _ready()
+            : UiFixture(
+                profile: _handheld,
+                controller: _TwoChannelController(),
+                guideClock: () => _now,
+              );
+        await tester.pumpWidget(fixture.build());
+        await tester.pumpAndSettle();
+        final canvas = size.width / .9;
+        final column = canvas > 876 ? (canvas - 876) / 2 : 0.0;
+        final tabs = find.byKey(const Key('handheld-tab-bar'));
+        final mini = find.byType(HandheldMiniPlayer);
+        double? line;
+        void check(String page, {required bool root, Finder? body}) {
+          final text = find.descendant(
+            of: find.byKey(const ValueKey('handheld-page-bar-title')),
+            matching: find.byType(RichText),
+          );
+          expect(text, findsOneWidget, reason: page);
+          final paragraph = tester.renderObject<RenderParagraph>(text);
+          final painter = TextPainter(
+            text: paragraph.text,
+            textDirection: paragraph.textDirection,
+            textScaler: paragraph.textScaler,
+          )..layout(maxWidth: paragraph.size.width);
+          final at = paragraph.localToGlobal(
+            Offset(0, painter.computeLineMetrics().first.baseline),
+          );
+          painter.dispose();
+          expect(
+            at.dx,
+            closeTo((column + (root ? 64 : 60)) * .9, .1),
+            reason: page,
+          );
+          expect(at.dy, closeTo(line ??= at.dy, .1), reason: page);
+          if (body == null) return;
+          final edge = tester
+              .getTopLeft(mini.evaluate().isEmpty ? tabs : mini)
+              .dy;
+          expect(
+            tester.getBottomLeft(body).dy,
+            closeTo(edge, .1),
+            reason: page,
+          );
+        }
+
+        Finder scrolls(Type type) => find.descendant(
+          of: find.byType(type),
+          matching: find.byType(Scrollable),
+        );
+        Future<void> tap(Finder target) async {
+          await tester.ensureVisible(target);
+          await tester.pumpAndSettle();
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+        }
+
+        check('Guide', root: true);
+        await tab(tester, 'channels');
+        expect(mini, playing ? findsOneWidget : findsNothing);
+        final directory = find.byKey(
+          const PageStorageKey('channels-directory'),
+        );
+        check('Channels', root: true, body: directory);
+        for (final (menu, title) in [
+          ('Select channels', 'Selection'),
+          ('Reorder channels', 'Reorder'),
+        ]) {
+          await tap(find.byTooltip('More channel actions'));
+          await tap(find.text(menu).last);
+          check(title, root: false);
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+        }
+        await tap(
+          find.byKey(ValueKey('channel-row-${playing ? 'channel' : 'A'}')),
+        );
+        check(
+          'Studio',
+          root: false,
+          body: find.byKey(const Key('studio-scroll')),
+        );
+        await tap(find.byKey(const Key('studio-schedule-row')));
+        check(
+          'Schedule',
+          root: false,
+          body: find.byKey(const Key('studio-schedule-page')),
+        );
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tab(tester, 'settings');
+        check('Settings', root: true);
+        await tap(find.text('Support'));
+        check('Support', root: false, body: scrolls(SettingsView).first);
+        await tap(find.text('Open Diagnostics'));
+        check('Diagnostics', root: false, body: scrolls(DiagnosticsView).first);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tap(find.text('Open Licenses'));
+        check('Licenses', root: false, body: scrolls(LicensesView).first);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   // 800x1280 exercises the approved tablet bar without attributing existing
   // phone Channels/UI-B overflows to the new navigation foundation.
   navigationTest(
@@ -435,6 +563,33 @@ void main() {
     },
   );
 
+  for (final (size, keyboard) in const [
+    (Size(915, 412), 240.0),
+    (Size(960, 600), 300.0),
+    (Size(1280, 800), 350.0),
+    (Size(412, 915), 300.0),
+  ]) {
+    navigationTest('the Guide in the shell loses the keyboard once at $size', (
+      tester,
+    ) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = size;
+      addTearDown(tester.view.reset);
+      final fixture = _ready();
+      await tester.pumpWidget(fixture.build());
+      await tester.pumpAndSettle();
+      if (find.byType(HandheldTabBar).evaluate().isNotEmpty) {
+        await tab(tester, 'guide');
+      }
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      await tester.pumpAndSettle();
+      final list = tester.getRect(find.byKey(const Key('guide-schedule-list')));
+      expect(list.height, greaterThanOrEqualTo(47.9));
+      expect(list.bottom, closeTo(size.height - keyboard, 1));
+    });
+  }
+
   navigationTest(
     'resize keeps the Settings element and selection while transferring its output',
     (tester) async {
@@ -479,6 +634,135 @@ void main() {
       );
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
+    },
+  );
+
+  navigationTest(
+    'mini progress follows only watched playback without rebuilding the row',
+    (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(360, 800);
+      addTearDown(tester.view.reset);
+      var now = _now;
+      final lineup = _TwoChannelController();
+      final native = FixturePlayer();
+      final guide = GuideController(lineup: lineup, clock: () => now);
+      final player = PlayerCoordinator(
+        player: native,
+        lineup: lineup,
+        guide: guide,
+        clock: () => now,
+      );
+      addTearDown(() async {
+        player.dispose();
+        guide.dispose();
+        await native.dispose();
+        lineup.dispose();
+      });
+      await tester.pumpWidget(
+        DeviceProfileScope(
+          profile: _handheld,
+          child: MaterialApp(
+            builder: LineupCanvas.builder,
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: HandheldMiniPlayer(
+                  controller: player,
+                  onOpenPlayer: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final line = find.byKey(const Key('handheld-mini-progress'));
+      Future<void> report(
+        PlayerState state,
+        int seconds, {
+        int duration = 100,
+      }) async {
+        native.emit(
+          PlayerStatus(state: state, message: state.name),
+          position: Duration(seconds: seconds),
+          duration: Duration(seconds: duration),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+      }
+
+      await report(PlayerState.playing, 25);
+      expect(line, findsNothing);
+      await player.tune('A');
+      await report(PlayerState.loading, 25);
+      expect(line, findsNothing);
+      await report(PlayerState.playing, 0, duration: 0);
+      expect(line, findsNothing);
+      await report(PlayerState.playing, 25);
+      await tester.pumpAndSettle();
+      final row = tester.getRect(find.byKey(const Key('handheld-mini-player')));
+      final video = tester.getRect(find.byType(NativeVideoSurface));
+      void check(double fraction) {
+        final rect = tester.getRect(line);
+        expect(rect.left, closeTo(video.right, .01));
+        expect(rect.top, closeTo(row.top, .01));
+        expect(rect.height, closeTo(1.8, .01));
+        expect(rect.width, closeTo((row.right - video.right) * fraction, .01));
+      }
+
+      check(.25);
+      var builds = 0;
+      final previous = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (element, builtOnce) {
+        if (element.widget.key == const Key('handheld-mini-open')) builds++;
+        previous?.call(element, builtOnce);
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = previous);
+      await report(PlayerState.playing, 50);
+      check(.5);
+      await report(PlayerState.playing, 99);
+      check(.99);
+      expect(builds, 0);
+      await report(PlayerState.paused, 99);
+      expect(builds, isPositive);
+      final watched = player.watchingProgram!.id;
+      now = now.add(const Duration(hours: 25));
+      await tester.pump(const Duration(minutes: 1));
+      // The schedule has moved on and the row has to look at it again.
+      builds = 0;
+      expect(guide.currentProgram('A')!.id, isNot(watched));
+      lineup.fixtureActor.publishSettings(
+        const LineupSettings(reduceMotion: true, preferClearLogos: false),
+      );
+      await tester.pump();
+      expect(builds, isPositive);
+      expect(player.watchingProgram!.id, watched);
+      check(.99);
+
+      // From playing straight to stopped, with the last position still known.
+      await report(PlayerState.playing, 40);
+      check(.4);
+      await player.stop();
+      await tester.pump();
+      expect(player.duration, greaterThan(Duration.zero));
+      expect(line, findsNothing);
+
+      // A new channel shows nothing until its own timing arrives.
+      await player.tune('A');
+      await report(PlayerState.playing, 80);
+      check(.8);
+      await player.tune('B');
+      await tester.pump();
+      expect(line, findsNothing);
+      await report(PlayerState.loading, 0, duration: 0);
+      expect(line, findsNothing);
+      await report(PlayerState.playing, 0, duration: 0);
+      expect(line, findsNothing);
+      await report(PlayerState.playing, 10);
+      check(.1);
+      await report(PlayerState.error, 99);
+      expect(line, findsNothing);
     },
   );
 

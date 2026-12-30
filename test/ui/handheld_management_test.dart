@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/platform/device_profile.dart';
@@ -11,6 +12,7 @@ import 'package:lineup_desktop/ui/handheld_management.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
 
 import '../../test/support/golden_test_support.dart';
+import '../support/handheld_probe.dart';
 
 const _handheld = DeviceProfile(
   host: TargetPlatform.android,
@@ -27,6 +29,384 @@ const _tv = DeviceProfile(
 
 void main() {
   setUpAll(loadPinnedTestFonts);
+  androidWidgetTest('Small profile initials meet the wide handheld floor', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1280, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      _app(
+        profile: _handheld,
+        child: const Scaffold(
+          body: LineupProfileAvatar(
+            name: 'Two Words',
+            identity: 'profile',
+            size: 40,
+          ),
+        ),
+      ),
+    );
+    expect(
+      tester.widget<Text>(find.text('TW')).style!.fontSize,
+      greaterThanOrEqualTo(13.5),
+    );
+  });
+
+  androidWidgetTest('A Back that cannot be used is muted or left out', (
+    tester,
+  ) async {
+    Future<double> title({required bool showBack}) async {
+      await tester.pumpWidget(
+        _app(
+          profile: _handheld,
+          child: Scaffold(
+            body: HandheldPageBar(
+              title: 'Choose libraries',
+              reserveBack: true,
+              showBack: showBack,
+            ),
+          ),
+        ),
+      );
+      return tester
+          .getTopLeft(find.byKey(const ValueKey('handheld-page-bar-title')))
+          .dx;
+    }
+
+    final shown = await title(showBack: true);
+    final icon = find.byIcon(Icons.arrow_back);
+    expect(
+      tester.widget<Icon>(icon).color,
+      LineupTheme.of(tester.element(icon)).mutedText,
+    );
+    expect(await title(showBack: false), shown);
+    expect(icon, findsNothing);
+  });
+
+  androidWidgetTest('A radio row draws the focus ring', (tester) async {
+    final focus = FocusNode();
+    addTearDown(focus.dispose);
+    await tester.pumpWidget(
+      _app(
+        profile: _handheld,
+        child: Scaffold(
+          body: RadioGroup<int>(
+            groupValue: 1,
+            onChanged: (_) {},
+            child: HandheldRadioRow<int>(
+              value: 1,
+              selected: true,
+              title: 'Library',
+              focusNode: focus,
+            ),
+          ),
+        ),
+      ),
+    );
+    final row = find.byType(HandheldRadioRow<int>);
+    BorderSide side() =>
+        (tester
+                    .widget<Material>(
+                      find
+                          .descendant(of: row, matching: find.byType(Material))
+                          .first,
+                    )
+                    .shape!
+                as RoundedRectangleBorder)
+            .side;
+    final roles = LineupTheme.of(tester.element(row));
+    expect(side().color, roles.progressFill);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    focus.requestFocus();
+    await tester.pumpAndSettle();
+    expect(side().color, roles.focusBorder);
+    expect(side().width, roles.focusBorderWidth);
+  });
+
+  androidWidgetTest('Root counts and disabled arrows keep the title baseline', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        profile: _handheld,
+        canvas: false,
+        child: const Scaffold(
+          body: Column(
+            children: [
+              HandheldPageBar(title: 'Guide', tabRoot: true),
+              HandheldPageBar(
+                title: 'Channels',
+                subtitle: '2 channels',
+                tabRoot: true,
+              ),
+              HandheldPageBar(
+                title: 'Setup',
+                reserveBack: true,
+                backIcon: Icons.close,
+              ),
+              HandheldPageBar(title: 'Home', tabRoot: true, showMark: false),
+            ],
+          ),
+        ),
+      ),
+    );
+    final bars = find.byType(HandheldPageBar);
+    final titles = find.descendant(
+      of: find.byKey(const ValueKey('handheld-page-bar-title')),
+      matching: find.byType(RichText),
+    );
+    double baseline(int index) {
+      final text = tester.renderObject<RenderParagraph>(titles.at(index));
+      final painter = TextPainter(
+        text: text.text,
+        textDirection: text.textDirection,
+        textScaler: text.textScaler,
+      )..layout(maxWidth: text.size.width);
+      final baseline = painter.computeLineMetrics().first.baseline;
+      painter.dispose();
+      return tester.getTopLeft(titles.at(index)).dy +
+          baseline -
+          tester.getTopLeft(bars.at(index)).dy;
+    }
+
+    expect(find.byIcon(Icons.close), findsOneWidget);
+    expect(find.byType(Image), findsNWidgets(2));
+    for (final (i, left, size) in const [
+      (0, 64.0, 30.0),
+      (1, 64.0, 30.0),
+      (2, 60.0, 26.0),
+      (3, 18.0, 30.0),
+    ]) {
+      expect(tester.getTopLeft(titles.at(i)).dx, left);
+      expect(
+        tester
+            .widget<HandheldWordText>(
+              find
+                  .ancestor(
+                    of: titles.at(i),
+                    matching: find.byType(HandheldWordText),
+                  )
+                  .first,
+            )
+            .style!
+            .fontSize,
+        size,
+      );
+      expect(baseline(i), closeTo(baseline(0), .1));
+    }
+  });
+
+  androidWidgetTest('a wrapped button label is centered clear of its frame', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view
+      ..physicalSize = const Size(360, 800)
+      ..devicePixelRatio = 1;
+    await tester.runAsync(loadPinnedTestFonts);
+    const long = 'Replace saved version with my draft and keep it';
+    Future<void> pump(DeviceProfile profile, double textScale) =>
+        tester.pumpWidget(
+          _app(
+            profile: profile,
+            textScale: textScale,
+            child: SingleChildScrollView(
+              child: SizedBox(
+                width: 260,
+                child: Column(
+                  children: [
+                    for (final label in ['Save', long]) ...[
+                      OutlinedButton(onPressed: () {}, child: Text(label)),
+                      FilledButton.icon(
+                        onPressed: () {},
+                        icon: const Icon(Icons.add),
+                        label: Text(label),
+                      ),
+                    ],
+                    LineupDestructiveButton(
+                      onPressed: () {},
+                      child: const Text(long),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+    final buttons = find.byWidgetPredicate((w) => w is ButtonStyleButton);
+    Finder label(int index) => find.descendant(
+      of: buttons.at(index),
+      matching: find.byWidgetPredicate(
+        (w) => w is RichText && w.text.toPlainText().length > 1,
+      ),
+    );
+    for (final scale in [1.0, 2.0]) {
+      await pump(_handheld, scale);
+      for (final index in [2, 3, 4]) {
+        final box = tester.getSize(buttons.at(index));
+        final paragraph = tester.renderObject<RenderParagraph>(label(index));
+        expect(box.height - paragraph.size.height, greaterThanOrEqualTo(15.9));
+        expect(paragraph.textAlign, TextAlign.center);
+      }
+      if (scale == 1) {
+        for (final index in [0, 1]) {
+          expect(tester.getSize(buttons.at(index)).height, closeTo(56, .01));
+        }
+      }
+    }
+    await pump(_desktop, 1);
+    expect(
+      tester.renderObject<RenderParagraph>(label(2)).textAlign,
+      TextAlign.start,
+    );
+  });
+
+  androidWidgetTest('page bar text and Save end at the gutter', (tester) async {
+    addTearDown(tester.view.reset);
+    tester.view
+      ..physicalSize = const Size(360, 800)
+      ..devicePixelRatio = 1;
+    await tester.runAsync(loadPinnedTestFonts);
+    const whole = 'Inspect generated channel · Unsaved changes';
+    const status = 'Unsaved changes';
+    final handle = tester.ensureSemantics();
+    Future<void> pump(String subtitle) => tester.pumpWidget(
+      _app(
+        profile: _handheld,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: Column(
+            children: [
+              HandheldPageBar(
+                title: 'Saturday Night',
+                onBack: () {},
+                subtitle: subtitle,
+                shortSubtitle: status,
+              ),
+              HandheldPageBar(
+                title: 'Reorder channels',
+                onBack: () {},
+                actions: [
+                  FilledButton(onPressed: () {}, child: const Text('Save')),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await pump(whole);
+    final gutter = 400 - handheldGutter;
+    Rect canvas(Finder finder) {
+      final rect = tester.getRect(finder);
+      return Rect.fromLTRB(
+        rect.left / .9,
+        rect.top / .9,
+        rect.right / .9,
+        rect.bottom / .9,
+      );
+    }
+
+    expect(find.text(whole), findsNothing);
+    expect(canvas(find.text(status)).right, lessThanOrEqualTo(gutter + .1));
+    expect(find.bySemanticsLabel('Saturday Night, $whole'), findsOneWidget);
+    expect(canvas(find.byType(FilledButton)).right, closeTo(gutter, .1));
+    await pump('Edit · $status');
+    expect(find.text('Edit · $status'), findsOneWidget);
+    handle.dispose();
+  });
+
+  androidWidgetTest('page bar shows only the status when bold text is wider', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view
+      ..physicalSize = const Size(800, 800)
+      ..devicePixelRatio = 1;
+    await tester.runAsync(loadPinnedTestFonts);
+    const status = 'Unsaved changes';
+    const whole = 'Inspect generated channel · $status';
+    Future<void> pump(double? width) async {
+      await tester.pumpWidget(
+        _app(
+          profile: _handheld,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: width,
+              child: const HandheldPageBar(
+                title: 'Night',
+                subtitle: whole,
+                shortSubtitle: status,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pump(null);
+    final width =
+        widthOnlyRegularFits(
+          tester.renderObject<RenderParagraph>(find.text(whole)),
+          whole,
+        ) +
+        2 * handheldGutter;
+    await pump(width);
+    expect(find.text(whole), findsOneWidget);
+    setBoldText(tester);
+    await pump(width);
+    expect(find.text(whole), findsNothing);
+    expect(find.text(status), findsOneWidget);
+  });
+
+  androidWidgetTest('page bar height counts the lines of a bold title', (
+    tester,
+  ) async {
+    addTearDown(tester.view.reset);
+    tester.view
+      ..physicalSize = const Size(800, 800)
+      ..devicePixelRatio = 1;
+    await tester.runAsync(loadPinnedTestFonts);
+    const title = 'Saturday Night Mysteries Tonight';
+    const bar = HandheldPageBar(title: title);
+    final page = find.byType(HandheldPageBar);
+    Future<void> pump(double? width) async {
+      await tester.pumpWidget(
+        _app(
+          profile: _handheld,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(width: width, child: bar),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    void expectNatural(double width) => expect(
+      bar.naturalHeight(tester.element(page), width),
+      closeTo(tester.getSize(page).height, .1),
+    );
+
+    await pump(null);
+    final width =
+        widthOnlyRegularFits(
+          tester.renderObject<RenderParagraph>(find.text(title)),
+          title,
+        ) +
+        2 * handheldGutter;
+    await pump(width);
+    final regular = tester.getSize(page).height;
+    expectNatural(width);
+    setBoldText(tester);
+    await pump(width);
+    expect(tester.getSize(page).height, greaterThan(regular + 5));
+    expectNatural(width);
+  });
 
   androidWidgetTest('B0 keeps profile and canvas composition boundaries', (
     tester,
@@ -382,6 +762,28 @@ void main() {
       await tester.tap(find.text('Manual').last);
       await tester.pumpAndSettle();
       expect(picked, 'manual');
+      for (final handle in [false, true]) {
+        await tester.tap(find.byKey(const Key('select')));
+        await tester.pumpAndSettle();
+        await tester.drag(list, const Offset(0, -400));
+        await tester.pumpAndSettle();
+        final position = tester
+            .state<ScrollableState>(
+              find.descendant(of: list, matching: find.byType(Scrollable)),
+            )
+            .position;
+        final offset = position.pixels;
+        await tester.drag(list, const Offset(0, 100));
+        await tester.pumpAndSettle();
+        expect(position.pixels, inExclusiveRange(0, offset));
+        final start = handle
+            ? tester.getRect(sheet).topCenter + const Offset(0, 18)
+            : tester.getCenter(find.text('Playback mode'));
+        await tester.flingFrom(start, const Offset(0, 240), 1200);
+        await tester.pumpAndSettle();
+        expect(sheet, findsNothing);
+        expect(picked, 'manual');
+      }
       expect(find.text('Playback mode'), findsNothing);
       semantics.dispose();
     },

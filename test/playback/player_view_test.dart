@@ -38,6 +38,7 @@ import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/settings/subtitle_style.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/app_ui.dart';
+import 'package:lineup_desktop/ui/handheld_sheet.dart';
 
 import '../support/golden_test_support.dart';
 import '../support/handheld_probe.dart';
@@ -1768,7 +1769,10 @@ void main() {
               );
               if (size.width == 412 && scale == 1) {
                 expect(
-                  find.textContaining('S2 E6 · Program · ', findRichText: true),
+                  find.textContaining(
+                    'S2 E6\u00a0· Program\u00a0· ',
+                    findRichText: true,
+                  ),
                   findsOneWidget,
                 );
               }
@@ -1783,10 +1787,28 @@ void main() {
               await tester.tap(sleep);
               await tester.pumpAndSettle();
               final sheet = find.byKey(const Key('handheld-player-sheet'));
-              expect(
-                tester.getRect(sheet).height,
-                closeTo(size.height * .62, .01),
+              // Handle, title with Done, the four choices, list padding and the
+              // inset. A sheet any shorter or taller than its content fails.
+              final sheetContext = tester.element(sheet);
+              final rows = find.descendant(
+                of: sheet,
+                matching: find.byType(HandheldSheetRow),
               );
+              expect(rows, findsNWidgets(4));
+              final listBottom = tester.getRect(rows.last).bottom;
+              final unit = LineupCanvas.scaleOf(sheetContext);
+              expect(
+                tester.getRect(sheet).bottom - listBottom,
+                closeTo(12 * unit, .5),
+              );
+              expect(
+                tester.getRect(rows.first).top - tester.getRect(sheet).top,
+                closeTo(
+                  tester.getRect(find.byType(HandheldSheetHeader)).height,
+                  .5,
+                ),
+              );
+              expect(tester.getRect(sheet).height, lessThan(size.height * .62));
               final done = find.widgetWithText(TextButton, 'Done');
               await _handheldPlayerTarget(tester, done, 'Done');
               await tester.tap(find.text('30 minutes'));
@@ -4527,7 +4549,9 @@ void main() {
     (tv: true, long: false, cast: 4, shown: false),
     (tv: true, long: true, cast: 4, shown: true),
     (tv: true, long: false, cast: 24, shown: true),
-    (tv: false, long: true, cast: 24, shown: false),
+    (tv: false, long: false, cast: 4, shown: false),
+    (tv: false, long: true, cast: 4, shown: true),
+    (tv: false, long: false, cast: 24, shown: true),
   ]) {
     testWidgets('O1 More info uses actual synopsis and cast clamp $variant', (
       tester,
@@ -8695,10 +8719,15 @@ void main() {
         expect(timeline.bottom, lessThan(surface.bottom));
         expect(timeline.top, greaterThan(controls.bottom));
       } else {
-        expect(
-          find.byKey(const Key('player-osd-stacked-controls')),
-          findsOneWidget,
+        final identity = _drawnRect(
+          tester,
+          find.byKey(const Key('player-osd-identity')),
         );
+        final actions = _drawnRect(
+          tester,
+          find.byKey(const Key('player-osd-action-groups')),
+        );
+        expect(identity.bottom, lessThan(actions.top), reason: '$size');
       }
       expect(
         find.byKey(const Key('player-osd-next')),
@@ -9234,7 +9263,7 @@ void main() {
     final status = tester.widget<Text>(
       find.byKey(const Key('player-osd-status')),
     );
-    expect(status.data, 'S2 · E6 — Program');
+    expect(status.data, 'S2 E6 — Program');
     expect(status.data, isNot(contains('Playing')));
     expect(find.text('1080p'), findsNothing);
     expect(find.text('1920×1080'), findsNothing);
@@ -9482,7 +9511,7 @@ void main() {
       );
       expect(
         tester.widget<Text>(find.byKey(const Key('player-osd-status'))).data,
-        'S2 · E6 — Program',
+        'S2 E6 — Program',
         reason: item.description,
       );
       if (item.logo) {
@@ -9507,7 +9536,7 @@ void main() {
           duration: const Duration(hours: 1),
         ),
         primary: 'Lineup Stories',
-        facts: 'S2 · E6 — Episode title',
+        facts: 'S2 E6 — Episode title',
       ),
       (
         item: const ChannelItem(
@@ -9551,7 +9580,7 @@ void main() {
           episodeNumber: 0,
         ),
         primary: 'Same Show',
-        facts: 'S0 · E0',
+        facts: 'S0 E0',
       ),
       (
         item: const ChannelItem(
@@ -9562,7 +9591,7 @@ void main() {
           episodeNumber: 0,
         ),
         primary: 'Movie',
-        facts: 'S0 · E0',
+        facts: 'S0 E0',
       ),
       (
         item: const ChannelItem(
@@ -11049,19 +11078,25 @@ void main() {
       ),
     );
     await tester.pump();
-    final osdLabel = find.text(
-      'Audio English · $longTitle',
-      findRichText: true,
-    );
-    expect(osdLabel, findsOneWidget);
-    final osdText = tester.widget<Text>(
-      find.ancestor(of: osdLabel, matching: find.byType(Text)).first,
-    );
-    expect(osdText.maxLines, isNull);
-    expect(osdText.overflow, isNot(TextOverflow.ellipsis));
+    // A value that cannot fit on the full-width row leaves the button for its
+    // tooltip and spoken label, which are never shortened.
+    final audio = find.byKey(const Key('player-osd-audio'));
     expect(
-      tester.renderObject<RenderParagraph>(osdLabel).didExceedMaxLines,
-      isFalse,
+      find.descendant(
+        of: audio,
+        matching: find.text('Audio', findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is Tooltip && widget.message!.contains(longTitle),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp(RegExp.escape(longTitle))),
+      findsOneWidget,
     );
 
     await tester.binding.setSurfaceSize(const Size(3840, 2160));
@@ -14287,6 +14322,839 @@ void main() {
       fixture.dispose();
     },
   );
+
+  for (final size in const [
+    Size(1280, 720),
+    Size(1366, 768),
+    Size(1600, 900),
+    // Narrow enough that the track values no longer fit on one full line.
+    Size(1000, 640),
+  ]) {
+    testWidgets('Full screen shares a line with More at $size', (tester) async {
+      await tester.runAsync(loadPinnedTestFonts);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = size;
+      addTearDown(tester.view.reset);
+      final now = DateTime(2026, 1, 15, 12);
+      final standard = find.byKey(const Key('player-osd-standard-actions'));
+      final subtitles = find.byKey(const Key('player-osd-subtitles'));
+      String label(Finder action) => tester
+          .widget<Text>(
+            find.descendant(of: action, matching: find.byType(Text)),
+          )
+          .textSpan!
+          .toPlainText();
+      var valuesHidden = 0;
+      for (final scale in [1.0, 1.15, 1.3, 1.5]) {
+        for (final dvr in [false, true]) {
+          for (final longTracks in [false, true]) {
+            final fixture = _Fixture(
+              PlayerState.playing,
+              dvrControlsEnabled: dvr,
+              preferClearLogos: false,
+              richItemOverride: _fixtureItem(
+                0,
+                rich: true,
+                duration: const Duration(hours: 24),
+              ),
+              guideClock: () => now,
+              playerClock: () => now,
+            );
+            await fixture.player.tune('channel');
+            fixture.player.showOsd();
+            await tester.pumpWidget(
+              MaterialApp(
+                key: UniqueKey(),
+                theme: LineupTheme.forName(LineupThemeName.emberSteel),
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: TextScaler.linear(scale)),
+                  child: _playerDesktopCanvasBuilder(context, child),
+                ),
+                home: PlayerView(
+                  controller: fixture.player,
+                  openGuide: () {},
+                  openMenu: (_, _) {},
+                ),
+              ),
+            );
+            await tester.pump();
+            fixture.native.emitTracks([
+              PlayerTrack(
+                id: 1,
+                type: PlayerTrackType.audio,
+                selected: true,
+                language: longTracks ? 'pt-BR' : 'en',
+                codec: 'eac3',
+                channelCount: 6,
+              ),
+              PlayerTrack(
+                id: 2,
+                type: PlayerTrackType.subtitle,
+                selected: longTracks,
+                language: longTracks ? 'pt-BR' : 'en',
+              ),
+            ]);
+            for (final sleep in [false, true]) {
+              if (sleep) {
+                fixture.player.setSleepTimer(const Duration(minutes: 90));
+              }
+              for (final (expanded, fullscreen) in const [
+                (false, false),
+                (false, true),
+                (true, false),
+                (true, true),
+              ]) {
+                expanded
+                    ? fixture.player.showNowPlaying()
+                    : fixture.player.showOsd();
+                fixture.native.emitFullscreen(fullscreen);
+                await tester.pumpAndSettle();
+                final reason =
+                    '$scale dvr=$dvr long=$longTracks sleep=$sleep '
+                    '${expanded ? 'expanded' : 'compact'} '
+                    '${fullscreen ? 'full screen' : 'windowed'}';
+                expect(tester.takeException(), isNull, reason: reason);
+                expect(
+                  find.byTooltip(
+                    fullscreen ? 'Exit full screen' : 'Full screen',
+                  ),
+                  findsOneWidget,
+                  reason: reason,
+                );
+                final actions = [
+                  for (final element
+                      in find
+                          .descendant(
+                            of: standard,
+                            matching: find.byWidgetPredicate(
+                              (widget) => widget is ButtonStyleButton,
+                            ),
+                          )
+                          .evaluate())
+                    element.renderObject! as RenderBox,
+                ];
+                final centers = [
+                  for (final box in actions)
+                    box.localToGlobal(box.size.center(Offset.zero)),
+                ];
+                expect(centers, hasLength(6), reason: reason);
+                expect(
+                  centers.last.dy,
+                  closeTo(centers[4].dy, .5),
+                  reason: reason,
+                );
+                expect(
+                  centers.last.dx,
+                  greaterThan(centers[4].dx),
+                  reason: reason,
+                );
+                // Every window in the desktop range keeps one complete row.
+                if (size.width >= 1280) {
+                  expect(
+                    centers.first.dy,
+                    closeTo(centers.last.dy, .5),
+                    reason: reason,
+                  );
+                  if (scale < 1.5) {
+                    expect(
+                      label(subtitles),
+                      isNot('Subtitles'),
+                      reason: reason,
+                    );
+                  }
+                } else if (label(subtitles) == 'Subtitles') {
+                  valuesHidden++;
+                  expect(
+                    label(find.byKey(const Key('player-osd-audio'))),
+                    'Audio',
+                    reason: reason,
+                  );
+                  expect(
+                    find.byWidgetPredicate(
+                      (widget) =>
+                          widget is Tooltip &&
+                          widget.message!.contains(
+                            longTracks ? 'Portuguese' : 'Subtitle tracks: Off',
+                          ),
+                    ),
+                    findsWidgets,
+                    reason: reason,
+                  );
+                }
+              }
+            }
+            await tester.pumpWidget(const SizedBox.shrink());
+            fixture.dispose();
+          }
+        }
+      }
+      if (size.width < 1280) expect(valuesHidden, greaterThan(0));
+    });
+  }
+
+  for (final profile in [desktopProfile, tvProfile, _handheldPlayerProfile]) {
+    testWidgets(
+      'Now playing speaks the season and episode once on ${profile.formFactor.name}',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final fixture = _Fixture(
+          PlayerState.playing,
+          profile: profile,
+          richProgram: true,
+        );
+        await fixture.player.tune('channel');
+        fixture.player.showNowPlaying();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: LineupTheme.forName(
+              LineupThemeName.emberSteel,
+              formFactor: profile.formFactor,
+            ),
+            builder: (context, child) => DeviceProfileScope(
+              profile: profile,
+              child: LineupCanvas(child: child!),
+            ),
+            home: PlayerView(controller: fixture.player, openGuide: () {}),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final label = tester
+            .widgetList<Semantics>(find.byType(Semantics))
+            .map((widget) => widget.properties.label)
+            .nonNulls
+            .singleWhere((label) => label.startsWith('Now playing. '));
+        expect('Season 2 · Episode 6'.allMatches(label), hasLength(1));
+        // Handheld speech keeps the wording it shipped with.
+        expect(
+          'S2 E6'.allMatches(label),
+          hasLength(profile.isHandheld ? 1 : 0),
+        );
+        expect(label, contains('2026 · Drama · Adventure'));
+        expect(label, contains(RegExp(r'\d+h · 2026')));
+        await tester.pumpWidget(const SizedBox.shrink());
+        fixture.dispose();
+      },
+    );
+  }
+
+  for (final tv in [false, true]) {
+    testWidgets('Sleep menu aligns the time left with its title tv=$tv', (
+      tester,
+    ) async {
+      await tester.runAsync(loadPinnedTestFonts);
+      await tester.binding.setSurfaceSize(const Size(1280, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final now = DateTime(2026, 1, 15, 12);
+      final fixture = _Fixture(
+        PlayerState.playing,
+        profile: profileFor(tv),
+        playerClock: () => now,
+      );
+      await fixture.player.tune('channel');
+      fixture.player
+        ..setSleepTimer(const Duration(minutes: 42))
+        ..showSleepTimer();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LineupTheme.forName(
+            LineupThemeName.emberSteel,
+            formFactor: profileFor(tv).formFactor,
+          ),
+          builder: _playerCanvasBuilderFor(tv),
+          home: PlayerView(controller: fixture.player, openGuide: () {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final remaining = find.descendant(
+        of: find.byKey(const Key('sleep-timer-picker')),
+        matching: find.text('42m left'),
+      );
+      expect(remaining, findsOneWidget);
+      expect(find.textContaining('Sleep ·'), findsNothing);
+      expect(
+        _drawnRect(tester, remaining).left,
+        closeTo(_drawnRect(tester, find.text('Sleep timer')).left, .1),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.dispose();
+    });
+  }
+
+  for (final tv in [false, true]) {
+    for (final size in const [Size(1280, 720), Size(1920, 1080)]) {
+      testWidgets('Mini Guide On now heading meets its column tv=$tv $size', (
+        tester,
+      ) async {
+        await tester.binding.setSurfaceSize(size);
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final fixture = _Fixture(
+          PlayerState.playing,
+          profile: profileFor(tv),
+          channelCount: 5,
+        );
+        fixture.player.showMiniGuide();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: LineupTheme.forName(
+              LineupThemeName.emberSteel,
+              formFactor: profileFor(tv).formFactor,
+            ),
+            builder: _playerCanvasBuilderFor(tv),
+            home: PlayerView(controller: fixture.player, openGuide: () {}),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final heading = _drawnRect(tester, find.text('On now')).left;
+        for (final id in ['channel', 'channel-1', 'channel-4']) {
+          expect(
+            heading,
+            closeTo(
+              _drawnRect(
+                tester,
+                find.byKey(Key('mini-guide-current-$id')),
+              ).left,
+              .1,
+            ),
+            reason: id,
+          );
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        fixture.dispose();
+      });
+    }
+  }
+
+  for (final tv in [false, true]) {
+    testWidgets('disabled Subtitles dims its Off value tv=$tv', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final fixture = _Fixture(PlayerState.playing, profile: profileFor(tv));
+      await fixture.player.tune('channel');
+      fixture.player.showOsd();
+      final theme = LineupTheme.forName(
+        LineupThemeName.emberSteel,
+        formFactor: profileFor(tv).formFactor,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          builder: _playerCanvasBuilderFor(tv),
+          home: PlayerView(controller: fixture.player, openGuide: () {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final action = find.byKey(const Key('player-osd-subtitles'));
+      Color? drawnColor(String part) {
+        Color? color;
+        final text = tester
+            .widget<RichText>(
+              find.descendant(
+                of: action,
+                matching: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is RichText &&
+                      widget.text.toPlainText().contains('Subtitles'),
+                ),
+              ),
+            )
+            .text;
+        void visit(InlineSpan span, TextStyle? inherited) {
+          final style = inherited?.merge(span.style) ?? span.style;
+          if (span is! TextSpan) return;
+          if (span.text?.trim() == part) color = style?.color;
+          for (final child in span.children ?? const <InlineSpan>[]) {
+            visit(child, style);
+          }
+        }
+
+        visit(text, null);
+        return color;
+      }
+
+      final secondary = LineupTheme.of(tester.element(action)).secondaryText;
+      expect(tester.widget<TextButton>(action).onPressed, isNull);
+      expect(drawnColor('Subtitles'), secondary.withValues(alpha: .45));
+      expect(drawnColor('Off'), secondary.withValues(alpha: .45));
+
+      fixture.native.emitTracks(const [
+        PlayerTrack(id: 1, type: PlayerTrackType.subtitle, selected: false),
+      ]);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextButton>(action).onPressed, isNotNull);
+      expect(drawnColor('Off'), secondary);
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.dispose();
+    });
+  }
+
+  for (final variant in [
+    (tv: false, size: const Size(1280, 720), scale: 1.0),
+    (tv: false, size: const Size(1280, 720), scale: 1.3),
+    (tv: true, size: const Size(960, 540), scale: 1.0),
+    (tv: true, size: const Size(960, 540), scale: 1.3),
+  ]) {
+    testWidgets('long track panels open and end on whole rows $variant', (
+      tester,
+    ) async {
+      await tester.runAsync(loadPinnedTestFonts);
+      await tester.binding.setSurfaceSize(variant.size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final list = find.byKey(const Key('playback-options-list'));
+      for (final type in [PlayerTrackType.audio, PlayerTrackType.subtitle]) {
+        final rowCount = type == PlayerTrackType.subtitle ? 25 : 24;
+        for (final selected in [2, 11, 22, 24]) {
+          final fixture = _Fixture(
+            PlayerState.playing,
+            profile: profileFor(variant.tv),
+          );
+          await fixture.player.tune('channel');
+          fixture.player.showOsd();
+          await tester.pumpWidget(
+            MaterialApp(
+              key: UniqueKey(),
+              theme: LineupTheme.forName(
+                LineupThemeName.emberSteel,
+                formFactor: profileFor(variant.tv).formFactor,
+              ),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: TextScaler.linear(variant.scale)),
+                child: _playerCanvasBuilderFor(variant.tv)(context, child),
+              ),
+              home: PlayerView(controller: fixture.player, openGuide: () {}),
+            ),
+          );
+          await tester.pump();
+          fixture.native.emitTracks([
+            for (var id = 1; id <= 24; id++)
+              PlayerTrack(
+                id: id,
+                type: type,
+                selected: id == selected,
+                language: 'en',
+                // Different wrapping gives neighboring rows different heights.
+                title: id % 3 == 0
+                    ? 'Commentary $id with the director, the writers and '
+                          'several members of the original cast'
+                    : 'Track $id',
+              ),
+          ]);
+          await tester.pump();
+          fixture.player.showTracks(type);
+          await tester.pumpAndSettle();
+
+          void expectWholeRows(int focused, String phase) {
+            final reason = '$type selected=$selected $phase';
+            final viewport = _drawnRect(tester, list);
+            final rows = find.descendant(
+              of: list,
+              matching: find.byType(LineupRowSurface),
+            );
+            expect(rows, findsNWidgets(rowCount), reason: reason);
+            final rects = [
+              for (final element in rows.evaluate())
+                _drawnRect(
+                  tester,
+                  find.byElementPredicate((e) => e == element),
+                ),
+            ];
+            final first = rects.firstWhere(
+              (rect) => rect.bottom > viewport.top + 1.5,
+            );
+            expect(first.top, closeTo(viewport.top, .6), reason: reason);
+            final rect = _drawnRect(
+              tester,
+              find.ancestor(
+                of: find.byKey(Key('playback-track-${type.name}-$focused')),
+                matching: find.byType(LineupRowSurface),
+              ),
+            );
+            expect(
+              rect.top,
+              greaterThanOrEqualTo(viewport.top - .6),
+              reason: reason,
+            );
+            expect(
+              rect.bottom,
+              lessThanOrEqualTo(viewport.bottom + .6),
+              reason: reason,
+            );
+          }
+
+          expectWholeRows(selected, 'opening');
+          final position = tester
+              .widget<SingleChildScrollView>(list)
+              .controller!
+              .position;
+          position.jumpTo(position.maxScrollExtent);
+          await tester.pumpAndSettle();
+          expectWholeRows(24, 'end');
+          for (var id = selected; id < 24; id++) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+            await tester.pumpAndSettle();
+          }
+          expect(
+            Focus.of(
+              tester.element(
+                find
+                    .descendant(
+                      of: find.byKey(Key('playback-track-${type.name}-24')),
+                      matching: find.byType(Text),
+                    )
+                    .first,
+              ),
+            ).hasFocus,
+            isTrue,
+          );
+          expectWholeRows(24, 'focused end');
+          await tester.pumpWidget(const SizedBox.shrink());
+          fixture.dispose();
+        }
+      }
+    });
+  }
+
+  group('desktop More info', () {
+    _Fixture reading({
+      String? summary,
+      int cast = 6,
+      DateTime Function()? now,
+      bool controls = false,
+      DeviceProfile profile = desktopProfile,
+    }) => _Fixture(
+      PlayerState.playing,
+      profile: profile,
+      dvrControlsEnabled: controls,
+      guideClock: now ?? () => DateTime(2026, 1, 15, 12),
+      preferClearLogos: false,
+      richItemOverride: _fixtureItem(
+        0,
+        rich: true,
+        duration: const Duration(hours: 24),
+        summary:
+            summary ??
+            List.filled(80, 'A complete program synopsis.').join(' '),
+        cast: List.generate(
+          cast,
+          (i) => ChannelCastMember(name: 'Performer $i', role: 'Role $i'),
+        ),
+      ),
+    );
+
+    Future<void> pump(
+      WidgetTester tester,
+      _Fixture fixture, {
+      Size size = const Size(1280, 720),
+      double scale = 1,
+      bool tune = true,
+      bool tv = false,
+    }) async {
+      await tester.runAsync(loadPinnedTestFonts);
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await fixture.guide.ensureCurrentProgram('channel');
+      if (tune) await fixture.player.tune('channel');
+      fixture.player.showNowPlaying();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LineupTheme.forName(
+            LineupThemeName.emberSteel,
+            formFactor: profileFor(tv).formFactor,
+          ),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: _playerCanvasBuilderFor(tv)(context, child),
+          ),
+          home: PlayerView(controller: fixture.player, openGuide: () {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    final more = find.byKey(const Key('player-more-info'));
+    final scroll = find.byKey(const Key('player-more-info-scroll'));
+    String? focusLabel() => FocusManager.instance.primaryFocus?.debugLabel;
+    ScrollPosition position(WidgetTester tester) =>
+        tester.widget<SingleChildScrollView>(scroll).controller!.position;
+    Future<void> key(WidgetTester tester, LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tabToMoreInfo(WidgetTester tester) async {
+      for (var n = 0; n < 12 && focusLabel() != 'Player moreInfo'; n++) {
+        await key(tester, LogicalKeyboardKey.tab);
+      }
+      expect(focusLabel(), 'Player moreInfo');
+    }
+
+    testWidgets('opens from the keyboard and returns focus every way out', (
+      tester,
+    ) async {
+      // With playback controls on, Space elsewhere pauses.
+      final fixture = reading(controls: true);
+      await pump(tester, fixture);
+      final commands = fixture.native.transportCommands;
+      for (final (open, leave) in [
+        (LogicalKeyboardKey.enter, 'escape'),
+        (LogicalKeyboardKey.space, 'close'),
+        (LogicalKeyboardKey.numpadEnter, 'picture'),
+        (LogicalKeyboardKey.enter, 'fade'),
+      ]) {
+        await tabToMoreInfo(tester);
+        await key(tester, open);
+        expect(fixture.player.overlay, PlayerOverlay.programInfo);
+        expect(focusLabel(), 'More info reading');
+        expect(find.byKey(const Key('player-more-info-hint')), findsNothing);
+
+        // A click on the reader itself stays in the reader.
+        await tester.tapAt(
+          _drawnRect(
+                tester,
+                find.byKey(const Key('playback-options-rail')),
+              ).bottomRight -
+              const Offset(4, 4),
+        );
+        await tester.pumpAndSettle();
+        expect(fixture.player.overlay, PlayerOverlay.programInfo);
+
+        switch (leave) {
+          case 'escape':
+            await key(tester, LogicalKeyboardKey.escape);
+          case 'close':
+            await tester.tap(find.byKey(const Key('player-more-info-close')));
+          case 'picture':
+            await tester.tapAt(const Offset(200, 300));
+          case 'fade':
+            // The edge of the drawer still looks like picture.
+            await tester.tapAt(
+              _drawnRect(
+                    tester,
+                    find.byKey(const Key('playback-options-fade')),
+                  ).centerLeft +
+                  const Offset(8, 0),
+            );
+        }
+        await tester.pumpAndSettle();
+        expect(fixture.player.overlay, PlayerOverlay.nowPlaying, reason: leave);
+        expect(focusLabel(), 'Player moreInfo', reason: leave);
+      }
+      expect(fixture.native.transportCommands, commands);
+
+      // Elsewhere in the shelf Enter keeps its Player meaning.
+      await key(tester, LogicalKeyboardKey.tab);
+      expect(focusLabel(), isNot('Player moreInfo'));
+      await key(tester, LogicalKeyboardKey.enter);
+      expect(fixture.player.overlay, PlayerOverlay.osd);
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.dispose();
+    });
+
+    for (final tv in [false, true]) {
+      testWidgets('is offered when only bold text is cut (tv: $tv)', (
+        tester,
+      ) async {
+        RenderParagraph summary() => tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.byKey(const Key('player-now-playing-summary')),
+            matching: find.byType(RichText),
+          ),
+        );
+        final probe = reading(
+          summary: 'Synopsis',
+          cast: 4,
+          profile: profileFor(tv),
+        );
+        await pump(tester, probe, tv: tv);
+        // Three lines that each fit in regular weight and not in bold.
+        final available = summary().constraints.maxWidth;
+        final words = 'The first story goes on and on through the night '
+            .split(' ')
+            .where((word) => word.isNotEmpty)
+            .toList();
+        var line = words.first;
+        for (var n = 1; ; n++) {
+          final next = '$line ${words[n % words.length]}';
+          if (widthOnlyRegularFits(summary(), next) > available) break;
+          line = next;
+        }
+        while (widthOnlyRegularFits(summary(), '${line}i') < available) {
+          line = '${line}i';
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        probe.dispose();
+
+        final fixture = reading(
+          summary: '$line\n$line\n$line',
+          cast: 4,
+          profile: profileFor(tv),
+        );
+        await pump(tester, fixture, tv: tv);
+        expect(summary().didExceedMaxLines, isFalse);
+        expect(more, findsNothing);
+        setBoldText(tester);
+        await tester.pumpAndSettle();
+        expect(summary().didExceedMaxLines, isTrue);
+        expect(more, findsOneWidget);
+        if (tv) {
+          await key(tester, LogicalKeyboardKey.arrowUp);
+          expect(focusLabel(), 'Player moreInfo');
+          await key(tester, LogicalKeyboardKey.select);
+          expect(fixture.player.overlay, PlayerOverlay.programInfo);
+          expect(focusLabel(), 'More info reading');
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        fixture.dispose();
+      });
+    }
+
+    testWidgets('returns to a More info that needs scrolling to', (
+      tester,
+    ) async {
+      final fixture = reading();
+      await pump(tester, fixture, size: const Size(800, 600), scale: 1.6);
+      final shelf = find.ancestor(of: more, matching: find.byType(Scrollable));
+      expect(shelf, findsOneWidget);
+      // What is drawn, without the padding around it.
+      final button = find.descendant(of: more, matching: find.byType(Material));
+      expect(
+        _drawnRect(tester, button).bottom,
+        greaterThan(_drawnRect(tester, shelf).bottom),
+      );
+      await tabToMoreInfo(tester);
+      await key(tester, LogicalKeyboardKey.enter);
+      expect(fixture.player.overlay, PlayerOverlay.programInfo);
+      await key(tester, LogicalKeyboardKey.escape);
+      expect(focusLabel(), 'Player moreInfo');
+      expect(
+        _drawnRect(tester, button).bottom,
+        lessThanOrEqualTo(_drawnRect(tester, shelf).bottom + .1),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.dispose();
+    });
+
+    testWidgets('reads by key, wheel and scrollbar', (tester) async {
+      final fixture = reading();
+      await pump(tester, fixture);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(position(tester).maxScrollExtent, greaterThan(200));
+      await key(tester, LogicalKeyboardKey.arrowDown);
+      expect(position(tester).pixels, 48);
+      await tester.sendEventToBinding(
+        PointerScrollEvent(
+          position: tester.getCenter(scroll),
+          scrollDelta: const Offset(0, 60),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final wheeled = position(tester).pixels;
+      expect(wheeled, greaterThan(48));
+      final bar = _drawnRect(
+        tester,
+        find.byKey(const Key('player-more-info-scrollbar')),
+      );
+      await tester.dragFrom(
+        Offset(bar.right - 3, bar.top + 40),
+        const Offset(0, 80),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(position(tester).pixels, greaterThan(wheeled));
+      expect(fixture.player.overlay, PlayerOverlay.programInfo);
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.dispose();
+    });
+
+    testWidgets('a new program starts at the top and may retire the button', (
+      tester,
+    ) async {
+      var now = DateTime(2026, 1, 15, 12);
+      final fixture = _Fixture(
+        PlayerState.playing,
+        guideClock: () => now,
+        shortPrograms: true,
+        preferClearLogos: false,
+        richItemOverride: _fixtureItem(
+          0,
+          rich: true,
+          duration: const Duration(hours: 1),
+          summary: List.filled(80, 'A complete program synopsis.').join(' '),
+        ),
+      );
+      // The clock, not a tuned position, moves this channel on.
+      await pump(tester, fixture, tune: false);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      final first = fixture.player.currentProgram!.id;
+      position(tester).jumpTo(position(tester).maxScrollExtent);
+      await tester.pumpAndSettle();
+      now = now.add(const Duration(minutes: 45));
+      fixture.guide.playToNow();
+      await tester.pumpAndSettle();
+      expect(fixture.player.currentProgram!.id, isNot(first));
+      expect(fixture.player.overlay, PlayerOverlay.programInfo);
+      expect(position(tester).pixels, 0);
+      // The next program has no long details, so Close takes the focus.
+      await key(tester, LogicalKeyboardKey.escape);
+      expect(fixture.player.overlay, PlayerOverlay.nowPlaying);
+      expect(more, findsNothing);
+      expect(focusLabel(), 'Player close');
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.dispose();
+    });
+
+    for (final size in const [Size(1280, 720), Size(1920, 1080)]) {
+      for (final scale in [1.0, 1.3]) {
+        testWidgets('keeps the badge clear and cast reachable $size $scale', (
+          tester,
+        ) async {
+          final fixture = reading();
+          await pump(tester, fixture, size: size, scale: scale);
+          expect(more, findsOneWidget);
+          expect(
+            _drawnRect(
+              tester,
+              find.byKey(const Key('player-now-playing-collapse')),
+            ).top,
+            greaterThanOrEqualTo(
+              _drawnRect(
+                tester,
+                find.byKey(const Key('player-osd-channel-bug')),
+              ).bottom,
+            ),
+          );
+          final details = find.byKey(const Key('player-now-playing-details'));
+          final fourth = find.byKey(
+            const ValueKey('player-now-playing-cast-role-3'),
+          );
+          await tester.ensureVisible(fourth);
+          await tester.pumpAndSettle();
+          expect(
+            _drawnRect(tester, fourth).bottom,
+            lessThanOrEqualTo(_drawnRect(tester, details).bottom + .5),
+          );
+          expect(
+            _drawnRect(tester, details).bottom,
+            lessThanOrEqualTo(
+              _drawnRect(
+                tester,
+                find.byKey(const Key('player-osd-action-groups')),
+              ).top,
+            ),
+          );
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+          fixture.dispose();
+        });
+      }
+    }
+  });
 }
 
 const _handheldPlayerProfile = DeviceProfile(
@@ -14301,13 +15169,16 @@ Future<void> _pumpHandheldPlayer(
   VoidCallback? onGuide,
   bool shell = false,
   TextScaler? scaler,
+  ThemeData? theme,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
-      theme: LineupTheme.forName(
-        LineupThemeName.emberSteel,
-        formFactor: FormFactor.handheld,
-      ),
+      theme:
+          theme ??
+          LineupTheme.forName(
+            LineupThemeName.emberSteel,
+            formFactor: FormFactor.handheld,
+          ),
       builder: (context, child) => DeviceProfileScope(
         profile: _handheldPlayerProfile,
         child: MediaQuery(

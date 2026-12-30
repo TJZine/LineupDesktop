@@ -295,6 +295,84 @@ void main() {
     expect(focus!.hasPrimaryFocus, isTrue);
   });
 
+  _handheldTest('another chip or search starts the list at its first row', (
+    tester,
+  ) async {
+    _window(tester, const Size(360, 800), 3);
+    await tester.runAsync(loadPinnedTestFonts);
+    final fixture = _DirectoryFixture(count: 40);
+    await fixture.pump(tester, 1);
+    final position = _directoryPosition(tester);
+    final chips = tester
+        .state<ScrollableState>(
+          find.descendant(
+            of: find.byType(HandheldChipRow),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .position;
+    final sideways = chips.maxScrollExtent / 2;
+    expect(sideways, greaterThan(0));
+    chips.jumpTo(sideways);
+    void scrollDown() => position.jumpTo(400);
+    void expectFirst(int number) {
+      expect(position.pixels, 0);
+      expect(
+        tester.getTopLeft(_key('channel-row-channel-$number')).dy,
+        closeTo(tester.getTopLeft(_directory).dy, .5),
+      );
+    }
+
+    scrollDown();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Custom (38)'));
+    await tester.pumpAndSettle();
+    expectFirst(2);
+    expect(chips.pixels, sideways);
+    scrollDown();
+    await tester.pumpAndSettle();
+    // The chosen chip changes nothing.
+    await tester.tap(find.text('Custom (38)'));
+    await tester.pumpAndSettle();
+    expect(position.pixels, 400);
+    await tester.enterText(_search, 'Channel');
+    await tester.pumpAndSettle();
+    expectFirst(4);
+  });
+
+  for (final interruption in ['chip', 'search']) {
+    _handheldTest(
+      'a short directory shows its first row after a $interruption',
+      (tester) async {
+        await _playingDirectory(tester, scale: 1);
+        final position = _directoryPosition(tester);
+        position.jumpTo(600);
+        await tester.pumpAndSettle();
+        if (interruption == 'chip') {
+          // Out of sight for a finger, but not for a keyboard or a reader.
+          tester
+              .widgetList<HandheldFilterChip>(
+                find.byType(HandheldFilterChip, skipOffstage: false),
+              )
+              .firstWhere((chip) => chip.label == 'Custom')
+              .onSelected!();
+        } else {
+          await tester.enterText(_search, 'Channel');
+        }
+        await tester.pumpAndSettle();
+        final first = find.byWidgetPredicate(
+          (w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith('channel-row-'),
+        );
+        expect(
+          tester.getTopLeft(first.first).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(_search).dy - .5),
+        );
+      },
+    );
+  }
+
   _handheldTest('the chip strip stores its own offset in a short directory', (
     tester,
   ) async {
@@ -465,6 +543,16 @@ void main() {
           stacked ? findsOneWidget : findsNothing,
         );
         if (stacked) {
+          final header = tester
+              .widget<ChannelsView>(find.byType(ChannelsView))
+              .showNavigationMenu;
+          expect(
+            find.descendant(
+              of: find.byType(HandheldPageBar),
+              matching: find.byType(Image),
+            ),
+            header ? findsNothing : findsOneWidget,
+          );
           expect(
             tester.getRect(find.byType(HandheldChipRow)).left,
             closeTo(tester.getRect(_search).left, 0.1),
@@ -598,6 +686,20 @@ void main() {
         await _tap(tester, _move, touch: true);
         await _tap(tester, find.text('Move to…'));
         _checkWords(tester);
+        final moveTitle = find.ancestor(
+          of: _moveSearch,
+          matching: find.byType(Material),
+        );
+        final heading = find.descendant(
+          of: moveTitle.first,
+          matching: _key('handheld-page-bar-title'),
+        );
+        if (heading.evaluate().isNotEmpty) {
+          expect(
+            tester.getTopLeft(heading).dx,
+            closeTo(tester.getTopLeft(_moveSearch).dx, .1),
+          );
+        }
         await _imeTap(tester, _moveSearch);
         await _tap(
           tester,

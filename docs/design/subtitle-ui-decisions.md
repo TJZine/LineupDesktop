@@ -41,6 +41,10 @@ Each item: **Recommended** (what I ask you to approve), then the alternatives re
     gap separates them from the preview on the right, which can grow to 800 units wide.
     At narrower widths the preview sits above the controls in the detail scroll view
     and keeps the same width cap.
+  - December 29, 2026 (desktop and TV): above the controls, the preview's width and
+    height are also capped together, so that two whole settings rows show below it at
+    desktop 1280 × 720, text 1.0, on both pages. It never gets shorter than 180 units,
+    and the complete 16:9 picture is always drawn. Customize opens at the top of its page.
   - Row labels and helpers may grow vertically. Keep the focused control and its save feedback visible.
 - **Alternatives rendered in the October specimen:**
   - **A (band above rows) everywhere:** faithful line width, but too few rows on TV and desktop.
@@ -95,9 +99,11 @@ Each item: **Recommended** (what I ask you to approve), then the alternatives re
   6. Apply my style to styled subtitles.
   7. Reset to standard.
 - **Customize page order**
-  1. Back.
-  2. TEXT (Color, Opacity, Font, Bold).
-  3. EDGES (Style, Color).
+  1. Back. On desktop and TV this is the link “‹ Subtitles” above the page's own title,
+     “Customize”, with the description “Text, edges, background and window.”
+     (December 29, 2026).
+  2. TEXT (Color, Opacity, Font, Bold). On desktop and TV the label reads “Text color”.
+  3. EDGES (Style, Color). On desktop and TV the label reads “Edge color”.
   4. BACKGROUND (BEHIND EACH LINE), with Opacity and Color.
   5. WINDOW (ONE BOX BEHIND THE CAPTION), with Opacity and Color.
 - **Opacity before Color** in Background and Window, so the enabling control comes first. The plan's sketch had Color first.

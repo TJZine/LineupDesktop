@@ -112,9 +112,12 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
   late bool _linkingStopped;
   late bool _wasLinking;
   late bool _busy;
-  int? _browserPinId;
+  PlexPin? _browserPin;
   bool get _openingBrowser =>
-      _browserPinId != null && _browserPinId == widget.controller.activePin?.id;
+      _browserPin != null &&
+      identical(_browserPin, widget.controller.activePin);
+  ({PlexPin pin, ScaffoldMessengerState messenger, Object token})?
+  _linkFeedback;
   _ServerAttempt _serverAttempt = const _NoServerAttempt();
   Object? _serverRefresh;
   int _serverAttemptRevision = 0;
@@ -126,11 +129,14 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
   FocusNode? _lastControlFocus;
   bool _focusRecoveryScheduled = false;
   var _isTv = false;
+  var _isHandheld = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _isTv = DeviceProfile.of(context).isTv;
+    final profile = DeviceProfile.of(context);
+    _isTv = profile.isTv;
+    _isHandheld = profile.isHandheld;
   }
 
   void _recoverAndroidFocus() {
@@ -205,6 +211,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
 
   void _controllerChanged() {
     if (!mounted) return;
+    _retireLinkFeedback();
     final controller = widget.controller;
     final nextBusy = controller.busy;
     final nextLinkingStopped = _isLinkingStopped(controller);
@@ -595,64 +602,107 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     return widget.controller.pinUsable;
   }
 
-  bool get _hideLinkQr {
-    if (!DeviceProfile.of(context).isHandheld ||
-        LineupCanvas.compositionOf(context) != LineupComposition.handheld) {
-      return false;
-    }
+  bool get _phoneDisplay {
+    if (!DeviceProfile.of(context).isHandheld) return false;
     final display = View.of(context).display;
     return (display.size / display.devicePixelRatio).shortestSide < 600;
   }
 
-  Future<void> _openBrowser() async {
-    if (!_usableLink || _openingBrowser) return;
-    final pinId = widget.controller.activePin!.id;
-    setState(() {
-      _browserPinId = pinId;
-    });
-    String? feedback;
+  static const _copyFailure =
+      'Couldn’t copy the code. Enter the code shown here.';
+
+  Future<bool> _writeCode(PlexPin pin) async {
     try {
-      await widget.openBrowser();
+      await Clipboard.setData(ClipboardData(text: pin.code));
+      return true;
     } catch (_) {
-      if (!mounted) return;
-      feedback = _hideLinkQr
-          ? "Couldn't open your browser. Copy the code, then visit plex.tv/link on any device."
-          : 'Couldn’t open your browser. Scan the QR code or visit plex.tv/link and enter the code.';
+      return false;
     }
-    if (!mounted || _browserPinId != pinId) return;
-    setState(() {
-      _browserPinId = null;
-    });
-    if (feedback != null && widget.controller.activePin?.id == pinId) {
-      _showLinkFeedback(feedback);
+  }
+
+  // Cancellation keeps the PIN until credential cleanup and Plex both finish.
+  bool get _cancellingLink => _isHandheld && widget.controller.busy;
+
+  bool _canUseLink(PlexPin pin) =>
+      mounted &&
+      widget.controller.stage == SetupStage.linking &&
+      identical(widget.controller.activePin, pin) &&
+      _usableLink &&
+      !_cancellingLink &&
+      widget.controller.error == null;
+
+  Future<void> _openBrowser() async {
+    if (!_usableLink || _openingBrowser || _cancellingLink) return;
+    final pin = widget.controller.activePin!;
+    final phone = _phoneDisplay;
+    setState(() => _browserPin = pin);
+    var copyFailed = false;
+    try {
+      if (phone) {
+        copyFailed = !await _writeCode(pin);
+        if (!_canUseLink(pin)) return;
+        if (copyFailed) _showLinkFeedback(pin, _copyFailure);
+      }
+      try {
+        await widget.openBrowser();
+      } catch (_) {
+        if (mounted &&
+            (_isHandheld
+                ? _canUseLink(pin)
+                : identical(widget.controller.activePin, pin))) {
+          _showLinkFeedback(
+            pin,
+            phone
+                ? "Couldn't open your browser. Copy the code, then visit plex.tv/link on any device."
+                : 'Couldn’t open your browser. Scan the QR code or visit plex.tv/link and enter the code.',
+            queue: copyFailed,
+          );
+        }
+      }
+    } finally {
+      if (mounted && identical(_browserPin, pin)) {
+        setState(() => _browserPin = null);
+      }
     }
   }
 
   Future<void> _copyCode() async {
-    if (!_usableLink) return;
+    if (!_usableLink || _cancellingLink) return;
     final pin = widget.controller.activePin!;
-    String feedback;
-    try {
-      await Clipboard.setData(ClipboardData(text: pin.code));
-      feedback = 'Code copied';
-    } catch (_) {
-      feedback = 'Couldn’t copy the code. Enter the code shown here.';
-    }
-    if (!mounted || widget.controller.activePin?.id != pin.id) return;
-    _showLinkFeedback(feedback);
+    final copied = await _writeCode(pin);
+    if (!mounted || !identical(widget.controller.activePin, pin)) return;
+    if (_isHandheld && !_canUseLink(pin)) return;
+    _showLinkFeedback(pin, copied ? 'Code copied' : _copyFailure);
   }
 
-  void _showLinkFeedback(String message) {
+  void _showLinkFeedback(PlexPin pin, String message, {bool queue = false}) {
     if (!mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          content: Semantics(liveRegion: true, child: Text(message)),
-        ),
-      );
+    if (messenger == null) return;
+    if (!queue) messenger.hideCurrentSnackBar();
+    final token = Object();
+    _linkFeedback = (pin: pin, messenger: messenger, token: token);
+    unawaited(
+      messenger
+          .showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              content: Semantics(liveRegion: true, child: Text(message)),
+            ),
+          )
+          .closed
+          .whenComplete(() {
+            if (identical(_linkFeedback?.token, token)) _linkFeedback = null;
+          }),
+    );
+  }
+
+  // Both messages can still be waiting when their sign-in attempt ends.
+  void _retireLinkFeedback() {
+    final feedback = _linkFeedback;
+    if (feedback == null || !_isHandheld || _canUseLink(feedback.pin)) return;
+    _linkFeedback = null;
+    if (feedback.messenger.mounted) feedback.messenger.clearSnackBars();
   }
 
   Widget _linking(BuildContext context) => LayoutBuilder(
@@ -663,7 +713,9 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
   Widget _linkingContent(BuildContext context, double contentWidth) {
     final controller = widget.controller;
     final pin = controller.activePin;
+    final isPhone = _phoneDisplay;
     final isTv = DeviceProfile.of(context).isTv;
+    final handheld = DeviceProfile.of(context).isHandheld;
     final usable = _usableLink && controller.error == null;
     final expired =
         controller.pinExpired && !controller.secureCancellationRequired;
@@ -671,8 +723,17 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     final time =
         '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
     final roles = LineupTheme.of(context);
-    const expiredMessage = 'Get a new code to continue signing in.';
-    final message = expired ? expiredMessage : controller.error;
+    final expiredMessage = handheld
+        ? 'Get a new code to continue signing in.'
+        : 'That code expired before sign-in finished.';
+    final message = expired
+        ? expiredMessage
+        : handheld
+        ? controller.error
+        : controller.linkProblem;
+    // Elsewhere the button alone asks for a new code. The slots below keep
+    // the room these sentences take.
+    final asksForCode = handheld && !expired;
     final action = usable
         ? Semantics(
             label: isTv
@@ -680,11 +741,26 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                 : null,
             button: true,
             child: FilledButton.icon(
+              style: isPhone
+                  ? FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                    )
+                  : null,
               focusNode: isTv ? _linkActionFocus : null,
-              onPressed: _openingBrowser ? null : _openBrowser,
+              onPressed: _openingBrowser || _cancellingLink
+                  ? null
+                  : _openBrowser,
               icon: const Icon(Icons.open_in_browser),
               label: Text(
-                isTv ? 'Open on this TV' : 'Open browser',
+                isTv
+                    ? 'Open on this TV'
+                    : isPhone
+                    ? 'Copy code and open Plex'
+                    : 'Open browser',
+                textAlign: isPhone ? TextAlign.center : null,
                 style: LineupTypography.tvLabelStyle(context),
               ),
             ),
@@ -703,11 +779,13 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                   : 'Get a new code',
             ),
           );
-    if (LineupCanvas.compositionOf(context) == LineupComposition.handheld) {
+    if (isPhone ||
+        LineupCanvas.compositionOf(context) == LineupComposition.handheld) {
       return _handheldLinking(
         context,
         contentWidth,
         action: action,
+        hideQr: isPhone,
         usable: usable,
         expired: expired,
         message: message,
@@ -829,7 +907,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
               textHeight('Scan with your camera', bodyStyle),
               textHeight('Request a new code', bodyStyle),
             ),
-            child: expired
+            child: !usable && !asksForCode
                 ? null
                 : Text(
                     usable ? 'Scan with your camera' : 'Request a new code',
@@ -848,7 +926,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         children: [
           SizedBox(
             height: instructionHeight,
-            child: expired
+            child: !usable && !asksForCode
                 ? null
                 : RichText(
                     textScaler: scaler,
@@ -991,6 +1069,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     BuildContext context,
     double contentWidth, {
     required Widget action,
+    required bool hideQr,
     required bool usable,
     required bool expired,
     required String? message,
@@ -1000,7 +1079,6 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     final pin = controller.activePin;
     final roles = LineupTheme.of(context);
     final textScaler = MediaQuery.textScalerOf(context);
-    final hideQr = _hideLinkQr;
     final narrow = contentWidth <= 720 || textScaler.scale(1) >= 1.6;
     final theme = Theme.of(context);
     final bodyStyle = theme.textTheme.bodyMedium?.copyWith(
@@ -1091,7 +1169,16 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
               ),
               LineupCompactControls(
                 child: OutlinedButton(
-                  onPressed: usable ? _copyCode : null,
+                  style: hideQr
+                      ? OutlinedButton.styleFrom(
+                          minimumSize: Size(
+                            0,
+                            LineupCanvas.minimumTouchExtentOf(context)
+                                .ceilToDouble(),
+                          ),
+                        )
+                      : null,
+                  onPressed: usable && !_cancellingLink ? _copyCode : null,
                   child: const Text('Copy code'),
                 ),
               ),
@@ -1175,6 +1262,12 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         ],
       ),
     );
+    final status = usable
+        ? 'Waiting for sign-in · the code expires in $time'
+        : expired && controller.canRenewPin
+        ? 'Waiting for a new code'
+        : 'Sign-in unavailable';
+    final statusStyle = bodyStyle?.copyWith(color: roles.secondaryText);
     final deviceColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -1189,7 +1282,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         ),
         const SizedBox(height: 12),
         SizedBox(
-          height: instructionsHeight,
+          height: hideQr ? null : instructionsHeight,
           child: Align(
             alignment: Alignment.topLeft,
             child: RichText(
@@ -1219,14 +1312,18 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         const SizedBox(height: 20),
         SizedBox(
           key: const ValueKey('linking-code-slot'),
-          height: codeHeight,
+          height: hideQr ? null : codeHeight,
           child: Align(alignment: Alignment.centerLeft, child: codeRow),
         ),
-        const SizedBox(height: 8),
-        SizedBox(
+        SizedBox(height: hideQr ? 12 : 8),
+        ConstrainedBox(
           key: const ValueKey('linking-action-slot'),
-          height: 56,
-          child: Align(alignment: Alignment.centerLeft, child: action),
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            heightFactor: 1,
+            child: action,
+          ),
         ),
       ],
     );
@@ -1256,7 +1353,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
           const SizedBox(height: 12),
           SizedBox(
             key: const ValueKey('linking-footer'),
-            height: footerHeight,
+            height: hideQr ? null : footerHeight,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -1266,17 +1363,17 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(
-                    usable
-                        ? 'Waiting for sign-in · the code expires in $time'
-                        : expired && controller.canRenewPin
-                        ? 'Waiting for a new code'
-                        : 'Sign-in unavailable',
-                    style: bodyStyle?.copyWith(color: roles.secondaryText),
-                  ),
+                  child: hideQr
+                      ? HandheldWordText(status, style: statusStyle)
+                      : Text(status, style: statusStyle),
                 ),
                 if (!controller.secureCancellationRequired)
                   TextButton(
+                    style: hideQr
+                        ? TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          )
+                        : null,
                     onPressed: controller.busy
                         ? null
                         : controller.cancelLinking,
@@ -1544,51 +1641,46 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
             ),
           ),
         SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                alignment: WrapAlignment.start,
-                children: [
-                  OutlinedButton.icon(
-                    autofocus:
-                        !_actionsBusy && widget.controller.servers.isEmpty,
-                    // Keep remote focus on Refresh while its request is pending.
-                    // _refreshServers ignores repeated activation while busy.
-                    onPressed:
-                        !_actionsBusy || (_isTv && _serverRefresh != null)
-                        ? _refreshServers
-                        : null,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Refresh servers'),
+        _serverActions(
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            alignment: WrapAlignment.start,
+            children: [
+              OutlinedButton.icon(
+                autofocus: !_actionsBusy && widget.controller.servers.isEmpty,
+                // Keep remote focus on Refresh while its request is pending.
+                // _refreshServers ignores repeated activation while busy.
+                onPressed: !_actionsBusy || (_isTv && _serverRefresh != null)
+                    ? _refreshServers
+                    : null,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Refresh servers'),
+              ),
+              if (widget.controller.profiles.length > 1)
+                OutlinedButton.icon(
+                  onPressed: _actionsBusy ? null : _showProfiles,
+                  icon: const Icon(Icons.switch_account),
+                  label: const Text('Switch profile'),
+                ),
+              if (widget.controller.serverSelectionCanCancel)
+                TextButton(
+                  focusNode: _serverCancelFocus,
+                  onPressed: widget.authorizationStopPending
+                      ? null
+                      : _cancelServerSelection,
+                  child: Text(
+                    widget.accountOrigin ? '‹ Settings · Account' : 'Back',
                   ),
-                  if (widget.controller.profiles.length > 1)
-                    OutlinedButton.icon(
-                      onPressed: _actionsBusy ? null : _showProfiles,
-                      icon: const Icon(Icons.switch_account),
-                      label: const Text('Switch profile'),
-                    ),
-                  if (widget.controller.serverSelectionCanCancel)
-                    TextButton(
-                      focusNode: _serverCancelFocus,
-                      onPressed: widget.authorizationStopPending
-                          ? null
-                          : _cancelServerSelection,
-                      child: Text(
-                        widget.accountOrigin ? '‹ Settings · Account' : 'Back',
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            if (widget.onRequestLogout != null)
-              TextButton(
-                onPressed: _actionsBusy ? null : widget.onRequestLogout,
-                child: const Text('Sign out'),
-              ),
-          ],
+                ),
+            ],
+          ),
+          widget.onRequestLogout == null
+              ? null
+              : TextButton(
+                  onPressed: _actionsBusy ? null : widget.onRequestLogout,
+                  child: const Text('Sign out'),
+                ),
         ),
         if (_serverFeedback case final feedback?)
           Align(
@@ -1607,6 +1699,28 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
       ],
     ),
   );
+
+  Widget _serverActions(Widget actions, Widget? signOut) {
+    if (!DeviceProfile.of(context).isHandheld) {
+      return Row(
+        children: [
+          Expanded(child: actions),
+          ?signOut,
+        ],
+      );
+    }
+    // The buttons take the width their labels need on one line. Sign out goes
+    // below them when it doesn't fit beside that.
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        runSpacing: 12,
+        children: [actions, ?signOut],
+      ),
+    );
+  }
 
   String? get _unreachableServerId =>
       widget.authorizationTransitionError?.call() == null &&
@@ -1843,7 +1957,7 @@ class _ProfileCardState extends State<_ProfileCard> {
   FocusNode? _ownedFocusNode;
   bool _focused = false;
   final _nameOverlay = OverlayPortalController();
-  final _nameAnchor = LayerLink();
+  final _nameAnchor = GlobalKey();
 
   FocusNode get _focusNode =>
       widget.focusNode ?? (_ownedFocusNode ??= FocusNode());
@@ -1886,7 +2000,7 @@ class _ProfileCardState extends State<_ProfileCard> {
       maxLines: 2,
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
-      maxWidth: _nameAnchor.leaderSize?.width ?? 200,
+      maxWidth: _nameAnchor.currentContext?.size?.width ?? 200,
     );
     if (next && clipped) {
       _nameOverlay.show();
@@ -1988,60 +2102,32 @@ class _ProfileCardState extends State<_ProfileCard> {
                       textAlign: TextAlign.center,
                     );
                   }
-                  return OverlayPortal(
+                  return OverlayPortal.overlayChildLayoutBuilder(
                     controller: _nameOverlay,
-                    overlayChildBuilder: (_) => DeviceProfile.of(context).isTv
+                    overlayChildBuilder: (context, info) =>
+                        DeviceProfile.of(context).isTv
                         ? const SizedBox.shrink()
-                        : Positioned(
-                            left: 0,
-                            top: 0,
-                            width: (_nameAnchor.leaderSize?.width ?? 200) + 16,
-                            child: CompositedTransformFollower(
-                              link: _nameAnchor,
-                              showWhenUnlinked: false,
-                              offset: const Offset(-8, -4),
-                              child: IgnorePointer(
-                                child: ExcludeSemantics(
-                                  child: DecoratedBox(
-                                    key: ValueKey(
-                                      'profile-name-full-${user.id}',
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: roles.elevatedSurface,
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                        color: roles.subtleBorder,
-                                      ),
-                                    ),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 4,
-                                      ),
-                                      child: Text(
-                                        user.name,
-                                        textAlign: TextAlign.center,
-                                        style: nameStyle,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                    child: CompositedTransformTarget(
-                      link: _nameAnchor,
-                      child: Tooltip(
-                        message: user.name,
-                        child: Semantics(
-                          label: user.name,
-                          child: Text(
-                            user.name,
-                            textAlign: TextAlign.center,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+                        : _FocusedProfileName(
+                            nameKey: ValueKey('profile-name-full-${user.id}'),
+                            name: user.name,
                             style: nameStyle,
+                            anchor: MatrixUtils.transformRect(
+                              info.childPaintTransform,
+                              Offset.zero & info.childSize,
+                            ),
+                            window: info.overlaySize,
                           ),
+                    child: Tooltip(
+                      key: _nameAnchor,
+                      message: user.name,
+                      child: Semantics(
+                        label: user.name,
+                        child: Text(
+                          user.name,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: nameStyle,
                         ),
                       ),
                     ),
@@ -2080,6 +2166,87 @@ class _ProfileCardState extends State<_ProfileCard> {
                   scaleOnFocus: true,
                   child: button,
                 ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The whole of a clipped name, drawn over its two resting lines. It grows
+/// upward, so the badges below the name stay readable.
+class _FocusedProfileName extends StatelessWidget {
+  const _FocusedProfileName({
+    required this.nameKey,
+    required this.name,
+    required this.style,
+    required this.anchor,
+    required this.window,
+  });
+
+  static const _margin = 8.0;
+  static const _padding = EdgeInsets.fromLTRB(8, 4, 8, 1);
+  static const _belowName = 2.0;
+  static const _border = 1.0;
+
+  final Key nameKey;
+  final String name;
+  final TextStyle style;
+  final Rect anchor;
+  final Size window;
+
+  @override
+  Widget build(BuildContext context) {
+    final roles = LineupTheme.of(context);
+    final below = anchor.bottom + _belowName;
+    // A tile scrolled out of the window takes its name along.
+    final bottom = anchor.top >= window.height
+        ? below
+        : math.min(below, window.height - _margin);
+    final widest = math.max(0.0, window.width - 2 * _margin);
+    final inset = _padding.horizontal + 2 * _border;
+    double height(double width) =>
+        TextMeasure.size(
+          text: name,
+          style: style,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxWidth: math.max(1, width - inset),
+        ).height +
+        _padding.vertical +
+        2 * _border;
+    // Widen only a name too long to fit above its badges at the tile's width,
+    // and not once the tile itself leaves at the top.
+    final room = bottom - _margin;
+    var width = math.min(anchor.width + inset, widest);
+    while (room > anchor.height && width < widest && height(width) > room) {
+      width = math.min(width * 1.25, widest);
+    }
+    final left = math.max(
+      _margin,
+      math.min(anchor.center.dx - width / 2, window.width - _margin - width),
+    );
+    return IgnorePointer(
+      child: ExcludeSemantics(
+        child: Stack(
+          children: [
+            Positioned(
+              left: left,
+              width: width,
+              bottom: window.height - bottom,
+              child: DecoratedBox(
+                key: nameKey,
+                decoration: BoxDecoration(
+                  color: roles.elevatedSurface,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: roles.subtleBorder),
+                ),
+                child: Padding(
+                  padding: _padding + const EdgeInsets.all(_border),
+                  child: Text(name, textAlign: TextAlign.center, style: style),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -2569,7 +2736,7 @@ class _ProfilePinStepState extends State<_ProfilePinStep> {
                 children: [
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: LineupInlineLink(
+                    child: LineupBackLink(
                       onPressed: _submitting ? null : handleBack,
                       child: Text(
                         !isTv &&

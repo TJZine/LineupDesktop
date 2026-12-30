@@ -242,6 +242,44 @@ void main() {
     },
   );
 
+  for (final size in const [
+    Size(412, 915),
+    Size(360, 800),
+    Size(690, 840),
+    Size(960, 600),
+    Size(1280, 800),
+  ]) {
+    for (final scale in [1.0, 2.0]) {
+      _testGuideWidgets('the last channel can be seen whole at $size, $scale', (
+        t,
+      ) async {
+        _configure(t, size, 2, scale);
+        final f = _GuideFixture(channelCount: 32);
+        await f.mount(t);
+        final list = find.byKey(_scheduleKey);
+        for (var i = 0; i < 12; i++) {
+          await t.fling(list, const Offset(0, -300), 4000);
+          await t.pumpAndSettle();
+        }
+        final viewport = t.getRect(list);
+        final view = t.widget<ListView>(list);
+        final row = view.itemExtent!;
+        final position = view.controller!.position;
+        expect(position.pixels, position.maxScrollExtent);
+        // Whole rows from the top, and nothing of the last one below the edge.
+        expect(
+          position.pixels / row,
+          closeTo((position.pixels / row).round(), .001),
+        );
+        final unit = viewport.height / position.viewportDimension;
+        final end = viewport.top + (32 * row - position.pixels) * unit;
+        expect(end, lessThanOrEqualTo(viewport.bottom + .1));
+        expect(viewport.bottom - end, lessThan(row * unit - .1));
+        await f.unmount(t);
+      });
+    }
+  }
+
   _testGuideWidgets(
     'Removing the controller selection keeps the portrait row offset',
     (t) async {
@@ -268,8 +306,9 @@ void main() {
       );
       await t.pumpAndSettle();
       expect(rows.position.maxScrollExtent, inExclusiveRange(0, 4 * 84));
-      // Guide scrolling ends at the last whole-row offset.
-      expect(rows.offset, (rows.position.maxScrollExtent ~/ 84) * 84);
+      // Guide scrolling ends at a whole row, with the last channel in sight.
+      expect(rows.offset, closeTo(rows.position.maxScrollExtent, .01));
+      expect(rows.offset / 84, closeTo((rows.offset / 84).round(), .001));
       await f.unmount(t);
     },
   );

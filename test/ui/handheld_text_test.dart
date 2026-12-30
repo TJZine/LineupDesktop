@@ -12,13 +12,15 @@ import '../support/handheld_probe.dart';
 const _fitWidth = 100.2;
 
 void main() {
-  testWidgets('nonlinear scaling fits only the over-wide word', (tester) async {
+  testWidgets('one text takes the size its longest word needs', (tester) async {
     await _pump(tester, _fitWidth, const HandheldWordText('Hi MMMM'));
     final paragraph = _paragraph(tester);
     final short = _glyphs(paragraph, 0, 2);
     final fitted = _glyphs(paragraph, 3, 7);
     expect(short, hasLength(2));
-    expect(short.first.width, closeTo(27, .01));
+    // 27 on its own. The gap between the words shrinks with them.
+    expect(short.first.width, closeTo(25, .01));
+    expect(short.first.height, closeTo(fitted.first.height, .01));
     expect(fitted, hasLength(4));
     expect(fitted.map((glyph) => glyph.top).toSet(), hasLength(1));
     expect(fitted.first.width, closeTo(25, .01));
@@ -79,6 +81,89 @@ void main() {
     expect(glyphs.last.right, lessThanOrEqualTo(80));
     expect(find.semantics.byLabel(original), findsOne);
     handle.dispose();
+  });
+
+  testWidgets('a word too wide at any size takes the others with it', (
+    tester,
+  ) async {
+    await _pump(tester, 80, const HandheldWordText('Hi MMMMMMMM Hi'));
+    final paragraph = _paragraph(tester);
+    expect(paragraph.text.toPlainText(), 'Hi MMM… Hi');
+    for (final index in [0, 3, 8]) {
+      expect(
+        _glyphs(paragraph, index, index + 1).single.width,
+        closeTo(18, .01),
+      );
+    }
+  });
+
+  testWidgets('only words that show set the size', (tester) async {
+    double firstWidth() => _glyphs(_paragraph(tester), 0, 1).single.width;
+    // The long word starts on line two.
+    const text = 'Hi MMMMMMMM';
+    await _pump(tester, 110, const HandheldWordText(text, maxLines: 1));
+    expect(firstWidth(), closeTo(27, .01));
+    await _pump(tester, 110, const HandheldWordText(text, maxLines: 2));
+    expect(firstWidth(), closeTo(18, .01));
+    // A word on the last line counts, the ones below it don't.
+    await _pump(
+      tester,
+      _fitWidth,
+      const HandheldWordText('Hi MMMM MMMMMMMM', maxLines: 2),
+    );
+    expect(firstWidth(), closeTo(25, .01));
+  });
+
+  for (final (name, emoji) in [
+    ('an emoji', '\u{1F3AC}'),
+    ('a flag', '\u{1F1E8}\u{1F1E6}'),
+    ('a family', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'),
+  ]) {
+    testWidgets('a word after $name is fitted', (tester) async {
+      for (final text in ['$emoji MMMM', '${emoji}A MMMM']) {
+        await _pump(tester, _fitWidth, HandheldWordText(text, maxLines: 2));
+        final paragraph = _paragraph(tester);
+        final start = paragraph.text.toPlainText().indexOf('MMMM');
+        final glyphs = _glyphs(paragraph, start, start + 4);
+        expect(glyphs, hasLength(4), reason: text);
+        expect(glyphs.map((glyph) => glyph.top).toSet(), hasLength(1));
+        expect(glyphs.first.width, closeTo(25, .01));
+      }
+      // Below the last line it still has no say.
+      await _pump(
+        tester,
+        _fitWidth,
+        HandheldWordText('Hi MMM ${emoji}MMMMMMMM', maxLines: 2),
+      );
+      expect(_glyphs(_paragraph(tester), 0, 1).single.width, closeTo(27, .01));
+    });
+  }
+
+  testWidgets('a fitted word stays on one line in bold text', (tester) async {
+    await tester.runAsync(loadPinnedTestFonts);
+    final style = LineupTypography.body.copyWith(fontSize: 24);
+    const word = 'Documentaries';
+    await tester.pumpWidget(
+      MaterialApp(home: HandheldWordText(word, style: style)),
+    );
+    final width = widthOnlyRegularFits(_paragraph(tester), word);
+    setBoldText(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(
+            boldText: true,
+            textScaler: TextScaler.linear(1.5),
+          ),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: HandheldWordText(word, style: style, maxWidth: width * 1.4),
+          ),
+        ),
+      ),
+    );
+    expectHandheldWords([_paragraph(tester)]);
+    expect(_paragraph(tester).size.width, lessThanOrEqualTo(width * 1.4));
   });
 
   testWidgets('last resort breaks an unfit word at its unscaled size', (
@@ -147,7 +232,7 @@ void main() {
     final short = _glyphs(paragraph, 0, 2);
     final fitted = _glyphs(paragraph, 3, 7);
     expect(paragraph.size.width, closeTo(100, .01));
-    expect(short.first.left, closeTo((100 - 54) / 2, .01));
+    expect(short.first.left, closeTo((100 - 50) / 2, .01));
     expect(fitted, hasLength(4));
     expect(fitted.map((glyph) => glyph.top).toSet(), hasLength(1));
     expect(tester.takeException(), isNull);

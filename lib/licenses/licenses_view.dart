@@ -153,7 +153,7 @@ class LicensesViewState extends State<LicensesView> {
       child: Column(
         children: [
           if (stacked)
-            HandheldColumnWidth(
+            HandheldPageWidth(
               child: HandheldPageBar(
                 title: item?.title ?? 'Licenses',
                 titleBreakAfter: _licenseNameBreakAfter,
@@ -171,7 +171,7 @@ class LicensesViewState extends State<LicensesView> {
             child: Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: stacked ? handheldGutter : 48,
-                vertical: 24,
+                vertical: stacked ? 0 : 24,
               ),
               child: Align(
                 alignment: Alignment.topCenter,
@@ -200,62 +200,76 @@ class LicensesViewState extends State<LicensesView> {
                                     _scrollKey(page, event),
                                 child: SelectionArea(
                                   focusNode: page.selection,
-                                  child: CustomScrollView(
-                                    key: PageStorageKey(
-                                      'licenses-${item?.id ?? 'index'}',
-                                    ),
-                                    controller: page.scroll,
-                                    slivers: [
-                                      SliverToBoxAdapter(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            if (!stacked) ...[
-                                              LineupInlineLink(
-                                                focusNode: page.back,
-                                                onPressed: back,
-                                                child: _readingActionLabel(
-                                                  '‹ Back to $parent',
-                                                ),
-                                              ),
-                                              Semantics(
-                                                header: true,
-                                                child: Text(
-                                                  item?.title ?? 'Licenses',
-                                                  style: LineupTypography
-                                                      .pageTitle
-                                                      .copyWith(
-                                                        color:
-                                                            roles.primaryText,
-                                                      ),
-                                                ),
-                                              ),
-                                              const SizedBox(height: 6),
-                                            ],
-                                            Text(
-                                              item == null
-                                                  ? 'Third-party software used by this build.'
-                                                  : item.subtitle.isNotEmpty
-                                                  ? item.subtitle
-                                                  : 'License and notice documents bundled with this build.',
-                                              style: TextStyle(
-                                                color: roles.secondaryText,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 24),
-                                          ],
-                                        ),
+                                  child: LineupBackLink.clipSides(
+                                    context,
+                                    child: CustomScrollView(
+                                      clipBehavior: LineupBackLink.scrollClip(
+                                        context,
                                       ),
-                                      if (item == null)
-                                        ..._index()
-                                      else if (item.children != null)
-                                        _rows(item.children!)
-                                      else
+                                      key: PageStorageKey(
+                                        'licenses-${item?.id ?? 'index'}',
+                                      ),
+                                      controller: page.scroll,
+                                      slivers: [
+                                        if (stacked)
+                                          const SliverToBoxAdapter(
+                                            child: SizedBox(height: 24),
+                                          ),
                                         SliverToBoxAdapter(
-                                          child: _document(page),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              if (!stacked) ...[
+                                                LineupBackLink(
+                                                  focusNode: page.back,
+                                                  onPressed: back,
+                                                  child: _readingActionLabel(
+                                                    '‹ Back to $parent',
+                                                  ),
+                                                ),
+                                                Semantics(
+                                                  header: true,
+                                                  child: Text(
+                                                    item?.title ?? 'Licenses',
+                                                    style: LineupTypography
+                                                        .pageTitle
+                                                        .copyWith(
+                                                          color:
+                                                              roles.primaryText,
+                                                        ),
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 6),
+                                              ],
+                                              Text(
+                                                item == null
+                                                    ? 'Third-party software used by this build.'
+                                                    : item.subtitle.isNotEmpty
+                                                    ? item.subtitle
+                                                    : 'License and notice documents bundled with this build.',
+                                                style: TextStyle(
+                                                  color: roles.secondaryText,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 24),
+                                            ],
+                                          ),
                                         ),
-                                    ],
+                                        if (item == null)
+                                          ..._index()
+                                        else if (item.children != null)
+                                          _rows(item.children!)
+                                        else
+                                          SliverToBoxAdapter(
+                                            child: _document(page),
+                                          ),
+                                        if (stacked)
+                                          const SliverToBoxAdapter(
+                                            child: SizedBox(height: 24),
+                                          ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),

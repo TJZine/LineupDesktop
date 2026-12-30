@@ -79,6 +79,15 @@ class HandheldRowsOrigin extends LeafRenderObjectWidget {
   /// to them. The controls above then come back out of sight.
   final bool keepAligned;
 
+  /// Brings the first row back under the pinned controls. Controls that scroll
+  /// with the rows and are already in sight stay there.
+  static void reveal(GlobalKey origin, ScrollController scroll) {
+    final sliver = origin.currentContext?.findRenderObject();
+    if (sliver is! _RenderRowsOrigin || !scroll.hasClients) return;
+    final first = sliver._origin;
+    if (first != null && scroll.offset > first) scroll.jumpTo(first);
+  }
+
   @override
   RenderSliver createRenderObject(BuildContext context) =>
       _RenderRowsOrigin(pinnedExtent, keepAligned);

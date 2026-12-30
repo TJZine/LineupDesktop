@@ -1,8 +1,25 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
+
+import 'resolved_text_style.dart';
+import 'text_measure.dart';
 
 enum HandheldUnfitWord { ellipsis, lastResortBreak }
 
-/// Fits individual words within the available line using the inherited scaler.
+/// A word, or a part of one between separators, with the gap before it.
+/// [display] is the word joined so that it can't break inside.
+typedef _Piece = ({
+  String gap,
+  String word,
+  String display,
+  double room,
+  bool fits,
+});
+
+/// Keeps every word on one line using the inherited scaler. The whole text takes
+/// the size its longest visible word needs, but never less than its unscaled
+/// size.
 class HandheldWordText extends StatelessWidget {
   const HandheldWordText(
     this.text, {
@@ -29,7 +46,29 @@ class HandheldWordText extends StatelessWidget {
   /// Inline marker that always travels with the final word.
   final ({double width, Widget child})? trailing;
 
-  static final _words = RegExp(r'\S+');
+  // Text joined by a no-break space is fitted as one word.
+  static final _words = RegExp(r'[\S\u00a0]+');
+
+  /// Whether every word of [text] fits [maxWidth] at the full scaled size.
+  static bool wordsFit(
+    BuildContext context,
+    String text, {
+    required double maxWidth,
+    TextStyle? style,
+  }) => _words
+      .allMatches(text)
+      .every(
+        (word) =>
+            TextMeasure.size(
+              text: word.group(0)!,
+              style: resolvedTextStyle(context, style),
+              textDirection: Directionality.of(context),
+              textScaler: MediaQuery.textScalerOf(context),
+              locale: Localizations.maybeLocaleOf(context),
+            ).width <=
+            maxWidth,
+      );
+
   @override
   Widget build(BuildContext context) {
     final width = maxWidth;
@@ -45,10 +84,9 @@ class HandheldWordText extends StatelessWidget {
   }
 
   Widget _buildText(BuildContext context, double width) {
-    final effectiveStyle = DefaultTextStyle.of(context).style.merge(style);
+    final effectiveStyle = resolvedTextStyle(context, style);
     final floor = effectiveStyle.fontSize ?? 14;
     final requested = MediaQuery.textScalerOf(context).scale(floor);
-    final scaledStyle = effectiveStyle.copyWith(fontSize: requested);
     final painter = TextPainter(
       textDirection: Directionality.of(context),
       locale: Localizations.maybeLocaleOf(context),
@@ -63,111 +101,159 @@ class HandheldWordText extends StatelessWidget {
       return painter.width;
     }
 
-    TextSpan fit(String word, {double? available}) {
-      final room = available ?? width;
-      var size = requested;
-      var display = word;
-      var measured = measure(word, requested);
-      // Use the paragraph's own line breaker to detect words with a natural
-      // break at punctuation or between ideographs.
-      final hasInternalBreak =
-          painter.minIntrinsicWidth + .01 < painter.maxIntrinsicWidth;
-      String keepTogether(String value) =>
-          hasInternalBreak ? value.characters.join('\u2060') : value;
+    // Use the paragraph's own line breaker to detect words with a natural
+    // break at punctuation or between ideographs.
+    String keepTogether(String value) {
+      measure(value, requested);
+      return painter.minIntrinsicWidth + .01 < painter.maxIntrinsicWidth
+          ? value.characters.join('\u2060')
+          : value;
+    }
 
-      if (hasInternalBreak) {
-        display = keepTogether(word);
-        measured = measure(display, requested);
-      }
-      if (measured > room) {
-        size = floor;
-        if (requested <= floor || measure(display, floor) > room) {
-          size = requested < floor ? requested : floor;
-          if (unfitWord == HandheldUnfitWord.lastResortBreak) {
-            display = word;
-          } else {
-            final characters = word.characters.toList();
-            var low = 0;
-            var high = characters.length;
-            while (low < high) {
-              final middle = (low + high + 1) ~/ 2;
-              final candidate = keepTogether(
-                '${characters.take(middle).join()}…',
-              );
-              if (measure(candidate, size) <= room) {
-                low = middle;
-              } else {
-                high = middle - 1;
-              }
-            }
-            display = measure('…', size) <= room
-                ? keepTogether('${characters.take(low).join()}…')
-                : '';
-          }
+    // The largest size at which the word stays on one line, or null.
+    double? fittingSize(String display, double room) {
+      if (measure(display, requested) <= room) return requested;
+      if (requested <= floor || measure(display, floor) > room) return null;
+      // Search whole steps, never the exact edge. The text engine caches
+      // shapes for sizes within 1/4096, and FreeType's advances jump
+      // between nearby sizes. A closer candidate can reuse a narrower
+      // measurement and then break in the middle when painted.
+      const step = 1 / 8;
+      var low = 0;
+      var high = ((requested - floor) / step).floor();
+      while (low < high) {
+        final middle = (low + high + 1) ~/ 2;
+        if (measure(display, floor + middle * step) <= room) {
+          low = middle;
         } else {
-          // Search whole steps, never the exact edge. The text engine caches
-          // shapes for sizes within 1/4096, and FreeType's advances jump
-          // between nearby sizes. A closer candidate can reuse a narrower
-          // measurement and then break in the middle when painted.
-          const step = 1 / 8;
-          var low = 0;
-          var high = ((requested - floor) / step).floor();
-          while (low < high) {
-            final middle = (low + high + 1) ~/ 2;
-            if (measure(display, floor + middle * step) <= room) {
-              low = middle;
-            } else {
-              high = middle - 1;
-            }
-          }
-          size = floor + low * step;
+          high = middle - 1;
         }
       }
-      return TextSpan(
-        text: display,
-        style: TextStyle(fontSize: size),
-      );
+      return floor + low * step;
+    }
+
+    final content = trailing == null ? text : text.trimRight();
+    final pieces = <_Piece>[];
+    final smallest = math.min(requested, floor);
+    var size = requested;
+    var before = '';
+
+    // Whether the next word starts below the last line. The size never grows
+    // again, so the words after it stay hidden as well and don't set the size.
+    bool startsHidden(String gap, String display) {
+      if (maxLines == null || size <= smallest) return false;
+      final start = before.length + gap.length;
+      painter
+        ..text = TextSpan(
+          text: '$before$gap$display',
+          style: effectiveStyle.copyWith(fontSize: size),
+        )
+        ..maxLines = maxLines
+        ..layout(maxWidth: width);
+      // Ask for the whole word. A part of an emoji has no boxes of its own.
+      final hidden = painter
+          .getBoxesForSelection(
+            TextSelection(
+              baseOffset: start,
+              extentOffset: start + display.length,
+            ),
+          )
+          .isEmpty;
+      painter.maxLines = null;
+      return hidden;
+    }
+
+    var hidden = false;
+    void addPiece(String gap, String word, double room) {
+      var display = word;
+      double? fitted;
+      if (!hidden) {
+        display = keepTogether(word);
+        hidden = startsHidden(gap, display);
+      }
+      if (!hidden) {
+        fitted = fittingSize(display, room);
+        size = math.min(size, fitted ?? smallest);
+        before = '$before$gap$display';
+      }
+      pieces.add((
+        gap: gap,
+        word: word,
+        display: display,
+        room: room,
+        fits: hidden || fitted != null,
+      ));
+    }
+
+    var end = 0;
+    for (final match in _words.allMatches(content)) {
+      var gap = content.substring(end, match.start);
+      final word = match.group(0)!;
+      end = match.end;
+      if (trailing case final marker? when match.end == content.length) {
+        addPiece(gap, word, width - marker.width);
+        break;
+      }
+      var start = 0;
+      for (final separator in breakAfter?.allMatches(word) ?? const <Match>[]) {
+        if (separator.end <= start || separator.end == word.length) continue;
+        addPiece(gap, word.substring(start, separator.end), width);
+        gap = '\u200b';
+        start = separator.end;
+      }
+      addPiece(gap, word.substring(start), width);
+    }
+    final fittedStyle = effectiveStyle.copyWith(fontSize: size);
+
+    // Only a piece that is too wide even at the unscaled size is shortened.
+    String visible(_Piece piece) {
+      if (piece.fits) return piece.display;
+      if (unfitWord == HandheldUnfitWord.lastResortBreak) return piece.word;
+      final characters = piece.word.characters.toList();
+      String shortened(int count) =>
+          keepTogether('${characters.take(count).join()}…');
+      var low = 0;
+      var high = characters.length;
+      while (low < high) {
+        final middle = (low + high + 1) ~/ 2;
+        if (measure(shortened(middle), size) <= piece.room) {
+          low = middle;
+        } else {
+          high = middle - 1;
+        }
+      }
+      return measure('…', size) <= piece.room ? shortened(low) : '';
     }
 
     final spans = <InlineSpan>[];
-    void appendMarkedWord(String word, ({double width, Widget child}) marker) {
-      final room = width - marker.width;
-      var label = fit(word, available: room);
+    void appendMarked(_Piece piece, ({double width, Widget child}) marker) {
+      var label = visible(piece);
       // If even the unscaled word wraps, let the text engine pick the
       // final fragment. Keep just that fragment together with the marker.
-      if (room > 0 &&
-          unfitWord == HandheldUnfitWord.lastResortBreak &&
-          label.style!.fontSize! <= floor) {
-        painter.text = TextSpan(
-          text: word,
-          style: effectiveStyle.merge(label.style),
-        );
-        painter.layout(maxWidth: room);
+      if (piece.room > 0 &&
+          !piece.fits &&
+          unfitWord == HandheldUnfitWord.lastResortBreak) {
+        painter.text = TextSpan(text: label, style: fittedStyle);
+        painter.layout(maxWidth: piece.room);
         final line = painter.getLineBoundary(
-          TextPosition(offset: word.length, affinity: TextAffinity.upstream),
+          TextPosition(offset: label.length, affinity: TextAffinity.upstream),
         );
         if (line.start > 0) {
-          spans.add(
-            TextSpan(text: word.substring(0, line.start), style: label.style),
-          );
-          label = TextSpan(
-            text: word.substring(line.start),
-            style: label.style,
-          );
+          spans.add(TextSpan(text: label.substring(0, line.start)));
+          label = label.substring(line.start);
         }
       }
       spans.add(
         WidgetSpan(
-          style: label.style,
           alignment: PlaceholderAlignment.baseline,
           baseline: TextBaseline.alphabetic,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Flexible(
-                child: Text.rich(
+                child: Text(
                   label,
-                  style: scaledStyle,
+                  style: fittedStyle,
                   textScaler: TextScaler.noScaling,
                 ),
               ),
@@ -178,30 +264,14 @@ class HandheldWordText extends StatelessWidget {
       );
     }
 
-    final content = trailing == null ? text : text.trimRight();
-    var end = 0;
     try {
-      for (final match in _words.allMatches(content)) {
-        if (match.start > end) {
-          spans.add(TextSpan(text: text.substring(end, match.start)));
+      for (final (index, piece) in pieces.indexed) {
+        if (piece.gap.isNotEmpty) spans.add(TextSpan(text: piece.gap));
+        if (trailing case final marker? when index == pieces.length - 1) {
+          appendMarked(piece, marker);
+        } else {
+          spans.add(TextSpan(text: visible(piece)));
         }
-        final word = match.group(0)!;
-        if (trailing != null && match.end == content.length) {
-          appendMarkedWord(word, trailing!);
-          end = match.end;
-          break;
-        }
-        var start = 0;
-        for (final separator
-            in breakAfter?.allMatches(word) ?? const <Match>[]) {
-          if (separator.end <= start || separator.end == word.length) continue;
-          spans
-            ..add(fit(word.substring(start, separator.end)))
-            ..add(const TextSpan(text: '\u200b'));
-          start = separator.end;
-        }
-        spans.add(fit(word.substring(start)));
-        end = match.end;
       }
       if (end < content.length) {
         spans.add(TextSpan(text: content.substring(end)));
@@ -214,13 +284,13 @@ class HandheldWordText extends StatelessWidget {
       excludeSemantics: true,
       child: Text.rich(
         TextSpan(children: spans),
-        style: scaledStyle,
+        style: fittedStyle,
         textAlign: textAlign,
         // A placeholder alone would otherwise get different line spacing
         // from the surrounding title, even at the same font size.
         strutStyle: trailing == null
             ? null
-            : StrutStyle.fromTextStyle(scaledStyle, forceStrutHeight: true),
+            : StrutStyle.fromTextStyle(fittedStyle, forceStrutHeight: true),
         textScaler: TextScaler.noScaling,
         softWrap: true,
         maxLines: maxLines,

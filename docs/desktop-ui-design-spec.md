@@ -532,6 +532,9 @@ performance evidence or final pixel specifications.
   their protected status is explained separately.
 - Roster columns: number, full wrapping name, source, playback and change. Keep
   headers visible while the roster scrolls; preserve lazy production rendering.
+  Source reads as it does in Manage channels (“Genre · Movies”). Its column fits
+  both parts at the usual sizes and wraps when it can't (December 29; desktop and
+  TV). Sources that share a label show their libraries in the expanded change.
   Updated entries disclose only changed fields with before-to-after values and
   a disclosure indicator that follows expanded state.
 - Bottom method, explanation, Back and primary action retain stable placement.
@@ -678,6 +681,8 @@ unsaved-draft behavior.
   the lineup-removal/irreversibility explanation; omit the Custom/Generated
   breakdown, Plex-media reassurance and regeneration note from this panel.
   This copy simplification does not change deletion or regeneration behavior.
+  On desktop and TV a name shared with another channel in the lineup is followed
+  by its library (“Drama · Movies”).
   No bulk save before confirmation.
 - Delete as one validated batch. On failure preserve selection for retry and use
   outcome-accurate copy; on success exit selection mode, preserve search/filter,
@@ -845,6 +850,8 @@ Add filter with visible removable criteria, visible Include watched items,
 matching-program count and inspectable results. Source ordering is separate from
 membership filters. If a library has no collections, explain that in the
 collection field without blocking whole-library or other-filter use.
+UI review decision, 2026-12-29 (item 15, desktop and TV): the Library editor has no
+Media type field, since the chosen library fixes it. Browse library keeps its own.
 
 Multi-select filter model approved, superseding the single-value proposal:
 match ANY selected value within a criterion and ALL criteria together. Multiple
@@ -1005,10 +1012,16 @@ not hover-only on a disabled option. Show block/specials controls only where
 applicable, while preserving their session values. Do not change the approved
 overall Studio geometry for these states; verify wrapping and focus during the
 combined implementation acceptance pass.
+UI review decision, 2026-12-29 (item 15, desktop and TV): both Mini-marathon
+notes sit directly under Playback order, starting at its left edge. When Episodes
+per block and Include specials share its row, the note goes below the row and may
+run under them; kept to Playback order's own width it takes four or five lines.
 Save destination approved: remain in Studio after successful save with a quiet
 saved confirmation; tuning stays a separate deliberate action. Preserve editor
 position and focus rather than returning to Channels or automatically tuning.
 The approved dirty-leave dialog and save/tune failure flows follow.
+UI review decision, 2026-12-29 (C2, desktop and TV): Discard changes uses the
+destructive button style; Keep editing keeps initial focus.
 User accepted the proposed ordinary save/leave flow: Saving prevents repeated
 submission, successful save retains position, failed save retains the draft with
 an actionable error, Keep editing / Discard changes guards dirty leave with
@@ -1039,6 +1052,14 @@ before the user commits, and recheck availability at save. Do not overwrite an
 occupied number or recreate the deleted identity. On failure retain the recovery
 draft; on success remain in Studio editing the new saved custom channel. Use one
 contextual recovery area consistent with Studio, not a separate recovery page.
+UI review decision, 2026-12-29 (item 13, desktop and TV): the recovery area lists
+only what differs, saved version first: number, name, source and playback order,
+with Studio's detailed source description, the effective block size and Include
+specials. Compare source identity and effective playback settings, not labels.
+When different programming reads the same, say "Programming is different"; when
+only unseen details changed, "Other channel details changed"; when nothing is
+left to differ, "The saved version matches your draft." SAVED NOW and YOUR DRAFT
+use the supporting text size, and each field stacks when columns don't fit.
 Source-availability behavior approved: retain source selection and draft when a
 playlist/library is unavailable or filters match no playable programs. Explain
 the specific condition beside the relevant source controls. Prevent Save and tune
@@ -1057,6 +1078,18 @@ and the existing duplicate-as-custom route. Existing Air Check distinguishes
 saved versus draft schedules, stale calculations, source availability, comparison
 failures and programming changes that affect what is on now. These safeguards
 must survive the layout refinement.
+
+UI review decision, 2026-12-29 (item 14, desktop and TV): a generated channel's
+page states its recipe once, beside Programming, and says once that programming
+and playback order are read-only. "Previous schedule · <source>" stays. Below
+that it lists the programs its source resolves to, in source order, with repeats
+and with specials the schedule leaves out. Explanations there state the problem
+without suggesting edits the channel doesn't allow; loading, a failed scan,
+retained programs, an unavailable source and a confirmed empty one stay distinct.
+This list and the Library editor's show five programs, then Show more reveals 25
+at a time. One line beside Matching programs carries the count: "Showing 30 of
+214 matching programs", or the total once all are shown. A new rule or search
+returns to five. Only revealed programs load artwork.
 
 Schedule-preview treatment B approved by user: `studio-preview-directions.html`
 keeps approved Studio B and compares A artwork-led (shallow landscape above
@@ -1185,6 +1218,7 @@ explicitly rejected as inconsistent with the shared overlay principle above.
 The comparison proposed aligned Channel / On now / Up next columns, restrained
 progress indicators, separate browsing highlight and Watching state, wrapping
 names, explicit Full Guide and Close actions, and compact browse controls.
+The On now heading starts where its column's text starts (approved December 29).
 User approved B's shaped gradient from `mini-guide-edge-blend.html`: maintain
 legibility behind all five rows and fade beyond the final controls. Exact
 darkness remains subject to real moving-footage/display validation; do not

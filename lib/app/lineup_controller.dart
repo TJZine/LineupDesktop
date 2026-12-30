@@ -369,6 +369,44 @@ class LineupController extends ChangeNotifier {
   bool get secureCancellationRequired => _secureCancellationRequired;
   final _LibraryScanState _scan = _LibraryScanState();
   LibraryScanStatus get libraryScanStatus => _scan.currentStatus;
+
+  /// How the last refresh went, also when a failed or cancelled one left the
+  /// previous inventory and its [libraryScanStatus] in place.
+  LibraryScanStatus get libraryRefreshStatus =>
+      _scan.refreshStatus(selectedLibraryIds);
+
+  /// How the last refresh went for [source]. Libraries can be read completely
+  /// while a playlist or collection the source needs could not be.
+  LibraryScanStatus sourceRefreshStatus(ContentSource source) =>
+      switch (libraryRefreshStatus) {
+        final status &&
+            (LibraryScanStatus.scanning ||
+                LibraryScanStatus.cancelled ||
+                LibraryScanStatus.transientFailure) =>
+          status,
+        _ when _sourceDiscoveryFailed(source) =>
+          LibraryScanStatus.transientFailure,
+        final status => status,
+      };
+
+  bool _sourceDiscoveryFailed(ContentSource source) => switch (source) {
+    LibrarySource() => _collectionDiscoveryFailed(source),
+    PlaylistSource(:final playlistId) => failedPlaylistIds.contains(playlistId),
+    MixedSource(:final sources) => sources.any(_sourceDiscoveryFailed),
+    ManualSource() => false,
+  };
+
+  bool _collectionDiscoveryFailed(LibrarySource source) {
+    final titles = source.filters[LibraryFilter.collection] ?? const [];
+    return titles.isNotEmpty &&
+        (unavailableCollectionLibraryIds.contains(source.libraryId) ||
+            titles.any(
+              (title) =>
+                  failedCollectionTitles[source.libraryId]?.contains(title) ??
+                  false,
+            ));
+  }
+
   int get libraryScanCompletedPages => _scan.completedPages;
   int get libraryScanCompletedItems => _scan.completedItems;
   int? get libraryScanTotalItems => _scan.totalItems;
@@ -428,20 +466,14 @@ class LineupController extends ChangeNotifier {
   }
 
   bool _sourceDiscoveryComplete(ContentSource source) => switch (source) {
-    LibrarySource(:final libraryId, :final filters) =>
+    LibrarySource(:final libraryId) =>
       selectedLibraryIds.contains(libraryId) &&
           const {
             LibraryScanStatus.complete,
             LibraryScanStatus.empty,
             LibraryScanStatus.unsupported,
           }.contains(libraryScanFacts[libraryId]?.status) &&
-          !(filters[LibraryFilter.collection]?.isNotEmpty == true &&
-              (unavailableCollectionLibraryIds.contains(libraryId) ||
-                  filters[LibraryFilter.collection]!.any(
-                    (title) =>
-                        failedCollectionTitles[libraryId]?.contains(title) ??
-                        false,
-                  ))),
+          !_collectionDiscoveryFailed(source),
     PlaylistSource(:final playlistId) =>
       !playlistCatalogUnavailable &&
           !failedPlaylistIds.contains(playlistId) &&
@@ -828,15 +860,46 @@ class LineupController extends ChangeNotifier {
     return 'unexpected';
   }
 
-  static String _linkFailureMessage(String code) => switch (code) {
-    'network-timeout' => 'Plex did not respond in time. Check your connection and request a new code.',
-    'network-unavailable' => 'Lineup could not connect to Plex. Check your connection and request a new code.',
-    'rate-limited' => 'Plex is receiving too many requests. Wait a moment, then request a new code.',
-    'auth-denied' =>
-      'Plex did not accept this sign-in. Request a new code and try again.',
-    'response-unavailable' => 'Plex returned an unavailable or malformed response. Request a new code and try again.',
-    _ => 'Lineup could not complete Plex sign-in. Request a new code and try again.',
+  static const _otherLinkFailure = (
+    message: 'Lineup could not complete Plex sign-in. Request a new code and try again.',
+    problem: 'Lineup could not complete Plex sign-in.',
+  );
+  static const _linkFailures = {
+    'network-timeout': (
+      message: 'Plex did not respond in time. Check your connection and request a new code.',
+      problem: 'Plex did not respond in time. Check your connection.',
+    ),
+    'network-unavailable': (
+      message: 'Lineup could not connect to Plex. Check your connection and request a new code.',
+      problem: 'Lineup could not connect to Plex. Check your connection.',
+    ),
+    'rate-limited': (
+      message: 'Plex is receiving too many requests. Wait a moment, then request a new code.',
+      problem: 'Plex is receiving too many requests. Wait a moment.',
+    ),
+    'auth-denied': (
+      message:
+          'Plex did not accept this sign-in. Request a new code and try again.',
+      problem: 'Plex did not accept this sign-in.',
+    ),
+    'response-unavailable': (
+      message: 'Plex returned an unavailable or malformed response. Request a new code and try again.',
+      problem: 'Plex returned an unavailable or malformed response.',
+    ),
   };
+
+  static String _linkFailureMessage(String code) =>
+      (_linkFailures[code] ?? _otherLinkFailure).message;
+
+  /// [error] without its advice to request a new code, for a page whose button
+  /// already offers one.
+  String? get linkProblem =>
+      _linkFailures.values
+          .followedBy(const [_otherLinkFailure])
+          .where((failure) => failure.message == error)
+          .firstOrNull
+          ?.problem ??
+      error;
 
   /// Returns whether the profile was durably accepted, independently of any
   /// subsequent server discovery or saved-server reconnect outcome.

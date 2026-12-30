@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:lineup_desktop/app/channel_setup_view.dart';
 import 'package:lineup_desktop/app/channel_setup/library_step.dart';
+import 'package:lineup_desktop/app/channel_studio_view.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/app/lineup_shell.dart';
 import 'package:lineup_desktop/channels/channel.dart';
@@ -328,6 +329,169 @@ void main() {
     },
   );
 
+  for (final (outcome, notice) in [
+    (
+      LibraryScanStatus.transientFailure,
+      'Library loading failed. The last usable programming and this draft were preserved.',
+    ),
+    (
+      LibraryScanStatus.cancelled,
+      'Library loading was cancelled. The last usable programming and this draft were preserved.',
+    ),
+  ]) {
+    testWidgets('a generated channel names a ${outcome.name} refresh over '
+        'the programs it left', (tester) async {
+      final fixture = await _ScanFixture.restored(
+        channels: [_generated, _missing, _noMatch],
+      );
+      addTearDown(fixture.controller.dispose);
+      final controller = fixture.controller;
+      expect(controller.libraryRefreshStatus, LibraryScanStatus.complete);
+      final media = controller.availableMedia;
+      await controller.enterChannelSetup();
+      await tester.runAsync(
+        () => outcome == LibraryScanStatus.cancelled
+            ? fixture.cancelScan()
+            : fixture.failScan(),
+      );
+      controller.cancelChannelSetup();
+      expect(controller.stage, SetupStage.ready);
+      expect(controller.availableMedia, same(media));
+      expect(controller.libraryScanStatus, LibraryScanStatus.complete);
+      expect(controller.libraryRefreshStatus, outcome);
+
+      final requests = fixture.requests;
+      await _showGenerated(tester, controller, _generated);
+      expect(find.text(notice), findsOneWidget);
+      expect(find.text('5 matching programs'), findsOneWidget);
+      expect(find.text('first-original-0'), findsWidgets);
+      for (final channel in [_missing, _noMatch]) {
+        await _showGenerated(tester, controller, channel);
+        expect(find.text(notice), findsOneWidget);
+        for (final absence in [
+          'No programs match',
+          'has no playable programs',
+          'unavailable',
+          'No usable programming',
+        ]) {
+          expect(find.textContaining(absence), findsNothing);
+        }
+      }
+      expect(fixture.requests, requests);
+
+      await tester.runAsync(() => controller.scanLibraries(_libraries));
+      await tester.pump();
+      expect(controller.libraryRefreshStatus, LibraryScanStatus.complete);
+      expect(find.text(notice), findsNothing);
+      expect(find.text('No programs match.'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  for (final (failure, affected) in [
+    ('playlist', {'playlist', 'playlist mix'}),
+    ('collection', {'collection', 'collection mix'}),
+    // Without the list, no collection of the library is known.
+    ('collection list', {'collection', 'collection mix', 'other collection'}),
+  ]) {
+    testWidgets('a failed $failure marks only the generated channels that '
+        'use it', (tester) async {
+      const notice =
+          'Library loading failed. The last usable programming and this draft were preserved.';
+      const sources = {
+        'library': LibrarySource(
+          libraryId: 'first',
+          libraryType: PlexLibraryType.movie,
+        ),
+        'playlist': _playlist,
+        'playlist mix': _playlistMix,
+        'collection': _collection,
+        'collection mix': _collectionMix,
+        'other collection': _otherCollection,
+      };
+      final fixture = await _ScanFixture.restored(
+        channels: [
+          for (final (index, MapEntry(:key, :value)) in sources.entries.indexed)
+            _builderChannel(key, index + 2, value),
+        ],
+      );
+      addTearDown(fixture.controller.dispose);
+      final controller = fixture.controller;
+      final media = controller.availableMedia;
+      final channels = controller.channels;
+      await controller.enterChannelSetup();
+      fixture
+        ..playlistFails = failure == 'playlist'
+        ..collectionFails = failure == 'collection'
+        ..collectionListFails = failure == 'collection list';
+      await tester.runAsync(() => controller.scanLibraries(_libraries));
+      expect(controller.libraryScanStatus, LibraryScanStatus.complete);
+      expect(controller.libraryRefreshStatus, LibraryScanStatus.complete);
+      controller.cancelChannelSetup();
+      expect(controller.availableMedia, same(media));
+
+      final requests = fixture.requests;
+      Future<Set<String>> marked() async {
+        final names = <String>{};
+        for (final channel in channels) {
+          await _showGenerated(tester, controller, channel);
+          expect(find.textContaining('matching program'), findsOneWidget);
+          expect(find.textContaining('unavailable'), findsNothing);
+          if (find.text(notice).evaluate().isNotEmpty) names.add(channel.name);
+        }
+        return names;
+      }
+
+      expect(await marked(), affected);
+      expect(fixture.requests, requests);
+
+      fixture
+        ..playlistFails = false
+        ..collectionFails = false
+        ..collectionListFails = false;
+      await tester.runAsync(() => controller.scanLibraries(_libraries));
+      expect(await marked(), isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  test(
+    'keeping a failed refresh keeps its outcome until it is replaced',
+    () async {
+      final fixture = await _ScanFixture.restored();
+      addTearDown(fixture.controller.dispose);
+      final controller = fixture.controller;
+      await fixture.failScan();
+      expect(await controller.commitLibraryScan(_libraries), isTrue);
+      expect(controller.libraryScanStatus, LibraryScanStatus.complete);
+      expect(
+        controller.libraryRefreshStatus,
+        LibraryScanStatus.transientFailure,
+      );
+
+      // A retry that reads one library leaves the other one's older programs.
+      fixture.failedLibraries.add('second');
+      await controller.scanLibraries(_libraries, retryFailedOnly: true);
+      expect(await controller.commitLibraryScan(_libraries), isTrue);
+      expect(controller.libraryScanStatus, LibraryScanStatus.complete);
+      expect(
+        controller.libraryRefreshStatus,
+        LibraryScanStatus.transientFailure,
+      );
+      expect(await controller.commitLibraryScan({'first'}), isTrue);
+      expect(controller.libraryRefreshStatus, LibraryScanStatus.complete);
+
+      fixture.failedLibraries.clear();
+      await fixture.failScan();
+      expect(
+        controller.libraryRefreshStatus,
+        LibraryScanStatus.transientFailure,
+      );
+      await controller.selectServer(controller.server!);
+      expect(controller.libraryRefreshStatus, LibraryScanStatus.complete);
+    },
+  );
+
   for (final changeSelection in [true, false]) {
     test(
       'retained retry inventory is retired by ${changeSelection ? 'a different selection' : 'a new server lifetime'}',
@@ -363,22 +527,116 @@ void main() {
 }
 
 const _libraries = {'first', 'second'};
-final _missing = Channel(
-  id: 'missing',
-  number: 2,
-  name: 'Missing source',
-  builderKey: 'generated',
-  source: const LibrarySource(
+Channel _builderChannel(String id, int number, ContentSource source) => Channel(
+  id: id,
+  number: number,
+  name: id,
+  builderKey: id,
+  source: source,
+  playbackMode: PlaybackMode.sequential,
+  anchor: DateTime.utc(2026),
+  shuffleSeed: 1,
+);
+final _missing = _builderChannel(
+  'missing',
+  2,
+  const LibrarySource(
     libraryId: 'first',
     libraryType: PlexLibraryType.movie,
     filters: {
       LibraryFilter.genre: ['missing'],
     },
   ),
-  playbackMode: PlaybackMode.sequential,
-  anchor: DateTime.utc(2026),
-  shuffleSeed: 1,
 );
+final _generated = _builderChannel(
+  'generated',
+  3,
+  const LibrarySource(libraryId: 'first', libraryType: PlexLibraryType.movie),
+);
+final _noMatch = _builderChannel(
+  'no-match',
+  4,
+  const LibrarySource(
+    libraryId: 'first',
+    libraryType: PlexLibraryType.movie,
+    filters: {
+      LibraryFilter.studio: ['Watched studio'],
+    },
+    includeWatched: false,
+  ),
+);
+
+const _playlist = PlaylistSource('saved');
+const _playlistMix = MixedSource(
+  sources: [
+    LibrarySource(libraryId: 'first', libraryType: PlexLibraryType.movie),
+    _playlist,
+  ],
+);
+const _collection = LibrarySource(
+  libraryId: 'first',
+  libraryType: PlexLibraryType.movie,
+  filters: {
+    LibraryFilter.collection: ['Shelf'],
+  },
+);
+const _collectionMix = MixedSource(
+  sources: [
+    LibrarySource(libraryId: 'second', libraryType: PlexLibraryType.movie),
+    _collection,
+  ],
+);
+const _otherCollection = LibrarySource(
+  libraryId: 'first',
+  libraryType: PlexLibraryType.movie,
+  filters: {
+    LibraryFilter.collection: ['Other shelf'],
+  },
+);
+
+Future<void> _showGenerated(
+  WidgetTester tester,
+  LineupController controller,
+  Channel channel,
+) async {
+  tester.view
+    ..physicalSize = const Size(1280, 720)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final key = UniqueKey();
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: LineupTheme.forName(LineupThemeName.emberSteel),
+      builder: (context, child) => DeviceProfileScope(
+        profile: desktopProfile,
+        child: LineupCanvas(child: child!),
+      ),
+      home: Scaffold(
+        // The shell rebuilds its page with the controller.
+        body: ListenableBuilder(
+          listenable: controller,
+          builder: (_, _) => ChannelStudioView(
+            key: key,
+            controller: controller,
+            mode: ChannelStudioMode.inspectGenerated,
+            channel: channel,
+            onBack: (_) async {},
+            onSaved: (_) {},
+            onDuplicate: (_) {},
+            onOpenGenerateLineup: () async {},
+            onTune: (_) async => false,
+            clock: () => DateTime.utc(2026, 1, 1, 0, 1),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pump(const Duration(seconds: 1));
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 100)),
+  );
+  await tester.pump(const Duration(seconds: 1));
+}
 
 // Stream cancellation in MockClient can complete on the real async queue.
 // A scan now waits for that cleanup before publishing failure/readiness. Pump
@@ -432,6 +690,7 @@ class _ScanFixture {
     required bool requiredPlaylist,
     Set<String> savedLibraryIds = _libraries,
     PersistedState? initialState,
+    List<Channel>? channels,
   }) {
     store = MemoryAppStore(
       initial:
@@ -444,23 +703,25 @@ class _ScanFixture {
             },
             channelsByProfileServer: {
               'owner': {
-                'server': [
-                  Channel(
-                    id: 'saved',
-                    number: 1,
-                    name: 'Saved',
-                    source: requiredPlaylist
-                        ? const PlaylistSource('saved')
-                        : const LibrarySource(
-                            libraryId: 'first',
-                            libraryType: PlexLibraryType.movie,
-                          ),
-                    playbackMode: PlaybackMode.sequential,
-                    anchor: DateTime.utc(2026),
-                    shuffleSeed: 1,
-                    scheduleVersion: currentScheduleVersion,
-                  ),
-                ],
+                'server':
+                    channels ??
+                    [
+                      Channel(
+                        id: 'saved',
+                        number: 1,
+                        name: 'Saved',
+                        source: requiredPlaylist
+                            ? const PlaylistSource('saved')
+                            : const LibrarySource(
+                                libraryId: 'first',
+                                libraryType: PlexLibraryType.movie,
+                              ),
+                        playbackMode: PlaybackMode.sequential,
+                        anchor: DateTime.utc(2026),
+                        shuffleSeed: 1,
+                        scheduleVersion: currentScheduleVersion,
+                      ),
+                    ],
               },
             },
           ),
@@ -479,11 +740,13 @@ class _ScanFixture {
     Set<String> savedLibraryIds = _libraries,
     Set<String> failedLibraryIds = const {},
     PersistedState? initialState,
+    List<Channel>? channels,
   }) async {
     final fixture = _ScanFixture(
       requiredPlaylist: requiredPlaylist,
       savedLibraryIds: savedLibraryIds,
       initialState: initialState,
+      channels: channels,
     )..failedLibraries.addAll(failedLibraryIds);
     await fixture.controller.initialize();
     expect(
@@ -501,7 +764,32 @@ class _ScanFixture {
   String revision = 'original';
   bool catalogUnavailable = false;
   int catalogReads = 0;
+  bool playlistFails = false;
+  bool collectionFails = false;
+  bool collectionListFails = false;
   Future<void> Function(String id)? beforeRead;
+  int requests = 0;
+
+  Future<void> failScan() async {
+    failedLibraries.addAll(_libraries);
+    await controller.scanLibraries(_libraries);
+    failedLibraries.clear();
+  }
+
+  Future<void> cancelScan() async {
+    final started = Completer<void>();
+    final release = Completer<void>();
+    beforeRead = (_) async {
+      if (!started.isCompleted) started.complete();
+      await release.future;
+    };
+    final scan = controller.scanLibraries(_libraries);
+    await started.future;
+    controller.cancelLibraryScan();
+    release.complete();
+    expect(await scan, isFalse);
+    beforeRead = null;
+  }
 
   Map<String, Object> _page(List<Object> items) => {
     'MediaContainer': {
@@ -516,6 +804,7 @@ class _ScanFixture {
     'title': id,
     'type': 'movie',
     'duration': 1800000,
+    if (id.endsWith('-0')) ...{'studio': 'Watched studio', 'viewCount': 1},
     'Media': [
       {
         'Part': [
@@ -525,6 +814,7 @@ class _ScanFixture {
     ],
   };
   Future<http.Response> _respond(http.Request request) async {
+    requests++;
     final path = request.url.path;
     Object body;
     if (path == '/users/account.json') {
@@ -566,7 +856,12 @@ class _ScanFixture {
     } else if (path.startsWith('/library/sections/')) {
       final id = request.url.pathSegments[2];
       if (request.url.queryParameters['type'] == '18') {
-        body = _page([]);
+        if (collectionListFails) return http.Response('{}', 503);
+        body = _page([
+          if (id == 'first')
+            for (final title in ['Shelf', 'Other shelf'])
+              {'ratingKey': title, 'title': title, 'type': 'collection'},
+        ]);
       } else {
         itemReads.add(id);
         await beforeRead?.call(id);
@@ -576,6 +871,14 @@ class _ScanFixture {
             _movie('$id-$revision-$index'),
         ]);
       }
+    } else if (path.startsWith('/library/collections/')) {
+      if (collectionFails && request.url.pathSegments[2] == 'Shelf') {
+        return http.Response('{}', 503);
+      }
+      body = _page([
+        for (var index = 0; index < 2; index++)
+          _movie('first-$revision-$index'),
+      ]);
     } else if (path == '/playlists/all') {
       catalogReads++;
       if (catalogUnavailable) return http.Response('{}', 503);
@@ -587,6 +890,7 @@ class _ScanFixture {
         },
       ]);
     } else if (path == '/playlists/saved/items') {
+      if (playlistFails) return http.Response('{}', 503);
       body = _page([_movie('playlist-item')]);
     } else {
       throw StateError('Unexpected fixture request: $path');

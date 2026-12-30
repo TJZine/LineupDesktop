@@ -583,7 +583,7 @@ class _SetupConfigureStepState extends State<SetupConfigureStep> {
                 fontWeight: FontWeight.w600,
               ),
             ),
-            TextSpan(text: ' · ${details.join(' · ')}'),
+            if (details.isNotEmpty) TextSpan(text: ' · ${details.join(' · ')}'),
           ],
         ),
         style: secondaryStyle.copyWith(fontSize: 16),
@@ -792,28 +792,44 @@ class _SetupConfigureStepState extends State<SetupConfigureStep> {
       fontSize: 18,
       height: 1.4,
     );
-    final title = Row(
+    final name = builderStrategyLabels[strategy]!;
+    final count = unavailable && eligible == 0 && discoveryFailure == null
+        ? 'None in your libraries'
+        : enabled && included < eligible
+        ? '$included of $eligible included'
+        : '$channels ${channels == 1 ? 'channel' : 'channels'}';
+    const countGap = 12.0;
+    final beside = Row(
       crossAxisAlignment: CrossAxisAlignment.baseline,
       textBaseline: TextBaseline.alphabetic,
       children: [
-        Expanded(
-          child: Text(builderStrategyLabels[strategy]!, style: nameStyle),
-        ),
-        SizedBox(width: 12),
+        Expanded(child: Text(name, style: nameStyle)),
+        const SizedBox(width: countGap),
         Flexible(
           fit: FlexFit.tight,
-          child: Text(
-            unavailable && eligible == 0 && discoveryFailure == null
-                ? 'None in your libraries'
-                : enabled && included < eligible
-                ? '$included of $eligible included'
-                : '$channels ${channels == 1 ? 'channel' : 'channels'}',
-            textAlign: TextAlign.end,
-            style: countStyle,
-          ),
+          child: Text(count, textAlign: TextAlign.end, style: countStyle),
         ),
       ],
     );
+    final title = !handheldStacked(context)
+        ? beside
+        : LayoutBuilder(
+            builder: (context, constraints) =>
+                HandheldWordText.wordsFit(
+                  context,
+                  name,
+                  style: nameStyle,
+                  maxWidth: (constraints.maxWidth - countGap) / 2,
+                )
+                ? beside
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      HandheldWordText(name, style: nameStyle),
+                      Text(count, style: countStyle),
+                    ],
+                  ),
+          );
     final collectionRecovery = strategy == BuilderStrategy.collections
         ? widget.collectionRecovery
         : null;
