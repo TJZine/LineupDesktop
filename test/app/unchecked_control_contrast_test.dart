@@ -60,18 +60,16 @@ void main() {
         await page.destination('Channels');
         await page.tap(find.byKey(const ValueKey('channel-row-one')));
         final watched = find.byKey(const Key('studio-filter-include-watched'));
-        await page.check('Include watched items', _off(watched), fill: false);
+        await page.check('Include watched items', _off(watched));
         await page.check(
           'Include specials',
           _off(find.byKey(const Key('studio-include-specials'))),
-          fill: false,
         );
         await page.tap(find.byKey(const Key('studio-library-add-filter')));
         await page.tap(find.byKey(const Key('studio-filter-genre')));
         await page.check(
           'Filter values',
           _unchecked(find.byKey(const Key('studio-filter-picker-genre'))),
-          fill: false,
         );
       });
 
@@ -84,7 +82,6 @@ void main() {
         await page.check(
           'Browse library',
           _unchecked(find.byKey(const Key('studio-results'))),
-          fill: false,
         );
       });
 
@@ -347,14 +344,8 @@ class _Page {
   }
 
   /// Checks the first of [controls] at rest, and on TV also in a focused row.
-  /// [row] owns the focus where the control itself doesn't. Studio's own rows
-  /// have no light [fill], so the resting colors hold there.
-  Future<void> check(
-    String place,
-    Finder controls, {
-    Finder? row,
-    bool fill = true,
-  }) async {
+  /// [row] owns the focus where the control itself doesn't.
+  Future<void> check(String place, Finder controls, {Finder? row}) async {
     final control = controls.first;
     expect(control, findsOneWidget, reason: place);
     await Scrollable.ensureVisible(tester.element(control), alignment: .5);
@@ -365,7 +356,7 @@ class _Page {
     if (!tv) return;
     _node(row ?? control).requestFocus();
     await settle();
-    await _measure('$place focused', control, fill ? roles.onFocus : null);
+    await _measure('$place focused', control, roles.onFocus);
   }
 
   /// The outline against the surface beside it, and an off thumb against its

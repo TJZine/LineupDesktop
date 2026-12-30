@@ -542,6 +542,12 @@ one press up and returns focus to Replace source.
 UI review decision, 2026-12-30 (J14). A source choice, or Before and After for a
 hand-picked program, keeps the focus fill after Select chooses it.
 
+UI review decision, 2026-12-30 (J15). Every row of Studio that takes the focus has the
+focus fill, its ink and the large focus frame, without moving at rest. A switch, checkbox
+or radio stands for its row. Add, and the buttons of a channel program, are filled alone
+while they have the focus. The Mini-marathons explanation shows the focus too. Choose a
+filter starts on its first filter. A playlist's other channels are no stops; Open channel is.
+
 ## 5. Review Channels: getting between the roster and the footer
 
 ### Recommendation R1

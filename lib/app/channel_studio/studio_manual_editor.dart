@@ -437,67 +437,75 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
                         ? null
                         : (_) => _toggleBrowseSelection(item),
                   );
-                  return ListTile(
-                    key: Key('studio-result-${item.id}'),
-                    minTileHeight: null,
-                    title: Text(
-                      item.title,
-                      style: _studioBodyStyle(
-                        context,
-                        fontWeight: FontWeight.w500,
+                  return _StudioBrowseRow(
+                    key: ValueKey('browse-row-${item.id}'),
+                    // While selecting, the checkbox stands for the row.
+                    selecting: _browseSelecting,
+                    builder: (context, focusNode) => ListTile(
+                      focusNode: focusNode,
+                      key: Key('studio-result-${item.id}'),
+                      minTileHeight: null,
+                      title: Text(
+                        item.title,
+                        style: _studioBodyStyle(
+                          context,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
-                    ),
-                    subtitleTextStyle: _studioSupportStyle(context),
-                    subtitle: FactsText(
-                      [
-                        ..._studioMediaFacts(item),
-                        if (!available)
-                          'Unavailable — retained off air if added',
-                      ].join(' · '),
-                    ),
-                    leading: handheldStacked(context)
-                        ? (_browseSelecting ? browseCheckbox : null)
-                        : Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (_browseSelecting) browseCheckbox,
-                              StudioProgramArtwork(
-                                controller: widget.controller,
-                                path: item.thumbPath == null
+                      subtitleTextStyle: _studioSupportStyle(context),
+                      subtitle: FactsText(
+                        [
+                          ..._studioMediaFacts(item),
+                          if (!available)
+                            'Unavailable — retained off air if added',
+                        ].join(' · '),
+                      ),
+                      leading: handheldStacked(context)
+                          ? (_browseSelecting ? browseCheckbox : null)
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_browseSelecting) browseCheckbox,
+                                StudioProgramArtwork(
+                                  controller: widget.controller,
+                                  path: item.thumbPath == null
+                                      ? null
+                                      : Uri.tryParse(item.thumbPath!),
+                                ),
+                              ],
+                            ),
+                      trailing: selectedIds.contains(item.id)
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.check,
+                                  size: 20,
+                                  color: LineupTheme.of(context).progressFill,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Added',
+                                  style: _studioSupportStyle(context),
+                                ),
+                              ],
+                            )
+                          : _browseSelecting
+                          ? null
+                          : _StudioRowActions(
+                              child: OutlinedButton(
+                                onPressed: _saving
                                     ? null
-                                    : Uri.tryParse(item.thumbPath!),
+                                    : () => _addManualItem(item),
+                                child: const Text('Add'),
                               ),
-                            ],
-                          ),
-                    trailing: selectedIds.contains(item.id)
-                        ? Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.check,
-                                size: 20,
-                                color: LineupTheme.of(context).progressFill,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                'Added',
-                                style: _studioSupportStyle(context),
-                              ),
-                            ],
-                          )
-                        : _browseSelecting
-                        ? null
-                        : OutlinedButton(
-                            onPressed: _saving
-                                ? null
-                                : () => _addManualItem(item),
-                            child: const Text('Add'),
-                          ),
-                    onTap: _saving || selectedIds.contains(item.id)
-                        ? null
-                        : _browseSelecting
-                        ? () => _toggleBrowseSelection(item)
-                        : () => _addManualItem(item),
+                            ),
+                      onTap: _saving || selectedIds.contains(item.id)
+                          ? null
+                          : _browseSelecting
+                          ? () => _toggleBrowseSelection(item)
+                          : () => _addManualItem(item),
+                    ),
                   );
                 },
               ),
@@ -732,13 +740,14 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
         ),
       ),
     ];
-    final Widget actions = handheldStacked(context)
+    final Widget actionButtons = handheldStacked(context)
         ? Wrap(
             alignment: WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: actionChildren,
           )
         : Row(mainAxisSize: MainAxisSize.min, children: actionChildren);
+    final actions = _StudioRowActions(child: actionButtons);
     final tile = LayoutBuilder(
       builder: (context, constraints) {
         final wrapActions =
@@ -792,6 +801,14 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
         );
       },
     );
+    final row = repeatedTitle
+        ? Semantics(
+            container: true,
+            label:
+                '$positionedTitle${unavailable ? ', unavailable — retained until removed' : ''}',
+            child: tile,
+          )
+        : tile;
     return CallbackShortcuts(
       key: ObjectKey(entry),
       bindings: {
@@ -802,58 +819,49 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
         const SingleActivator(LogicalKeyboardKey.delete): () =>
             _removeManual(entry),
       },
-      child: Focus(
-        focusNode: focus,
-        child: ListenableBuilder(
-          listenable: focus,
-          builder: (context, child) {
-            final roles = LineupTheme.of(context);
-            final focused = LineupFocusScope.visible(context, focus.hasFocus);
-            final focusFill =
-                focused && roles.focusTreatment == LineupFocusTreatment.fill;
-            final focusRing =
-                focused && roles.focusTreatment == LineupFocusTreatment.ring;
-            return Container(
-              decoration: BoxDecoration(
-                color: focusFill
-                    ? roles.focusedSurface
-                    : focus.hasFocus
-                    ? roles.selectedSurface
-                    : null,
-                border: Border(
-                  left: BorderSide(
-                    color: focus.hasFocus
-                        ? roles.progressFill
-                        : Colors.transparent,
-                    width: 3,
-                  ),
-                ),
-                borderRadius: BorderRadius.zero,
-              ),
-              foregroundDecoration: focusRing
-                  ? BoxDecoration(
-                      border: Border.all(
-                        color: roles.focusBorder,
-                        width: roles.focusBorderWidth,
+      child: DeviceProfile.of(context).isTv
+          ? LineupRowSurface(
+              selected: false,
+              fillNode: focus,
+              child: Focus(focusNode: focus, child: row),
+            )
+          : Focus(
+              focusNode: focus,
+              child: ListenableBuilder(
+                listenable: focus,
+                builder: (context, child) {
+                  final roles = LineupTheme.of(context);
+                  final focusRing = LineupFocusScope.visible(
+                    context,
+                    focus.hasFocus,
+                  );
+                  return Container(
+                    decoration: BoxDecoration(
+                      color: focus.hasFocus ? roles.selectedSurface : null,
+                      border: Border(
+                        left: BorderSide(
+                          color: focus.hasFocus
+                              ? roles.progressFill
+                              : Colors.transparent,
+                          width: 3,
+                        ),
                       ),
-                    )
-                  : null,
-              child: LineupFocusFrame(
-                focused: focusFill,
-                child: LineupFocusInk(focused: focusFill, child: child),
+                      borderRadius: BorderRadius.zero,
+                    ),
+                    foregroundDecoration: focusRing
+                        ? BoxDecoration(
+                            border: Border.all(
+                              color: roles.focusBorder,
+                              width: roles.focusBorderWidth,
+                            ),
+                          )
+                        : null,
+                    child: child,
+                  );
+                },
+                child: row,
               ),
-            );
-          },
-          child: repeatedTitle
-              ? Semantics(
-                  container: true,
-                  label:
-                      '$positionedTitle${unavailable ? ', unavailable — retained until removed' : ''}',
-                  child: tile,
-                )
-              : tile,
-        ),
-      ),
+            ),
     );
   }
 
@@ -1072,11 +1080,21 @@ class _MoveProgramDialogState extends State<_MoveProgramDialog> {
                 child: ListView(
                   children: [
                     for (final entry in targets)
-                      RadioListTile<ManualOccurrence>(
-                        value: entry,
+                      _StudioRowFocus(
+                        child: Builder(
+                          builder: (context) => RadioListTile<ManualOccurrence>(
+                            value: entry,
 
-                        minTileHeight: null,
-                        title: Text(_label(entry)),
+                            minTileHeight: null,
+                            // The theme's marks are made for the dialog.
+                            fillColor: LineupFocusInk.isActive(context)
+                                ? WidgetStatePropertyAll(
+                                    LineupTheme.of(context).primaryText,
+                                  )
+                                : null,
+                            title: Text(_label(entry)),
+                          ),
+                        ),
                       ),
                   ],
                 ),
@@ -1110,4 +1128,37 @@ class _MoveProgramDialogState extends State<_MoveProgramDialog> {
     );
     return dialog;
   }
+}
+
+/// A program in Browse library. On TV it owns the row's focus node, so that
+/// the row and its Add button can show the focus apart.
+class _StudioBrowseRow extends StatefulWidget {
+  const _StudioBrowseRow({
+    required this.selecting,
+    required this.builder,
+    super.key,
+  });
+  final bool selecting;
+  final Widget Function(BuildContext context, FocusNode? focusNode) builder;
+
+  @override
+  State<_StudioBrowseRow> createState() => _StudioBrowseRowState();
+}
+
+class _StudioBrowseRowState extends State<_StudioBrowseRow> {
+  final _focus = FocusNode(debugLabel: 'Library program');
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => DeviceProfile.of(context).isTv
+      ? _StudioRowFocus(
+          fillNode: widget.selecting ? null : _focus,
+          child: Builder(builder: (context) => widget.builder(context, _focus)),
+        )
+      : widget.builder(context, null);
 }

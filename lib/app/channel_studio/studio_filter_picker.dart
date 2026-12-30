@@ -36,6 +36,7 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
   final _valueControlsFocus = FocusNode(skipTraversal: true);
   final _selectedCountFocus = FocusNode(debugLabel: 'Filter selected count');
   final _firstValueFocus = FocusNode(debugLabel: 'First filter value');
+  final _firstCriterionFocus = FocusNode(debugLabel: 'First filter');
   final _valuesScroll = ScrollController();
   FocusNode? _returnToControls;
   List<String> get _activeFilterValues => widget.picker.values;
@@ -51,6 +52,14 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _filterPickerFocus.requestFocus();
       });
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !DeviceProfile.of(context).isTv) return;
+        FocusTraversalPolicy.defaultTraversalRequestFocusCallback(
+          _firstCriterionFocus,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        );
+      });
     }
   }
 
@@ -61,6 +70,7 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
     _valueControlsFocus.dispose();
     _selectedCountFocus.dispose();
     _firstValueFocus.dispose();
+    _firstCriterionFocus.dispose();
     _valuesScroll.dispose();
     super.dispose();
   }
@@ -134,8 +144,8 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
               widget.onCancel(),
         },
         child: Focus(
-          autofocus: true,
-          skipTraversal: isTv,
+          autofocus: !isTv,
+          canRequestFocus: !isTv,
           child: Column(
             key: const Key('studio-filter-criteria'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -155,6 +165,9 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
               for (final criterion in _facetKeys)
                 TextButton(
                   key: Key('studio-filter-$criterion'),
+                  focusNode: isTv && criterion == _facetKeys.first
+                      ? _firstCriterionFocus
+                      : null,
                   onPressed: () => widget.picker.open(
                     criterion,
                     facets.values[criterion] ?? const [],
@@ -195,22 +208,24 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
     final unavailable = _pendingFilterValues
         .where((value) => !_activeAvailableFilterValues.contains(value))
         .toSet();
-    Widget valueTile(String value) => CheckboxListTile(
-      focusNode: isTv && value == visible.first ? _firstValueFocus : null,
-      controlAffinity: ListTileControlAffinity.leading,
-      value: _pendingFilterValues.contains(value),
-      title: Text(
-        _activeAvailableFilterValues.contains(value)
-            ? (_activeFilterLabels[value] ?? value)
-            : '$value (unavailable — retained)',
-        style: LineupTypography.tvLabelStyle(context),
+    Widget valueTile(String value) => _StudioRowFocus(
+      child: CheckboxListTile(
+        focusNode: isTv && value == visible.first ? _firstValueFocus : null,
+        controlAffinity: ListTileControlAffinity.leading,
+        value: _pendingFilterValues.contains(value),
+        title: Text(
+          _activeAvailableFilterValues.contains(value)
+              ? (_activeFilterLabels[value] ?? value)
+              : '$value (unavailable — retained)',
+          style: LineupTypography.tvLabelStyle(context),
+        ),
+        onChanged: (checked) => setState(() {
+          checked == true
+              ? _pendingFilterValues.add(value)
+              : _pendingFilterValues.remove(value);
+          widget.onApply(_pendingFilterValues.toList());
+        }),
       ),
-      onChanged: (checked) => setState(() {
-        checked == true
-            ? _pendingFilterValues.add(value)
-            : _pendingFilterValues.remove(value);
-        widget.onApply(_pendingFilterValues.toList());
-      }),
     );
     final media = MediaQuery.of(context);
     final independentlyScrollable =

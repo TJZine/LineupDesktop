@@ -608,8 +608,9 @@ class LineupRowSurface extends StatefulWidget {
     this.focused = false,
     this.scaleOnFocus = false,
     this.fillNode,
+    this.inset = true,
     super.key,
-  });
+  }) : assert(inset || !selected);
   final bool selected;
   final bool focused;
   final bool scaleOnFocus;
@@ -618,6 +619,10 @@ class LineupRowSurface extends StatefulWidget {
   /// focus fill. While that control has the focus, the row takes the resting
   /// treatment, so that one thing looks focused.
   final FocusNode? fillNode;
+
+  /// Whether the child leaves room for the selection border. Without it the
+  /// surface moves nothing in a row that is never selected.
+  final bool inset;
   final Widget child;
   @override
   State<LineupRowSurface> createState() => _LineupRowSurfaceState();
@@ -681,6 +686,7 @@ class _LineupRowSurfaceState extends State<LineupRowSurface> {
                   resting: fills && !focusFill,
                   selected: widget.selected,
                   hovered: _hovered,
+                  inset: widget.inset,
                   child: content,
                 ),
               )
@@ -691,6 +697,7 @@ class _LineupRowSurfaceState extends State<LineupRowSurface> {
                 resting: fills && !focusFill,
                 selected: widget.selected,
                 hovered: _hovered,
+                inset: widget.inset,
                 child: content,
               ),
       ),
@@ -704,6 +711,7 @@ Widget _rowSurfaceContainer({
   required bool focusRing,
   required bool selected,
   required bool hovered,
+  required bool inset,
   required Widget child,
   bool resting = false,
 }) => Container(
@@ -717,12 +725,14 @@ Widget _rowSurfaceContainer({
         : hovered
         ? roles.primaryText.withValues(alpha: .08)
         : Colors.transparent,
-    border: Border(
-      left: BorderSide(
-        color: selected ? roles.progressFill : Colors.transparent,
-        width: LineupRowSurface.selectionBorderWidth,
-      ),
-    ),
+    border: inset
+        ? Border(
+            left: BorderSide(
+              color: selected ? roles.progressFill : Colors.transparent,
+              width: LineupRowSurface.selectionBorderWidth,
+            ),
+          )
+        : null,
   ),
   foregroundDecoration: BoxDecoration(
     border: Border.all(
