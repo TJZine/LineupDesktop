@@ -587,7 +587,8 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         'Link Plex once, choose who is watching, then tune Lineup to your server.';
     final enabled = !_actionsBusy;
     // The button comes first: a short window has no large logo, which the top
-    // bar still shows small, and then less space above the button.
+    // bar still shows small, and then a title in the size of other pages and
+    // less space above the button.
     var showLogo = true;
     var tight = false;
     if (_isHandheld) {
@@ -616,6 +617,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     return _HeroContent(
       title: title,
       subtitle: subtitle,
+      titleStyle: tight ? LineupTypography.title(26, 90, height: 1.12) : null,
       compact: tight,
       leading: showLogo
           ? Image.asset(
@@ -1957,12 +1959,14 @@ class _HeroContent extends StatelessWidget {
     required this.subtitle,
     required this.child,
     this.leading,
+    this.titleStyle,
     this.compact = false,
     this.centered = true,
     this.maxWidth,
   });
   final String title;
   final String subtitle;
+  final TextStyle? titleStyle;
   final Widget? leading;
   final bool compact;
   final bool centered;
@@ -1989,7 +1993,7 @@ class _HeroContent extends StatelessWidget {
           child: centered && DeviceProfile.of(context).isHandheld
               ? HandheldWordText(
                   title,
-                  style: LineupTypography.pageTitle,
+                  style: titleStyle ?? LineupTypography.pageTitle,
                   textAlign: TextAlign.center,
                 )
               : Text(

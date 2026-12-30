@@ -1127,7 +1127,8 @@ win where they differ.
   Spoken text and search keep the plain string, as do TV and desktop.
 - **Welcome (R5):** the title, the sentence and Sign in to Plex come first. The large logo
   shows only where all of it fits without scrolling, so a phone in landscape and a small
-  split-screen window leave it out. The top bar keeps the small one.
+  split-screen window leave it out. The top bar keeps the small one. Where even that is too
+  tall, the title takes the size of other page titles (26) and stands closer to the button.
 - **Sign-in code (R6):** phones and tablets follow the desktop and TV rule. An expired or
   failed code shows one problem line, and only Get a new code asks for a new one: no sentence
   in the instruction, the message or the QR caption repeats it. The instruction, code, button

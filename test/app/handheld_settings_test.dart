@@ -112,6 +112,12 @@ void main() {
       tester,
     ) async {
       _window(tester, size, 1, 1);
+      if (size.width < size.height) {
+        const bars = FakeViewPadding(top: 28, bottom: 24);
+        tester.view
+          ..padding = bars
+          ..viewPadding = bars;
+      }
       await _pump(
         tester,
         UiFixture(
