@@ -50,7 +50,12 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
     super.initState();
     if (widget.picker.activeKey != 'choose') {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _filterPickerFocus.requestFocus();
+        if (!mounted) return;
+        _filterPickerFocus.requestFocus();
+        // A long page can open the panel below the screen.
+        if (DeviceProfile.of(context).isTv) {
+          _filterPickerFocus.context?.findRenderObject()?.showOnScreen();
+        }
       });
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) {

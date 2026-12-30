@@ -366,6 +366,31 @@ void main() {
       motion: motion,
     );
 
+    whole('a filter’s search field on opening', (page) async {
+      // A filter under a long mix opens below the screen.
+      await page.open(_mix());
+      await page.walk(_down, find.text('Replace source'));
+      await page.press(LogicalKeyboardKey.select);
+      await page.press(LogicalKeyboardKey.select);
+      await page.walk(_down, find.text('+ Filter'));
+      await page.press(LogicalKeyboardKey.select);
+      // The first criterion at the lower edge, as the remote reaches it.
+      final first = _key('studio-filter-collection');
+      expect(
+        page.focused(find.descendant(of: first, matching: find.byType(Text))),
+        isTrue,
+      );
+      await Scrollable.ensureVisible(page.tester.element(first), alignment: 1);
+      await page.settle();
+      await page.press(LogicalKeyboardKey.select);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'Search filter values',
+      );
+      expect(page.tester.testTextInput.isVisible, isFalse);
+      page.expectFocusWhole();
+    });
+
     whole('playback order reached from Tune in', (page) async {
       // It can lie above the view.
       await page.open(_mix());
@@ -413,6 +438,31 @@ void main() {
       }
     });
   }
+
+  _tv(
+    'the ordinary editor stays where it is when a filter opens',
+    LineupThemeName.emberSteel,
+    (page) async {
+      await page.open(_library());
+      await page.walk(_down, find.text('+ Filter'));
+      await page.press(LogicalKeyboardKey.select);
+      await page.walk(_down, find.text('Genre'));
+      final scroll = page.tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: _key('studio-scroll'),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+      final before = scroll.pixels;
+      await page.press(LogicalKeyboardKey.select);
+      page.expectFocusWhole();
+      expect(scroll.pixels, before);
+    },
+  );
 
   _tv(
     'a playlist’s other channel is not a stop, its button is',
