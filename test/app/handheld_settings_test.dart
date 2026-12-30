@@ -247,10 +247,8 @@ void main() {
         expect(find.textContaining('request a'), findsNothing);
         expect(find.textContaining('to continue signing in'), findsNothing);
         expect(find.textContaining('Copy code'), findsNothing);
-        expect(
-          find.text('Sign-in unavailable'),
-          state == 'failed' ? findsOneWidget : findsNothing,
-        );
+        expect(find.text('Sign-in unavailable'), findsNothing);
+        expect(find.byKey(const ValueKey('linking-status-dot')), findsNothing);
         expect(find.text('Cancel'), findsOneWidget);
         final spoken = find.semantics
             .byPredicate(

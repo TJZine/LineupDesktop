@@ -687,3 +687,7 @@ continue", wherever the focus is. At all other times the "Press right" hint of s
 applies unchanged, and so do the rules for Right, Up, Down and consent.
 
 The arrow of a focused Review row that opens has the ink of the focus fill, open and closed.
+
+**Joint review, December 30, 2026 (J12).** On every platform the sign-in footer has no dot
+and no status while the code is expired or sign-in has failed; see
+[the desktop second pass](../desktop-ui-second-pass.md).

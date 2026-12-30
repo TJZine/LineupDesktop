@@ -835,6 +835,8 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         ? expiredMessage
         : controller.linkProblem ??
               (_retryingCancellation ? _lastLinkProblem : null);
+    // Nothing is happening then, so the footer keeps only the status's room.
+    final ended = message != null && !controller.secureCancellationRequired;
     final openLink = Semantics(
       label: isTv
           ? 'Open plex.tv/link in a browser on this TV, if available.'
@@ -890,6 +892,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         usable: usable,
         expired: expired,
         message: message,
+        ended: ended,
         time: time,
       );
     }
@@ -1137,20 +1140,22 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
           height: math.max(56, scaler.scale(18) * 2.9),
           child: Row(
             children: [
-              _LinkStatusDot(
-                animated: usable && !controller.settings.reduceMotion,
-                phase: _pulse,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: FactsText(
-                  usable
-                      ? 'Waiting for sign-in · the code expires in $time'
-                      : expired && controller.canRenewPin
-                      ? 'Waiting for a new code'
-                      : 'Sign-in unavailable',
-                  style: bodyStyle,
+              if (!ended) ...[
+                _LinkStatusDot(
+                  animated: usable && !controller.settings.reduceMotion,
+                  phase: _pulse,
                 ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: ended
+                    ? const SizedBox.shrink()
+                    : FactsText(
+                        usable
+                            ? 'Waiting for sign-in · the code expires in $time'
+                            : 'Sign-in unavailable',
+                        style: bodyStyle,
+                      ),
               ),
               if (!controller.secureCancellationRequired)
                 TextButton(
@@ -1176,6 +1181,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     required bool usable,
     required bool expired,
     required String? message,
+    required bool ended,
     required String time,
   }) {
     final controller = widget.controller;
@@ -1379,11 +1385,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
       ),
     );
     final validStatus = 'Waiting for sign-in · the code expires in $time';
-    final status = usable
-        ? validStatus
-        : expired && controller.canRenewPin
-        ? 'Waiting for a new code'
-        : 'Sign-in unavailable';
+    final status = usable ? validStatus : 'Sign-in unavailable';
     final statusStyle = bodyStyle?.copyWith(color: roles.secondaryText);
     final instructions = RichText(
       textScaler: textScaler,
@@ -1495,10 +1497,13 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                _LinkStatusDot(
-                  animated: usable && !controller.settings.reduceMotion,
-                  phase: _pulse,
-                ),
+                if (ended)
+                  const SizedBox(width: _LinkStatusDot.size)
+                else
+                  _LinkStatusDot(
+                    animated: usable && !controller.settings.reduceMotion,
+                    phase: _pulse,
+                  ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: hideQr
@@ -1507,8 +1512,12 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                             validStatus,
                             style: statusStyle,
                           ),
-                          shown: HandheldWordText(status, style: statusStyle),
+                          shown: ended
+                              ? null
+                              : HandheldWordText(status, style: statusStyle),
                         )
+                      : ended
+                      ? const SizedBox.shrink()
                       : FactsText(status, style: statusStyle),
                 ),
                 if (!controller.secureCancellationRequired)
@@ -1992,6 +2001,8 @@ String? _withRecoveryNotice(String? message, String? notice) =>
 class _LinkStatusDot extends StatelessWidget {
   const _LinkStatusDot({required this.animated, required this.phase});
 
+  static const size = 8.0;
+
   final bool animated;
   final bool phase;
 
@@ -2003,8 +2014,8 @@ class _LinkStatusDot extends StatelessWidget {
       opacity: animated && !phase ? .35 : 1,
       child: Container(
         key: const ValueKey('linking-status-dot'),
-        width: 8,
-        height: 8,
+        width: size,
+        height: size,
         decoration: BoxDecoration(color: color, shape: BoxShape.circle),
       ),
     );
