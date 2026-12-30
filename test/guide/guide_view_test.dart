@@ -4421,6 +4421,250 @@ void main() {
     },
   );
 
+  for (final theme in LineupThemeName.values) {
+    testWidgets(
+      'TV: only the grid gives the inspected cell its focus fill, $theme',
+      (tester) async {
+        tester.view
+          ..physicalSize = const Size(1920, 1080)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final now = DateTime.utc(2026, 1, 15, 12, 15);
+        final lineup = _Lineup(
+          4,
+          anchor: now.subtract(const Duration(hours: 1)),
+          scenario: const LineupScenario(
+            settings: LineupSettings(reduceMotion: true),
+          ),
+        );
+        addTearDown(lineup.dispose);
+        final guide = GuideController(
+          lineup: lineup,
+          clock: () => now,
+          loadSchedule: (channel) async => channel.id == 'channel-1'
+              ? throw StateError('offline')
+              : _schedule(channel),
+        );
+        addTearDown(guide.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: _guideTvCanvasBuilder,
+            theme: LineupTheme.forName(theme, formFactor: FormFactor.tv),
+            home: GuideView(
+              controller: guide,
+              pictureInPicture: const ColoredBox(color: Colors.black),
+              onOpenMenu: (_, _) {},
+              onClose: (_, _) {},
+              onTune: (_) async {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final roles = LineupTheme.of(tester.element(find.byType(GuideView)));
+        Finder rail(String id) => find
+            .descendant(
+              of: find.byKey(ValueKey('guide-row-cursor-$id')),
+              matching: find.byType(AnimatedContainer),
+            )
+            .first;
+        Color? fill(Finder surface) =>
+            (tester.widget<AnimatedContainer>(surface).decoration!
+                    as BoxDecoration)
+                .color;
+        Future<void> press(LogicalKeyboardKey key) async {
+          await tester.sendKeyEvent(key);
+          await tester.pumpAndSettle();
+        }
+
+        final program = guide.row('channel-0').programs.first;
+        guide.focusProgram(program);
+        await tester.pumpAndSettle();
+        final cell = find
+            .descendant(
+              of: find.byKey(ValueKey(program.id)),
+              matching: find.byType(AnimatedContainer),
+            )
+            .first;
+        final rebuilt = <String>[];
+        debugOnRebuildDirtyWidget = (element, _) =>
+            rebuilt.add(element.widget.runtimeType.toString());
+        addTearDown(() => debugOnRebuildDirtyWidget = null);
+
+        /// Runs [change] and checks the one surface of the cursor.
+        Future<void> expectFill(
+          bool filled,
+          Finder surface,
+          Future<void> Function() change, {
+          bool changes = true,
+        }) async {
+          rebuilt.clear();
+          await change();
+          expect(
+            fill(surface),
+            filled ? roles.focusedSurface : roles.elevatedSurface,
+          );
+          // Moving focus rebuilds the cursor's surface and no other (#50).
+          expect(
+            rebuilt.where((type) => type == '_GuideCursorBuilder'),
+            hasLength(changes ? 1 : 0),
+          );
+          expect(rebuilt, isNot(contains('_Programs')));
+          expect(rebuilt, isNot(contains('_GuideRow')));
+          expect(guide.focusedChannelIndex, surface == cell ? 0 : 1);
+        }
+
+        expect(fill(cell), roles.focusedSurface);
+        await expectFill(false, cell, () => press(LogicalKeyboardKey.arrowUp));
+        expect(guide.focusedProgramId, program.id);
+
+        // Everything the resting cell says stays readable on its surface.
+        for (final text in tester.widgetList<RichText>(
+          find.descendant(of: cell, matching: find.byType(RichText)),
+        )) {
+          expect(
+            _contrastRatio(
+              Color.alphaBlend(text.text.style!.color!, roles.elevatedSurface),
+              roles.elevatedSurface,
+            ),
+            greaterThanOrEqualTo(4.5),
+            reason: text.text.toPlainText(),
+          );
+        }
+
+        for (final picker in ['guide-hours', 'guide-channel-filter']) {
+          final trigger = tester
+              .widget<InkWell>(
+                find
+                    .descendant(
+                      of: find.byKey(Key(picker)),
+                      matching: find.byType(InkWell),
+                      matchRoot: true,
+                    )
+                    .first,
+              )
+              .focusNode!;
+          await expectFill(false, cell, () async {
+            trigger.requestFocus();
+            await tester.pumpAndSettle();
+          }, changes: false);
+          await expectFill(
+            false,
+            cell,
+            () => press(LogicalKeyboardKey.select),
+            changes: false,
+          );
+          expect(trigger.hasPrimaryFocus, isFalse, reason: 'its menu is open');
+          await press(LogicalKeyboardKey.escape);
+          expect(fill(cell), roles.elevatedSurface);
+        }
+        await _openGuideSearch(tester);
+        expect(fill(cell), roles.elevatedSurface);
+
+        final grid = tester
+            .widgetList<Focus>(find.byType(Focus))
+            .firstWhere((focus) => focus.focusNode?.debugLabel == 'Guide grid')
+            .focusNode!;
+        Future<void> enterGrid() async {
+          grid.requestFocus();
+          await tester.pumpAndSettle();
+        }
+
+        await enterGrid();
+        expect(fill(cell), roles.focusedSurface);
+
+        // A channel without programs has the cursor in its rail cell.
+        await press(LogicalKeyboardKey.arrowDown);
+        expect(guide.focusedProgramId, isNull);
+        expect(fill(rail('channel-1')), roles.focusedSurface);
+        await expectFill(false, rail('channel-1'), () async {
+          tester
+              .widgetList<Focus>(find.byType(Focus))
+              .firstWhere((focus) => focus.focusNode?.debugLabel == 'Guide now')
+              .focusNode!
+              .requestFocus();
+          await tester.pumpAndSettle();
+        });
+        expect(fill(rail('channel-0')), roles.primarySurface);
+        for (final text in tester.widgetList<RichText>(
+          find.descendant(
+            of: rail('channel-1'),
+            matching: find.byType(RichText),
+          ),
+        )) {
+          expect(
+            _contrastRatio(text.text.style!.color!, roles.elevatedSurface),
+            greaterThanOrEqualTo(4.5),
+            reason: text.text.toPlainText(),
+          );
+        }
+        await expectFill(true, rail('channel-1'), enterGrid);
+
+        // A control inside the rows belongs to the grid.
+        final retry = Focus.of(
+          tester.element(
+            find.descendant(
+              of: find.widgetWithText(LineupInlineLink, 'Retry'),
+              matching: find.text('Retry'),
+            ),
+          ),
+        );
+        await expectFill(true, rail('channel-1'), () async {
+          retry.requestFocus();
+          await tester.pumpAndSettle();
+          expect(retry.hasPrimaryFocus, isTrue);
+        }, changes: false);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('Desktop keeps the cursor fill while the toolbar has focus', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final lineup = _Lineup(2);
+    addTearDown(lineup.dispose);
+    final guide = GuideController(
+      lineup: lineup,
+      loadSchedule: (channel) async => _schedule(channel),
+    );
+    addTearDown(guide.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: _guideCanvasBuilder,
+        theme: LineupTheme.forName(LineupThemeName.emberSteel),
+        home: GuideView(
+          controller: guide,
+          onClose: (_, _) {},
+          onTune: (_) async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final program = guide.row('channel-0').programs.first;
+    guide.focusProgram(program);
+    await tester.pumpAndSettle();
+    Color? fill() =>
+        (tester
+                    .widget<AnimatedContainer>(
+                      find
+                          .descendant(
+                            of: find.byKey(ValueKey(program.id)),
+                            matching: find.byType(AnimatedContainer),
+                          )
+                          .first,
+                    )
+                    .decoration!
+                as BoxDecoration)
+            .color;
+    final before = fill();
+    await _openGuideSearch(tester);
+    expect(fill(), before);
+  });
+
   testWidgets(
     'Guide text metrics survive route disposal and respect style, scale and system fonts',
     (tester) async {
@@ -7155,6 +7399,12 @@ String _detailsMetadata(WidgetTester tester) => [
   if (find.byKey(const Key('guide-info-genres')).evaluate().isNotEmpty)
     tester.widget<Text>(find.byKey(const Key('guide-info-genres'))).data!,
 ].join(' · ').replaceAll('\u00a0', ' ');
+
+double _contrastRatio(Color first, Color second) {
+  final a = first.computeLuminance() + .05;
+  final b = second.computeLuminance() + .05;
+  return a > b ? a / b : b / a;
+}
 
 ScheduleIndex _schedule(Channel channel) => buildSchedule(
   (channel.source as ManualSource).items,

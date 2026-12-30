@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, setEquals;
+    show TargetPlatform, ValueListenable, defaultTargetPlatform, setEquals;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -467,6 +467,25 @@ class _GuideViewState extends State<GuideView>
   bool _allVisibleFailed = false;
   final _menuFocus = FocusNode(debugLabel: 'Guide Lineup menu');
   final _guideFocus = FocusNode(debugLabel: 'Guide grid');
+  // The grid's node also holds the top bar, so a control of the rows is found
+  // by the scope around them.
+  final _rowsFocus = FocusNode(
+    debugLabel: 'Guide rows',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+  // On TV the inspected cell has the focus fill only while the grid has the
+  // focus. Everywhere else this stays true.
+  final _gridFocused = ValueNotifier(true);
+
+  void _syncGridFocus() {
+    if (!mounted) return;
+    _gridFocused.value =
+        !DeviceProfile.of(context).isTv ||
+        (widget.focusNode ?? _guideFocus).hasPrimaryFocus ||
+        _rowsFocus.hasFocus;
+  }
+
   final _channelFilterFocus = FocusNode(debugLabel: 'Guide channel filter');
   final _searchFocus = FocusNode(debugLabel: 'Guide channel search');
   final _searchButtonFocus = FocusNode(debugLabel: 'Guide search channels');
@@ -606,6 +625,12 @@ class _GuideViewState extends State<GuideView>
       _refreshClock();
     });
     _scheduleViewportRequest();
+    FocusManager.instance.addListener(_syncGridFocus);
+    // The grid usually takes the focus as it opens. Look after that, so the
+    // cell doesn't start without its fill.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => scheduleMicrotask(_syncGridFocus),
+    );
   }
 
   @override
@@ -655,6 +680,9 @@ class _GuideViewState extends State<GuideView>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    FocusManager.instance.removeListener(_syncGridFocus);
+    _gridFocused.dispose();
+    _rowsFocus.dispose();
     _retryFocus.dispose();
     _internalSetupFocus.dispose();
     _menuFocus.dispose();
@@ -1688,6 +1716,7 @@ class _GuideViewState extends State<GuideView>
                 largeRail: largeRail,
                 onTune: widget.onTune,
                 activityPulse: _activityPulse,
+                gridFocused: _gridFocused,
                 onGridKey: _gridKey,
               );
               final ruler = ListenableBuilder(
@@ -1774,7 +1803,13 @@ class _GuideViewState extends State<GuideView>
                   Column(
                     children: [
                       if (showRuler) ruler else SizedBox(height: rulerHeight),
-                      Expanded(child: roster),
+                      Expanded(
+                        child: Focus(
+                          focusNode: _rowsFocus,
+                          includeSemantics: false,
+                          child: roster,
+                        ),
+                      ),
                     ],
                   ),
                   if (_allVisibleFailed && !inlineFailure)
@@ -3867,11 +3902,13 @@ class _GuideCursorBuilder extends StatefulWidget {
     required this.controller,
     required this.select,
     required this.builder,
+    required this.gridFocused,
     this.child,
     this.clock,
     super.key,
   });
   final GuideController controller;
+  final Listenable gridFocused;
   final Listenable? clock;
   final Object Function() select;
   final Widget Function(BuildContext, Widget?) builder;
@@ -3888,6 +3925,7 @@ class _GuideCursorBuilderState extends State<_GuideCursorBuilder> {
     _value = widget.select();
     widget.controller.focus.addListener(_changed);
     widget.controller.selection.addListener(_changed);
+    widget.gridFocused.addListener(_changed);
     widget.clock?.addListener(_changed);
   }
 
@@ -3899,6 +3937,10 @@ class _GuideCursorBuilderState extends State<_GuideCursorBuilder> {
       oldWidget.controller.selection.removeListener(_changed);
       widget.controller.focus.addListener(_changed);
       widget.controller.selection.addListener(_changed);
+    }
+    if (oldWidget.gridFocused != widget.gridFocused) {
+      oldWidget.gridFocused.removeListener(_changed);
+      widget.gridFocused.addListener(_changed);
     }
     if (oldWidget.clock != widget.clock) {
       oldWidget.clock?.removeListener(_changed);
@@ -3917,6 +3959,7 @@ class _GuideCursorBuilderState extends State<_GuideCursorBuilder> {
   void dispose() {
     widget.controller.focus.removeListener(_changed);
     widget.controller.selection.removeListener(_changed);
+    widget.gridFocused.removeListener(_changed);
     widget.clock?.removeListener(_changed);
     super.dispose();
   }
@@ -3938,6 +3981,7 @@ class _GuideRow extends StatelessWidget {
     required this.replacement,
     required this.onTune,
     required this.activityPulse,
+    required this.gridFocused,
     required this.onGridKey,
   });
   final Channel channel;
@@ -3951,16 +3995,21 @@ class _GuideRow extends StatelessWidget {
   final Widget? replacement;
   final Future<void> Function(String channelId) onTune;
   final Animation<double> activityPulse;
+  final ValueListenable<bool> gridFocused;
   final FocusOnKeyEventCallback onGridKey;
 
   @override
   Widget build(BuildContext context) => _GuideCursorBuilder(
     key: ValueKey('guide-row-cursor-${channel.id}'),
     controller: controller,
+    gridFocused: gridFocused,
     select: () => (
       channel.id == controller.focusedChannelId,
       channel.id == controller.focusedChannelId &&
           controller.focusedProgramId == null,
+      channel.id == controller.focusedChannelId &&
+          controller.focusedProgramId == null &&
+          gridFocused.value,
       channel.id == controller.selectedChannelId,
     ),
     child:
@@ -3972,6 +4021,7 @@ class _GuideRow extends StatelessWidget {
           clock: clock,
           onTune: onTune,
           activityPulse: activityPulse,
+          gridFocused: gridFocused,
           onGridKey: onGridKey,
         ),
     builder: (context, programs) => _build(context, programs!),
@@ -3980,8 +4030,8 @@ class _GuideRow extends StatelessWidget {
   Widget _build(BuildContext context, Widget programs) {
     final roles = LineupTheme.of(context);
     final focusedChannel = channel.id == controller.focusedChannelId;
-    final focusChannelRail =
-        focusedChannel && controller.focusedProgram == null;
+    final cursorRail = focusedChannel && controller.focusedProgram == null;
+    final focusChannelRail = cursorRail && gridFocused.value;
     final selectedChannel = channel.id == controller.selectedChannelId;
     final tunedChannel = watchingChannelId == channel.id;
     final showSource =
@@ -4057,7 +4107,11 @@ class _GuideRow extends StatelessWidget {
                     horizontal: _guideEdgeContentInset,
                   ),
                   decoration: BoxDecoration(
-                    color: focusChannelRail ? focusFill : roles.primarySurface,
+                    color: focusChannelRail
+                        ? focusFill
+                        : cursorRail
+                        ? roles.elevatedSurface
+                        : roles.primarySurface,
                     border: Border(
                       bottom: BorderSide(
                         color: LineupTheme.of(context).subtleBorder,
@@ -4197,6 +4251,7 @@ class _Programs extends StatelessWidget {
     required this.clock,
     required this.onTune,
     required this.activityPulse,
+    required this.gridFocused,
     required this.onGridKey,
   });
   final Channel channel;
@@ -4205,6 +4260,7 @@ class _Programs extends StatelessWidget {
   final Listenable clock;
   final Future<void> Function(String channelId) onTune;
   final Animation<double> activityPulse;
+  final ValueListenable<bool> gridFocused;
   final FocusOnKeyEventCallback onGridKey;
 
   @override
@@ -4310,9 +4366,11 @@ class _Programs extends StatelessWidget {
     return _GuideCursorBuilder(
       key: ValueKey(program.id),
       controller: controller,
+      gridFocused: gridFocused,
       clock: clock,
       select: () => (
         program.id == controller.focusedProgramId,
+        program.id == controller.focusedProgramId && gridFocused.value,
         program.id == controller.selectedProgramId,
         program.isCurrentAt(controller.now),
         !program.scheduled.end.isAfter(controller.now),
@@ -4330,7 +4388,9 @@ class _Programs extends StatelessWidget {
         final current = program.isCurrentAt(now);
         return _ProgramCell(
           program: program,
-          focused: program.id == controller.focusedProgramId,
+          inspected: program.id == controller.focusedProgramId,
+          focused:
+              program.id == controller.focusedProgramId && gridFocused.value,
           selected: program.id == controller.selectedProgramId,
           current: current,
           nowLine: nowLine!,
@@ -4453,6 +4513,7 @@ class _ScheduleStatus extends StatelessWidget {
 class _ProgramCell extends StatefulWidget {
   const _ProgramCell({
     required this.program,
+    required this.inspected,
     required this.focused,
     required this.selected,
     required this.current,
@@ -4465,6 +4526,10 @@ class _ProgramCell extends StatefulWidget {
     required this.nowLine,
   });
   final GuideProgram program;
+
+  /// The grid's cursor is here. [focused] also needs the grid to have the
+  /// focus, and only then the cell has the focus fill.
+  final bool inspected;
   final bool focused;
   final bool selected;
   final bool current;
@@ -4495,7 +4560,7 @@ class _ProgramCellState extends State<_ProgramCell> {
           );
     final fill = widget.focused
         ? focusFill
-        : _hovered || widget.selected
+        : _hovered || widget.selected || widget.inspected
         ? roles.elevatedSurface
         : widget.past
         ? roles.primarySurface.withValues(alpha: 0.56)
@@ -4517,7 +4582,7 @@ class _ProgramCellState extends State<_ProgramCell> {
         child: Semantics(
           button: true,
           selected: widget.selected,
-          focused: widget.focused,
+          focused: widget.inspected,
           onTap: widget.onActivate,
           onLongPress: handheld ? widget.onFocus : null,
           label:
