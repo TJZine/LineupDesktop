@@ -72,7 +72,7 @@ class _HandheldGuideIcon extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     this.active = false,
-    this.pictureRoom,
+    this.overVideo = false,
   });
 
   final double extent;
@@ -80,41 +80,41 @@ class _HandheldGuideIcon extends StatelessWidget {
   final IconData icon;
   final VoidCallback onPressed;
   final bool active;
-
-  /// Set only over the picture. See [VideoIconShade.room].
-  final EdgeInsets? pictureRoom;
+  final bool overVideo;
 
   @override
   Widget build(BuildContext context) => Tooltip(
     message: label,
     excludeFromSemantics: true,
-    child: VideoIconShade(
-      room: pictureRoom,
-      child: IconButton(
-        constraints: BoxConstraints.tightFor(
-          width: active ? 64 : extent,
-          height: extent,
-        ),
-        padding: EdgeInsets.zero,
-        style: IconButton.styleFrom(
-          minimumSize: Size.square(extent),
-          visualDensity: VisualDensity.standard,
-        ),
-        onPressed: onPressed,
-        icon: active
-            ? Container(
-                key: const Key('handheld-guide-active-pill'),
-                width: 64,
-                height: 32,
-                alignment: Alignment.center,
-                decoration: ShapeDecoration(
-                  color: LineupTheme.of(context).selectedSurface,
-                  shape: const StadiumBorder(),
-                ),
-                child: Icon(icon, size: 26, semanticLabel: label),
-              )
-            : Icon(icon, size: 26, semanticLabel: label),
+    child: IconButton(
+      constraints: BoxConstraints.tightFor(
+        width: active ? 64 : extent,
+        height: extent,
       ),
+      padding: EdgeInsets.zero,
+      style: IconButton.styleFrom(
+        minimumSize: Size.square(extent),
+        visualDensity: VisualDensity.standard,
+      ),
+      onPressed: onPressed,
+      icon: active
+          ? Container(
+              key: const Key('handheld-guide-active-pill'),
+              width: 64,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: ShapeDecoration(
+                color: LineupTheme.of(context).selectedSurface,
+                shape: const StadiumBorder(),
+              ),
+              child: Icon(icon, size: 26, semanticLabel: label),
+            )
+          : VideoIcon(
+              icon,
+              size: 26,
+              overVideo: overVideo,
+              semanticLabel: label,
+            ),
     ),
   );
 }
@@ -479,14 +479,7 @@ Widget _handheldGuideFrame({
                   : _HandheldGuideIcon(
                       extent: extent,
                       // Shrunk, it sits on the strip and not on the picture.
-                      pictureRoom: shrunk
-                          ? null
-                          : const EdgeInsets.fromLTRB(
-                              VideoIconShade.open,
-                              _pictureButtonInset,
-                              _pictureButtonInset,
-                              VideoIconShade.open,
-                            ),
+                      overVideo: !shrunk,
                       label: shrunk ? 'Enlarge picture' : 'Shrink picture',
                       icon: shrunk
                           ? Icons.open_in_full_rounded
@@ -507,9 +500,6 @@ Widget _handheldGuideFrame({
     },
   ),
 );
-
-/// Between Shrink picture and the picture's top and right edges.
-const _pictureButtonInset = 4.0;
 
 typedef _PictureLayout = ({
   double reservedScheduleHeight,
@@ -611,11 +601,7 @@ class _HandheldGuideFrameRender extends RenderBox
         );
         _place(picture, 0, top);
         _place(strip, 0, top + fullHeight);
-        _place(
-          button,
-          width - extent - _pictureButtonInset,
-          top + _pictureButtonInset,
-        );
+        _place(button, width - extent - 4, top + 4);
         top += fullHeight + stripHeight;
       } else {
         // The two-row threshold selects the thumbnail. Once compact, keep

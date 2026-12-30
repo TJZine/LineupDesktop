@@ -42,7 +42,7 @@ import 'package:lineup_desktop/ui/handheld_sheet.dart';
 
 import '../support/golden_test_support.dart';
 import '../support/handheld_probe.dart';
-import '../support/icon_shade.dart';
+import '../support/icon_shadow.dart';
 import '../support/test_doubles.dart';
 
 part 'portrait_player_cases.dart';
@@ -3549,41 +3549,51 @@ void main() {
           f,
           theme: LineupTheme.forName(theme, formFactor: FormFactor.handheld),
         );
-        final video = tester
-            .getRect(find.byKey(const Key('handheld-player-video')))
-            .inflate(.01);
-        for (final label in ['Minimize to Guide', 'Full screen']) {
-          final button = find.byTooltip(label);
-          expect(
-            await iconContrastOverWhite(
-              tester,
-              find.ancestor(of: button, matching: find.byType(IconButton)),
+        final video = tester.getRect(
+          find.byKey(const Key('handheld-player-video')),
+        );
+        Finder button(String label) => find.ancestor(
+          of: find.byTooltip(label),
+          matching: find.byType(IconButton),
+        );
+        final drawn = [
+          for (final label in ['Minimize to Guide', 'Full screen'])
+            (
+              label,
+              videoIconOf(tester, button(label)),
+              () {
+                final center = tester.getCenter(button(label));
+                return [
+                  center.dx - video.left,
+                  center.dy - video.top,
+                  video.right - center.dx,
+                  video.bottom - center.dy,
+                ].reduce(math.min);
+              }(),
             ),
-            greaterThanOrEqualTo(3),
-            reason: label,
-          );
-          final shade = await iconShadeBounds(
-            tester,
-            find.ancestor(of: button, matching: find.byType(IconButton)),
-          );
-          expect(video.expandToInclude(shade), video, reason: label);
-        }
-        // Without a picture there is nothing to shade.
+        ];
+        // Without a picture there is no shadow.
         await f.player.stop();
         await tester.pumpAndSettle();
         expect(f.player.showStoppedVideo, isTrue);
         expect(
-          iconShade(
-            tester,
-            find.ancestor(
-              of: find.byTooltip('Minimize to Guide'),
-              matching: find.byType(IconButton),
-            ),
-          ),
-          isNull,
+          videoIconOf(tester, button('Minimize to Guide')).icon.overVideo,
+          isFalse,
         );
         await tester.pumpWidget(const SizedBox.shrink());
         f.dispose();
+
+        for (final (label, icon, room) in drawn) {
+          expect(icon.icon.overVideo, isTrue, reason: label);
+          final pixels = await measureOverWhite(tester, icon);
+          expect(pixels.contrast, greaterThanOrEqualTo(3), reason: label);
+          // The shadow ends inside the picture. The canvas is drawn at .9.
+          expect(
+            (icon.icon.size / 2 + pixels.reach) * .9,
+            lessThan(room),
+            reason: label,
+          );
+        }
       });
     }
 

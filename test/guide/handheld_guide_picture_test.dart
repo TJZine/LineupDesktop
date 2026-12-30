@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
@@ -5,6 +7,7 @@ import 'package:lineup_desktop/channels/channel.dart';
 import 'package:lineup_desktop/channels/scheduler.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/guide/guide_view.dart';
+import 'package:lineup_desktop/guide/video_icon.dart';
 import 'package:lineup_desktop/playback/native_player.dart';
 import 'package:lineup_desktop/playback/native_video_surface.dart';
 import 'package:lineup_desktop/playback/player_view.dart';
@@ -16,7 +19,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../support/golden_test_support.dart';
 import '../support/handheld_probe.dart';
-import '../support/icon_shade.dart';
+import '../support/icon_shadow.dart';
 import '../support/material_tooltip.dart';
 import '../support/ui_fixture.dart';
 
@@ -264,33 +267,44 @@ void main() {
       final shell = _Shell(tester, onOpen: () => opens++);
       await shell.showGuide(theme: theme);
       final button = materialTooltip(shrink);
-      expect(
-        await iconContrastOverWhite(tester, button),
-        greaterThanOrEqualTo(3),
-      );
+      final icon = videoIconOf(tester, button);
+      expect(icon.icon.overVideo, isTrue);
       for (final header in ['Channel filter', 'Search channels']) {
-        expect(iconShade(tester, materialTooltip(header)), isNull);
+        expect(
+          videoIconOf(tester, materialTooltip(header)).icon.overVideo,
+          isFalse,
+        );
       }
       final center = tester.getCenter(button);
-      final shade = await iconShadeBounds(tester, button);
-      final bounds = tester.getRect(picture).inflate(.01);
-      expect(shade.width, greaterThan(tester.getSize(button).width * .9));
-      expect(bounds.expandToInclude(shade), bounds);
+      final bounds = tester.getRect(picture);
+      final room = [
+        center.dy - bounds.top,
+        bounds.right - center.dx,
+      ].reduce(math.min);
 
-      // Beside the button, inside the shade: the picture still gets the tap.
+      // Beside the button the picture still gets the tap.
       await tester.tapAt(center + const Offset(0, 27));
       await tester.pump();
       expect(opens, 1);
       final focus = Focus.of(
         tester.element(
-          find.descendant(of: button, matching: find.byType(Icon)),
+          find.descendant(of: button, matching: find.byType(VideoIcon)),
         ),
       )..requestFocus();
       await tester.tap(button);
       await tester.pumpAndSettle();
-      expect(iconShade(tester, materialTooltip(enlarge)), isNull);
+      expect(
+        videoIconOf(tester, materialTooltip(enlarge)).icon.overVideo,
+        isFalse,
+      );
       expect(focus.hasPrimaryFocus, isTrue);
       await shell.leaveGuide();
+
+      final drawn = await measureOverWhite(tester, icon);
+      expect(drawn.contrast, greaterThanOrEqualTo(3));
+      // The shadow ends inside the picture. The canvas is drawn at .9.
+      expect(drawn.reach, greaterThan(2));
+      expect((icon.icon.size / 2 + drawn.reach) * .9, lessThan(room));
     });
   }
 

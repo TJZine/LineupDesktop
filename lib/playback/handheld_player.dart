@@ -115,14 +115,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                         child: _PortraitVideoAction(
                           key: const Key('handheld-player-minimize'),
                           label: 'Minimize to Guide',
-                          pictureRoom: stopped
-                              ? null
-                              : EdgeInsets.fromLTRB(
-                                  math.max(4, insets.left),
-                                  4,
-                                  VideoIconShade.open,
-                                  VideoIconShade.open,
-                                ),
+                          overVideo: !stopped,
                           icon: Icons.keyboard_arrow_down,
                           onPressed: onMinimize,
                         ),
@@ -133,15 +126,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                           bottom: 6,
                           child: _PortraitVideoAction(
                             label: 'Full screen',
-                            // Below it, the shade stops at the progress line.
-                            pictureRoom: stopped
-                                ? null
-                                : EdgeInsets.fromLTRB(
-                                    VideoIconShade.open,
-                                    VideoIconShade.open,
-                                    math.max(4, insets.right),
-                                    2,
-                                  ),
+                            overVideo: !stopped,
                             icon: Icons.fullscreen,
                             onPressed: () =>
                                 unawaited(controller.toggleFullscreen()),
@@ -239,28 +224,25 @@ class _PortraitVideoAction extends StatelessWidget {
   const _PortraitVideoAction({
     required this.label,
     required this.icon,
-    required this.pictureRoom,
+    required this.overVideo,
     required this.onPressed,
     super.key,
   });
 
   final String label;
   final IconData icon;
-  final EdgeInsets? pictureRoom;
+  final bool overVideo;
   final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context) => VideoIconShade(
-    room: pictureRoom,
-    child: IconButton(
-      tooltip: label,
-      style: IconButton.styleFrom(
-        minimumSize: const Size.square(56),
-        foregroundColor: LineupTheme.of(context).primaryText,
-      ),
-      onPressed: onPressed,
-      icon: Icon(icon, size: 32),
+  Widget build(BuildContext context) => IconButton(
+    tooltip: label,
+    style: IconButton.styleFrom(
+      minimumSize: const Size.square(56),
+      foregroundColor: LineupTheme.of(context).primaryText,
     ),
+    onPressed: onPressed,
+    icon: VideoIcon(icon, size: 32, overVideo: overVideo),
   );
 }
 

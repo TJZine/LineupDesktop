@@ -33,7 +33,7 @@ import 'guide_controller.dart';
 import 'guide_playback_placeholder.dart';
 import 'guide_program_facts.dart';
 import 'handheld_program.dart';
-import 'video_icon_shade.dart';
+import 'video_icon.dart';
 
 part 'handheld_guide.dart';
 part 'handheld_guide_empty.dart';

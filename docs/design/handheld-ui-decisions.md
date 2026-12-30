@@ -1147,10 +1147,11 @@ Agreed by Claude and both Astra reviewers. These amend the items named and win w
 differ.
 
 - **Icons over the picture (J2):** Minimize and Full screen in the portrait Player and Shrink
-  picture in the Guide have a soft dark shade behind the icon that fades out and ends at the
-  picture's edge. No plate and no outline. The icon has at least 3 : 1 against its shade over a white
-  scene. Size, position, touches and semantics are the button's own. Enlarge picture sits on
-  the colored strip and has no shade. Neither has a stopped Player, which shows no picture.
+  picture in the Guide have a dark shadow in the icon's own shape: a tight part along its edge
+  and a soft one that fades out within about 15 cu. No plate, disc or outline. Over a white
+  scene the icon has at least 3 : 1 against what is right beside its edge. Size, position,
+  touches and semantics don't change, and the shadow ends inside the picture. Enlarge picture
+  sits on the colored strip and has none. Neither has a stopped Player, which shows no picture.
 - **Settings, Visible hours (J3):** where the setting is offered, its helper text says that it
   applies when the Guide is wide and that a narrower Guide uses a fixed scale.
 - **Diagnostics (J5):** one Recording settings button, in the message while recording is off
