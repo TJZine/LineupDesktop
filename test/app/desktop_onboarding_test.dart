@@ -24,6 +24,7 @@ import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/app_ui.dart';
 
+import '../support/golden_test_support.dart';
 import '../support/ui_fixture.dart';
 
 void main() {
@@ -823,16 +824,18 @@ void main() {
     Future<void> Function()? requestLogout,
     bool accountOrigin = false,
     bool isTv = false,
+    DeviceProfile? profile,
     double textScale = 1,
     LineupThemeName themeName = LineupThemeName.emberSteel,
   }) async {
+    final device = profile ?? profileFor(isTv);
     await tester.pumpWidget(
       MaterialApp(
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context)
               .copyWith(textScaler: TextScaler.linear(textScale)),
           child: DeviceProfileScope(
-            profile: profileFor(isTv),
+            profile: device,
             child: LineupCanvas(
               reduceMotion: controller.settings.reduceMotion,
               child: child!,
@@ -842,7 +845,7 @@ void main() {
         theme: LineupTheme.forName(
           themeName,
           largeFocusIndicators: controller.settings.largeFocusIndicators,
-          formFactor: profileFor(isTv).formFactor,
+          formFactor: device.formFactor,
         ),
         home: UpstreamOnboardingView(
           controller: controller,
@@ -2187,6 +2190,98 @@ void main() {
     }
   }
 
+  for (final size in const [Size(360, 800), Size(412, 915), Size(800, 360)]) {
+    for (final expires in [true, false]) {
+      testWidgets(
+        'a phone page stays put when polling ${expires ? 'expires' : 'fails'} '
+        'the code at $size',
+        (tester) async {
+          await tester.runAsync(loadPinnedTestFonts);
+          tester.view
+            ..devicePixelRatio = 1
+            ..physicalSize = size;
+          tester.view.display
+            ..devicePixelRatio = 1
+            ..size = size;
+          addTearDown(tester.view.reset);
+          addTearDown(tester.view.display.reset);
+          var now = DateTime.utc(2026, 10, 15, 12);
+          final plex = _SwitchedPollPlex(
+            PlexPin(
+              id: 10,
+              code: 'POLL',
+              expiresAt: now.add(const Duration(minutes: 4)),
+            ),
+          );
+          final controller = LineupController(
+            store: MemoryAppStore(),
+            credentials: MemoryCredentialStore(),
+            plex: plex,
+            clock: () => now,
+            pinPollInterval: const Duration(seconds: 1),
+          );
+          await controller.startLinking();
+          await show(
+            tester,
+            controller,
+            profile: const DeviceProfile(
+              host: TargetPlatform.android,
+              formFactor: FormFactor.handheld,
+            ),
+          );
+          await tester.pump();
+          Map<String, Offset> places() => {
+            'title': tester.getTopLeft(find.text('Sign in to Plex')),
+            'slot': tester.getCenter(
+              find.byKey(const ValueKey('linking-code-slot')),
+            ),
+            'button': tester.getTopLeft(
+              find.byWidgetPredicate((widget) => widget is FilledButton),
+            ),
+            'Cancel': tester.getTopLeft(find.text('Cancel')),
+          };
+          void expectPlaces(Map<String, Offset> before) {
+            for (final MapEntry(:key, :value) in places().entries) {
+              expect(
+                (value - before[key]!).distance,
+                lessThan(.01),
+                reason: key,
+              );
+            }
+          }
+
+          final working = places();
+          expect(find.textContaining('Copy code'), findsNWidgets(2));
+          if (expires) {
+            now = now.add(const Duration(minutes: 5));
+          } else {
+            plex.failure = 'offline';
+          }
+          await tester.pump(const Duration(seconds: 2));
+          await tester.pump();
+
+          expect(controller.activePin, isNull);
+          final problem = find.text(
+            expires
+                ? 'That code expired before sign-in finished.'
+                : 'Lineup could not connect to Plex. Check your connection.',
+          );
+          expect(problem, findsOneWidget);
+          expect(find.text('Get a new code'), findsOneWidget);
+          expect(find.textContaining('Copy code'), findsNothing);
+          expect(find.text('ABCD'), findsNothing);
+          expectPlaces(working);
+          expect(
+            tester.getCenter(problem).dy,
+            closeTo(working['slot']!.dy, .01),
+          );
+          await tester.pumpWidget(const SizedBox.shrink());
+          controller.dispose();
+        },
+      );
+    }
+  }
+
   for (final tv in [false, true]) {
     testWidgets(
       '${tv ? 'TV' : 'desktop'} sign-in failures leave renewal to the button',
@@ -3380,6 +3475,17 @@ class _PinPollingPlex extends PlexClient {
   Future<void> cancelPin(PlexPin pin) async {
     cancelPinCalls++;
   }
+}
+
+class _SwitchedPollPlex extends _PinPollingPlex {
+  _SwitchedPollPlex(super.pin);
+
+  String? failure;
+
+  @override
+  Future<String?> pollPin(PlexPin pin) async => failure == null
+      ? null
+      : throw PlexException(failure!, 'Synthetic poll failure');
 }
 
 class _FailedPollPlex extends _PinPollingPlex {

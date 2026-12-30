@@ -1154,54 +1154,55 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
       ),
     );
     // Without a QR code the slots take their contents' height. A code that no
-    // longer works leaves the page where the working one had it.
+    // longer works leaves the page where the working one had it, also after the
+    // controller has dropped it.
+    final hadCode = pin != null || message != null;
     Widget slot({required Widget? valid, required Widget? shown}) =>
         usable || !hideQr
         ? (usable ? valid : shown) ?? const SizedBox.shrink()
         : Stack(
             alignment: AlignmentDirectional.centerStart,
             children: [
-              if (valid != null && pin != null) LineupUnseen(child: valid),
+              if (valid != null && hadCode) LineupUnseen(child: valid),
               ?shown,
             ],
           );
-    final code = pin == null
-        ? null
-        : Wrap(
-            spacing: 16,
-            runSpacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Semantics(
-                label: 'Plex link code ${pin.code.split('').join(' ')}',
-                excludeSemantics: true,
-                child: SelectableText(
-                  pin.code,
-                  style: LineupTypography.time.copyWith(
-                    fontSize: narrow ? 32 : 40,
-                    letterSpacing: 6,
-                    fontWeight: FontWeight.w500,
-                    color: roles.primaryText,
-                  ),
-                ),
-              ),
-              LineupCompactControls(
-                child: OutlinedButton(
-                  style: hideQr
-                      ? OutlinedButton.styleFrom(
-                          minimumSize: Size(
-                            0,
-                            LineupCanvas.minimumTouchExtentOf(context)
-                                .ceilToDouble(),
-                          ),
-                        )
-                      : null,
-                  onPressed: usable && !_cancellingLink ? _copyCode : null,
-                  child: const Text('Copy code'),
-                ),
-              ),
-            ],
-          );
+    // Plex codes have four characters. This one only sizes the slot.
+    final codeText = pin?.code ?? 'ABCD';
+    final code = Wrap(
+      spacing: 16,
+      runSpacing: 12,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Semantics(
+          label: 'Plex link code ${codeText.split('').join(' ')}',
+          excludeSemantics: true,
+          child: SelectableText(
+            codeText,
+            style: LineupTypography.time.copyWith(
+              fontSize: narrow ? 32 : 40,
+              letterSpacing: 6,
+              fontWeight: FontWeight.w500,
+              color: roles.primaryText,
+            ),
+          ),
+        ),
+        LineupCompactControls(
+          child: OutlinedButton(
+            style: hideQr
+                ? OutlinedButton.styleFrom(
+                    minimumSize: Size(
+                      0,
+                      LineupCanvas.minimumTouchExtentOf(context).ceilToDouble(),
+                    ),
+                  )
+                : null,
+            onPressed: usable && !_cancellingLink ? _copyCode : null,
+            child: const Text('Copy code'),
+          ),
+        ),
+      ],
+    );
     final problem = message == null
         ? null
         : Semantics(

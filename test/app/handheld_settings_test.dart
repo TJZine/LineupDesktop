@@ -173,10 +173,12 @@ void main() {
         'Lineup could not complete Plex sign-in. Request a new code and try again.':
             'Lineup could not complete Plex sign-in.',
       };
-      for (final (state, error) in [
-        ('ready', null),
-        ('expired', 'The Plex link code expired. Request a new code.'),
-        for (final error in failures.keys) ('failed', error),
+      for (final (state, error, dropped) in [
+        ('ready', null, false),
+        ('expired', 'The Plex link code expired. Request a new code.', false),
+        // The controller drops the code after a failure.
+        for (final error in failures.keys)
+          for (final dropped in [false, true]) ('failed', error, dropped),
       ]) {
         await tester.pumpWidget(const SizedBox.shrink());
         await _pump(
@@ -187,13 +189,15 @@ void main() {
               clock: () => now,
               scenario: LineupScenario(
                 stage: SetupStage.linking,
-                activePin: PlexPin(
-                  id: 1,
-                  code: 'ABCD',
-                  expiresAt: now.add(
-                    Duration(minutes: state == 'expired' ? -1 : 4),
-                  ),
-                ),
+                activePin: dropped
+                    ? null
+                    : PlexPin(
+                        id: 1,
+                        code: 'ABCD',
+                        expiresAt: now.add(
+                          Duration(minutes: state == 'expired' ? -1 : 4),
+                        ),
+                      ),
                 error: error,
               ),
             ),
