@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/foundation.dart'
@@ -7,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/app/channel_air_check.dart';
+import 'package:lineup_desktop/app/channel_studio_draft.dart';
 import 'package:lineup_desktop/app/channel_studio_view.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/app/channels_view.dart';
@@ -19,6 +21,7 @@ import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/handheld_management.dart';
 import 'package:lineup_desktop/ui/lineup_controls.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
+import 'package:lineup_desktop/ui/lineup_focus.dart';
 
 import '../support/golden_test_support.dart';
 import '../support/handheld_probe.dart';
@@ -39,7 +42,1160 @@ const _windows = [
   (Size(1280, 800), 2.0),
 ];
 
+/// Longer than three lines at every width of the schedule page.
+final _longSummary = List.filled(20, 'The first story goes on.').join(' ');
+
 void main() {
+  for (final (size, scale, cut) in [
+    (const Size(360, 800), 1.0, true),
+    (const Size(360, 800), 2.0, true),
+    (const Size(690, 840), 1.0, false),
+  ]) {
+    testWidgets('Read more appears only for a cut text at $size text $scale', (
+      tester,
+    ) async {
+      _window(tester, size, 3);
+      await tester.runAsync(loadPinnedTestFonts);
+      // More than three lines on the phone, fewer on the foldable.
+      final controller = _StudioController(
+        scenario: _studioScenario(
+          summary: List.filled(12, 'The first story.').join(' '),
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_studio(controller, scale));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const Key('studio-schedule-row'));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      RenderParagraph summary() => tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.textContaining('The first story.'),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(summary().didExceedMaxLines, cut);
+      expect(summary().overflow, TextOverflow.ellipsis);
+      expect(find.text('Read more'), cut ? findsOneWidget : findsNothing);
+      if (!cut) return;
+      await tester.tap(find.text('Read more'));
+      await tester.pumpAndSettle();
+      expect(summary().didExceedMaxLines, isFalse);
+      expect(find.text('Show less'), findsOneWidget);
+    });
+  }
+
+  testWidgets('Read more appears when only bold text is cut', (tester) async {
+    _window(tester, const Size(412, 915), 2);
+    await tester.runAsync(loadPinnedTestFonts);
+    const line = 'The first story goes on and on through the whole night';
+    final controller = _StudioController(
+      scenario: _studioScenario(summary: '$line\n$line\n$line'),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_studio(controller, 1));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const Key('studio-schedule-row'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final summary = tester.renderObject<RenderParagraph>(
+      find.descendant(
+        of: find.textContaining(line),
+        matching: find.byType(RichText),
+      ),
+    );
+    final width = widthOnlyRegularFits(summary, line);
+    final page = tester.getSize(find.byKey(const Key('air-check-selection')));
+    _window(tester, Size(412 + (width - page.width) * .9, 915), 2);
+    await tester.pumpAndSettle();
+    expect(find.text('Read more'), findsNothing);
+    setBoldText(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Read more'), findsOneWidget);
+  });
+
+  testWidgets('Library switches end where the fields end', (tester) async {
+    _window(tester, const Size(412, 915), 2);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _StudioController(
+      scenario: _studioScenario(
+        source: const LibrarySource(
+          libraryId: 'movies',
+          libraryType: PlexLibraryType.movie,
+        ),
+      ),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_studio(controller, 1));
+    await tester.pumpAndSettle();
+    final watched = find.byKey(const Key('studio-filter-include-watched'));
+    await tester.scrollUntilVisible(
+      watched,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('studio-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(
+      tester.getTopRight(watched).dx,
+      closeTo(
+        tester.getTopRight(find.byKey(const Key('studio-library-search'))).dx,
+        .5,
+      ),
+    );
+  });
+
+  testWidgets('Stacked actions read Tune in, Save, Duplicate from the left', (
+    tester,
+  ) async {
+    _window(tester, const Size(690, 840), 2.6);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _StudioController(
+      scenario: _studioScenario(generated: true),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _studio(controller, 1, mode: ChannelStudioMode.inspectGenerated),
+    );
+    await tester.pumpAndSettle();
+    List<String> actions() {
+      final found =
+          [
+            for (final label in [
+              'Duplicate as custom',
+              'Save identity',
+              'Tune in',
+            ])
+              if (find.text(label).evaluate().isNotEmpty)
+                (label, tester.getTopLeft(find.text(label))),
+          ]..sort(
+            (a, b) => a.$2.dy.round() == b.$2.dy.round()
+                ? a.$2.dx.compareTo(b.$2.dx)
+                : a.$2.dy.compareTo(b.$2.dy),
+          );
+      return [for (final (label, _) in found) label];
+    }
+
+    expect(actions(), ['Tune in', 'Duplicate as custom']);
+    await tester.enterText(find.byKey(const Key('studio-name')), 'Renamed');
+    await tester.pumpAndSettle();
+    expect(actions(), ['Tune in', 'Save identity', 'Duplicate as custom']);
+    expect(
+      tester.getTopLeft(find.byKey(const Key('studio-tune'))).dx,
+      closeTo(
+        tester.getTopLeft(find.byKey(const Key('studio-identity'))).dx,
+        1,
+      ),
+    );
+  });
+
+  for (final (size, dpr, text, pinned) in [
+    (const Size(360, 800), 3.0, 1.0, true),
+    (const Size(360, 800), 3.0, 2.0, false),
+    (const Size(800, 360), 3.0, 1.0, false),
+  ]) {
+    testWidgets(
+      'Studio ${pinned ? 'keeps Back and Save above' : 'scrolls the title with'} the form at $size text $text',
+      (tester) async {
+        _window(tester, size, dpr);
+        await tester.runAsync(loadPinnedTestFonts);
+        final controller = _StudioController(scenario: _studioScenario());
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(_studio(controller, text));
+        await tester.pumpAndSettle();
+        final scroll = find.byKey(const Key('studio-scroll'));
+        final name = find.byKey(const Key('studio-name'));
+        final editor = tester.state(name);
+        final back = find.byTooltip('Back to Channels').hitTestable();
+        expect(back, findsOneWidget);
+        final position = tester
+            .state<ScrollableState>(
+              find
+                  .descendant(of: scroll, matching: find.byType(Scrollable))
+                  .first,
+            )
+            .position;
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        expect(back, pinned ? findsOneWidget : findsNothing);
+        expect(
+          find.text('Save changes').hitTestable(),
+          pinned ? findsOneWidget : findsNothing,
+        );
+        if (!pinned) return;
+        // The keyboard needs the room; the draft and its editor stay.
+        position.jumpTo(0);
+        await tester.pumpAndSettle();
+        await tester.enterText(name, 'Edited');
+        tester.view.viewInsets = FakeViewPadding(bottom: 480 * dpr);
+        await tester.pumpAndSettle();
+        expect(tester.state(name), same(editor));
+        expect(tester.getSize(scroll).height * .9, greaterThanOrEqualTo(48));
+        expect(
+          find.descendant(of: scroll, matching: find.byType(HandheldPageBar)),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('Library shows one spoken radio for a filtered source', (
+    tester,
+  ) async {
+    _window(tester, const Size(360, 800), 3);
+    await tester.runAsync(loadPinnedTestFonts);
+    final semantics = tester.ensureSemantics();
+    try {
+      final controller = _StudioController(
+        scenario: _studioScenario(
+          source: const LibrarySource(
+            libraryId: 'movies',
+            libraryType: PlexLibraryType.movie,
+            filters: {
+              LibraryFilter.genre: ['Drama'],
+            },
+          ),
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_studio(controller, 1));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Hand-picked'));
+      await tester.pumpAndSettle();
+      for (final (label, checked) in [
+        ('Library', true),
+        ('Plex playlist', false),
+        ('Hand-picked', false),
+      ]) {
+        final node = tester.getSemantics(
+          find.widgetWithText(RadioListTile<StudioSourceChoice>, label),
+        );
+        expect(
+          node,
+          isSemantics(
+            label: label,
+            isInMutuallyExclusiveGroup: true,
+            hasCheckedState: true,
+            isChecked: checked,
+            hasTapAction: true,
+          ),
+        );
+      }
+      expect(
+        find.semantics.byPredicate(
+          (node) =>
+              !node.isMergedIntoParent &&
+              node
+                  .getSemanticsData()
+                  .flagsCollection
+                  .isInMutuallyExclusiveGroup,
+        ),
+        findsExactly(3),
+      );
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  for (final (state, summary, message) in [
+    ('loading', 'Calculating schedule…', 'Calculating schedule…'),
+    ('updating', 'Updating…', 'Updating…'),
+    ('off air', 'Off air', 'No retained hand-picked programs'),
+    ('issue', 'Select at least one program.', 'Select at least one program.'),
+    ('error', 'Couldn’t verify this', 'Retry preview'),
+    ('comparison', 'Couldn’t compare this', 'Retry comparison'),
+    ('on now', 'Ch 7 · 2 playable', 'Saving these programming changes'),
+  ]) {
+    testWidgets('The $state schedule is summarized and still opens', (
+      tester,
+    ) async {
+      _window(tester, const Size(412, 915), 2.625);
+      await tester.runAsync(loadPinnedTestFonts);
+      final semantics = tester.ensureSemantics();
+      try {
+        final controller = _StudioController(
+          scenario: _studioScenario(
+            source: switch (state) {
+              'issue' => const ManualSource([]),
+              'off air' => const ManualSource([
+                ChannelItem(
+                  id: 'absent',
+                  title: 'Absent',
+                  duration: Duration(minutes: 30),
+                ),
+              ]),
+              _ => null,
+            },
+          ),
+        );
+        addTearDown(controller.dispose);
+        final edited = {'updating', 'comparison', 'on now'}.contains(state);
+        controller.loader = (channel, build) async {
+          final original = channel.playbackMode == PlaybackMode.sequential;
+          return switch (state) {
+            'loading' => Completer<ScheduleIndex>().future,
+            'updating' when !original => Completer<ScheduleIndex>().future,
+            'off air' => throw const ScheduleBuildException(
+              ScheduleFailureReason.noContent,
+            ),
+            'error' => throw StateError('Preview'),
+            'comparison' when original => throw StateError('Saved'),
+            'on now' when !original => buildSchedule(
+              (channel.source as ManualSource).items.reversed.toList(),
+              mode: PlaybackMode.sequential,
+              seed: 1,
+            ),
+            _ => build(),
+          };
+        };
+        await tester.pumpWidget(_studio(controller, 1));
+        await tester.pumpAndSettle();
+        if (edited) {
+          final order = find.byKey(const Key('studio-playback-order'));
+          await tester.ensureVisible(order);
+          await tester.pumpAndSettle();
+          await tester.tap(order);
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.descendant(
+              of: find.byType(HandheldChoiceSheet<PlaybackMode>),
+              matching: find.text('Shuffle'),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pumpAndSettle();
+        }
+        final row = find.byKey(const Key('studio-schedule-row'));
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        final line = tester.widget<Text>(
+          find.descendant(of: row, matching: find.textContaining(summary)),
+        );
+        expect(line.maxLines, 1);
+        expect(line.overflow, TextOverflow.ellipsis);
+        expect(
+          find.bySemanticsLabel('Schedule preview, ${line.data}'),
+          findsOneWidget,
+        );
+        final warning = find.byKey(const Key('air-check-on-now-warning'));
+        expect(warning, state == 'on now' ? findsOneWidget : findsNothing);
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        final page = find.byKey(const Key('studio-schedule-page'));
+        expect(
+          find.descendant(of: page, matching: find.textContaining(message)),
+          findsWidgets,
+        );
+        if (state == 'error') {
+          // Without a preview there is nothing to compare.
+          expect(find.textContaining('Couldn’t compare'), findsNothing);
+        }
+        expect(tester.takeException(), isNull);
+      } finally {
+        semantics.dispose();
+      }
+    });
+  }
+
+  testWidgets('The schedule heads tomorrow once and gives each start once', (
+    tester,
+  ) async {
+    _window(tester, const Size(412, 915), 2.625);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _StudioController(scenario: _studioScenario());
+    addTearDown(controller.dispose);
+    final now = DateTime(2026, 1, 1, 23, 50);
+    await tester.pumpWidget(_studio(controller, 1, clock: () => now));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const Key('studio-schedule-row'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final current = tester
+        .widget<ChannelAirCheck>(find.byType(ChannelAirCheck))
+        .verification
+        .result
+        .preview!
+        .programs
+        .firstWhere((program) => program.isCurrentAt(now));
+    expect(
+      find.byKey(ValueKey('air-check-program-${current.id}')),
+      findsNothing,
+    );
+    final entry = find.byWidgetPredicate(
+      (w) => '${w.key}'.contains('air-check-program-'),
+    );
+    expect(
+      tester
+          .widgetList<Text>(
+            find.descendant(of: entry.first, matching: find.byType(Text)),
+          )
+          .length,
+      2,
+    );
+    final heading = find.text('Tomorrow');
+    await tester.scrollUntilVisible(
+      heading,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('studio-schedule-page')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(heading, findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.ancestor(of: heading, matching: find.byType(Column)).first,
+        matching: find.textContaining(RegExp(r'^12:\d\d AM$')),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+    'Later programs, rollover and the horizon follow Studio into its wide column',
+    (tester) async {
+      _window(tester, const Size(360, 800), 3);
+      await tester.runAsync(loadPinnedTestFonts);
+      final controller = _StudioController(
+        scenario: _studioScenario(summary: _longSummary),
+      );
+      addTearDown(controller.dispose);
+      var now = DateTime.utc(2026);
+      await tester.pumpWidget(_studio(controller, 1, clock: () => now));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const Key('studio-schedule-row'));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      final scroll = tester
+          .widget<CustomScrollView>(
+            find.byKey(const Key('studio-schedule-page')),
+          )
+          .controller!;
+      final selection = find.byKey(const Key('air-check-selection'));
+      Finder selected(String title) =>
+          find.descendant(of: selection, matching: find.text(title));
+      expect(selected('First program'), findsOneWidget);
+      final more = find.ancestor(
+        of: find.text('Read more'),
+        matching: find.byType(TextButton),
+      );
+      expect(
+        tester.getTopLeft(find.text('Read more')).dx,
+        closeTo(tester.getTopLeft(selection).dx, .6),
+      );
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(selected('Show less'), findsOneWidget);
+      await tester.tap(find.text('Show less'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<Text>(find.textContaining('ON NOW')).style!.fontSize,
+        13.5,
+      );
+      final later = find.byType(LineupNavigationRow).first;
+      expect(
+        find.descendant(of: later, matching: find.text('Second program')),
+        findsOneWidget,
+      );
+      await tester.tap(later);
+      await tester.pumpAndSettle();
+      expect(selected('Second program'), findsOneWidget);
+      await tester.tap(find.text('Back to now'));
+      await tester.pumpAndSettle();
+      expect(selected('First program'), findsOneWidget);
+      now = now.add(const Duration(minutes: 31));
+      // Before the next tick, any rebuild already shows what is on now.
+      await tester.tap(find.text('Read more'));
+      await tester.pump();
+      expect(selected('Second program'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      expect(selected('Second program'), findsOneWidget);
+      await tester.tap(later);
+      await tester.pumpAndSettle();
+      expect(selected('First program'), findsOneWidget);
+      final extend = find.text('Show next 6 hours');
+      for (final hours in [12, 18, 24]) {
+        scroll.jumpTo(scroll.position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(extend);
+        await tester.pumpAndSettle();
+        await tester.tap(extend);
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<ChannelAirCheck>(find.byType(ChannelAirCheck))
+              .verification
+              .futureHours,
+          hours,
+        );
+      }
+      expect(extend, findsNothing);
+      tester.view.physicalSize = const Size(1280, 800) * 3;
+      await tester.pumpAndSettle();
+      expect(selected('First program'), findsOneWidget);
+      expect(find.text('Back to now'), findsOneWidget);
+      expect(extend, findsNothing);
+      tester.view.physicalSize = const Size(360, 800) * 3;
+      await tester.pumpAndSettle();
+      expect(row, findsOneWidget);
+    },
+  );
+
+  for (final deleted in [true, false]) {
+    testWidgets(
+      'An outside ${deleted ? 'deletion' : 'edit'} returns to the retained draft',
+      (tester) async {
+        _window(tester, const Size(360, 800), 3);
+        await tester.runAsync(loadPinnedTestFonts);
+        final controller = _StudioController(scenario: _studioScenario());
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(_studio(controller, 2));
+        await tester.pumpAndSettle();
+        final name = find.byKey(const Key('studio-name'));
+        await tester.enterText(name, 'My draft');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        final row = find.byKey(const Key('studio-schedule-row'));
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        final original = controller.channels.single;
+        controller.replace([original.copyWith()]);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('studio-schedule-page')), findsOneWidget);
+        controller.replace([
+          if (!deleted) original.copyWith(name: 'Their edit'),
+        ]);
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            deleted
+                ? 'This channel was deleted'
+                : 'Another edit was saved first',
+          ),
+          findsOneWidget,
+        );
+        expect(tester.widget<TextFormField>(name).controller!.text, 'My draft');
+        expect(find.text('Save changes'), findsNothing);
+        // The draft's schedule stays readable before a version is chosen, also
+        // while a scan keeps the controller busy.
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        controller.replace([...controller.channels]);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('studio-schedule-page')), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('studio-schedule-page')), findsNothing);
+        if (!deleted) {
+          expect(
+            tester.widget<Text>(find.text('SAVED NOW')).style!.fontSize,
+            13.5,
+          );
+          expect(
+            tester.getBottomLeft(find.text('SAVED NOW')).dy,
+            lessThanOrEqualTo(
+              tester.getTopLeft(find.text('Their edit', findRichText: true)).dy,
+            ),
+          );
+        }
+        expect(
+          controller.channels,
+          isA<List<Channel>>().having(
+            (c) => c.length,
+            'length',
+            deleted ? 0 : 1,
+          ),
+        );
+      },
+    );
+  }
+
+  for (final deleted in [true, false]) {
+    testWidgets(
+      'A second outside ${deleted ? 'change that deletes the channel' : 'edit'} returns to recovery again',
+      (tester) async {
+        _window(tester, const Size(412, 915), 2.625);
+        await tester.runAsync(loadPinnedTestFonts);
+        final controller = _StudioController(scenario: _studioScenario());
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(_studio(controller, 1));
+        await tester.pumpAndSettle();
+        final name = find.byKey(const Key('studio-name'));
+        await tester.enterText(name, 'My draft');
+        await tester.pumpAndSettle();
+        final row = find.byKey(const Key('studio-schedule-row'));
+        final page = find.byKey(const Key('studio-schedule-page'));
+        final original = controller.channels.single;
+        Future<void> save(String? name) async {
+          controller.replace([if (name != null) original.copyWith(name: name)]);
+          await tester.pumpAndSettle();
+        }
+
+        Future<void> open() async {
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          await tester.tap(row);
+          await tester.pumpAndSettle();
+          expect(page, findsOneWidget);
+        }
+
+        await open();
+        await save('Their edit');
+        expect(page, findsNothing);
+
+        // Changed again while recovery itself is on screen. Reading the
+        // schedule afterwards isn't interrupted for that change.
+        await save('Their next edit');
+        await open();
+        await save('Their next edit');
+        expect(page, findsOneWidget);
+
+        await save(deleted ? null : 'Their last edit');
+        expect(page, findsNothing);
+        expect(tester.widget<TextFormField>(name).controller!.text, 'My draft');
+        expect(
+          find.text(
+            deleted
+                ? 'This channel was deleted'
+                : 'Another edit was saved first',
+          ),
+          findsOneWidget,
+        );
+        await open();
+        await save(deleted ? null : 'Their last edit');
+        expect(page, findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        if (deleted) {
+          // Restored as it was: the page must not go on saying it is gone.
+          await open();
+          await save(original.name);
+          expect(page, findsNothing);
+          expect(find.text('This channel was deleted'), findsNothing);
+          expect(find.text('Another edit was saved first'), findsOneWidget);
+          return;
+        }
+        expect(
+          find.text('Their last edit', findRichText: true),
+          findsOneWidget,
+        );
+        final use = find.text('Use saved version…');
+        await tester.ensureVisible(use);
+        await tester.pumpAndSettle();
+        await tester.tap(use);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Use saved version'));
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TextFormField>(name).controller!.text,
+          'Their last edit',
+        );
+        expect(find.text('Another edit was saved first'), findsNothing);
+        // The next edit is compared with the version now loaded.
+        await open();
+        await save('Their last edit');
+        expect(page, findsOneWidget);
+        await save('Their edit');
+        expect(page, findsNothing);
+      },
+    );
+  }
+
+  for (final cut in [true, false]) {
+    testWidgets(
+      'The schedule page works from the keyboard alone${cut ? '' : ' without Read more'}',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        try {
+          _window(tester, const Size(412, 915), 2.625);
+          await tester.runAsync(loadPinnedTestFonts);
+          final controller = _StudioController(
+            scenario: cut
+                ? _studioScenario(summary: _longSummary)
+                : _studioScenario(),
+          );
+          addTearDown(controller.dispose);
+          await tester.pumpWidget(
+            UiFixture(
+              controller: controller,
+              profile: _handheld,
+              // Only the first program has a synopsis.
+              guideClock: () => DateTime.utc(2026),
+            ).build(),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Channels'));
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey('channel-row-studio-channel')),
+          );
+          await tester.pumpAndSettle();
+          final row = find.byKey(const Key('studio-schedule-row'));
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          final page = find.byKey(const Key('studio-schedule-page'));
+          // Taken from inside the button: its own node, not the page's.
+          FocusNode node(Finder content) => Focus.of(tester.element(content));
+          Future<void> press(LogicalKeyboardKey key) async {
+            await tester.sendKeyEvent(key);
+            await tester.pumpAndSettle();
+          }
+
+          Future<void> open() async {
+            // The tab stays in the route's focus history, as after Enter on it.
+            tester
+                .widget<TextButton>(
+                  find.descendant(of: row, matching: find.byType(TextButton)),
+                )
+                .focusNode!
+                .requestFocus();
+            await tester.pumpAndSettle();
+            await press(LogicalKeyboardKey.enter);
+            expect(page, findsOneWidget);
+          }
+
+          node(
+            find.descendant(
+              of: find.byKey(const ValueKey('handheld-tab-channels')),
+              matching: find.byType(Text),
+            ),
+          ).requestFocus();
+          await tester.pumpAndSettle();
+          await open();
+          await press(LogicalKeyboardKey.escape);
+          expect(page, findsNothing);
+          expect(row, findsOneWidget);
+
+          bool focused(Finder content) => node(content).hasPrimaryFocus;
+          final back = find.descendant(
+            of: page,
+            matching: find.byIcon(Icons.arrow_back),
+          );
+          final next = cut
+              ? find.text('Read more')
+              : find
+                    .descendant(
+                      of: find
+                          .descendant(
+                            of: page,
+                            matching: find.byType(LineupNavigationRow),
+                          )
+                          .first,
+                      matching: find.byType(Text),
+                    )
+                    .first;
+          await open();
+          await press(LogicalKeyboardKey.tab);
+          expect(focused(back), isTrue);
+          await press(LogicalKeyboardKey.tab);
+          expect(focused(next), isTrue);
+          expect(find.text('Read more'), cut ? findsOneWidget : findsNothing);
+          await press(LogicalKeyboardKey.escape);
+          await open();
+          await press(LogicalKeyboardKey.arrowDown);
+          expect(focused(back), isTrue);
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      },
+    );
+  }
+
+  for (final (title, cut) in [
+    ('First program', true),
+    ('Second program', false),
+  ]) {
+    for (final textScale in [1.0, 2.0]) {
+      testWidgets(
+        'Enter far down the schedule moves focus with the page${cut ? '' : ' without Read more'} at text $textScale',
+        (tester) async {
+          // Too short for the details at large text.
+          _window(tester, Size(412, textScale > 1 ? 480 : 915), 2.625);
+          await tester.runAsync(loadPinnedTestFonts);
+          final controller = _StudioController(
+            scenario: _studioScenario(summary: _longSummary),
+          );
+          addTearDown(controller.dispose);
+          await tester.pumpWidget(_studio(controller, textScale));
+          await tester.pumpAndSettle();
+          final row = await _focusLaterProgram(tester, title);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(row.hasFocus, isFalse);
+          expect(find.text('Read more'), cut ? findsOneWidget : findsNothing);
+          final now = find.text('Back to now');
+          expect(Focus.of(tester.element(now)).hasPrimaryFocus, isTrue);
+          expect(LineupFocusScope.visible(tester.element(now)), isTrue);
+          expectHandheldTarget(tester, now);
+          final scroll = tester.widget<CustomScrollView>(
+            find.byKey(const Key('studio-schedule-page')),
+          );
+          if (cut) {
+            expect(scroll.controller!.offset > 0, textScale > 1);
+          }
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(now, findsNothing);
+          expect(find.textContaining('ON NOW'), findsOneWidget);
+          final page = find.byKey(const Key('studio-schedule-page'));
+          final back = find.descendant(
+            of: page,
+            matching: find.byIcon(Icons.arrow_back),
+          );
+          expect(Focus.of(tester.element(back)).hasPrimaryFocus, isTrue);
+          expectHandheldTarget(tester, back);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(page, findsNothing);
+        },
+      );
+    }
+  }
+
+  testWidgets('Tapping a later program shows no focus and leaves none behind', (
+    tester,
+  ) async {
+    _window(tester, const Size(412, 915), 2.625);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _StudioController(scenario: _studioScenario());
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_studio(controller, 1));
+    await tester.pumpAndSettle();
+    final focused = await _focusLaterProgram(tester, 'Second program');
+    final page = find.byKey(const Key('studio-schedule-page'));
+    final scroll = tester.widget<CustomScrollView>(page).controller!;
+    final offset = scroll.offset;
+    final other = find.descendant(
+      of: page,
+      matching: find.text('First program'),
+    );
+    final now = find.text('Back to now');
+    bool ring() => LineupFocusScope.visible(tester.element(page));
+
+    // Nothing on the page has focus, so a tap must not give it to anything.
+    focused.unfocus();
+    await tester.pumpAndSettle();
+    final before = FocusManager.instance.primaryFocus;
+    await tester.tap(other.last);
+    await tester.pumpAndSettle();
+    expect(now, findsOneWidget);
+    expect(FocusManager.instance.primaryFocus, same(before));
+    expect(ring(), isFalse);
+    await tester.tap(now);
+    await tester.pumpAndSettle();
+    expect(now, findsNothing);
+    expect(FocusManager.instance.primaryFocus, same(before));
+    expect(ring(), isFalse);
+
+    // A row focused earlier would stay focused out of sight.
+    scroll.jumpTo(offset);
+    await tester.pumpAndSettle();
+    Focus.of(
+      tester.element(
+        find.descendant(of: page, matching: find.text('Second program')).last,
+      ),
+    ).requestFocus();
+    await tester.pumpAndSettle();
+    await tester.tap(other.last);
+    await tester.pumpAndSettle();
+    expect(Focus.of(tester.element(now)).hasPrimaryFocus, isTrue);
+    expect(ring(), isFalse);
+  });
+
+  for (final textScale in [1.0, 2.0]) {
+    for (final input in ['keyboard', 'touch', 'keyboard, then touch']) {
+      testWidgets(
+        'A program that comes on while open leaves focus in sight, $input at text $textScale',
+        (tester) async {
+          _window(tester, const Size(412, 480), 2.625);
+          await tester.runAsync(loadPinnedTestFonts);
+          final controller = _StudioController(
+            scenario: _studioScenario(summary: _longSummary),
+          );
+          addTearDown(controller.dispose);
+          var now = DateTime.utc(2026);
+          await tester.pumpWidget(
+            _studio(controller, textScale, clock: () => now),
+          );
+          await tester.pumpAndSettle();
+          final row = find.byKey(const Key('studio-schedule-row'));
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          await tester.tap(row);
+          await tester.pumpAndSettle();
+          final page = find.byKey(const Key('studio-schedule-page'));
+          final scroll = tester.widget<CustomScrollView>(page).controller!;
+          // The next First program, 75 minutes from now.
+          final later = find.descendant(
+            of: find.byType(LineupNavigationRow),
+            matching: find.text('First program'),
+          );
+          while (later.evaluate().isEmpty) {
+            scroll.jumpTo(scroll.offset + 50);
+            await tester.pumpAndSettle();
+          }
+          await tester.ensureVisible(later.first);
+          await tester.pumpAndSettle();
+          if (input == 'touch') {
+            await tester.tap(later.first);
+          } else {
+            Focus.of(tester.element(later.first)).requestFocus();
+            await tester.pumpAndSettle();
+            await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          }
+          await tester.pumpAndSettle();
+          final link = find.text('Back to now');
+          expect(
+            Focus.of(tester.element(link)).hasPrimaryFocus,
+            input != 'touch',
+          );
+          if (input != 'keyboard') {
+            await tester.drag(page, const Offset(0, -60));
+            await tester.pumpAndSettle();
+          }
+          final offset = scroll.offset;
+          final before = FocusManager.instance.primaryFocus;
+
+          now = now.add(const Duration(minutes: 76));
+          await tester.pump(const Duration(seconds: 30));
+          await tester.pumpAndSettle();
+          expect(link, findsNothing);
+          expect(find.textContaining('ON NOW'), findsOneWidget);
+          final ring = LineupFocusScope.visible(tester.element(page));
+          final back = find.descendant(
+            of: page,
+            matching: find.byIcon(Icons.arrow_back),
+          );
+          if (input == 'keyboard') {
+            expect(ring, isTrue);
+            expect(Focus.of(tester.element(back)).hasPrimaryFocus, isTrue);
+            expectHandheldTarget(tester, back);
+            await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+            await tester.pumpAndSettle();
+            expect(page, findsNothing);
+            return;
+          }
+          // Nothing moves under the finger, and no control out of sight waits
+          // for the next key.
+          expect(ring, isFalse);
+          expect(offset, greaterThan(0));
+          expect(scroll.offset, offset);
+          if (input == 'touch') {
+            expect(FocusManager.instance.primaryFocus, same(before));
+          }
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(page, findsOneWidget);
+          expect(find.textContaining('ON NOW'), findsOneWidget);
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(page, findsNothing);
+        },
+      );
+    }
+  }
+
+  testWidgets('Schedule text lines up with the page edge', (tester) async {
+    _window(tester, const Size(412, 915), 2);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _StudioController(scenario: _studioScenario());
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_studio(controller, 1));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const Key('studio-schedule-row'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    double left(Finder finder) => tester.getTopLeft(finder.first).dx;
+    final edge = left(find.byKey(const Key('studio-name')));
+    expect(
+      left(find.text('Schedule preview', findRichText: true)),
+      closeTo(edge, .6),
+    );
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    final selection = find.byKey(const Key('air-check-selection'));
+    expect(left(selection), closeTo(edge, .6));
+    final program = find.byWidgetPredicate(
+      (w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('air-check-program-'),
+    );
+    expect(
+      left(find.descendant(of: program.first, matching: find.byType(Text))),
+      closeTo(edge, .6),
+    );
+    final extend = find.text('Show next 6 hours');
+    await tester.scrollUntilVisible(
+      extend,
+      300,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('studio-schedule-page')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(left(extend), closeTo(edge, .6));
+  });
+
+  testWidgets('Studio opens a single schedule without resolving or reloading', (
+    tester,
+  ) async {
+    _window(tester, const Size(412, 915), 2.625);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _StudioController(scenario: _studioScenario());
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_studio(controller, 1));
+    await tester.pumpAndSettle();
+    final row = find.byKey(const Key('studio-schedule-row'));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    expect(
+      find.bySemanticsLabel(RegExp('Schedule preview, Ch 7 · 2 playable')),
+      findsOneWidget,
+    );
+    final draft = tester.state(find.byKey(const Key('studio-name')));
+    final verification = tester
+        .widget<ChannelAirCheck>(find.byType(ChannelAirCheck))
+        .verification;
+    final window = verification.result.projectedWindow;
+    final before = (controller.loads, controller.inventoryReads);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('studio-name')), findsNothing);
+    expect(find.byType(CustomScrollView), findsOneWidget);
+    expect(
+      tester.widget<ChannelAirCheck>(find.byType(ChannelAirCheck)).verification,
+      same(verification),
+    );
+    await tester.tap(find.byTooltip('Back to Studio'));
+    await tester.pumpAndSettle();
+    expect(tester.state(find.byKey(const Key('studio-name'))), same(draft));
+    expect(verification.result.projectedWindow, same(window));
+    expect((controller.loads, controller.inventoryReads), before);
+    expect(tester.widget<LineupNavigationRow>(row).focusNode!.hasFocus, isTrue);
+  });
+
+  for (final deleted in [true, false]) {
+    testWidgets(
+      'Opening the schedule resolves nothing after a second outside ${deleted ? 'deletion' : 'edit'} during recovery',
+      (tester) async {
+        _window(tester, const Size(412, 915), 2.625);
+        await tester.runAsync(loadPinnedTestFonts);
+        final controller = _StudioController(scenario: _studioScenario());
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(_studio(controller, 1));
+        await tester.pumpAndSettle();
+        final row = find.byKey(const Key('studio-schedule-row'));
+        final page = find.byKey(const Key('studio-schedule-page'));
+        final original = controller.channels.single;
+        Future<void> open() async {
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          await tester.tap(row);
+          await tester.pumpAndSettle();
+          expect(page, findsOneWidget);
+        }
+
+        await open();
+        controller.replace([original.copyWith(name: 'Their edit')]);
+        await tester.pumpAndSettle();
+        expect(page, findsNothing);
+        expect(
+          Focus.of(tester.element(find.text('Use saved version…')))
+              .hasPrimaryFocus,
+          isTrue,
+        );
+
+        controller.replace([
+          if (!deleted) original.copyWith(name: 'Their next edit'),
+        ]);
+        await tester.pumpAndSettle();
+        final heading = find.text(
+          deleted ? 'This channel was deleted' : 'Another edit was saved first',
+        );
+        final savedName = find.text('Their next edit', findRichText: true);
+        final action = find.text(
+          deleted ? 'Save as new custom channel' : 'Use saved version…',
+        );
+        final followed =
+            heading.evaluate().isNotEmpty &&
+            savedName.evaluate().length == (deleted ? 0 : 1);
+        final keptFocus =
+            action.evaluate().isNotEmpty &&
+            Focus.of(tester.element(action)).hasPrimaryFocus;
+
+        final before = (controller.loads, controller.inventoryReads);
+        await open();
+        await tester.tap(find.byTooltip('Back to Studio'));
+        await tester.pumpAndSettle();
+        await open();
+        expect((controller.loads, controller.inventoryReads), before);
+        // Recovery itself had followed the change, and kept its focus.
+        expect(followed, isTrue);
+        expect(keptFocus, isTrue);
+      },
+    );
+  }
+
+  testWidgets('Source radios can restore a preserved mix', (tester) async {
+    _window(tester, const Size(360, 800), 3);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _StudioController(
+      scenario: _studioScenario(mixed: true),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_studio(controller, 1));
+    await tester.pumpAndSettle();
+    final rows = find.byWidgetPredicate((w) => w is HandheldRadioRow<Object?>);
+    expect(rows, findsNWidgets(3));
+    expect(tester.getSize(rows.first).height, greaterThanOrEqualTo(64));
+    final studio = tester.state<ChannelStudioViewState>(
+      find.byType(ChannelStudioView),
+    );
+    for (final selected in [false, true, false]) {
+      expect(
+        tester
+            .widgetList<HandheldRadioRow<Object?>>(rows)
+            .where((w) => w.selected)
+            .length,
+        selected ? 1 : 0,
+      );
+      expect(studio.dirty, selected);
+      expect(
+        find.textContaining('mixed source is preserved'),
+        selected ? findsNothing : findsOneWidget,
+      );
+      await tester.ensureVisible(rows.last);
+      await tester.pumpAndSettle();
+      await tester.tap(rows.last);
+      await tester.pumpAndSettle();
+    }
+  });
+
   for (final (size, dpr) in _windows) {
     for (final textScale in [1.0, 1.3, 2.0]) {
       testWidgets(
@@ -92,6 +1248,10 @@ void main() {
 
               final identity = find.byKey(const Key('studio-identity'));
               expect(identity, findsOneWidget);
+              expect(
+                tester.getTopLeft(find.byKey(const Key('studio-tune'))).dx,
+                closeTo(tester.getTopLeft(identity).dx, 1),
+              );
               final identityStacks =
                   tester.getSize(identity).width / textScale < 420;
               final nameLabel = find.text('Channel name');
@@ -414,6 +1574,8 @@ void main() {
             UiFixture(controller: controller, profile: _handheld).build(),
           );
           await tester.pumpAndSettle();
+          tester.view.padding = const FakeViewPadding(top: 84, bottom: 63);
+          tester.view.viewPadding = const FakeViewPadding(top: 84, bottom: 63);
           await tester.tap(find.text('Channels'));
           await tester.pumpAndSettle();
           expect(find.byType(ChannelsView), findsOneWidget);
@@ -421,6 +1583,12 @@ void main() {
             find.byKey(const ValueKey('channel-row-studio-channel')),
           );
           await tester.pumpAndSettle();
+          final scroll = find.byKey(const Key('studio-scroll'));
+          final tabs = find.byKey(const Key('handheld-tab-bar'));
+          expect(
+            tester.getBottomLeft(scroll).dy,
+            closeTo(tester.getTopLeft(tabs).dy, .1),
+          );
           if (draft != 'clean') {
             await tester.enterText(
               find.byKey(const Key('studio-name')),
@@ -441,6 +1609,23 @@ void main() {
             expect(find.text('Show selected'), findsOneWidget);
           }
 
+          final schedule = find.byKey(const Key('studio-schedule-row'));
+          await tester.ensureVisible(schedule);
+          await tester.pumpAndSettle();
+          await tester.tap(schedule);
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('studio-schedule-page')), findsOneWidget);
+          if (useArrow) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          } else {
+            await tester.binding.handlePopRoute();
+          }
+          await tester.pumpAndSettle();
+          expect(schedule, findsOneWidget);
+          expect(find.text('Discard changes?'), findsNothing);
+          if (draft == 'pending choice') {
+            expect(find.text('Show selected'), findsOneWidget);
+          }
           if (useArrow) {
             final back = find.byTooltip('Back to Channels').last;
             await _reachable(tester, back, touch: true);
@@ -473,7 +1658,12 @@ void main() {
   }
 }
 
-Widget _studio(_StudioController controller, double textScale) => MaterialApp(
+Widget _studio(
+  _StudioController controller,
+  double textScale, {
+  DateTime Function()? clock,
+  ChannelStudioMode mode = ChannelStudioMode.editCustom,
+}) => MaterialApp(
   theme: LineupTheme.forName(
     LineupThemeName.emberSteel,
     formFactor: FormFactor.handheld,
@@ -491,19 +1681,25 @@ Widget _studio(_StudioController controller, double textScale) => MaterialApp(
   home: Scaffold(
     body: ChannelStudioView(
       controller: controller,
-      mode: ChannelStudioMode.editCustom,
+      mode: mode,
       channel: controller.channels.single,
       onBack: (_) async {},
       onSaved: (_) {},
       onDuplicate: (_) {},
       onOpenGenerateLineup: () async {},
       onTune: (_) async => false,
-      clock: () => DateTime.utc(2026),
+      clock: clock ?? () => DateTime.utc(2026),
     ),
   ),
 );
 
-LineupScenario _studioScenario({bool singleProgram = false}) {
+LineupScenario _studioScenario({
+  bool singleProgram = false,
+  bool mixed = false,
+  bool generated = false,
+  ContentSource? source,
+  String summary = 'The first story.',
+}) {
   const first = ChannelItem(
     id: 'program-1',
     title: 'First program',
@@ -518,7 +1714,17 @@ LineupScenario _studioScenario({bool singleProgram = false}) {
     id: 'studio-channel',
     number: 7,
     name: 'Documentaries',
-    source: ManualSource([first, if (!singleProgram) second]),
+    builderKey: generated ? 'generated:1' : null,
+    source:
+        source ??
+        (mixed
+            ? const MixedSource(
+                sources: [
+                  ManualSource([first]),
+                  ManualSource([second]),
+                ],
+              )
+            : ManualSource([first, if (!singleProgram) second])),
     playbackMode: PlaybackMode.sequential,
     anchor: DateTime.utc(2026),
     shuffleSeed: 7,
@@ -531,6 +1737,7 @@ LineupScenario _studioScenario({bool singleProgram = false}) {
         id: 'program-1',
         title: 'First program',
         type: 'movie',
+        summary: summary,
         libraryId: 'movies',
         duration: Duration(minutes: 30),
         parts: [PlexMediaPart(path: '/program-1')],
@@ -550,13 +1757,34 @@ LineupScenario _studioScenario({bool singleProgram = false}) {
 class _StudioController extends FixtureController {
   _StudioController({super.scenario});
 
+  List<Channel>? _replacement;
   @override
-  Future<ScheduleIndex> loadScheduleFor(Channel channel) async => buildSchedule(
-    resolveContent(channel.source, availableMedia, availablePlaylists),
-    mode: channel.playbackMode,
-    seed: channel.shuffleSeed,
-    scheduleVersion: channel.scheduleVersion,
-  );
+  List<Channel> get channels => _replacement ?? super.channels;
+  void replace(List<Channel> next) {
+    _replacement = next;
+    notifyListeners();
+  }
+
+  Future<ScheduleIndex> Function(Channel, ScheduleIndex Function())? loader;
+  int loads = 0;
+  int inventoryReads = 0;
+  @override
+  get playableInventory {
+    inventoryReads++;
+    return super.playableInventory;
+  }
+
+  @override
+  Future<ScheduleIndex> loadScheduleFor(Channel channel) async {
+    loads++;
+    ScheduleIndex build() => buildSchedule(
+      resolveContent(channel.source, availableMedia, availablePlaylists),
+      mode: channel.playbackMode,
+      seed: channel.shuffleSeed,
+      scheduleVersion: channel.scheduleVersion,
+    );
+    return loader?.call(channel, build) ?? build();
+  }
 }
 
 Future<void> _reachable(
@@ -589,6 +1817,33 @@ Future<void> _reachable(
   }
   await tester.pumpAndSettle();
   expectHandheldTarget(tester, control, touch: touch);
+}
+
+/// Opens the schedule with a day of programs and puts keyboard focus on the
+/// last one called [title], several screens down.
+Future<FocusNode> _focusLaterProgram(WidgetTester tester, String title) async {
+  final row = find.byKey(const Key('studio-schedule-row'));
+  await tester.ensureVisible(row);
+  await tester.pumpAndSettle();
+  await tester.tap(row);
+  await tester.pumpAndSettle();
+  final verification = tester
+      .widget<ChannelAirCheck>(find.byType(ChannelAirCheck))
+      .verification;
+  while (verification.futureHours < 24) {
+    verification.extendHorizon();
+    await tester.pumpAndSettle();
+  }
+  final page = find.byKey(const Key('studio-schedule-page'));
+  final scroll = tester.widget<CustomScrollView>(page).controller!;
+  scroll.jumpTo(scroll.position.maxScrollExtent);
+  await tester.pumpAndSettle();
+  expect(scroll.offset, greaterThan(scroll.position.viewportDimension));
+  final program = find.descendant(of: page, matching: find.text(title)).last;
+  final node = Focus.of(tester.element(program))..requestFocus();
+  await tester.pumpAndSettle();
+  expect(node.hasPrimaryFocus, isTrue);
+  return node;
 }
 
 void _window(WidgetTester tester, Size size, double dpr) {

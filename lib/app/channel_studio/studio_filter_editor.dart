@@ -185,7 +185,9 @@ class _StudioFilterEditorState extends State<_StudioFilterEditor>
         Align(
           alignment: Alignment.centerLeft,
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: 330),
+            constraints: BoxConstraints(
+              maxWidth: handheldStacked(context) ? double.infinity : 330,
+            ),
             child: Material(
               type: MaterialType.transparency,
               child: SwitchListTile(

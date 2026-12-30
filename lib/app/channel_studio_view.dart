@@ -142,6 +142,10 @@ class ChannelStudioView extends StatefulWidget {
 
 class ChannelStudioViewState extends State<ChannelStudioView> {
   GlobalKey<FormState> _form = GlobalKey<FormState>();
+  final _scheduleOpen = ValueNotifier(false);
+  final _scheduleRow = FocusNode(debugLabel: 'Schedule preview');
+  final _schedulePage = FocusNode(debugLabel: 'Schedule page');
+  final _scheduleKey = GlobalKey();
   final _titleKey = GlobalKey<_StudioTitleState>();
   var _stationKey = GlobalKey<_StudioStationState>();
   var _programmingKey = GlobalKey<_StudioProgrammingState>();
@@ -159,8 +163,11 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   bool _saving = false;
   bool _tuning = false;
   int _tuneEpoch = 0;
-  bool _conflict = false;
+
+  /// The newer saved version recovery is offering, or null without a conflict.
+  Channel? _conflictingSave;
   bool _baseDeleted = false;
+  bool get _conflict => _conflictingSave != null;
   String? _error;
   String? _success;
   late final AirCheckVerification _verification;
@@ -181,6 +188,10 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   /// case the parent still claims Back so it cannot fall through to the dirty
   /// Studio leave guard and discard the draft.
   bool cancelPendingChoice() {
+    if (_scheduleOpen.value) {
+      _closeSchedule();
+      return true;
+    }
     final programming = _programmingKey.currentState;
     if (programming != null) {
       final cancelled = programming.cancelPendingChoice();
@@ -198,6 +209,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   void initState() {
     super.initState();
     _loadInitial();
+    widget.controller.addListener(_checkScheduleBase);
     _verification = AirCheckVerification(
       loadSchedule: (channel) => widget.controller.loadScheduleFor(channel),
       clock: _clock,
@@ -243,6 +255,9 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (_scheduleOpen.value && !handheldStacked(context)) {
+      _scheduleOpen.value = false;
+    }
     if (!_initialPresentation) return;
     _initialPresentation = false;
     _isTv = DeviceProfile.of(context).isTv;
@@ -310,6 +325,11 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   @override
   void didUpdateWidget(ChannelStudioView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_checkScheduleBase);
+      widget.controller.addListener(_checkScheduleBase);
+      _checkScheduleBase();
+    }
     _updateVerification();
   }
 
@@ -407,6 +427,10 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   void dispose() {
     _verification.removeListener(_verificationChanged);
     _verification.dispose();
+    widget.controller.removeListener(_checkScheduleBase);
+    _scheduleOpen.dispose();
+    _scheduleRow.dispose();
+    _schedulePage.dispose();
     _name.dispose();
     _number.dispose();
     super.dispose();
@@ -426,6 +450,79 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     number: _number.text,
     libraries: _selectedLibraries,
   );
+
+  bool _baseChanged(Channel? current) =>
+      _session.expectedBase != null &&
+      (current == null ||
+          !canonicalChannelValueEquals(
+            current.toJson(),
+            _session.expectedBase!.toJson(),
+          ));
+
+  String _retainDraft(Channel? current) {
+    _baseDeleted = current == null;
+    _conflictingSave = current;
+    return _baseDeleted
+        ? 'This channel was deleted while you were editing. It will not be recreated.'
+        : 'This channel changed while you were editing. Choose the saved version or deliberately replace it with your retained draft.';
+  }
+
+  /// Whether [current] differs from what recovery shows, or without recovery
+  /// from the version being edited.
+  bool _savedVersionIsNew(Channel? current) => switch (_conflictingSave) {
+    _ when _baseDeleted => current != null,
+    final shown? =>
+      current == null ||
+          !canonicalChannelValueEquals(current.toJson(), shown.toJson()),
+    null => _baseChanged(current),
+  };
+
+  void _checkScheduleBase() {
+    if (_saving) return;
+    final open = _scheduleOpen.value;
+    // Recovery on screen follows later changes, so that opening the schedule
+    // has nothing left to bring up to date.
+    if (!open &&
+        !((_conflict || _baseDeleted) &&
+            DeviceProfile.of(context).isHandheld)) {
+      return;
+    }
+    final current = _currentBase;
+    // The draft's schedule can be read before choosing a version, until
+    // there is another one to choose from.
+    if (!_savedVersionIsNew(current)) return;
+    // Its buttons change when the channel is deleted or restored.
+    final focusRecovery =
+        open ||
+        _baseDeleted != (current == null) &&
+            FocusManager.instance.primaryFocus?.context
+                    ?.findAncestorStateOfType<_StudioRecoveryState>() !=
+                null;
+    _scheduleOpen.value = false;
+    setState(() {
+      _success = null;
+      _error = _retainDraft(current);
+    });
+    if (!focusRecovery) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _recoveryKey.currentState?.focusPrimary();
+    });
+  }
+
+  void _openSchedule() {
+    _scheduleOpen.value = true;
+    // Autofocus loses to anything the scope focused before, such as a tab.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scheduleOpen.value) _schedulePage.requestFocus();
+    });
+  }
+
+  void _closeSchedule() {
+    _scheduleOpen.value = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focusStudioNode(context, _scheduleRow);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -454,6 +551,288 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     );
     final baseFontSize = compact ? 14.0 : 18.0;
     final stacked = handheldStacked(context);
+    Widget airCheck({
+      double? height,
+      required bool compact,
+      bool summary = false,
+    }) => ChannelAirCheck(
+      key: summary || !DeviceProfile.of(context).isHandheld
+          ? null
+          : _scheduleKey,
+      rowFocus: summary ? _scheduleRow : null,
+      openSchedule: summary ? _openSchedule : null,
+      closeSchedule: stacked && !summary ? _closeSchedule : null,
+      canSave: canSave,
+      hasUnsavedChanges: _session.expectedBase == null || _session.dirty,
+      viewportHeight: height,
+      controller: widget.controller,
+      channel: previewChannel,
+      clock: _clock,
+      compact: compact,
+      inclusionReason: _describeSource(previewChannel.source),
+      sourceIssue: programmingError,
+      sourceIssueExplained: sourceExplanation != null,
+      playableById: _playableInventory.byId,
+      verification: _verification,
+    );
+    final title = _StudioTitle(
+      key: _titleKey,
+      name: _name.text,
+      number: validNumber ? number : null,
+      mode: _effectiveMode,
+      saved: saved,
+      persisted: persisted,
+      conflict: _conflict,
+      baseDeleted: _baseDeleted,
+      dirty: _session.dirty,
+      generated: _session.generated,
+      busy: _busy,
+      saving: _saving,
+      canSave: canSave,
+      hasPendingChoice: _hasPendingProgrammingChoice,
+      pendingHint: _pendingProgrammingHint,
+      autofocusBack: !_suggestionsEnabled,
+      onLeave: _leave,
+      onDuplicate: _duplicate,
+      onTune: _tune,
+      onSaveAndTune: _confirmSaveAndTune,
+      onSave: _save,
+    );
+    final body = LayoutBuilder(
+      builder: (context, viewportConstraints) {
+        final fields = AbsorbPointer(
+          absorbing: _busy,
+          child: Form(
+            key: _form,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_error != null && !_conflict && !_baseDeleted) ...[
+                  LineupNotice(message: _error!),
+                ],
+                if (_success != null) ...[
+                  SizedBox(height: 12),
+                  Semantics(liveRegion: true, child: Text(_success!)),
+                ],
+                if (_saving) ...[
+                  SizedBox(height: 12),
+                  Semantics(
+                    liveRegion: true,
+                    container: true,
+                    label: 'Saving channel',
+                    child: const Text('Saving channel…'),
+                  ),
+                ],
+                if (noNumber) ...[
+                  SizedBox(height: 12),
+                  const LineupNotice(
+                    message: 'No channel numbers are available. Free or renumber a channel from Channels before saving.',
+                  ),
+                ],
+                if (_conflict || _baseDeleted) ...[
+                  _StudioRecovery(
+                    key: _recoveryKey,
+                    baseDeleted: _baseDeleted,
+                    saving: _saving,
+                    error: _error,
+                    name: _name.text,
+                    number: _number.text,
+                    currentName: _currentBase?.name,
+                    headingStyle: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                    onSaveAsNew: _prepareSaveAsNew,
+                    onReturn: _reload,
+                    onUseSaved: _confirmUseSaved,
+                    onReplace: _confirmReapply,
+                  ),
+                ],
+                if (_error != null ||
+                    _success != null ||
+                    _saving ||
+                    noNumber ||
+                    _conflict ||
+                    _baseDeleted)
+                  SizedBox(height: 12),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final programming = _StudioProgramming(
+                      controller: widget.controller,
+                      key: _programmingKey,
+                      draft: _session,
+                      inventory: _playableInventory,
+                      readInventory: () => widget.controller.playableInventory,
+                      selectedLibraries: _selectedLibraries,
+                      libraries: widget.controller.libraries,
+                      channels: widget.controller.channels,
+                      name: _name.text,
+                      sourceLabel: _describeSource(previewChannel.source),
+                      sourceExplanation: sourceExplanation,
+                      programmingError: programmingError,
+                      inventoryStatus: _StudioInventoryStatus(
+                        status: widget.controller.libraryScanStatus,
+                        totalItems: widget.controller.libraryScanTotalItems,
+                        completedItems:
+                            widget.controller.libraryScanCompletedItems,
+                        hasInventory: _playableInventory.byId.isNotEmpty,
+                        saving: _saving,
+                        onGenerate: widget.onOpenGenerateLineup,
+                      ),
+                      saving: _saving,
+                      sourceRevision: _sourceRevision,
+                      onChanged: _programmingChanged,
+                      onPendingChanged: (choice) {
+                        if (_pendingProgrammingChoice != choice) {
+                          setState(() => _pendingProgrammingChoice = choice);
+                        }
+                      },
+                      onOpenChannel: widget.onOpenChannel,
+                    );
+                    final station = _StudioStation(
+                      key: _stationKey,
+                      draft: _session,
+                      name: _name,
+                      number: _number,
+                      saving: _saving,
+                      busy: _busy,
+                      hasShowGrouping: hasShowGrouping,
+                      confirmedMovieOnly: confirmedMovieOnly,
+                      hasNumberConflict: _conflictingChannel != null,
+                      hasFreeNumber: _lowestFreeNumber() != null,
+                      sourceSummary: _describeSource(_session.source),
+                      validateNumber: _validateNumber,
+                      onChanged: _changed,
+                      onNameChanged: _nameChanged,
+                      onUseNext: _useNextAvailable,
+                    );
+                    final singleColumn =
+                        stacked ||
+                        constraints.maxWidth /
+                                MediaQuery.textScalerOf(context).scale(1) <
+                            LineupLayout.compact;
+                    final preview = airCheck(
+                      height: viewportConstraints.maxHeight,
+                      compact: singleColumn,
+                      summary: stacked,
+                    );
+                    return singleColumn
+                        ? Column(
+                            children: [
+                              FocusTraversalOrder(
+                                order: const NumericFocusOrder(1),
+                                child: station,
+                              ),
+                              SizedBox(height: 16),
+                              FocusTraversalOrder(
+                                order: const NumericFocusOrder(2),
+                                child: programming,
+                              ),
+                              SizedBox(height: 16),
+                              FocusTraversalOrder(
+                                order: const NumericFocusOrder(3),
+                                child: preview,
+                              ),
+                            ],
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              FocusTraversalOrder(
+                                order: const NumericFocusOrder(1),
+                                child: station,
+                              ),
+                              SizedBox(height: 16),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    flex: 5,
+                                    child: FocusTraversalOrder(
+                                      order: const NumericFocusOrder(2),
+                                      child: programming,
+                                    ),
+                                  ),
+                                  SizedBox(width: 16),
+                                  Expanded(
+                                    flex: 4,
+                                    child: FocusTraversalOrder(
+                                      order: const NumericFocusOrder(3),
+                                      child: preview,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          );
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+        if (!stacked) {
+          return SingleChildScrollView(
+            key: const Key('studio-scroll'),
+            child: fields,
+          );
+        }
+        // Back and Save stay in reach, except where they would leave too
+        // little of the form: phone landscape, large text and the keyboard.
+        final pinTitle =
+            viewportConstraints.maxHeight /
+                MediaQuery.textScalerOf(context).scale(1) >=
+            500;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            pinTitle
+                ? Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: title,
+                  )
+                : const SizedBox.shrink(),
+            Expanded(
+              child: SingleChildScrollView(
+                key: const Key('studio-scroll'),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    pinTitle ? const SizedBox.shrink() : title,
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        handheldGutter,
+                        pinTitle ? 6 : handheldGutter,
+                        handheldGutter,
+                        handheldGutter,
+                      ),
+                      child: fields,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    final editor = stacked
+        ? FocusTraversalGroup(
+            policy: OrderedTraversalPolicy(),
+            child: SafeArea(child: HandheldPageWidth(child: body)),
+          )
+        : LineupPage(
+            traversalPolicy: OrderedTraversalPolicy(),
+            topBar: LineupTopBar(
+              menuKey: const Key('studio-app-menu'),
+              onOpenMenu: widget.onOpenMenu,
+              menuFocusNode: widget.menuFocusNode,
+            ),
+            title: _name.text.trim().isEmpty
+                ? 'New channel'
+                : _name.text.trim(),
+            titleWidget: title,
+            child: body,
+          );
     return Theme(
       data: theme.copyWith(
         textTheme: theme.textTheme.copyWith(
@@ -470,235 +849,45 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
       ),
       child: Material(
         type: MaterialType.transparency,
-        child: LineupPage(
-          traversalPolicy: OrderedTraversalPolicy(),
-          topBar: stacked
-              ? null
-              : LineupTopBar(
-                  menuKey: const Key('studio-app-menu'),
-                  onOpenMenu: widget.onOpenMenu,
-                  menuFocusNode: widget.menuFocusNode,
-                ),
-          handheldContent: stacked,
-          title: _name.text.trim().isEmpty ? 'New channel' : _name.text.trim(),
-          titleWidget: _StudioTitle(
-            key: _titleKey,
-            name: _name.text,
-            number: validNumber ? number : null,
-            mode: _effectiveMode,
-            saved: saved,
-            persisted: persisted,
-            conflict: _conflict,
-            baseDeleted: _baseDeleted,
-            dirty: _session.dirty,
-            generated: _session.generated,
-            busy: _busy,
-            saving: _saving,
-            canSave: canSave,
-            hasPendingChoice: _hasPendingProgrammingChoice,
-            pendingHint: _pendingProgrammingHint,
-            autofocusBack: !_suggestionsEnabled,
-            onLeave: _leave,
-            onDuplicate: _duplicate,
-            onTune: _tune,
-            onSaveAndTune: _confirmSaveAndTune,
-            onSave: _save,
-          ),
-          child: LayoutBuilder(
-            builder: (context, viewportConstraints) => SingleChildScrollView(
-              key: const Key('studio-scroll'),
-              child: AbsorbPointer(
-                absorbing: _busy,
-                child: Form(
-                  key: _form,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (_error != null && !_conflict && !_baseDeleted) ...[
-                        LineupNotice(message: _error!),
-                      ],
-                      if (_success != null) ...[
-                        SizedBox(height: 12),
-                        Semantics(liveRegion: true, child: Text(_success!)),
-                      ],
-                      if (_saving) ...[
-                        SizedBox(height: 12),
-                        Semantics(
-                          liveRegion: true,
-                          container: true,
-                          label: 'Saving channel',
-                          child: const Text('Saving channel…'),
-                        ),
-                      ],
-                      if (noNumber) ...[
-                        SizedBox(height: 12),
-                        const LineupNotice(
-                          message: 'No channel numbers are available. Free or renumber a channel from Channels before saving.',
-                        ),
-                      ],
-                      if (_conflict || _baseDeleted) ...[
-                        _StudioRecovery(
-                          key: _recoveryKey,
-                          baseDeleted: _baseDeleted,
-                          saving: _saving,
-                          error: _error,
-                          name: _name.text,
-                          number: _number.text,
-                          currentName: _currentBase?.name,
-                          headingStyle: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                          onSaveAsNew: _prepareSaveAsNew,
-                          onReturn: _reload,
-                          onUseSaved: _confirmUseSaved,
-                          onReplace: _confirmReapply,
-                        ),
-                      ],
-                      if (_error != null ||
-                          _success != null ||
-                          _saving ||
-                          noNumber ||
-                          _conflict ||
-                          _baseDeleted)
-                        SizedBox(height: 12),
-                      LayoutBuilder(
-                        builder: (context, constraints) {
-                          final programming = _StudioProgramming(
-                            controller: widget.controller,
-                            key: _programmingKey,
-                            draft: _session,
-                            inventory: _playableInventory,
-                            readInventory: () =>
-                                widget.controller.playableInventory,
-                            selectedLibraries: _selectedLibraries,
-                            libraries: widget.controller.libraries,
-                            channels: widget.controller.channels,
-                            name: _name.text,
-                            sourceLabel: _describeSource(previewChannel.source),
-                            sourceExplanation: sourceExplanation,
-                            programmingError: programmingError,
-                            inventoryStatus: _StudioInventoryStatus(
-                              status: widget.controller.libraryScanStatus,
-                              totalItems:
-                                  widget.controller.libraryScanTotalItems,
-                              completedItems:
-                                  widget.controller.libraryScanCompletedItems,
-                              hasInventory: _playableInventory.byId.isNotEmpty,
-                              saving: _saving,
-                              onGenerate: widget.onOpenGenerateLineup,
-                            ),
-                            saving: _saving,
-                            sourceRevision: _sourceRevision,
-                            onChanged: _programmingChanged,
-                            onPendingChanged: (choice) {
-                              if (_pendingProgrammingChoice != choice) {
-                                setState(
-                                  () => _pendingProgrammingChoice = choice,
-                                );
-                              }
-                            },
-                            onOpenChannel: widget.onOpenChannel,
-                          );
-                          final station = _StudioStation(
-                            key: _stationKey,
-                            draft: _session,
-                            name: _name,
-                            number: _number,
-                            saving: _saving,
-                            busy: _busy,
-                            hasShowGrouping: hasShowGrouping,
-                            confirmedMovieOnly: confirmedMovieOnly,
-                            hasNumberConflict: _conflictingChannel != null,
-                            hasFreeNumber: _lowestFreeNumber() != null,
-                            sourceSummary: _describeSource(_session.source),
-                            validateNumber: _validateNumber,
-                            onChanged: _changed,
-                            onNameChanged: _nameChanged,
-                            onUseNext: _useNextAvailable,
-                          );
-                          final preview = ChannelAirCheck(
-                            canSave: canSave,
-                            hasUnsavedChanges:
-                                _session.expectedBase == null || _session.dirty,
-                            viewportHeight: viewportConstraints.maxHeight,
-                            controller: widget.controller,
-                            channel: previewChannel,
-                            clock: _clock,
-                            compact:
-                                constraints.maxWidth /
-                                    MediaQuery.textScalerOf(context).scale(1) <
-                                LineupLayout.compact,
-                            inclusionReason: _describeSource(
-                              previewChannel.source,
-                            ),
-                            sourceIssue: programmingError,
-                            sourceIssueExplained: sourceExplanation != null,
-                            playableById: _playableInventory.byId,
-                            verification: _verification,
-                          );
-                          return constraints.maxWidth /
-                                      MediaQuery.textScalerOf(context)
-                                          .scale(1) <
-                                  LineupLayout.compact
-                              ? Column(
-                                  children: [
-                                    FocusTraversalOrder(
-                                      order: const NumericFocusOrder(1),
-                                      child: station,
-                                    ),
-                                    SizedBox(height: 16),
-                                    FocusTraversalOrder(
-                                      order: const NumericFocusOrder(2),
-                                      child: programming,
-                                    ),
-                                    SizedBox(height: 16),
-                                    FocusTraversalOrder(
-                                      order: const NumericFocusOrder(3),
-                                      child: preview,
-                                    ),
-                                  ],
-                                )
-                              : Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    FocusTraversalOrder(
-                                      order: const NumericFocusOrder(1),
-                                      child: station,
-                                    ),
-                                    SizedBox(height: 16),
-                                    Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Expanded(
-                                          flex: 5,
-                                          child: FocusTraversalOrder(
-                                            order: const NumericFocusOrder(2),
-                                            child: programming,
-                                          ),
-                                        ),
-                                        SizedBox(width: 16),
-                                        Expanded(
-                                          flex: 4,
-                                          child: FocusTraversalOrder(
-                                            order: const NumericFocusOrder(3),
-                                            child: preview,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                );
+        child: !stacked
+            ? editor
+            : ValueListenableBuilder(
+                valueListenable: _scheduleOpen,
+                child: editor,
+                builder: (context, open, editor) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Offstage(
+                      offstage: open,
+                      child: ExcludeFocus(excluding: open, child: editor!),
+                    ),
+                    if (open)
+                      CallbackShortcuts(
+                        bindings: {
+                          const SingleActivator(LogicalKeyboardKey.escape):
+                              _closeSchedule,
                         },
+                        child: Focus(
+                          focusNode: _schedulePage,
+                          // It fills the page, so it can't take part in the
+                          // reading order of what is on it.
+                          skipTraversal: true,
+                          onKeyEvent: (node, event) {
+                            if (!node.hasPrimaryFocus ||
+                                event is! KeyDownEvent ||
+                                event.logicalKey !=
+                                    LogicalKeyboardKey.arrowDown) {
+                              return KeyEventResult.ignored;
+                            }
+                            node.nextFocus();
+                            return KeyEventResult.handled;
+                          },
+                          child: SafeArea(child: airCheck(compact: true)),
+                        ),
                       ),
-                    ],
-                  ),
+                  ],
                 ),
               ),
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -976,7 +1165,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
       _saving = true;
       _error = null;
       _success = null;
-      _conflict = false;
+      _conflictingSave = null;
       _baseDeleted = false;
     });
     try {
@@ -1000,21 +1189,11 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     } catch (error) {
       if (!mounted) return;
       final current = _currentBase;
-      final stale =
-          _session.expectedBase != null &&
-          (current == null ||
-              !canonicalChannelValueEquals(
-                current.toJson(),
-                _session.expectedBase!.toJson(),
-              ));
+      if (_baseChanged(current)) _scheduleOpen.value = false;
       setState(() {
         _saving = false;
-        _baseDeleted = stale && current == null;
-        _conflict = stale && current != null;
-        _error = _baseDeleted
-            ? 'This channel was deleted while you were editing. It will not be recreated.'
-            : _conflict
-            ? 'This channel changed while you were editing. Choose the saved version or deliberately replace it with your retained draft.'
+        _error = _baseChanged(current)
+            ? _retainDraft(current)
             : safeFormError(
                 error,
                 'The channel could not be saved. No lineup changes were saved.',
@@ -1047,7 +1226,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
       _session.loadSaved(current);
       _configureSource();
       _session.acceptBaseline(_draftSignature);
-      _conflict = false;
+      _conflictingSave = null;
       _baseDeleted = false;
       _error = null;
       _success = null;
@@ -1092,7 +1271,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
       _session.prepareSaveAsNew(createChannelId());
       _number.text = '$number';
       _baseDeleted = false;
-      _conflict = false;
+      _conflictingSave = null;
       _error = 'Review the available channel number and schedule preview, then save this new custom channel.';
     });
     _updateVerification();
@@ -1102,7 +1281,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     final current = _currentBase;
     if (current == null) {
       setState(() {
-        _conflict = false;
+        _conflictingSave = null;
         _baseDeleted = true;
         _error = 'This channel was deleted while you were editing. It will not be recreated.';
       });

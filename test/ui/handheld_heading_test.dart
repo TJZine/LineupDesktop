@@ -10,7 +10,7 @@ void main() {
     const _SyntheticNonlinearScaler(),
   ]) {
     testWidgets(
-      'headlines wrap whole words and fit only over-wide words with $scaler',
+      'headlines wrap whole words in the size of the widest with $scaler',
       (tester) async {
         const style = TextStyle(fontSize: 48, fontFamily: 'Ahem');
         await tester.pumpWidget(
@@ -66,11 +66,11 @@ void main() {
         final one = wordBounds('One');
         final appearance = wordBounds('Appearance');
         final two = wordBounds('Two');
-        expect(one.width, closeTo(3 * scaler.scale(48), .1));
+        expect(one.width, closeTo(3 * 48, .1));
         expect(two.width, closeTo(one.width, .1));
         expect(appearance.top, greaterThanOrEqualTo(one.bottom - .1));
         expect(two.top, greaterThanOrEqualTo(appearance.bottom - 1));
-        expect(appearance.width, inInclusiveRange(480, 520.01));
+        expect(appearance.width, closeTo(10 * 48, .1));
         final last = wordBounds('MMMMMMMM');
         expect(last.width, closeTo(8 * 48, .1));
         expect(wordBounds('…').right, lessThanOrEqualTo(520.01));

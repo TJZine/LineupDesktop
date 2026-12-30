@@ -10,9 +10,10 @@ import '../channels/channel.dart';
 import '../channels/scheduler.dart';
 import '../guide/guide_controller.dart';
 import '../ui/app_theme.dart';
-import '../ui/handheld_management.dart' show handheldStacked;
+import '../ui/handheld_management.dart';
 import '../ui/lineup_scroll_edge_fade.dart';
 import '../ui/program_text.dart';
+import '../ui/resolved_text_style.dart';
 import '../ui/text_measure.dart';
 import '../ui/schedule_wall_time.dart';
 import '../ui/app_ui.dart';
@@ -82,6 +83,9 @@ class ChannelAirCheck extends StatefulWidget {
     required this.verification,
     required this.hasUnsavedChanges,
     this.viewportHeight,
+    this.openSchedule,
+    this.rowFocus,
+    this.closeSchedule,
     this.canSave = true,
     this.sourceIssue,
     this.sourceIssueExplained = false,
@@ -92,6 +96,9 @@ class ChannelAirCheck extends StatefulWidget {
   final LineupController controller;
   final Channel channel;
   final double? viewportHeight;
+  final VoidCallback? openSchedule;
+  final FocusNode? rowFocus;
+  final VoidCallback? closeSchedule;
   final DateTime Function() clock;
   final bool compact;
   final String inclusionReason;
@@ -128,6 +135,12 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
   final _scheduleScroll = ScrollController();
   final _backToNowFocus = FocusNode(debugLabel: 'Air Check Back to now');
   final _synopsisFocus = FocusNode(debugLabel: 'Air Check synopsis');
+  final _pageBackFocus = FocusNode(debugLabel: 'Schedule page Back');
+  final _laterFocus = FocusNode(
+    debugLabel: 'Later programs',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
   final _selectionAnchor = GlobalKey();
   final _headerAnchor = GlobalKey();
   final _firstRowAnchor = GlobalKey();
@@ -273,6 +286,23 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     });
   }
 
+  /// Back to now goes when it is used, but also when its program comes on. Focus
+  /// must not be left on something out of sight.
+  void _keepFocusWithoutBackToNow() {
+    if (!_backToNowFocus.hasFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _backToNowFocus.parent != null) return;
+      if (LineupFocusScope.visible(context)) {
+        _scheduleScroll.jumpTo(0);
+        _pageBackFocus.requestFocus();
+      } else {
+        // After touch the page must not scroll. It takes the focus itself, as
+        // when it opened.
+        Focus.of(context, createDependency: false).requestFocus();
+      }
+    });
+  }
+
   AirCheckPreview? get _preview => widget.verification.result.preview;
   Object? get _error => widget.verification.result.error;
   bool get _comparisonFailed => widget.verification.comparisonFailed;
@@ -326,6 +356,8 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     _scheduleScroll.dispose();
     _backToNowFocus.dispose();
     _synopsisFocus.dispose();
+    _pageBackFocus.dispose();
+    _laterFocus.dispose();
     super.dispose();
   }
 
@@ -373,6 +405,12 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     final now = widget.clock();
     final error = _error;
     final roles = LineupTheme.of(context);
+    if (widget.openSchedule case final open?) {
+      return _summaryRow(open);
+    }
+    if (widget.closeSchedule case final close?) {
+      return _schedulePage(close, preview, now);
+    }
     final fadeColor = Color.alphaBlend(
       roles.primarySurface,
       Theme.of(context).scaffoldBackgroundColor,
@@ -435,7 +473,12 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
                                                   .secondaryText,
                                             ),
                                           ),
-                                        _facts(preview),
+                                        Text(
+                                          _facts(preview),
+                                          style: TextStyle(
+                                            color: roles.secondaryText,
+                                          ),
+                                        ),
                                         const SizedBox(height: 8),
                                       ],
                                     ],
@@ -483,39 +526,13 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
                                     ),
                                   ),
                                 if (preview != null && preview.window.truncated)
-                                  Text(
-                                    'Preview truncated at ${ScheduleWallTime(preview.window.lastProjectedEnd!).timeLabel(context)}; this is the last projected program end.',
-                                    style: TextStyle(
-                                      color: LineupTheme.of(context)
-                                          .secondaryText,
-                                    ),
-                                  ),
-                                if (_unavailableCount(
-                                      widget.channel.source,
-                                      widget.playableById ??
-                                          widget
-                                              .controller
-                                              .playableInventory
-                                              .byId,
-                                    )
-                                    case final count when count > 0)
-                                  Text(
-                                    '$count unavailable hand-picked ${count == 1 ? 'item is' : 'items are'} retained but off air until available or removed.',
-                                    style: TextStyle(
-                                      color: LineupTheme.of(context)
-                                          .secondaryText,
-                                    ),
-                                  ),
+                                  _truncation(preview),
+                                if (_retainedCount case final count
+                                    when count > 0)
+                                  _retained(count),
                                 if (widget.canSave &&
                                     widget.verification.changesOnNow)
-                                  Text(
-                                    'Saving these programming changes may change what is on now',
-                                    key: const Key('air-check-on-now-warning'),
-                                    style: TextStyle(
-                                      color: LineupTheme.of(context)
-                                          .secondaryText,
-                                    ),
-                                  ),
+                                  _warning(),
                               ],
                             ),
                           ),
@@ -558,6 +575,239 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     );
   }
 
+  Widget _truncation(AirCheckPreview preview) => Text(
+    'Preview truncated at ${ScheduleWallTime(preview.window.lastProjectedEnd!).timeLabel(context)}; this is the last projected program end.',
+    style: TextStyle(color: LineupTheme.of(context).secondaryText),
+  );
+  int get _retainedCount => _unavailableCount(
+    widget.channel.source,
+    widget.playableById ?? widget.controller.playableInventory.byId,
+  );
+  Widget _retained(int count) => Text(
+    '$count unavailable hand-picked ${count == 1 ? 'item is' : 'items are'} retained but off air until available or removed.',
+    style: TextStyle(color: LineupTheme.of(context).secondaryText),
+  );
+  Widget _through(AirCheckPreview preview) => Text(
+    'Schedule through ${ScheduleWallTime(preview.window.lastProjectedEnd ?? preview.windowEnd).timeLabel(context)}',
+    style: TextStyle(color: LineupTheme.of(context).secondaryText),
+  );
+  Widget _extend() => LineupInlineLink(
+    horizontalPadding: _edgePadding,
+    onPressed: _stale ? null : widget.verification.extendHorizon,
+    child: Text(
+      'Show next 6 hours',
+      style: LineupTypography.tvLabelStyle(context),
+    ),
+  );
+  Widget _stateNote() => Text(
+    _stale
+        ? 'Updating…'
+        : widget.hasUnsavedChanges
+        ? 'Updates as you edit'
+        : 'Matches the saved channel',
+    key: const Key('air-check-state-note'),
+    style: TextStyle(color: LineupTheme.of(context).mutedText),
+  );
+
+  double? get _edgePadding =>
+      widget.closeSchedule == null ? null : handheldGutter;
+
+  /// Puts a link's label on the page's left edge. Its padding and focus shape
+  /// reach into the gutter.
+  Widget _edgeLink(Widget link) => widget.closeSchedule == null
+      ? Align(alignment: Alignment.centerLeft, child: link)
+      : Align(
+          alignment: Alignment.centerLeft,
+          child: Transform.translate(
+            offset: const Offset(-handheldGutter, 0),
+            child: link,
+          ),
+        );
+
+  Widget _schedulePage(
+    VoidCallback close,
+    AirCheckPreview? preview,
+    DateTime now,
+  ) {
+    _keepFocusWithoutBackToNow();
+    Widget section(List<Widget> children) => SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: handheldGutter,
+          vertical: 12,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: children,
+        ),
+      ),
+    );
+    return HandheldPageWidth(
+      child: CustomScrollView(
+        controller: _scheduleScroll,
+        key: const Key('studio-schedule-page'),
+        slivers: [
+          SliverToBoxAdapter(
+            child: HandheldPageBar(
+              title: 'Schedule preview',
+              subtitle: widget.channel.name,
+              onBack: close,
+              backFocusNode: _pageBackFocus,
+              backTooltip: 'Back to Studio',
+            ),
+          ),
+          section([
+            if (preview == null && _error == null)
+              const Text('Calculating schedule…'),
+            if (preview != null && _stale)
+              Text(
+                _error == null
+                    ? 'Updating…'
+                    : 'Previous schedule · ${preview.sourceLabel}',
+              ),
+            if (_error case final error?) _errorView(error),
+            // Without a preview there is nothing to compare.
+            if (_comparisonFailed && _error == null) _comparisonErrorView(),
+            if (_retryableError || _comparisonFailed)
+              _edgeLink(
+                LineupInlineLink(
+                  horizontalPadding: _edgePadding,
+                  onPressed: retry,
+                  child: Text(
+                    _retryableError ? 'Retry preview' : 'Retry comparison',
+                  ),
+                ),
+              ),
+            if (_retainedCount case final count when count > 0)
+              _retained(count),
+            if (widget.canSave && widget.verification.changesOnNow) _warning(),
+            if (preview != null) _selection(preview, now),
+          ]),
+          if (preview != null) ...[
+            SliverPadding(
+              padding: EdgeInsets.zero,
+              sliver: SliverOpacity(
+                opacity: _stale ? .5 : 1,
+                sliver: Focus(
+                  focusNode: _laterFocus,
+                  includeSemantics: false,
+                  child: _laterPrograms(preview, now),
+                ),
+              ),
+            ),
+            section([
+              if (preview.window.truncated) _truncation(preview),
+              _through(preview),
+              if (_error == null && !_comparisonFailed) _stateNote(),
+              if (_futureHours < 24) _edgeLink(_extend()),
+            ]),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _laterPrograms(AirCheckPreview preview, DateTime now) {
+    final programs = preview.window.programs;
+    var first = _firstVisibleProgram(programs, now);
+    if (first < programs.length && !programs[first].start.isAfter(now)) first++;
+    final labels = _timeLabelsFor(preview);
+    return SliverList.separated(
+      itemCount: programs.length - first,
+      separatorBuilder: (context, _) => Divider(
+        height: 1,
+        indent: handheldGutter,
+        endIndent: handheldGutter,
+        color: LineupTheme.of(context).subtleBorder,
+      ),
+      itemBuilder: (context, index) {
+        final i = first + index;
+        final airing = programs[i];
+        final program = AirCheckPreview.guideProgram(airing);
+        final start = labels.at(airing.start, context);
+        final date = _dateContext(airing.start);
+        void inspect() {
+          // The page jumps to its top, away from any focused program.
+          final moveFocus = _laterFocus.hasFocus;
+          setState(() {
+            _selectedId = program.id;
+            _selectionFollowsNow = false;
+            _synopsisExpanded = false;
+          });
+          _scheduleScroll.jumpTo(0);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || !_scheduleScroll.hasClients) return;
+            if (!moveFocus) {
+              _revealScheduleChild(_selectionAnchor.currentContext);
+            } else if (_backToNowFocus.parent != null) {
+              _backToNowFocus.requestFocus();
+              _revealScheduleChild(_backToNowFocus.context);
+            } else {
+              // The program came on just now: there is no link back to it.
+              _pageBackFocus.requestFocus();
+            }
+          });
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (date != _dateContext(i == 0 ? now : programs[i - 1].start))
+              Semantics(
+                header: true,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    handheldGutter,
+                    16,
+                    handheldGutter,
+                    4,
+                  ),
+                  child: Text(date, style: LineupTypography.control),
+                ),
+              ),
+            Semantics(
+              button: true,
+              excludeSemantics: true,
+              onTap: inspect,
+              label: '$start, ${programSemanticTitle(airing.item)}',
+              child: LineupNavigationRow(
+                key: ValueKey('air-check-program-${program.id}'),
+                selected: program.id == _selectedId,
+                onPressed: inspect,
+                contentInset: handheldGutter,
+                child: Row(
+                  children: [
+                    Text(
+                      start,
+                      maxLines: 1,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Text(
+                        programTitle(airing.item),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 18,
+                          color: LineupTheme.of(context).primaryText,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   bool _hasNonCurrentSelection(AirCheckPreview preview, DateTime now) =>
       _visiblePrograms(preview, now).any(
         (program) => program.id == _selectedId && !program.isCurrentAt(now),
@@ -574,31 +824,9 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
         Wrap(
           spacing: 12,
           crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              'Schedule through ${ScheduleWallTime(preview.window.lastProjectedEnd ?? preview.windowEnd).timeLabel(context)}',
-              style: TextStyle(color: LineupTheme.of(context).secondaryText),
-            ),
-            if (_futureHours < 24)
-              LineupInlineLink(
-                onPressed: _stale ? null : widget.verification.extendHorizon,
-                child: Text(
-                  'Show next 6 hours',
-                  style: LineupTypography.tvLabelStyle(context),
-                ),
-              ),
-          ],
+          children: [_through(preview), if (_futureHours < 24) _extend()],
         ),
-        if (_error == null && !_comparisonFailed)
-          Text(
-            _stale
-                ? 'Updating…'
-                : widget.hasUnsavedChanges
-                ? 'Updates as you edit'
-                : 'Matches the saved channel',
-            key: const Key('air-check-state-note'),
-            style: TextStyle(color: LineupTheme.of(context).mutedText),
-          ),
+        if (_error == null && !_comparisonFailed) _stateNote(),
       ],
     );
   }
@@ -630,6 +858,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
             if (_retryableError || _comparisonFailed)
               LineupFocusReveal(
                 child: LineupInlineLink(
+                  horizontalPadding: _edgePadding,
                   onPressed: retry,
                   child: Text(
                     _retryableError ? 'Retry preview' : 'Retry comparison',
@@ -662,16 +891,13 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     child: child,
   );
 
-  Widget _facts(AirCheckPreview preview) => Text(
-    [
-      'Ch ${preview.channel.number}',
-      '${preview.schedule.items.length} playable',
-      if (preview.schedule.loopDuration > Duration.zero)
-        '${durationLabel(preview.schedule.loopDuration)} cycle',
-      _rhythm(preview.channel.playbackMode, preview.channel.blockSize),
-    ].join(' · '),
-    style: TextStyle(color: LineupTheme.of(context).secondaryText),
-  );
+  String _facts(AirCheckPreview preview) => [
+    'Ch ${preview.channel.number}',
+    '${preview.schedule.items.length} playable',
+    if (preview.schedule.loopDuration > Duration.zero)
+      '${durationLabel(preview.schedule.loopDuration)} cycle',
+    _rhythm(preview.channel.playbackMode, preview.channel.blockSize),
+  ].join(' · ');
 
   _ScheduleTimeLabels _timeLabelsFor(AirCheckPreview preview) {
     final window = preview.window;
@@ -737,10 +963,9 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     final programs = preview.window.programs;
     final first = _firstVisibleProgram(programs, now);
     final labels = _timeLabelsFor(preview);
-    final stacked = handheldStacked(context);
-    final timeColumnWidth = stacked
-        ? (widget.compact ? 76.0 : 94.0)
-        : _measureTimeColumn(labels.visibleStartsFrom(first, context));
+    final timeColumnWidth = _measureTimeColumn(
+      labels.visibleStartsFrom(first, context),
+    );
     return SliverList.separated(
       itemCount: programs.length - first,
       separatorBuilder: (_, _) =>
@@ -781,15 +1006,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
                       DeviceProfile.of(context).isTv &&
                       Focus.of(context).hasFocus &&
                       LineupFocusScope.visible(context);
-                  final timeStyle = stacked
-                      ? TextStyle(
-                          fontWeight: current
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                        )
-                      : current
-                      ? _onNowStyle
-                      : _timeLabelStyle;
+                  final timeStyle = current ? _onNowStyle : _timeLabelStyle;
                   return Padding(
                     padding: EdgeInsets.symmetric(
                       horizontal: 12,
@@ -802,12 +1019,12 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
                           width: timeColumnWidth,
                           child: Padding(
                             padding: EdgeInsetsDirectional.only(
-                              end: stacked ? 0 : _timeColumnTrailing,
+                              end: _timeColumnTrailing,
                             ),
                             child: Text(
                               current ? _onNow : startLabel,
-                              maxLines: stacked ? null : 1,
-                              softWrap: stacked,
+                              maxLines: 1,
+                              softWrap: false,
                               style: timeStyle.copyWith(
                                 color: current
                                     ? (focused
@@ -818,13 +1035,12 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
                             ),
                           ),
                         ),
-                        if (!stacked)
-                          StudioProgramArtwork(
-                            controller: widget.controller,
-                            path:
-                                program.scheduled.item.poster ??
-                                _artworkPath(program.scheduled.item),
-                          ),
+                        StudioProgramArtwork(
+                          controller: widget.controller,
+                          path:
+                              program.scheduled.item.poster ??
+                              _artworkPath(program.scheduled.item),
+                        ),
                         SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -914,15 +1130,20 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     return '${local.month}/${local.day}';
   }
 
+  static const _synopsisLines = 3;
+
   Widget _selection(AirCheckPreview preview, DateTime now) {
     final visible = _visiblePrograms(preview, now);
-    final selected = visible
-        .where((program) => program.id == _selectedId)
-        .firstOrNull;
-    if (selected == null) return const SizedBox.shrink();
     final current = visible
         .where((program) => program.isCurrentAt(now))
         .firstOrNull;
+    final page = widget.closeSchedule != null;
+    // Between the end of a program and the next tick the page shows what is
+    // on now; its list leaves that program out.
+    final selected =
+        visible.where((program) => program.id == _selectedId).firstOrNull ??
+        (page ? current : null);
+    if (selected == null) return const SizedBox.shrink();
     final item = selected.scheduled.item;
     final summary = item.summary?.trim();
     final showTitle = item.showTitle?.trim();
@@ -931,27 +1152,76 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
         'S${item.seasonNumber} E${item.episodeNumber}',
       if (showTitle?.isNotEmpty == true && item.title != showTitle) item.title,
     ].join(' · ');
+    final onNow = selected.isCurrentAt(now);
+    final temporal = page && onNow
+        ? _onNow
+        : _temporal(selected, now).toUpperCase();
+    final synopsisLink = LineupFocusReveal(
+      child: LineupInlineLink(
+        horizontalPadding: _edgePadding,
+        focusNode: _synopsisFocus,
+        onPressed: () {
+          setState(() => _synopsisExpanded = !_synopsisExpanded);
+          if (_synopsisFocus.context case final context?) {
+            LineupFocusReveal.revealFocusedRowAfterLayout(context);
+          }
+        },
+        child: Text(
+          _synopsisExpanded ? 'Show less' : 'Read more',
+          style: LineupTypography.tvLabelStyle(context),
+        ),
+      ),
+    );
     final details = Column(
       key: const Key('air-check-selection'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          '${_temporal(selected, now).toUpperCase()} · ${_dateContext(selected.scheduled.start)} · ${programTimeRange(context, selected.scheduled.start, selected.scheduled.end)}',
+          '$temporal · ${_dateContext(selected.scheduled.start)} · ${programTimeRange(context, selected.scheduled.start, selected.scheduled.end)}',
           style: TextStyle(
             color: LineupTheme.of(context).secondaryText,
-            fontSize: (widget.compact ? 11 : 16),
+            fontSize: !widget.compact
+                ? 16
+                : DeviceProfile.of(context).isHandheld
+                ? 13.5
+                : 11,
             fontWeight: FontWeight.w500,
             letterSpacing: .7,
           ),
         ),
         SizedBox(height: 6),
-        Text(
-          showTitle?.isNotEmpty == true ? showTitle! : item.title,
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            fontSize: (widget.compact ? 16 : 28),
-            fontWeight: FontWeight.w600,
+        if (page)
+          Row(
+            children: [
+              if (_artworkPath(item) case final path?) ...[
+                StudioProgramArtwork(
+                  controller: widget.controller,
+                  path: path,
+                  width: 96,
+                  height: 72,
+                ),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: HandheldWordText(
+                  programTitle(item),
+                  style: LineupTypography.title(
+                    26,
+                    90,
+                  ).copyWith(color: LineupTheme.of(context).primaryText),
+                ),
+              ),
+            ],
+          )
+        else
+          Text(
+            showTitle?.isNotEmpty == true ? showTitle! : item.title,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontSize: (widget.compact ? 16 : 28),
+              fontWeight: FontWeight.w600,
+            ),
           ),
-        ),
+        if (page) const SizedBox(height: 6),
         if (episode.isNotEmpty) Text(episode),
         SizedBox(height: 6),
         Text(
@@ -964,30 +1234,59 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
           ].join(' · '),
           style: TextStyle(color: LineupTheme.of(context).secondaryText),
         ),
-        if (summary?.isNotEmpty == true) ...[
-          SizedBox(height: 4),
-          Text(summary!, maxLines: _synopsisExpanded ? null : 3),
-          LineupFocusReveal(
-            child: LineupInlineLink(
-              focusNode: _synopsisFocus,
-              onPressed: () {
-                setState(() => _synopsisExpanded = !_synopsisExpanded);
-                if (_synopsisFocus.context case final context?) {
-                  LineupFocusReveal.revealFocusedRowAfterLayout(context);
-                }
-              },
-              child: Text(
-                _synopsisExpanded ? 'Show less' : 'Read more',
-                style: LineupTypography.tvLabelStyle(context),
-              ),
+        if (page && onNow)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: LinearProgressIndicator(
+              value:
+                  now.difference(selected.scheduled.start).inMilliseconds /
+                  selected.scheduled.end
+                      .difference(selected.scheduled.start)
+                      .inMilliseconds,
+              minHeight: 3,
+              color: LineupTheme.of(context).progressFill,
+              backgroundColor: LineupTheme.of(context).subtleBorder,
             ),
           ),
+        if (summary?.isNotEmpty == true) ...[
+          SizedBox(height: page && !onNow ? 10 : 4),
+          if (DeviceProfile.of(context).isHandheld)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final cut = TextMeasure.exceedsMaxLines(
+                  text: summary!,
+                  style: resolvedTextStyle(context, null),
+                  textDirection: Directionality.of(context),
+                  textScaler: MediaQuery.textScalerOf(context),
+                  locale: Localizations.maybeLocaleOf(context),
+                  maxLines: _synopsisLines,
+                  maxWidth: constraints.maxWidth,
+                );
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      summary,
+                      maxLines: _synopsisExpanded ? null : _synopsisLines,
+                      overflow: _synopsisExpanded
+                          ? null
+                          : TextOverflow.ellipsis,
+                    ),
+                    if (cut) page ? _edgeLink(synopsisLink) : synopsisLink,
+                  ],
+                );
+              },
+            )
+          else ...[
+            Text(summary!, maxLines: _synopsisExpanded ? null : _synopsisLines),
+            synopsisLink,
+          ],
         ],
         if (current != null && current.id != selected.id)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: LineupFocusReveal(
+          _edgeLink(
+            LineupFocusReveal(
               child: LineupInlineLink(
+                horizontalPadding: _edgePadding,
                 focusNode: _backToNowFocus,
                 onPressed: () => _backToNow(current),
                 child: const Text('Back to now'),
@@ -997,7 +1296,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
       ],
     );
     final artwork = _artworkPath(selected.scheduled.item);
-    if (artwork == null) {
+    if (page || artwork == null) {
       return KeyedSubtree(key: _selectionAnchor, child: details);
     }
     return KeyedSubtree(
@@ -1035,22 +1334,24 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
         _ => null,
       };
 
+  String _errorMessage(Object error) => switch (error) {
+    _
+        when widget.verification.result.validity ==
+            ChannelAirCheckValidity.retainedOffAir =>
+      'No retained hand-picked programs are currently available. They remain saved and explicitly off air.',
+    AirCheckSourceIssue(:final message) => message,
+    ScheduleBuildException(reason: ScheduleFailureReason.unsupportedSource) => 'This source uses an unsupported filter. Replace it with supported programming.',
+    ScheduleBuildException(reason: ScheduleFailureReason.noContent) =>
+      'This source has no playable programs. Choose available programming.',
+    _ => 'Couldn’t verify this schedule preview. Retry before saving.',
+  };
   Widget _errorView(Object error) {
-    final message = switch (error) {
-      _
-          when widget.verification.result.validity ==
-              ChannelAirCheckValidity.retainedOffAir =>
-        'No retained hand-picked programs are currently available. They remain saved and explicitly off air.',
-      AirCheckSourceIssue(:final message) => message,
-      ScheduleBuildException(reason: ScheduleFailureReason.unsupportedSource) => 'This source uses an unsupported filter. Replace it with supported programming.',
-      ScheduleBuildException(reason: ScheduleFailureReason.noContent) =>
-        'This source has no playable programs. Choose available programming.',
-      _ => 'Couldn’t verify this schedule preview. Retry before saving.',
-    };
-    if (widget.sourceIssueExplained && !_retryableError) {
+    if (widget.sourceIssueExplained &&
+        !_retryableError &&
+        widget.closeSchedule == null) {
       return const SizedBox.shrink();
     }
-    return Semantics(liveRegion: true, child: Text(message));
+    return Semantics(liveRegion: true, child: Text(_errorMessage(error)));
   }
 
   bool get _retryableError =>
@@ -1062,12 +1363,85 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
               (_error as ScheduleBuildException).reason ==
                   ScheduleFailureReason.unsupportedSource));
 
-  Widget _comparisonErrorView() => Semantics(
-    liveRegion: true,
-    child: Text(
-      'Couldn’t compare this schedule preview with the saved schedule. Retry before saving.',
-    ),
+  static const _comparisonMessage =
+      'Couldn’t compare this schedule preview with the saved schedule. Retry before saving.';
+
+  Widget _comparisonErrorView() =>
+      Semantics(liveRegion: true, child: const Text(_comparisonMessage));
+
+  Widget _warning() => Text(
+    'Saving these programming changes may change what is on now',
+    key: const Key('air-check-on-now-warning'),
+    style: TextStyle(color: LineupTheme.of(context).secondaryText),
   );
+
+  String get _summary {
+    if (widget.sourceIssue case final issue?) return issue;
+    if (widget.verification.result.validity ==
+        ChannelAirCheckValidity.retainedOffAir) {
+      return 'Off air';
+    }
+    if (_error case final error?) return _errorMessage(error);
+    if (_comparisonFailed) return _comparisonMessage;
+    if (_stale) return 'Updating…';
+    final preview = _preview;
+    return preview == null ? 'Calculating schedule…' : _facts(preview);
+  }
+
+  Widget _summaryRow(VoidCallback open) {
+    final roles = LineupTheme.of(context);
+    final summary = _summary;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          button: true,
+          excludeSemantics: true,
+          onTap: open,
+          label: 'Schedule preview, $summary',
+          child: HandheldGutterBleed(
+            child: LineupNavigationRow(
+              key: const Key('studio-schedule-row'),
+              selected: false,
+              focusNode: widget.rowFocus,
+              onPressed: open,
+              contentInset: handheldGutter,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        HandheldWordText(
+                          'Schedule preview',
+                          style: TextStyle(
+                            color: roles.primaryText,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          summary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: roles.secondaryText,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (widget.canSave && widget.verification.changesOnNow) _warning(),
+      ],
+    );
+  }
 
   int _unavailableCount(
     ContentSource source,

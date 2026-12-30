@@ -537,6 +537,8 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
         !_committingLibraries &&
         controller.libraryScanStatus != LibraryScanStatus.scanning;
     final bar = HandheldPageBar(
+      reserveBack: true,
+      showBack: !libraries || controller.channelSetupCanCancel,
       title: title,
       actions: [if (_step == _SetupStep.review) _reviewSearchAction()],
       onBack: !libraries || canCancel ? handleBack : null,

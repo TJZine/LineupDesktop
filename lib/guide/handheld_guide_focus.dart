@@ -83,7 +83,8 @@ extension _PortraitGuideKeys on _GuideViewState {
       if (top < rows.offset || bottom > rows.offset + viewport) {
         final offset = top < rows.offset
             ? top
-            : ((bottom - viewport) / height).ceil() * height;
+            // Never past the row itself where less than one fits.
+            : math.min(top, ((bottom - viewport) / height).ceil() * height);
         rows.jumpTo(offset);
       }
       // Use the midpoint of the visible part, including folded live time.

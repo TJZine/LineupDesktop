@@ -38,6 +38,7 @@ import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/settings/subtitle_style.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/app_ui.dart';
+import 'package:lineup_desktop/ui/handheld_sheet.dart';
 
 import '../support/golden_test_support.dart';
 import '../support/handheld_probe.dart';
@@ -1768,7 +1769,10 @@ void main() {
               );
               if (size.width == 412 && scale == 1) {
                 expect(
-                  find.textContaining('S2 E6 · Program · ', findRichText: true),
+                  find.textContaining(
+                    'S2 E6\u00a0· Program\u00a0· ',
+                    findRichText: true,
+                  ),
                   findsOneWidget,
                 );
               }
@@ -1783,10 +1787,28 @@ void main() {
               await tester.tap(sleep);
               await tester.pumpAndSettle();
               final sheet = find.byKey(const Key('handheld-player-sheet'));
-              expect(
-                tester.getRect(sheet).height,
-                closeTo(size.height * .62, .01),
+              // Handle, title with Done, the four choices, list padding and the
+              // inset. A sheet any shorter or taller than its content fails.
+              final sheetContext = tester.element(sheet);
+              final rows = find.descendant(
+                of: sheet,
+                matching: find.byType(HandheldSheetRow),
               );
+              expect(rows, findsNWidgets(4));
+              final listBottom = tester.getRect(rows.last).bottom;
+              final unit = LineupCanvas.scaleOf(sheetContext);
+              expect(
+                tester.getRect(sheet).bottom - listBottom,
+                closeTo(12 * unit, .5),
+              );
+              expect(
+                tester.getRect(rows.first).top - tester.getRect(sheet).top,
+                closeTo(
+                  tester.getRect(find.byType(HandheldSheetHeader)).height,
+                  .5,
+                ),
+              );
+              expect(tester.getRect(sheet).height, lessThan(size.height * .62));
               final done = find.widgetWithText(TextButton, 'Done');
               await _handheldPlayerTarget(tester, done, 'Done');
               await tester.tap(find.text('30 minutes'));
@@ -14301,13 +14323,16 @@ Future<void> _pumpHandheldPlayer(
   VoidCallback? onGuide,
   bool shell = false,
   TextScaler? scaler,
+  ThemeData? theme,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
-      theme: LineupTheme.forName(
-        LineupThemeName.emberSteel,
-        formFactor: FormFactor.handheld,
-      ),
+      theme:
+          theme ??
+          LineupTheme.forName(
+            LineupThemeName.emberSteel,
+            formFactor: FormFactor.handheld,
+          ),
       builder: (context, child) => DeviceProfileScope(
         profile: _handheldPlayerProfile,
         child: MediaQuery(

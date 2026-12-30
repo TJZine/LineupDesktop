@@ -14,6 +14,397 @@ void _handheldChannelTests(
     addTearDown(tester.view.reset);
   }
 
+  handheldTest('folding preserves independent details and clipped channels', (
+    tester,
+  ) async {
+    final f = _Fixture(
+      PlayerState.playing,
+      profile: _handheldPlayerProfile,
+      channelCount: 60,
+      richProgram: true,
+    );
+    addTearDown(f.dispose);
+    const phone = Size(412, 915);
+    const fold = Size(690, 840);
+    setWindow(tester, phone);
+    tester.view.padding = const FakeViewPadding(top: 36, bottom: 24);
+    await f.player.tune('channel');
+    f.native.emitState(PlayerState.playing);
+    await _pumpHandheldPlayer(tester, f);
+    final loads = f.native.loadCalls;
+    final surface = tester.state(find.byType(NativeVideoSurface));
+    f.native.subtitleCues.value = SubtitleCues([
+      SubtitleCue(
+        align: 2,
+        lines: [
+          [const SubtitleSegment(text: 'Fold caption')],
+        ],
+      ),
+    ]);
+    final left = find.byKey(const PageStorageKey('handheld-player-details'));
+    ScrollPosition position(Finder list) => tester
+        .state<ScrollableState>(
+          find.descendant(of: list, matching: find.byType(Scrollable)),
+        )
+        .position;
+    Future<void> resize(Size size) async {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      expect(tester.state(find.byType(NativeVideoSurface)), same(surface));
+      expect(find.byType(SubtitleLayer), findsOneWidget);
+      expect(f.player.subtitleCues.value.cues, isNotEmpty);
+      expect(
+        f.native.videoRects.where((r) => r.width == 0 || r.height == 0),
+        isEmpty,
+      );
+      expect(f.native.loadCalls, loads);
+      final picture = tester.getRect(find.byType(NativeVideoSurface));
+      final output = f.native.videoRects.last;
+      expect(picture.width, closeTo(size.width, .01));
+      expect(output.left, closeTo(picture.left, .01));
+      expect(output.top, closeTo(picture.top, .01));
+      expect(output.width, closeTo(picture.width, .01));
+      expect(output.height, closeTo(picture.height, .01));
+    }
+
+    position(content).jumpTo(87);
+    await tester.pumpAndSettle();
+    await resize(fold);
+    expect(position(content).pixels, 0);
+    expect(tester.getRect(content).left, closeTo(690 * .45, .01));
+    position(left).jumpTo(45);
+    await tester.pumpAndSettle();
+    final saved = position(left).pixels;
+    expect(saved, isPositive);
+    await resize(phone);
+    expect(position(content).pixels, closeTo(87, .01));
+    await resize(fold);
+    expect(position(left).pixels, closeTo(saved, .01));
+    position(content).jumpTo(846);
+    await tester.pumpAndSettle();
+    final first = f.lineup.channels
+        .map((c) => row(c.id))
+        .firstWhere(
+          (r) =>
+              r.evaluate().isNotEmpty &&
+              tester.getRect(r).overlaps(tester.getRect(content)),
+        );
+    double clip() => tester.getRect(content).top - tester.getRect(first).top;
+    final before = clip();
+    expect(before, isPositive);
+    await resize(phone);
+    expect(clip(), closeTo(before, .01));
+    await resize(fold);
+    expect(clip(), closeTo(before, .01));
+    await _pumpHandheldPlayer(tester, f, scaler: AndroidFontScale(2));
+    expect(left, findsNothing);
+    expect(clip(), closeTo(before, .01));
+  });
+
+  const phone = Size(412, 915);
+  const fold = Size(690, 840);
+  ScrollPosition rows(WidgetTester tester) => tester
+      .state<ScrollableState>(
+        find.descendant(of: content, matching: find.byType(Scrollable)),
+      )
+      .position;
+  FocusNode rowFocus(WidgetTester tester, String id) => Focus.of(
+    tester.element(
+      find.descendant(
+        of: row(id),
+        matching: find.byType(HandheldProgramPoster),
+      ),
+    ),
+  );
+  double clip(WidgetTester tester, String id) =>
+      tester.getRect(content).top - tester.getRect(row(id)).top;
+
+  Future<_Fixture> foldable(
+    WidgetTester tester, {
+    required int channels,
+    Size size = fold,
+    List<PlayerTrack> tracks = const [],
+  }) async {
+    final f = _Fixture(
+      PlayerState.playing,
+      profile: _handheldPlayerProfile,
+      channelCount: channels,
+      richProgram: true,
+      tracks: tracks,
+    );
+    addTearDown(f.dispose);
+    setWindow(tester, size);
+    tester.view.padding = const FakeViewPadding(top: 36, bottom: 24);
+    await f.player.tune('channel');
+    f.native.emitState(PlayerState.playing);
+    await _pumpHandheldPlayer(tester, f);
+    return f;
+  }
+
+  for (final change in [
+    'insert',
+    'delete entry',
+    'delete visible',
+    'delete visible and next',
+  ]) {
+    for (final scale in [1.0, 2.0]) {
+      handheldTest(
+        'folding with a lineup change keeps the row $change $scale',
+        (tester) async {
+          final f = await foldable(tester, channels: 60);
+          // Leave the entry channel, so it can go without stopping playback.
+          await f.player.tune('channel-50');
+          f.native.emitState(PlayerState.playing);
+          await tester.pumpAndSettle();
+          final heading = tester.getRect(row('channel')).top;
+          final extent = tester.getRect(row('channel-1')).top - heading;
+          rows(tester).jumpTo(
+            (heading - tester.getRect(content).top + 9 * extent + 31) /
+                LineupCanvas.scaleOf(tester.element(content)),
+          );
+          await tester.pumpAndSettle();
+          final before = clip(tester, 'channel-9');
+          expect(before, inExclusiveRange(1, extent));
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          final survivor = change == 'delete visible and next'
+              ? 'channel-11'
+              : change == 'delete visible'
+              ? 'channel-10'
+              : 'channel-9';
+          final focus = rowFocus(tester, survivor)..requestFocus();
+          await tester.pumpAndSettle();
+          expect(clip(tester, 'channel-9'), closeTo(before, .01));
+
+          final source = f.lineup.channels;
+          final gone = switch (change) {
+            'delete entry' => {'channel'},
+            'delete visible' => {'channel-9'},
+            'delete visible and next' => {'channel-9', 'channel-10'},
+            _ => const <String>{},
+          };
+          final added = change == 'insert'
+              ? [
+                  for (final number in [100, 101])
+                    Channel(
+                      id: 'new-$number',
+                      number: number,
+                      name: 'New $number',
+                      source: source.first.source,
+                      playbackMode: source.first.playbackMode,
+                      anchor: source.first.anchor,
+                      shuffleSeed: number,
+                    ),
+                ]
+              : const <Channel>[];
+          f.lineup.fixtureActor.replaceChannels([
+            for (final channel in source.take(3))
+              if (!gone.contains(channel.id)) channel,
+            ...added,
+            for (final channel in source.skip(3))
+              if (!gone.contains(channel.id)) channel,
+          ]);
+          tester.view.physicalSize = phone;
+          await _pumpHandheldPlayer(tester, f, scaler: AndroidFontScale(scale));
+          expect(clip(tester, survivor), closeTo(before, .01));
+          expect(rowFocus(tester, survivor), same(focus));
+          expect(focus.hasPrimaryFocus, isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(f.player.currentChannel?.id, survivor);
+        },
+      );
+    }
+  }
+
+  for (final channels in [3, 60]) {
+    for (final (from, to) in const [(fold, phone), (phone, fold)]) {
+      handheldTest(
+        'folding stays in range at both ends with $channels channels from $from',
+        (tester) async {
+          await foldable(tester, channels: channels, size: from);
+          for (final atEnd in [true, false]) {
+            tester.view.physicalSize = from;
+            await tester.pumpAndSettle();
+            final start = rows(tester);
+            start.jumpTo(atEnd ? start.maxScrollExtent : 0);
+            await tester.pumpAndSettle();
+            tester.view.physicalSize = to;
+            await tester.pump();
+            // Read the frame that is painted first, then the settled one.
+            final first = rows(tester).pixels;
+            expect(first, inInclusiveRange(0, rows(tester).maxScrollExtent));
+            await tester.pumpAndSettle();
+            expect(rows(tester).pixels, closeTo(first, .01));
+            if (!atEnd) expect(first, 0);
+          }
+        },
+      );
+    }
+  }
+
+  handheldTest('folding never leaves focus on a control out of sight', (
+    tester,
+  ) async {
+    final f = await foldable(tester, channels: 60);
+    final sleep = find.byKey(const Key('handheld-player-sleep'));
+    final tile = tester.widget<TextButton>(sleep).focusNode!;
+    void expectVisibleRow() {
+      final focused = FocusManager.instance.primaryFocus!;
+      expect(focused, isNot(tile));
+      final focusedRect = tester.getRect(
+        find.byElementPredicate((element) => element == focused.context),
+      );
+      expect(focusedRect.height, isPositive);
+      expect(
+        focusedRect.top,
+        greaterThanOrEqualTo(tester.getRect(content).top - .01),
+      );
+      expect(focusedRect.bottom, lessThanOrEqualTo(phone.height - 24));
+    }
+
+    // Sleep stays in sight while the details do.
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    tile.requestFocus();
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = phone;
+    await tester.pumpAndSettle();
+    expect(tile.hasPrimaryFocus, isTrue);
+    tester.view.physicalSize = fold;
+    await tester.pumpAndSettle();
+    expect(tile.hasPrimaryFocus, isTrue);
+
+    // It scrolls away in the stacked layout once the channels are in rows.
+    rows(tester).jumpTo(846);
+    await tester.pumpAndSettle();
+    expect(tile.hasPrimaryFocus, isTrue);
+    final anchor = f.lineup.channels
+        .map((channel) => channel.id)
+        .firstWhere(
+          (id) =>
+              row(id).evaluate().isNotEmpty &&
+              tester.getRect(row(id)).overlaps(tester.getRect(content)),
+        );
+    final before = clip(tester, anchor);
+    tester.view.physicalSize = phone;
+    await tester.pumpAndSettle();
+    expectVisibleRow();
+    expect(clip(tester, anchor), closeTo(before, .01));
+
+    // The same when its sheet was open during the fold.
+    tester.view.physicalSize = fold;
+    await tester.pumpAndSettle();
+    await tester.tap(sleep);
+    await tester.pumpAndSettle();
+    expect(f.player.sleepPickerOpen, isTrue);
+    tester.view.physicalSize = phone;
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(f.player.sleepPickerOpen, isFalse);
+    expectVisibleRow();
+    expect(clip(tester, anchor), closeTo(before, .01));
+  });
+
+  handheldTest(
+    'a sheet opened in landscape returns focus to something in sight',
+    (tester) async {
+      final f = await foldable(
+        tester,
+        channels: 60,
+        size: phone,
+        tracks: const [
+          PlayerTrack(
+            id: 1,
+            type: PlayerTrackType.subtitle,
+            title: 'English',
+            selected: true,
+          ),
+        ],
+      );
+      rows(tester).jumpTo(1600);
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(841, 690);
+      await tester.pumpAndSettle();
+      f.player.showOsd();
+      await tester.pumpAndSettle();
+      final action = find.byKey(const Key('player-osd-subtitles'));
+      final node = tester.widget<ButtonStyleButton>(action).focusNode!;
+      node.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(f.player.overlay, PlayerOverlay.subtitleTracks);
+      tester.view.physicalSize = phone;
+      await tester.pumpAndSettle();
+      final done = find.text('Done');
+      Focus.of(tester.element(done)).requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(done, findsNothing);
+      expect(node.hasPrimaryFocus, isFalse);
+      final focused = FocusManager.instance.primaryFocus!;
+      final rect = tester.getRect(
+        find.byElementPredicate((element) => element == focused.context),
+      );
+      expect(rect.top, greaterThanOrEqualTo(tester.getRect(content).top - .01));
+      expect(rect.bottom, lessThanOrEqualTo(phone.height - 24));
+    },
+  );
+
+  handheldTest(
+    'foldable boundary keeps Last channel independent of tile layout',
+    (tester) async {
+      final f = _Fixture(
+        PlayerState.playing,
+        profile: _handheldPlayerProfile,
+        channelCount: 6,
+      );
+      addTearDown(f.dispose);
+      setWindow(tester, const Size(600, 700));
+      tester.view.padding = const FakeViewPadding(top: 36, bottom: 24);
+      await f.player.tune('channel');
+      await f.player.tune('channel-1');
+      f.native.emitState(PlayerState.playing);
+      Finder control(String name) => find.byKey(Key('handheld-player-$name'));
+      for (final (size, scale, split) in const [
+        (Size(600, 700), 1.0, true),
+        (Size(600, 601), 1.3, true),
+        (Size(600, 839), 1.3, true),
+        (Size(600, 840), 1.0, false),
+        (Size(599, 700), 1.0, false),
+        (Size(673, 841), 2.0, false),
+        (Size(673, 841), 1.3, true),
+      ]) {
+        tester.view.physicalSize = size;
+        await _pumpHandheldPlayer(tester, f, scaler: AndroidFontScale(scale));
+        expect(
+          tester.getRect(content).left,
+          closeTo(split ? size.width * .45 : 0, .01),
+        );
+        expect(
+          tester.getRect(control('strip')).width,
+          closeTo(size.width, .01),
+        );
+        expect(
+          tester.getRect(control('audio')).top >
+              tester.getRect(control('playback')).top,
+          split || scale >= 1.3,
+        );
+        expect(
+          find.descendant(of: control('strip'), matching: control('last')),
+          scale < 1.3 ? findsOneWidget : findsNothing,
+        );
+        if (split) {
+          expect(
+            tester.getRect(row('channel-1')).bottom,
+            lessThanOrEqualTo(size.height - 24),
+          );
+        }
+      }
+    },
+  );
+
   for (final panel in [false, true]) {
     handheldTest(
       'channel list requests only visible schedules with a retained row panel=$panel',

@@ -15,15 +15,16 @@ import '../channels/channel_artwork.dart';
 import '../ui/media_badges.dart';
 import '../guide/guide_controller.dart';
 import '../guide/handheld_program.dart';
-import '../guide/resolved_text_style.dart';
 import '../guide/focused_ticker.dart';
 import '../settings/lineup_settings.dart';
 import '../ui/app_theme.dart';
+import '../ui/handheld_sheet.dart';
 import '../ui/schedule_wall_time.dart';
 import '../ui/app_ui.dart';
 import '../ui/channel_identity.dart';
 import '../ui/lineup_canvas.dart';
 import '../ui/program_text.dart';
+import '../ui/resolved_text_style.dart';
 import '../ui/text_measure.dart';
 import 'native_player.dart';
 import 'native_video_surface.dart';
@@ -450,7 +451,14 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         final invoker = _controls[action]!;
         final generation = widget.controller.overlayPresentationGeneration;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!_canOwnFocus || !_isLiveControl(invoker)) return;
+          if (!_canOwnFocus) return;
+          if (_portrait) {
+            // Opened in landscape and folded since. The tile may be out of
+            // sight now.
+            _restorePortraitFocus(action);
+            return;
+          }
+          if (!_isLiveControl(invoker)) return;
           if (handheld) {
             if (_keyboardInput &&
                 widget.controller.overlay == PlayerOverlay.osd &&
@@ -1003,7 +1011,11 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       if (_portraitPicker == control) _portraitPicker = null;
       if (!_canOwnFocus) return;
       final node = _controls[control]!;
-      (_portrait && _isLiveControl(node) ? node : _rootFocus).requestFocus();
+      // A fold can scroll the invoking tile away while its sheet is open.
+      final target = _portrait && _isLiveControl(node)
+          ? _portraitSession.channels.currentState?.focusFor(node) ?? node
+          : _rootFocus;
+      target.requestFocus();
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
@@ -1157,6 +1169,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                 controls: _controls,
                 onMore: _openPortraitProgram,
                 session: _portraitSession,
+                fallbackFocus: _rootFocus,
                 onMinimize: _openFullGuide,
               ),
             ),

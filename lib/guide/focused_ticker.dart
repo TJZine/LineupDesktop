@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../ui/resolved_text_style.dart';
 import '../ui/text_measure.dart';
-import 'resolved_text_style.dart';
 
 @visibleForTesting
 int debugFocusedTickerMeasureCount = 0;

@@ -44,6 +44,7 @@ class _StudioProgramming extends StatefulWidget {
 
 class _StudioProgrammingState extends State<_StudioProgramming> {
   late final _FilterPickerController _picker;
+  final _radioFocus = <StudioSourceChoice, FocusNode>{};
   final _sourceFocusKey = GlobalKey();
   final _filterKey = GlobalKey<_StudioFilterEditorState>();
   final _manualKey = GlobalKey<_StudioManualEditorState>();
@@ -61,6 +62,15 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
   }
 
   void focusSourceChoice() {
+    final selected = _session.sourceChoice;
+    final radio =
+        _radioFocus[selected == StudioSourceChoice.filter
+            ? StudioSourceChoice.library
+            : selected ?? StudioSourceChoice.library];
+    if (radio?.context != null) {
+      radio!.requestFocus();
+      return;
+    }
     final sourceContext = _sourceFocusKey.currentContext;
     if (sourceContext != null &&
         ModalRoute.of(sourceContext)?.isCurrent != false) {
@@ -141,6 +151,9 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
 
   @override
   void dispose() {
+    for (final node in _radioFocus.values) {
+      node.dispose();
+    }
     _picker.removeListener(_pickerChanged);
     _picker.dispose();
     super.dispose();
@@ -158,6 +171,32 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
       );
     },
   );
+  Widget _sourceRows(StudioSourceChoice? selected) =>
+      RadioGroup<StudioSourceChoice>(
+        key: const Key('studio-source-choices'),
+        groupValue: selected,
+        onChanged: _selectSource,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            for (final (choice, label) in const [
+              (StudioSourceChoice.library, 'Library'),
+              (StudioSourceChoice.playlist, 'Plex playlist'),
+              (StudioSourceChoice.handPicked, 'Hand-picked'),
+            ])
+              HandheldRadioRow(
+                value: choice,
+                title: label,
+                selected: choice == selected,
+                focusNode: _radioFocus.putIfAbsent(choice, FocusNode.new),
+                toggleable: _session.source is MixedSource,
+                enabled: !_saving,
+              ),
+          ],
+        ),
+      );
+
   Widget _programmingCard() {
     final roles = LineupTheme.of(context);
     final libraryActive =
@@ -200,48 +239,55 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
               ),
               SizedBox(height: 8),
             ],
-            LayoutBuilder(
-              builder: (context, constraints) =>
-                  LineupSegmentedControl<StudioSourceChoice>(
-                    key: const Key('studio-source-choices'),
-                    expanded: true,
-                    direction:
-                        MediaQuery.textScalerOf(context).scale(14) > 21 ||
-                            constraints.maxWidth < 480
-                        ? Axis.vertical
-                        : Axis.horizontal,
-                    multiSelectionEnabled: false,
-                    emptySelectionAllowed: _session.source is MixedSource,
-                    segments: [
-                      ButtonSegment(
-                        value: StudioSourceChoice.library,
-                        label: _sourceChoiceLabel(
-                          StudioSourceChoice.library,
-                          'Library',
+            if (handheldStacked(context))
+              _sourceRows(
+                libraryActive
+                    ? StudioSourceChoice.library
+                    : _session.sourceChoice,
+              )
+            else
+              LayoutBuilder(
+                builder: (context, constraints) =>
+                    LineupSegmentedControl<StudioSourceChoice>(
+                      key: const Key('studio-source-choices'),
+                      expanded: true,
+                      direction:
+                          MediaQuery.textScalerOf(context).scale(14) > 21 ||
+                              constraints.maxWidth < 480
+                          ? Axis.vertical
+                          : Axis.horizontal,
+                      multiSelectionEnabled: false,
+                      emptySelectionAllowed: _session.source is MixedSource,
+                      segments: [
+                        ButtonSegment(
+                          value: StudioSourceChoice.library,
+                          label: _sourceChoiceLabel(
+                            StudioSourceChoice.library,
+                            'Library',
+                          ),
                         ),
-                      ),
-                      ButtonSegment(
-                        value: StudioSourceChoice.playlist,
-                        label: _sourceChoiceLabel(
-                          StudioSourceChoice.playlist,
-                          'Plex playlist',
+                        ButtonSegment(
+                          value: StudioSourceChoice.playlist,
+                          label: _sourceChoiceLabel(
+                            StudioSourceChoice.playlist,
+                            'Plex playlist',
+                          ),
                         ),
-                      ),
-                      ButtonSegment(
-                        value: StudioSourceChoice.handPicked,
-                        label: _sourceChoiceLabel(
-                          StudioSourceChoice.handPicked,
-                          'Hand-picked',
+                        ButtonSegment(
+                          value: StudioSourceChoice.handPicked,
+                          label: _sourceChoiceLabel(
+                            StudioSourceChoice.handPicked,
+                            'Hand-picked',
+                          ),
                         ),
-                      ),
-                    ],
-                    selected: {?_session.sourceChoice},
-                    showSelectedIcon: false,
-                    onSelectionChanged: _saving
-                        ? null
-                        : (value) => _selectSource(value.singleOrNull),
-                  ),
-            ),
+                      ],
+                      selected: {?_session.sourceChoice},
+                      showSelectedIcon: false,
+                      onSelectionChanged: _saving
+                          ? null
+                          : (value) => _selectSource(value.singleOrNull),
+                    ),
+              ),
             SizedBox(height: 8),
             // Retain completed searches and browser filters across source switches.
             // Inactive editors retain State without building inventory-derived controls.

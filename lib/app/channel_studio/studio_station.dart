@@ -161,7 +161,10 @@ class _StudioStationState extends State<_StudioStation> {
                 children: [
                   if (_session.generated) ...[
                     Text(
-                      'Playback order · Read-only',
+                      DeviceProfile.of(context).isHandheld
+                          ? 'Playback order · Read\u2011only'
+                          : 'Playback order · Read-only',
+                      semanticsLabel: 'Playback order · Read-only',
                       style: _studioSupportStyle(context),
                     ),
                     SizedBox(height: 12),

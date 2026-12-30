@@ -8,6 +8,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
     required this.onMore,
     required this.surface,
     required this.session,
+    required this.fallbackFocus,
     required this.onMinimize,
   });
 
@@ -17,12 +18,18 @@ class _HandheldPortraitPlayer extends StatelessWidget {
   final void Function(Channel, GuideProgram) onMore;
   final PlayerSurface surface;
   final _PortraitSession session;
+  final FocusNode fallbackFocus;
   final VoidCallback onMinimize;
 
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
     final insets = LineupCanvas.contentInsets(context);
+    final window = LineupCanvas.windowSizeOf(context);
+    final split =
+        window.width >= 600 &&
+        window.height < 1.4 * window.width &&
+        MediaQuery.textScalerOf(context).scale(10) <= 13;
     final channel = controller.currentChannel;
     final program = controller.watchingProgram ?? controller.currentProgram;
     final action = controller.handheldPlaybackAction;
@@ -160,8 +167,11 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                     color: roles.deepBackground,
                     child: _PortraitChannelList(
                       session: session,
+                      fallbackFocus: fallbackFocus,
+                      split: split,
                       controller: controller,
                       details: _PortraitDetails(
+                        split: split,
                         controller: controller,
                         trackDisplays: trackDisplays,
                         controls: controls,
@@ -275,11 +285,13 @@ class _LastChannelButton extends StatelessWidget {
 class _PortraitDetails extends StatelessWidget {
   const _PortraitDetails({
     required this.controller,
+    required this.split,
     required this.trackDisplays,
     required this.controls,
     required this.onMore,
   });
 
+  final bool split;
   final PlayerCoordinator controller;
   final PlayerTrackDisplayCache trackDisplays;
   final Map<_PlayerControl, FocusNode> controls;
@@ -319,7 +331,8 @@ class _PortraitDetails extends StatelessWidget {
                                   handheld: true,
                                 ),
                                 handheldRemainingLabel(remaining),
-                              ].join(' · '),
+                                // Keep each dot on the line it closes.
+                              ].join(' · ').replaceAll(' · ', '\u00a0· '),
                               style: LineupTypography.body.copyWith(
                                 fontSize: 16,
                                 color: roles.secondaryText,
@@ -345,7 +358,7 @@ class _PortraitDetails extends StatelessWidget {
           const SizedBox(height: 12),
           LayoutBuilder(
             builder: (context, constraints) =>
-                _tiles(context, large, constraints.maxWidth),
+                _tiles(context, split || large, constraints.maxWidth),
           ),
           if (controller.nextProgram case final next?) ...[
             const SizedBox(height: 14),
@@ -384,14 +397,6 @@ class _PortraitDetails extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 20),
-          Text(
-            'CHANNELS',
-            style: LineupTypography.small.copyWith(
-              color: roles.mutedText,
-              letterSpacing: 1.2,
-            ),
-          ),
-          const SizedBox(height: 8),
         ],
       ),
     );
@@ -777,7 +782,7 @@ class _HandheldStoppedVideo extends StatelessWidget {
   }
 }
 
-class _HandheldPlayerPicker extends StatelessWidget {
+class _HandheldPlayerPicker extends StatefulWidget {
   const _HandheldPlayerPicker({
     this.restoreSleepFocus,
     required this.controller,
@@ -787,6 +792,62 @@ class _HandheldPlayerPicker extends StatelessWidget {
   final PlayerCoordinator controller;
   final PlayerTrackDisplayCache trackDisplays;
   final VoidCallback? restoreSleepFocus;
+
+  @override
+  State<_HandheldPlayerPicker> createState() => _HandheldPlayerPickerState();
+}
+
+class _HandheldPlayerPickerState extends State<_HandheldPlayerPicker> {
+  // The header keeps its focus and drag when it moves into the scroll view.
+  final _header = GlobalKey();
+  late String? _error = widget.controller.trackSelectionError;
+
+  PlayerCoordinator get controller => widget.controller;
+  VoidCallback? get restoreSleepFocus => widget.restoreSleepFocus;
+
+  (Size, TextScaler)? _geometry;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final geometry = (
+      MediaQuery.sizeOf(context),
+      MediaQuery.textScalerOf(context),
+    );
+    if (_geometry != null && _geometry != geometry) _revealFocused();
+    _geometry = geometry;
+  }
+
+  @override
+  void didUpdateWidget(_HandheldPlayerPicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final error = controller.trackSelectionError;
+    if (error == _error) return;
+    _error = error;
+    _revealFocused();
+  }
+
+  // An error, a fold or larger text moves the rows around. Keep the focused
+  // one in view.
+  void _revealFocused() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final focused = FocusManager.instance.primaryFocus?.context;
+      if (!mounted ||
+          focused == null ||
+          !focused.mounted ||
+          focused.findAncestorWidgetOfExactType<LineupRowSurface>() == null ||
+          focused.findAncestorStateOfType<_HandheldPlayerPickerState>() !=
+              this) {
+        return;
+      }
+      for (final policy in const [
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ]) {
+        Scrollable.ensureVisible(focused, alignmentPolicy: policy);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -799,14 +860,65 @@ class _HandheldPlayerPicker extends StatelessWidget {
 
     final subtitles = controller.overlay == PlayerOverlay.subtitleTracks;
     final type = subtitles ? PlayerTrackType.subtitle : PlayerTrackType.audio;
-    final displays = trackDisplays.forTracks(controller.tracks);
-    final tracks = controller.tracks.where((track) => track.type == type);
+    final displays = widget.trackDisplays.forTracks(controller.tracks);
+    final tracks = controller.tracks
+        .where((track) => track.type == type)
+        .toList();
     final insets = LineupCanvas.contentInsets(context);
     final title = sleep
         ? 'Sleep timer'
         : subtitles
         ? 'Subtitles'
         : 'Audio';
+    Widget buildOption(int option) {
+      if (sleep) {
+        final (label, duration) = _sleepChoices[option];
+        return _option(
+          key: ValueKey(duration),
+          label: label,
+          selected: duration == controller.sleepDuration,
+          onTap: () {
+            controller.setSleepTimer(duration);
+            restoreSleepFocus?.call();
+          },
+        );
+      }
+      if (subtitles && option == 0) {
+        return _option(
+          key: ValueKey((type, null)),
+          label: 'Off',
+          semanticsLabel: 'Select subtitle track: Off.',
+          selected: !tracks.any((t) => t.selected),
+          onTap: () => unawaited(controller.selectTrack(type, null)),
+        );
+      }
+      final track = tracks[option - (subtitles ? 1 : 0)];
+      final display = displays.displayFor(track);
+      return _option(
+        key: ValueKey((type, track.id)),
+        label: display.primaryText,
+        semanticsLabel: display.semanticsText,
+        detail: display.secondaryFacts.isEmpty
+            ? null
+            : display.secondaryFacts.join(' · '),
+        selected: track.selected,
+        onTap: () => unawaited(controller.selectTrack(type, track.id)),
+      );
+    }
+
+    int? findOption(Key key) {
+      if (key is ValueKey<Duration?>) {
+        final index = _sleepChoices.indexWhere((c) => c.$2 == key.value);
+        return index < 0 ? null : index;
+      }
+      if (key case ValueKey<(PlayerTrackType, int?)>(value: (_, final id))) {
+        if (id == null) return 0;
+        final index = tracks.indexWhere((track) => track.id == id);
+        return index < 0 ? null : index + (subtitles ? 1 : 0);
+      }
+      return null;
+    }
+
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -818,147 +930,160 @@ class _HandheldPlayerPicker extends StatelessWidget {
         ),
         Align(
           alignment: Alignment.bottomCenter,
-          child: FractionallySizedBox(
-            widthFactor: 1,
-            heightFactor: .62,
-            child: Material(
-              key: const Key('handheld-player-sheet'),
-              color: roles.primarySurface,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(20),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: _pickerFocus(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        24 + insets.left,
-                        12,
-                        12 + insets.right,
-                        8,
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              final cap = bounds.maxHeight * .62;
+              final error = sleep ? null : controller.trackSelectionError;
+              final errorStyle = LineupTypography.body.copyWith(
+                color: Theme.of(context).colorScheme.error,
+              );
+              final errorHeight = error == null
+                  ? 0.0
+                  : TextMeasure.size(
+                      text: error,
+                      style: errorStyle,
+                      textDirection: Directionality.of(context),
+                      textScaler: MediaQuery.textScalerOf(context),
+                      maxWidth: math.max(
+                        1,
+                        bounds.maxWidth -
+                            insets.horizontal -
+                            2 * handheldSheetInset,
                       ),
-                      child: Row(
+                    ).height;
+              final doneExtent = math.max(
+                54.0,
+                LineupCanvas.minimumTouchExtentOf(context),
+              );
+              final header = HandheldSheetHeader(
+                key: _header,
+                title: title,
+                onDragDown: dismiss,
+                trailing: TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: Size.square(doneExtent),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: HandheldSheetHeader.trailingInset,
+                    ),
+                  ),
+                  autofocus: true,
+                  onPressed: dismiss,
+                  child: const Text('Done'),
+                ),
+              );
+              final message = error == null
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: handheldSheetInset,
+                      ),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: HandheldWordText(error, style: errorStyle),
+                      ),
+                    );
+              final headerHeight =
+                  HandheldSheetHeader.handleHeight +
+                  doneExtent +
+                  HandheldSheetHeader.bottomPadding +
+                  errorHeight;
+              final scrollHeader =
+                  cap - insets.bottom <
+                  headerHeight + HandheldSheetRow.minimumHeight;
+              final count = sleep
+                  ? _sleepChoices.length
+                  : tracks.length + (subtitles ? 1 : 0);
+              final list = CustomScrollView(
+                shrinkWrap: true,
+                primary: false,
+                slivers: [
+                  if (scrollHeader) SliverToBoxAdapter(child: header),
+                  // An error can arrive while the header is scrolled away.
+                  // Rows pass behind it, so its surface has to be opaque.
+                  if (scrollHeader && message != null)
+                    PinnedHeaderSliver(
+                      child: ColoredBox(
+                        color: roles.elevatedSurface.withValues(alpha: 1),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: message,
+                        ),
+                      ),
+                    ),
+                  SliverPadding(
+                    key: const ValueKey('options'),
+                    padding: const EdgeInsets.only(bottom: 12),
+                    sliver: SliverList.builder(
+                      itemCount: count,
+                      findChildIndexCallback: findOption,
+                      itemBuilder: (_, index) => buildOption(index),
+                    ),
+                  ),
+                ],
+              );
+              return ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: cap),
+                child: Material(
+                  key: const Key('handheld-player-sheet'),
+                  color: roles.elevatedSurface,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(20),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: _pickerFocus(
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        left: insets.left,
+                        right: insets.right,
+                        bottom: insets.bottom,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Expanded(
-                            child: HandheldWordText(
-                              title,
-                              style: LineupTypography.title(
-                                26,
-                                90,
-                              ).copyWith(color: roles.primaryText),
-                            ),
-                          ),
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(54, 54),
-                            ),
-                            autofocus: true,
-                            onPressed: dismiss,
-                            child: const Text('Done'),
-                          ),
+                          if (!scrollHeader) ...[header, ?message],
+                          Flexible(child: list),
                         ],
                       ),
                     ),
-                    if (controller.trackSelectionError case final error?
-                        when !sleep)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        child: Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            error,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                            ),
-                          ),
-                        ),
-                      ),
-                    Expanded(
-                      child: ListView(
-                        padding: EdgeInsets.fromLTRB(
-                          12 + insets.left,
-                          0,
-                          12 + insets.right,
-                          24 + insets.bottom,
-                        ),
-                        children: sleep
-                            ? [
-                                for (final (label, duration) in _sleepChoices)
-                                  _option(
-                                    roles,
-                                    title: label,
-                                    selected:
-                                        duration == controller.sleepDuration,
-                                    onTap: () {
-                                      controller.setSleepTimer(duration);
-                                      restoreSleepFocus?.call();
-                                    },
-                                  ),
-                              ]
-                            : [
-                                if (subtitles)
-                                  _option(
-                                    roles,
-                                    title: 'Off',
-                                    selected: !tracks.any(
-                                      (track) => track.selected,
-                                    ),
-                                    onTap: () => unawaited(
-                                      controller.selectTrack(type, null),
-                                    ),
-                                  ),
-                                for (final track in tracks)
-                                  _option(
-                                    roles,
-                                    title: displays
-                                        .displayFor(track)
-                                        .primaryText,
-                                    detail: displays
-                                        .displayFor(track)
-                                        .secondaryFacts
-                                        .join(' · '),
-                                    selected: track.selected,
-                                    onTap: () => unawaited(
-                                      controller.selectTrack(type, track.id),
-                                    ),
-                                  ),
-                              ],
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ],
     );
   }
 
-  Widget _option(
-    LineupThemeRoles roles, {
-    required String title,
+  Widget _option({
+    required Key key,
+    required String label,
+    String? semanticsLabel,
     String? detail,
     required bool selected,
     required VoidCallback onTap,
-  }) => ListTile(
-    minTileHeight: 64,
+  }) => Semantics(
+    key: key,
+    enabled: true,
+    label: semanticsLabel ?? label,
     selected: selected,
-    selectedColor: roles.primaryText,
-    selectedTileColor: roles.selectedSurface,
-    title: Text(title),
-    subtitle: detail == null || detail.isEmpty
-        ? null
-        : Text(
-            detail,
-            style: LineupTypography.body.copyWith(
-              fontSize: 15,
-              color: roles.secondaryText,
-            ),
-          ),
-    trailing: selected ? const Icon(Icons.check) : null,
+    button: true,
     onTap: onTap,
+    excludeSemantics: true,
+    child: LineupRowSurface(
+      selected: false,
+      child: InkWell(
+        onTap: onTap,
+        // The row surface paints the focus. Ink would sit behind the label.
+        focusColor: Colors.transparent,
+        excludeFromSemantics: true,
+        child: HandheldSheetRow(
+          label: label,
+          detail: detail,
+          selected: selected,
+        ),
+      ),
+    ),
   );
 }

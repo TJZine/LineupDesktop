@@ -214,7 +214,7 @@ class SettingsViewState extends State<SettingsView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        HandheldColumnWidth(
+        HandheldPageWidth(
           child: HandheldPageBar(
             title: showCategory ? _categoryLabel(_category) : 'Settings',
             tabRoot: !showCategory && onBack == null,
@@ -1008,9 +1008,12 @@ class SettingsViewState extends State<SettingsView> {
 
   Widget _settingFeedback(_SettingKey key) {
     final error = _errors[key];
+    final padding = DeviceProfile.of(context).isHandheld
+        ? const EdgeInsets.symmetric(vertical: 8)
+        : const EdgeInsets.fromLTRB(16, 0, 16, 8);
     if (error != null) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        padding: padding,
         child: Text(
           error,
           key: ValueKey('setting-error-${key.name}'),
@@ -1019,10 +1022,7 @@ class SettingsViewState extends State<SettingsView> {
       );
     }
     if (_pendingSaves.any((p) => p.key == key && p.showSaving)) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-        child: Text('Saving…'),
-      );
+      return Padding(padding: padding, child: Text('Saving…'));
     }
     return const SizedBox.shrink();
   }
@@ -1628,7 +1628,7 @@ class _HandheldSetting extends StatelessWidget {
       ],
     );
     final toggle = toggleValue != null;
-    final content = Container(
+    final row = Container(
       constraints: BoxConstraints(
         minHeight: math.max(
           compact ? 72 : 132,
@@ -1642,24 +1642,16 @@ class _HandheldSetting extends StatelessWidget {
         border: Border(bottom: BorderSide(color: roles.subtleBorder)),
       ),
       child: toggle
-          ? Padding(
-              // Room for the largest focus stroke. The row surface already
-              // reserves its selection stripe on the leading edge.
-              padding: const EdgeInsets.only(
-                left: _switchInset - LineupRowSurface.selectionBorderWidth,
-                right: _switchInset,
-              ),
-              child: Row(
-                children: [
-                  Expanded(child: text),
-                  const SizedBox(width: 16),
-                  SizedBox(
-                    width: 60,
-                    height: LineupCanvas.minimumTouchExtentOf(context),
-                    child: ExcludeFocus(child: IgnorePointer(child: control)),
-                  ),
-                ],
-              ),
+          ? Row(
+              children: [
+                Expanded(child: text),
+                const SizedBox(width: 16),
+                SizedBox(
+                  width: 60,
+                  height: LineupCanvas.minimumTouchExtentOf(context),
+                  child: ExcludeFocus(child: IgnorePointer(child: control)),
+                ),
+              ],
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1670,7 +1662,16 @@ class _HandheldSetting extends StatelessWidget {
               ],
             ),
     );
-    if (!toggle) return content;
+    if (!toggle) return row;
+    final content = Padding(
+      // Room for the largest focus stroke. The row surface already
+      // reserves its selection stripe on the leading edge.
+      padding: const EdgeInsets.only(
+        left: _switchInset - LineupRowSurface.selectionBorderWidth,
+        right: _switchInset,
+      ),
+      child: row,
+    );
     return Semantics(
       label: [spoken ?? label, ?description].join(', '),
       enabled: enabled,

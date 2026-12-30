@@ -148,17 +148,16 @@ class _StudioTitleState extends State<_StudioTitle> {
             header: true,
             child: HandheldPageBar(
               title: name,
+              reserveBack: true,
               subtitle: '$mode · $status',
+              shortSubtitle: status,
               onBack: widget.busy ? null : () => unawaited(widget.onLeave()),
               backTooltip: 'Back to Channels',
             ),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: handheldGutter),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: _studioActions(persisted: persisted, saved: saved),
-            ),
+            child: _studioActions(persisted: persisted, saved: saved),
           ),
         ],
       );
@@ -187,23 +186,24 @@ class _StudioTitleState extends State<_StudioTitle> {
         !recovering &&
         (!widget.generated || !persisted || widget.dirty || widget.saving);
     final canSave = widget.canSave;
+    final stacked = handheldStacked(context);
+    final duplicate = FocusTraversalOrder(
+      order: const NumericFocusOrder(4),
+      child: _touchTarget(
+        OutlinedButton(
+          onPressed: widget.busy ? null : widget.onDuplicate,
+          child: Text('Duplicate as custom', style: actionLabelStyle),
+        ),
+        widget.busy ? null : widget.onDuplicate,
+      ),
+    );
     return Wrap(
-      alignment: WrapAlignment.end,
+      alignment: stacked ? WrapAlignment.start : WrapAlignment.end,
       spacing: 8,
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (widget.generated && !recovering)
-          FocusTraversalOrder(
-            order: const NumericFocusOrder(4),
-            child: _touchTarget(
-              OutlinedButton(
-                onPressed: widget.busy ? null : widget.onDuplicate,
-                child: Text('Duplicate as custom', style: actionLabelStyle),
-              ),
-              widget.busy ? null : widget.onDuplicate,
-            ),
-          ),
+        if (!stacked && widget.generated && !recovering) duplicate,
         if (persisted && !recovering)
           FocusTraversalOrder(
             order: const NumericFocusOrder(4),
@@ -256,6 +256,7 @@ class _StudioTitleState extends State<_StudioTitle> {
               ),
             ),
           ),
+        if (stacked && widget.generated && !recovering) duplicate,
       ],
     );
   }

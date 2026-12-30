@@ -610,15 +610,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                             widget.onApply();
                           }
                         : null,
-                    child: profile.isHandheld
-                        ? Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Text(
-                              _applyLabel(review.mode, _firstSetup),
-                              textAlign: TextAlign.center,
-                            ),
-                          )
-                        : Text(_applyLabel(review.mode, _firstSetup)),
+                    child: Text(_applyLabel(review.mode, _firstSetup)),
                   ),
           ),
         ),
@@ -1216,34 +1208,15 @@ class SetupReviewStepState extends State<SetupReviewStep> {
             ])
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: Material(
-                  color: widget.review.mode == mode
-                      ? roles.selectedSurface
-                      : Colors.transparent,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    side: BorderSide(
-                      color: widget.review.mode == mode
-                          ? roles.progressFill
-                          : roles.defaultBorder,
-                    ),
-                  ),
-                  child: RadioListTile<ChannelBuildMode>(
-                    value: mode,
-                    contentPadding: const EdgeInsets.only(left: 4, right: 12),
-                    title: Text(switch (mode) {
-                      ChannelBuildMode.merge => 'Update and add',
-                      ChannelBuildMode.replace => 'Replace generated channels',
-                      ChannelBuildMode.append => 'Add as new channels',
-                    }),
-                    subtitle: Text(
-                      _modeDescription(mode),
-                      style: TextStyle(
-                        color: roles.secondaryText,
-                        fontSize: 15,
-                      ),
-                    ),
-                  ),
+                child: HandheldRadioRow(
+                  value: mode,
+                  selected: widget.review.mode == mode,
+                  title: switch (mode) {
+                    ChannelBuildMode.merge => 'Update and add',
+                    ChannelBuildMode.replace => 'Replace generated channels',
+                    ChannelBuildMode.append => 'Add as new channels',
+                  },
+                  subtitle: _modeDescription(mode),
                 ),
               ),
             if (busy)

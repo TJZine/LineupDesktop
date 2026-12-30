@@ -14,6 +14,10 @@ final class TextMeasure<T> {
     (painter) => painter.preferredLineHeight,
   );
 
+  static final firstBaseline = TextMeasure<double>._(
+    (painter) => painter.computeLineMetrics().first.baseline,
+  );
+
   final T Function(TextPainter) _read;
 
   T call({
