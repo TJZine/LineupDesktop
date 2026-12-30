@@ -290,6 +290,69 @@ void main() {
     expect(counting.count, greaterThan(0));
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('a failed row’s Retry leaves its arrows to the grid', (
+    tester,
+  ) async {
+    final page = _Guide(tester);
+    page.lineup.failing.add('channel-2');
+    await page.open();
+    final counting = _countArrows(tester);
+    final retry = find.text('Retry');
+    FocusNode node() => Focus.of(tester.element(retry));
+    for (final (key, row) in [(_up, 1), (_down, 3), (_left, 2), (_right, 2)]) {
+      for (final repeat in [false, true]) {
+        page.guide.moveVertical(-page.guide.focusedChannelIndex);
+        node().requestFocus();
+        await tester.pumpAndSettle();
+        expect(node().hasPrimaryFocus, isTrue);
+        if (repeat) {
+          await tester.sendKeyDownEvent(key, character: '');
+          await tester.sendKeyRepeatEvent(key);
+          await tester.sendKeyUpEvent(key);
+        } else {
+          await tester.sendKeyEvent(key);
+        }
+        await tester.pumpAndSettle();
+        expect(page.grid.hasPrimaryFocus, isTrue, reason: '$key');
+        expect(
+          page.guide.focusedChannelIndex,
+          repeat ? 2 * row - 2 : row,
+          reason: '$key',
+        );
+      }
+    }
+    expect(counting.count, 0);
+    // Select still belongs to the link.
+    final before = page.lineup.loads;
+    node().requestFocus();
+    await tester.pumpAndSettle();
+    page.lineup.failing.clear();
+    await page.press(LogicalKeyboardKey.select);
+    expect(page.lineup.loads, greaterThan(before));
+    expect(retry, findsNothing);
+
+    // Where every schedule failed, Right and held arrows stay on Retry.
+    await page.close();
+    page.lineup.failing.addAll([for (var i = 0; i < 40; i++) 'channel-$i']);
+    page.guide
+      ..moveVertical(30 - page.guide.focusedChannelIndex)
+      ..rememberVerticalOffset(2800, 100);
+    await page.open();
+    final counted = _countArrows(tester);
+    await page.press(_right);
+    expect(node().hasPrimaryFocus, isTrue);
+    for (final key in [_right, _right]) {
+      await page.press(key);
+      expect(node().hasPrimaryFocus, isTrue);
+    }
+    await tester.sendKeyDownEvent(_right);
+    await tester.sendKeyRepeatEvent(_right);
+    await tester.sendKeyUpEvent(_right);
+    await page.press(_left);
+    expect(page.grid.hasPrimaryFocus, isTrue);
+    expect(counted.count, 0);
+  });
 }
 
 String? get _focused => FocusManager.instance.primaryFocus?.debugLabel;

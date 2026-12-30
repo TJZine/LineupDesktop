@@ -1585,17 +1585,53 @@ class _GuideViewState extends State<GuideView>
     child: const Text('Retry'),
   );
 
+  /// On TV the grid owns the arrows of every control in its rows. A failed
+  /// row's Retry has no cell of its own to pass them on.
+  KeyEventResult _rowsKey(FocusNode node, KeyEvent event) {
+    if (!DeviceProfile.of(context).isTv ||
+        widget.controller.channels.isEmpty ||
+        event is KeyUpEvent ||
+        !_arrowKeys.contains(event.logicalKey)) {
+      return KeyEventResult.ignored;
+    }
+    final row = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<_GuideRow>();
+    final index = row == null
+        ? null
+        : widget.controller.visibleChannelIndex(row.channel.id);
+    if (index != null && index != widget.controller.focusedChannelIndex) {
+      widget.controller.moveVertical(
+        index - widget.controller.focusedChannelIndex,
+      );
+    }
+    (widget.focusNode ?? _guideFocus).requestFocus();
+    return _gridKey(node, event);
+  }
+
+  static final _arrowKeys = {
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+  };
+
   // Arrow keys leave Retry for the rows beside it.
   Widget _retryInSchedule(Widget retry) => Focus(
     onKeyEvent: (node, event) {
-      if (event is! KeyDownEvent) return KeyEventResult.ignored;
+      if (event is KeyUpEvent) return KeyEventResult.ignored;
       final step = switch (event.logicalKey) {
         LogicalKeyboardKey.arrowLeft => 0,
         LogicalKeyboardKey.arrowUp => -1,
         LogicalKeyboardKey.arrowDown => 1,
         _ => null,
       };
-      if (step == null) return KeyEventResult.ignored;
+      if (step == null || event is! KeyDownEvent) {
+        // The rest of the arrows stay in the grid on TV, held ones included.
+        return DeviceProfile.of(context).isTv &&
+                _arrowKeys.contains(event.logicalKey)
+            ? KeyEventResult.handled
+            : KeyEventResult.ignored;
+      }
       (widget.focusNode ?? _guideFocus).requestFocus();
       if (step != 0) widget.controller.moveVertical(step);
       return KeyEventResult.handled;
@@ -1851,6 +1887,7 @@ class _GuideViewState extends State<GuideView>
                       Expanded(
                         child: Focus(
                           focusNode: _rowsFocus,
+                          onKeyEvent: _rowsKey,
                           includeSemantics: false,
                           child: roster,
                         ),

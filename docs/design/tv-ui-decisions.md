@@ -711,6 +711,7 @@ event's line and reaches 12 units past its text on both sides; the details stay 
     as little scrolling as needed, none if it already is, from its top if it is taller than the
     view. One action in `LineupFocusScope` does this for every page and dialog. Rows that reveal
     themselves go first. The Guide's grid, the Mini Guide and the Player place their own cursor.
+    The arrows of a Retry in the Guide's rows belong to the grid too: they go on from that row.
   - *A held Select or Enter* acts only on the control it was pressed on, until it is released.
     When the press moves the focus, in the page or into a dialog, the repeats do nothing there.
     The same holds for Space, numpad Enter and a gamepad's A, on every platform. Repeats on the
