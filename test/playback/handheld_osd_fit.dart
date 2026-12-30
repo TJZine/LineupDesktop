@@ -12,6 +12,8 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
     double scale = 2,
     bool extra = false,
     bool extended = false,
+    String? library,
+    bool fourDigits = false,
   }) async {
     final f = _Fixture(
       PlayerState.playing,
@@ -35,11 +37,24 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
       ),
     );
     addTearDown(f.dispose);
+    const name = 'Documentary and Discovery Programming';
     f.lineup.fixtureActor.replaceChannels([
-      f.lineup.channels.first.copyWith(
-        name: 'Documentary and Discovery Programming',
-      ),
-      f.lineup.channels.last,
+      if (library == null) ...[
+        f.lineup.channels.first.copyWith(name: name),
+        f.lineup.channels.last,
+      ] else
+        for (final channel in f.lineup.channels)
+          Channel.fromJson({
+            ...channel.toJson(),
+            'name': name,
+            if (fourDigits) ...{
+              'number': channel.number == 7 ? 1000 : 999,
+              'kind': ChannelKind.tv.name,
+            },
+            'sourceLibraries': {
+              'tv': channel.number == 7 ? library : 'Kids TV',
+            },
+          }),
     ]);
     f.lineup.fixtureActor.publishSettings(
       f.lineup.settings.copyWith(osdAutoHideSeconds: timeoutSeconds),
@@ -66,6 +81,152 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
     expect(title, findsOneWidget);
     return c;
   }
+
+  handheldTest('handheld badge keeps an identifying library prefix', (t) async {
+    const library = 'Western European and British Documentary Archives';
+    await mount(t, library: library);
+    final tag = find.descendant(of: badge, matching: find.text('· $library'));
+    expect(tag, findsOneWidget);
+    final text = t.widget<Text>(tag);
+    expect(text.overflow, TextOverflow.ellipsis);
+    final context = t.element(tag);
+    final style = DefaultTextStyle.of(context).style.merge(text.style);
+    double width(String value) => TextPainter.computeWidth(
+      text: TextSpan(text: value, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+    );
+    expect(t.getSize(tag).width, greaterThanOrEqualTo(width('· W…')));
+    expect(t.getSize(tag).width, lessThan(width('· $library')));
+    expect(find.bySemanticsLabel(RegExp('$library library')), findsOneWidget);
+    expect(_drawnRect(t, badge).overlaps(_drawnRect(t, title)), isFalse);
+  });
+
+  handheldTest(
+    'handheld badge keeps the library when only the name ellipsis fits',
+    (t) async {
+      const library = 'Western European and British Documentary Archives';
+      await mount(
+        t,
+        size: const Size(640, 360),
+        library: library,
+        fourDigits: true,
+      );
+      final name = find.descendant(of: badge, matching: find.text('…'));
+      expect(t.renderObject<RenderParagraph>(name).didExceedMaxLines, isFalse);
+      final tag = find.descendant(of: badge, matching: find.text('· W…'));
+      expect(tag, findsOneWidget);
+      final paragraph = t.renderObject<RenderParagraph>(tag);
+      expect(paragraph.didExceedMaxLines, isFalse);
+      expect(
+        paragraph.getBoxesForSelection(
+          const TextSelection(baseOffset: 2, extentOffset: 3),
+        ),
+        isNotEmpty,
+      );
+      expect(
+        find.bySemanticsLabel(RegExp('Channel 1000, .*TV, $library library')),
+        findsOneWidget,
+      );
+      expect(_drawnRect(t, badge).overlaps(_drawnRect(t, title)), isFalse);
+    },
+  );
+
+  for (final timeout in [false, true]) {
+    handheldTest(
+      'handheld channel steps leave inert with controls timeout=$timeout',
+      (t) async {
+        final c = await mount(t, timeoutSeconds: 6);
+        final up = find.byIcon(Icons.keyboard_arrow_up);
+        final down = find.byIcon(Icons.keyboard_arrow_down);
+        expect(up.hitTestable(), findsOneWidget);
+        Iterable<String> buttons() => t.semantics
+            .simulatedAccessibilityTraversal()
+            .where((node) => node.getSemanticsData().flagsCollection.isButton)
+            .map((node) => node.tooltip);
+        expect(buttons(), containsAll(['Channel down', 'Channel up']));
+        final start = _drawnRect(t, up);
+        final titleStart = _drawnRect(t, title);
+        if (timeout) {
+          await t.pump(const Duration(seconds: 6));
+        } else {
+          await t.tapAt(const Offset(28, 128));
+          await t.pump();
+        }
+        expect(c.overlay, PlayerOverlay.none);
+        for (final ms in [0, 100, 100]) {
+          await t.pump(Duration(milliseconds: ms));
+          final distance = _drawnRect(t, title).top - titleStart.top;
+          if (ms > 0) expect(distance, greaterThan(0));
+          for (final step in [down, up]) {
+            expect(step, findsOneWidget);
+            expect(_drawnRect(t, step).top - start.top, closeTo(distance, .1));
+            expect(step.hitTestable(), findsNothing);
+            expect(Focus.of(t.element(step)).canRequestFocus, isFalse);
+          }
+          // TooltipVisibility alone leaves two unnamed buttons in traversal.
+          expect(buttons(), isEmpty);
+        }
+        if (timeout) {
+          await t.pumpAndSettle();
+          expect(title, findsNothing);
+        } else {
+          c.showMiniGuide();
+          await t.pump();
+          expect(c.overlay, PlayerOverlay.miniGuide);
+        }
+        expect(up, findsNothing);
+        expect(down, findsNothing);
+      },
+    );
+  }
+
+  handheldTest('a covering route interrupts the channel steps exit', (t) async {
+    final c = await mount(t);
+    final up = find.byIcon(Icons.keyboard_arrow_up);
+    c.closeOverlay();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 40));
+    expect(up, findsOneWidget);
+    final navigator = Navigator.of(t.element(title));
+    unawaited(
+      showDialog<void>(
+        context: t.element(title),
+        builder: (_) => const Dialog(child: Text('Dialog')),
+      ),
+    );
+    await t.pump();
+    expect(title, findsOneWidget);
+    expect(up, findsNothing);
+    navigator.pop();
+    await t.pump();
+    expect(up, findsNothing);
+    await t.pumpAndSettle();
+  });
+
+  handheldTest(
+    'handheld channel steps retire only with the OSD that fit them',
+    (t) async {
+      final c = await mount(t, scale: 1);
+      final up = find.byIcon(Icons.keyboard_arrow_up);
+      expect(up, findsNothing);
+      c.closeOverlay();
+      await t.pump();
+      t.view.physicalSize = const Size(915, 412);
+      await t.pump(const Duration(milliseconds: 50));
+      expect(title, findsOneWidget);
+      expect(up, findsNothing);
+      c.showOsd();
+      await t.pumpAndSettle();
+      expect(up.hitTestable(), findsOneWidget);
+      c.closeOverlay();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 50));
+      expect(up, findsOneWidget);
+      expect(up.hitTestable(), findsNothing);
+    },
+  );
 
   double? checkFrame(WidgetTester t) {
     if (badge.evaluate().isEmpty) return null;

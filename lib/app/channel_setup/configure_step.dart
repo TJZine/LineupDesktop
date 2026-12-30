@@ -502,26 +502,42 @@ class _SetupConfigureStepState extends State<SetupConfigureStep> {
     children: [
       LineupField(
         label: 'Channel order',
-        child: lineupDropdownField<ChannelOrder>(
-          context: context,
-          initialValue: widget.configuration.channelOrder,
-          iconSize: 24,
-          isExpanded: true,
-          decoration: const InputDecoration(),
-          items: const [
-            DropdownMenuItem(
-              value: ChannelOrder.mixed,
-              child: Text('Mixed, like live TV'),
-            ),
-            DropdownMenuItem(
-              value: ChannelOrder.grouped,
-              child: Text('Grouped by type'),
-            ),
-          ],
-          onChanged: (value) {
-            if (value != null) widget.onChannelOrderChanged(value);
-          },
-        ),
+        child: handheldStacked(context)
+            ? HandheldSelectField<ChannelOrder>(
+                label: 'Channel order',
+                value: widget.configuration.channelOrder,
+                choices: const [
+                  HandheldChoice(
+                    value: ChannelOrder.mixed,
+                    label: 'Mixed, like live TV',
+                  ),
+                  HandheldChoice(
+                    value: ChannelOrder.grouped,
+                    label: 'Grouped by type',
+                  ),
+                ],
+                onChanged: widget.onChannelOrderChanged,
+              )
+            : lineupDropdownField<ChannelOrder>(
+                context: context,
+                initialValue: widget.configuration.channelOrder,
+                iconSize: 24,
+                isExpanded: true,
+                decoration: const InputDecoration(),
+                items: const [
+                  DropdownMenuItem(
+                    value: ChannelOrder.mixed,
+                    child: Text('Mixed, like live TV'),
+                  ),
+                  DropdownMenuItem(
+                    value: ChannelOrder.grouped,
+                    child: Text('Grouped by type'),
+                  ),
+                ],
+                onChanged: (value) {
+                  if (value != null) widget.onChannelOrderChanged(value);
+                },
+              ),
       ),
       const SizedBox(height: 20),
       _orderControls(focus),

@@ -320,35 +320,28 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
                     ),
                     SizedBox(
                       width: width,
-                      child: LineupField(
+                      child: _studioSelect<String>(
+                        context,
                         label: 'Media type',
-                        child: lineupDropdownField<String>(
-                          context: context,
-                          key: const Key('studio-media-type'),
-                          isExpanded: true,
-                          iconSize: 24,
-                          itemHeight: null,
-                          initialValue: _manualMediaType ?? '',
-                          style: _studioBodyStyle(context),
-                          decoration: const InputDecoration(
-                            hintText: 'All types',
-                          ),
-                          items: [
-                            const DropdownMenuItem(
-                              value: '',
-                              child: Text('All types'),
-                            ),
-                            for (final type
-                                in inventory.map((item) => item.type).toSet())
-                              DropdownMenuItem(value: type, child: Text(type)),
-                          ],
-                          onChanged: _saving
-                              ? null
-                              : (value) => _browseChanged(
-                                  () => _manualMediaType =
-                                      value?.isEmpty == true ? null : value,
-                                ),
+                        key: const Key('studio-media-type'),
+                        value: _manualMediaType ?? '',
+                        style: _studioBodyStyle(context),
+                        decoration: const InputDecoration(
+                          hintText: 'All types',
                         ),
+                        choices: [
+                          const HandheldChoice(value: '', label: 'All types'),
+                          for (final type
+                              in inventory.map((item) => item.type).toSet())
+                            HandheldChoice(value: type, label: type),
+                        ],
+                        onChanged: _saving
+                            ? null
+                            : (value) => _browseChanged(
+                                () => _manualMediaType = value?.isEmpty == true
+                                    ? null
+                                    : value,
+                              ),
                       ),
                     ),
                   ],

@@ -314,30 +314,23 @@ mixin _StudioFilterControls<T extends StatefulWidget> on State<T> {
     bool allowAll = false,
   }) {
     final selected = _selectedLibraries.any((library) => library.id == value);
-    return LineupField(
+    return _studioSelect<String>(
+      context,
       label: 'Library',
-      child: lineupDropdownField<String>(
-        context: context,
-        key: key,
-        isExpanded: true,
-        iconSize: 24,
-        itemHeight: null,
-        initialValue: selected
-            ? value
-            : allowAll
-            ? ''
-            : null,
-        decoration: const InputDecoration(),
-        items: [
-          if (allowAll)
-            const DropdownMenuItem(value: '', child: Text('All libraries')),
-          for (final library in _selectedLibraries)
-            DropdownMenuItem(value: library.id, child: Text(library.title)),
-        ],
-        onChanged: _saving
-            ? null
-            : (value) => onChanged(value?.isEmpty == true ? null : value),
-      ),
+      key: key,
+      value: selected
+          ? value
+          : allowAll
+          ? ''
+          : null,
+      choices: [
+        if (allowAll) const HandheldChoice(value: '', label: 'All libraries'),
+        for (final library in _selectedLibraries)
+          HandheldChoice(value: library.id, label: library.title),
+      ],
+      onChanged: _saving
+          ? null
+          : (value) => onChanged(value?.isEmpty == true ? null : value),
     );
   }
 }
