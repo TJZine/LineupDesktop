@@ -2819,10 +2819,18 @@ class _OsdProgress extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
-        final timeSize = _textSize(context, timing.data!, timing.style);
+        final timeSize = _textSize(
+          context,
+          timing.data!,
+          resolvedTextStyle(context, timing.style),
+        );
         final leftSize = left == null
             ? Size.zero
-            : _textSize(context, left.data!, left.style);
+            : _textSize(
+                context,
+                left.data!,
+                resolvedTextStyle(context, left.style),
+              );
         final labelWidth = timeSize.width + leftSize.width;
         final space = width - labelWidth - (left == null ? 20 : 40);
         final laneWidth = next == null ? space : (space - 24) * 3 / 5;

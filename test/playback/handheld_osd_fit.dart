@@ -340,6 +340,48 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
     },
   );
 
+  handheldTest('bold time labels stack when they no longer fit side by side', (
+    t,
+  ) async {
+    final c = await mount(t, extended: true);
+    addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final timing = find.byKey(const Key('player-osd-timing'));
+    final left = find.byKey(const Key('player-osd-remaining'));
+    Future<void> layout(double width, {required bool bold}) async {
+      t.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(boldText: bold);
+      t.view
+        ..physicalSize = Size(width, 360)
+        ..padding = FakeViewPadding.zero;
+      await t.pumpAndSettle();
+      c.showOsd();
+      await t.pumpAndSettle();
+    }
+
+    double labels() => t.getSize(timing).width + t.getSize(left).width;
+    await layout(800, bold: false);
+    final regular = labels();
+    await layout(800, bold: true);
+    final bold = labels();
+    expect(bold - regular, greaterThan(4));
+
+    // Halfway: room for the regular labels and their gap, not for bold ones.
+    final room = (regular + bold) / 2 + 24;
+    final canvas = math.max(room + 48, room / .9);
+    for (final isBold in [false, true]) {
+      await layout(canvas * .9, bold: isBold);
+      expect(
+        t.getSize(find.byKey(const Key('player-osd-progress-block'))).width,
+        closeTo(room, .1),
+      );
+      expect(
+        t.getRect(left).top > t.getRect(timing).center.dy,
+        isBold,
+        reason: 'bold $isBold',
+      );
+    }
+  });
+
   handheldTest('Up next gives up its time before its title', (t) async {
     final now = DateTime(2026, 12, 23, 20);
     final f = _Fixture(
@@ -430,6 +472,12 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
                 expect(find.text('10:00:00 / 12:58:00'), findsOneWidget);
                 expect(find.text('2h 58m left'), findsOneWidget);
                 expect(c.nextProgram, isNotNull);
+                if (size.width == 915 && scale == 1) {
+                  expect(
+                    find.byKey(const Key('player-osd-next')),
+                    findsOneWidget,
+                  );
+                }
               }
               expect(
                 title.overlaps(badge),
