@@ -1132,3 +1132,5 @@ they differ.
   and status keep the room a working code gives them, so nothing moves when it stops working.
 - **QR placeholder (R15):** "Unavailable" and "Code expired" never break inside a word. At
   large text the whole label takes the size its longest word needs.
+- **Setup, Libraries (R12):** the library's type stands beside its name where every row has
+  room for it, else under every name, left-aligned. The scan status follows below.
