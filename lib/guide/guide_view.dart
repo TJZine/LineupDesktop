@@ -1522,6 +1522,24 @@ class _GuideViewState extends State<GuideView>
     child: const Text('Retry'),
   );
 
+  // Arrow keys leave Retry for the rows beside it.
+  Widget _retryInSchedule(Widget retry) => Focus(
+    onKeyEvent: (node, event) {
+      if (event is! KeyDownEvent) return KeyEventResult.ignored;
+      final step = switch (event.logicalKey) {
+        LogicalKeyboardKey.arrowLeft => 0,
+        LogicalKeyboardKey.arrowUp => -1,
+        LogicalKeyboardKey.arrowDown => 1,
+        _ => null,
+      };
+      if (step == null) return KeyEventResult.ignored;
+      (widget.focusNode ?? _guideFocus).requestFocus();
+      if (step != 0) widget.controller.moveVertical(step);
+      return KeyEventResult.handled;
+    },
+    child: retry,
+  );
+
   Widget _inlineScheduleFailure() => Align(
     alignment: Alignment.topCenter,
     child: Row(
@@ -1534,7 +1552,7 @@ class _GuideViewState extends State<GuideView>
           ),
         ),
         const SizedBox(width: 12),
-        LineupTouchTarget.button(_retrySchedules()),
+        _retryInSchedule(LineupTouchTarget.button(_retrySchedules())),
       ],
     ),
   );
@@ -1583,14 +1601,15 @@ class _GuideViewState extends State<GuideView>
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
+              final offset = scroll.hasClients ? scroll.offset : 0.0;
               final visible = GuideGeometry.visibleRows(
-                scrollOffset: scroll.hasClients ? scroll.offset : 0,
+                // Dividing a whole-row offset can land just below its row.
+                scrollOffset: offset + 0.000001,
                 viewportHeight: constraints.maxHeight - rulerHeight + 0.000001,
                 rowHeight: policy.rowHeight,
                 totalRows: channels.length,
               );
               _visibleRows = visible.count;
-              final offset = scroll.hasClients ? scroll.offset : 0.0;
               final lastVisible =
                   ((offset + constraints.maxHeight - rulerHeight) /
                           policy.rowHeight)
@@ -1611,7 +1630,6 @@ class _GuideViewState extends State<GuideView>
               final inlineFailure =
                   _allVisibleFailed &&
                   DeviceProfile.of(context).isHandheld &&
-                  View.of(context).viewInsets.bottom > 0 &&
                   (searchHeight != null ||
                       constraints.maxHeight - rulerHeight <
                           2 * policy.rowHeight);
@@ -1738,35 +1756,7 @@ class _GuideViewState extends State<GuideView>
                               ),
                             ),
                             const SizedBox(height: 12),
-                            Focus(
-                              onKeyEvent: (node, event) {
-                                if (event is! KeyDownEvent) {
-                                  return KeyEventResult.ignored;
-                                }
-                                if (event.logicalKey ==
-                                    LogicalKeyboardKey.arrowLeft) {
-                                  (widget.focusNode ?? _guideFocus)
-                                      .requestFocus();
-                                  return KeyEventResult.handled;
-                                }
-                                if (event.logicalKey ==
-                                        LogicalKeyboardKey.arrowUp ||
-                                    event.logicalKey ==
-                                        LogicalKeyboardKey.arrowDown) {
-                                  (widget.focusNode ?? _guideFocus)
-                                      .requestFocus();
-                                  widget.controller.moveVertical(
-                                    event.logicalKey ==
-                                            LogicalKeyboardKey.arrowUp
-                                        ? -1
-                                        : 1,
-                                  );
-                                  return KeyEventResult.handled;
-                                }
-                                return KeyEventResult.ignored;
-                              },
-                              child: _retrySchedules(),
-                            ),
+                            _retryInSchedule(_retrySchedules()),
                           ],
                         ),
                       ),

@@ -322,6 +322,118 @@ void main() {
     await t.pumpWidget(const SizedBox.shrink());
   });
 
+  for (final (size, scales) in [
+    (const Size(840, 360), [1.0, 1.3, 2.0]),
+    (const Size(915, 412), [1.0, 1.3, 2.0]),
+    (const Size(960, 600), [1.0, 2.0]),
+    (const Size(1280, 800), [2.0]),
+  ]) {
+    for (final scale in scales) {
+      testWidgets(
+        'Wide Guide always shows a whole Retry at $size, text $scale',
+        (t) async {
+          final f = _Fixture(
+            t,
+            size,
+            scale,
+            count: 32,
+            loadSchedule: (_) async => throw StateError('offline'),
+          );
+          await f.pump(
+            GuideView(
+              controller: f.guide,
+              onClose: (_, _) {},
+              onOpenMenu: (_, _) {},
+              onTune: (_) async {},
+            ),
+          );
+          final list = _key('guide-schedule-list');
+          void checkRetry(String where) {
+            expect(t.takeException(), isNull, reason: where);
+            final grid = f.transformedBounds(list);
+            final retry = find.widgetWithText(OutlinedButton, 'Retry');
+            expect(retry, findsOneWidget, reason: where);
+            final heading = find.text("Schedules couldn’t load");
+            for (final part in [retry, heading]) {
+              final box = f.transformedBounds(part);
+              expect(box.top, greaterThan(grid.top - .1), reason: where);
+              // The smallest grids show part of a row, and scroll.
+              expect(
+                box.bottom,
+                lessThan(
+                  grid.height < 60 ? grid.bottom + 40 : grid.bottom + .1,
+                ),
+                reason: where,
+              );
+            }
+          }
+
+          checkRetry('at rest');
+          final button = _key('guide-search-button');
+          if (button.evaluate().isNotEmpty) await f.tapEdge(button);
+          await t.tap(_key('guide-channel-search'));
+          await t.pumpAndSettle();
+          // Every whole-row offset, among them those whose division by the row
+          // height lands just below the row.
+          for (final height in [size.height < 400 ? 240.0 : 300.0, 0.0]) {
+            t.view.viewInsets = FakeViewPadding(bottom: height * 2);
+            await t.pumpAndSettle();
+            final extent = t.widget<ListView>(list).itemExtent!;
+            final position = t.widget<ListView>(list).controller!.position;
+            for (var row = 0; row * extent <= position.maxScrollExtent; row++) {
+              position.jumpTo(row * extent);
+              await t.pumpAndSettle();
+              checkRetry('keyboard $height, row $row');
+            }
+          }
+          await t.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
+  }
+
+  testWidgets('Arrow keys leave the inline Retry of a short Guide', (t) async {
+    final f = _Fixture(
+      t,
+      const Size(840, 360),
+      2,
+      count: 10,
+      loadSchedule: (_) async => throw StateError('offline'),
+    );
+    await f.pump(
+      GuideView(
+        controller: f.guide,
+        onClose: (_, _) {},
+        onOpenMenu: (_, _) {},
+        onTune: (_) async {},
+      ),
+    );
+    String? focus() => FocusManager.instance.primaryFocus?.debugLabel;
+    expect(
+      find.descendant(
+        of: _key('guide-schedule-list'),
+        matching: find.text('Retry'),
+      ),
+      findsOneWidget,
+    );
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pumpAndSettle();
+    final row = f.guide.focusedChannelIndex;
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await t.pumpAndSettle();
+    expect(focus(), 'Guide retry all schedules');
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pumpAndSettle();
+    expect(focus(), isNot('Guide retry all schedules'));
+    expect(f.guide.focusedChannelIndex, row + 1);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await t.pumpAndSettle();
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await t.pumpAndSettle();
+    expect(focus(), isNot('Guide retry all schedules'));
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('A long press on the outer edge shows only the tooltip', (
     t,
   ) async {
