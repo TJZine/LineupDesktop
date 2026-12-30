@@ -1162,6 +1162,106 @@ void main() {
     );
   }
 
+  for (final width in [320.0, 360.0, 412.0]) {
+    for (final scale in [1.0, 1.3, 2.0]) {
+      testWidgets('The schedule summary keeps its facts whole at $width text '
+          '$scale', (tester) async {
+        _window(tester, Size(width, 915), 2);
+        await tester.runAsync(loadPinnedTestFonts);
+        PlexMediaItem episode(int index) => PlexMediaItem(
+          id: 'episode-$index',
+          title: 'Episode $index',
+          type: 'episode',
+          grandparentTitle: 'Show',
+          seasonNumber: 1,
+          episodeNumber: index,
+          libraryId: 'shows',
+          duration: const Duration(minutes: 47),
+          parts: [PlexMediaPart(path: '/episode-$index')],
+        );
+        final media = [for (var i = 1; i <= 12; i++) episode(i)];
+        final controller = _StudioController(
+          scenario: LineupScenario(
+            stage: SetupStage.ready,
+            channels: [
+              Channel(
+                id: 'studio-channel',
+                number: 107,
+                name: 'Marathons',
+                source: ManualSource([...media.map(channelItemFor)]),
+                playbackMode: PlaybackMode.block,
+                blockSize: 3,
+                anchor: DateTime.utc(2026),
+                shuffleSeed: 7,
+              ),
+            ],
+            availableMedia: media,
+          ),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(_studio(controller, scale));
+        await tester.pumpAndSettle();
+
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.byKey(const Key('studio-schedule-row')),
+            matching: find.byWidgetPredicate(
+              (w) => w is RichText && w.text.toPlainText().startsWith('Ch'),
+            ),
+          ),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse);
+        final drawn = paragraph.text.toPlainText();
+        int lines(String words) {
+          final pattern = words
+              .split('')
+              .map((c) => c == ' ' ? '[ \u00a0]' : RegExp.escape(c))
+              .join('\u2060*');
+          final match = RegExp(pattern).firstMatch(drawn)!;
+          return paragraph
+              .getBoxesForSelection(
+                TextSelection(baseOffset: match.start, extentOffset: match.end),
+              )
+              .map((box) => box.top.round())
+              .toSet()
+              .length;
+        }
+
+        double wide(String text) {
+          final painter = TextPainter(
+            text: TextSpan(text: text, style: paragraph.text.style),
+            textDirection: TextDirection.ltr,
+            textScaler: paragraph.textScaler,
+          )..layout();
+          addTearDown(painter.dispose);
+          return painter.width;
+        }
+
+        const facts = [
+          'Ch 107',
+          '12 playable',
+          '9h 24m cycle',
+          'Mini-marathons of 3',
+        ];
+        final room = paragraph.constraints.maxWidth;
+        for (final fact in facts) {
+          // One that nearly fills the line may go either way.
+          if (wide(fact) < room * .98) expect(lines(fact), 1, reason: fact);
+        }
+        if (wide(facts.join(' · ')) < room * .98) {
+          expect(lines(facts.join(' · ')), 1);
+        }
+        for (final word in ['Mini-marathons', 'playable', 'cycle']) {
+          expect(lines(word), 1, reason: word);
+        }
+        expect(
+          find.bySemanticsLabel('Schedule preview, ${facts.join(' · ')}'),
+          findsOneWidget,
+        );
+      });
+    }
+  }
+
   testWidgets('Source radios replace a mix and Keep the mix restores it', (
     tester,
   ) async {

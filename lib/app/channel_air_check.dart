@@ -891,13 +891,15 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     child: child,
   );
 
-  String _facts(AirCheckPreview preview) => [
+  String _facts(AirCheckPreview preview) => _factList(preview).join(' · ');
+
+  List<String> _factList(AirCheckPreview preview) => [
     'Ch ${preview.channel.number}',
     '${preview.schedule.items.length} playable',
     if (preview.schedule.loopDuration > Duration.zero)
       '${durationLabel(preview.schedule.loopDuration)} cycle',
     _rhythm(preview.channel.playbackMode, preview.channel.blockSize),
-  ].join(' · ');
+  ];
 
   _ScheduleTimeLabels _timeLabelsFor(AirCheckPreview preview) {
     final window = preview.window;
@@ -1378,17 +1380,18 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     style: TextStyle(color: LineupTheme.of(context).secondaryText),
   );
 
-  String get _summary {
-    if (widget.sourceIssue case final issue?) return issue;
+  /// One entry, or the schedule's facts.
+  List<String> get _summary {
+    if (widget.sourceIssue case final issue?) return [issue];
     if (widget.verification.result.validity ==
         ChannelAirCheckValidity.retainedOffAir) {
-      return 'Off air';
+      return ['Off air'];
     }
-    if (_error case final error?) return _errorMessage(error);
-    if (_comparisonFailed) return _comparisonMessage;
-    if (_stale) return 'Updating…';
+    if (_error case final error?) return [_errorMessage(error)];
+    if (_comparisonFailed) return [_comparisonMessage];
+    if (_stale) return ['Updating…'];
     final preview = _preview;
-    return preview == null ? 'Calculating schedule…' : _facts(preview);
+    return preview == null ? ['Calculating schedule…'] : _factList(preview);
   }
 
   Widget _summaryRow(VoidCallback open) {
@@ -1401,7 +1404,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
           button: true,
           excludeSemantics: true,
           onTap: open,
-          label: 'Schedule preview, $summary',
+          label: 'Schedule preview, ${summary.join(' · ')}',
           child: HandheldGutterBleed(
             child: LineupNavigationRow(
               key: const Key('studio-schedule-row'),
@@ -1423,14 +1426,9 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        Text(
+                        _summaryText(
                           summary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: roles.secondaryText,
-                            fontSize: 15,
-                          ),
+                          TextStyle(color: roles.secondaryText, fontSize: 15),
                         ),
                       ],
                     ),
@@ -1445,6 +1443,40 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
       ],
     );
   }
+
+  /// The facts on one line, or wrapped between them where they don't fit. Only
+  /// a fact wider than the line wraps between its words. A message stays cut.
+  Widget _summaryText(List<String> summary, TextStyle style) => LayoutBuilder(
+    builder: (context, constraints) {
+      bool fits(String text) =>
+          TextMeasure.size(
+            text: text,
+            style: resolvedTextStyle(context, style),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+            locale: Localizations.maybeLocaleOf(context),
+          ).width <=
+          constraints.maxWidth;
+      final line = summary.join(' · ');
+      if (summary.length == 1 || fits(line)) {
+        return Text(
+          line,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        );
+      }
+      return HandheldWordText(
+        [
+          for (final fact in summary)
+            (fits(fact) ? fact.replaceAll(' ', '\u00a0') : fact)
+            // A line can otherwise end after the hyphen.
+            .replaceAll('-', '-\u2060'),
+        ].join(' · '),
+        style: style,
+      );
+    },
+  );
 
   int _unavailableCount(
     ContentSource source,

@@ -976,6 +976,9 @@ text 1.0, 1.3 and 2.0; stacked rows instead of desktop tables).
 - **Mixed sources (J7, December 30, 2026):** a mix lists its sources in order. On a
   custom channel, Replace source shows the three source choices and Keep the mix
   hides them again. See `docs/desktop-ui-design-spec.md` for the rule.
+- **Schedule preview's line (J4, December 30, 2026):** where the facts don't fit one
+  line they wrap between facts, each one whole. A fact wider than the line wraps
+  between its words. A message in its place is still cut to one line.
 
 ### Item 5. Diagnostics
 
