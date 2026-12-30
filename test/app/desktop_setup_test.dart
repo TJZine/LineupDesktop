@@ -4576,7 +4576,7 @@ void main() {
     );
   }
 
-  for (final custom in [false, true]) {
+  for (final custom in [0, 1, 2]) {
     testWidgets(
       'short desktop review keeps two channel rows beside consent custom=$custom',
       (tester) async {
@@ -4584,11 +4584,11 @@ void main() {
         final controller = _SetupController(
           channels: [
             _generated('retired', 40, builderKey: 'retired'),
-            if (custom)
+            for (var i = 0; i < custom; i++)
               Channel(
-                id: 'custom',
-                number: 90,
-                name: 'Custom channel',
+                id: 'custom-$i',
+                number: 90 + i,
+                name: 'Custom channel $i',
                 source: const ManualSource([]),
                 playbackMode: PlaybackMode.shuffle,
                 anchor: DateTime.utc(2026),
@@ -4643,10 +4643,20 @@ void main() {
         expect(caption, findsNothing);
         expect(find.text('1 removed'), findsOneWidget);
         expect(find.textContaining('By source:'), findsOneWidget);
-        expect(
-          find.text('1 custom channels will be kept.'),
-          custom ? findsOneWidget : findsNothing,
-        );
+        expect(find.textContaining('will be kept'), switch (custom) {
+          0 => findsNothing,
+          _ => findsOneWidget,
+        });
+        if (custom > 0) {
+          expect(
+            find.text(
+              custom == 1
+                  ? '1 custom channel will be kept.'
+                  : '2 custom channels will be kept.',
+            ),
+            findsOneWidget,
+          );
+        }
         expect(summary, findsOneWidget);
 
         // A tall desktop keeps the change bar beside the same consent.

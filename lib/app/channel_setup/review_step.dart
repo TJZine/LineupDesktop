@@ -1064,6 +1064,9 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     final textTheme = Theme.of(context).textTheme;
     final finalCount = review.finalChannels.length;
     final generated = _generatedCounts;
+    final customChannels = review.base
+        .where((channel) => channel.builderKey == null)
+        .length;
     final totalStyle = textTheme.titleLarge!.copyWith(
       color: roles.primaryText,
       fontSize: 36,
@@ -1245,11 +1248,11 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                   style: supportingStyle,
                 ),
               ),
-            if (review.base.any((channel) => channel.builderKey == null))
+            if (customChannels > 0)
               Padding(
                 padding: EdgeInsets.only(top: compact ? 4 : 8),
                 child: Text(
-                  '${review.base.where((channel) => channel.builderKey == null).length} custom channels will be kept.',
+                  '$customChannels custom ${customChannels == 1 ? 'channel' : 'channels'} will be kept.',
                   style: supportingStyle,
                 ),
               ),
