@@ -94,13 +94,21 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
     _picker.addListener(_pickerChanged);
   }
 
+  /// The radio on the page. A tablet that got wider shows segments instead,
+  /// and the node keeps the context of the radio that went.
+  BuildContext? _radioContext(StudioSourceChoice choice) {
+    final node = _radioFocus[choice];
+    final context = node?.context;
+    return node?.parent != null && context?.mounted == true ? context : null;
+  }
+
   void focusSourceChoice() {
     final selected = switch (_session.sourceChoice) {
       StudioSourceChoice.filter || null => StudioSourceChoice.library,
       final choice => choice,
     };
     final radio = _radioFocus[selected];
-    if (radio?.context != null) {
+    if (_radioContext(selected) != null) {
       radio!.requestFocus();
       return;
     }
@@ -176,7 +184,7 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
       // Every choice where they fit, and always the focused one.
       _showInView([
         _choicesKey.currentContext,
-        _radioFocus[StudioSourceChoice.library]?.context ??
+        _radioContext(StudioSourceChoice.library) ??
             _sourceLabelKeys[StudioSourceChoice.library]?.currentContext,
       ]);
     });

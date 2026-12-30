@@ -1318,6 +1318,49 @@ void main() {
     }
   });
 
+  testWidgets('Replace source finds the choices a wider tablet shows', (
+    tester,
+  ) async {
+    const portrait = Size(800, 1280);
+    _window(tester, portrait, 2);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _StudioController(
+      scenario: _studioScenario(mixed: true),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_studio(controller, 1));
+    await tester.pumpAndSettle();
+    final rows = find.byWidgetPredicate((w) => w is HandheldRadioRow<Object?>);
+    Future<void> press(String label) async {
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    void expectFocusOnLibrary() {
+      final choices = find.byKey(const Key('studio-source-choices'));
+      final focus = FocusManager.instance.primaryFocus!.context!;
+      expect(
+        find.descendant(
+          of: choices,
+          matching: find.byElementPredicate((e) => identical(e, focus)),
+        ),
+        findsOneWidget,
+      );
+    }
+
+    for (final stacked in [true, false, true]) {
+      tester.view.physicalSize = (stacked ? portrait : portrait.flipped) * 2;
+      await tester.pumpAndSettle();
+      await press('Replace source');
+      expect(rows, stacked ? findsNWidgets(3) : findsNothing);
+      expectFocusOnLibrary();
+      await press('Keep the mix');
+    }
+  });
+
   testWidgets('a generated mix shows its sources read-only', (tester) async {
     _window(tester, const Size(360, 800), 3);
     final controller = _StudioController(
