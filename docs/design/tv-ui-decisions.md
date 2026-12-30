@@ -529,6 +529,11 @@ and on a generated channel's page, take focus one row at a time. Down from the
 last shown program reaches Show more; Select reveals 25 more and moves focus to
 the first of them. Right reaches the schedule preview from any row.
 
+UI review decision, 2026-12-30 (J7). A mixed channel lists its sources, and each takes
+focus one row at a time, as Matching programs do. Down from the last reaches Replace
+source. Select opens the source choices and moves focus to Library; Keep the mix is
+one press up and returns focus to Replace source.
+
 ## 5. Review Channels: getting between the roster and the footer
 
 ### Recommendation R1

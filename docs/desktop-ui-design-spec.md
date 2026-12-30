@@ -854,6 +854,13 @@ the original combined source available until successful Save so cancelling the
 replacement restores it without loss. Replacement follows normal source draft,
 validation and save/leave rules. State that it replaces all combined programming,
 not just one constituent source. Do not add a new mixed-source builder/editor.
+UI review decision, 2026-12-30 (J7, all platforms): the summary lists each source in
+order, one row each, with the labels Studio uses elsewhere; a mix inside a mix keeps
+its rows together, indented below its name. The three choices appear after Replace
+source, with “This replaces the whole mix, not just one of its sources.” and Keep the
+mix as the way back. Opening them changes no draft data. Keep the mix restores the
+original programming and keeps other edits and inactive choices. Generated channels
+show the summary read-only.
 
 Source organization A approved: three choices Library / Plex playlist /
 Hand-picked, with collection as a prominent optional Library field and additional

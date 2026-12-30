@@ -19,6 +19,7 @@ import 'package:lineup_desktop/plex/plex_models.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/handheld_management.dart';
+import 'package:lineup_desktop/ui/handheld_text.dart';
 import 'package:lineup_desktop/ui/lineup_controls.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
 import 'package:lineup_desktop/ui/lineup_focus.dart';
@@ -1161,7 +1162,9 @@ void main() {
     );
   }
 
-  testWidgets('Source radios can restore a preserved mix', (tester) async {
+  testWidgets('Source radios replace a mix and Keep the mix restores it', (
+    tester,
+  ) async {
     _window(tester, const Size(360, 800), 3);
     await tester.runAsync(loadPinnedTestFonts);
     final controller = _StudioController(
@@ -1171,29 +1174,62 @@ void main() {
     await tester.pumpWidget(_studio(controller, 1));
     await tester.pumpAndSettle();
     final rows = find.byWidgetPredicate((w) => w is HandheldRadioRow<Object?>);
-    expect(rows, findsNWidgets(3));
-    expect(tester.getSize(rows.first).height, greaterThanOrEqualTo(64));
     final studio = tester.state<ChannelStudioViewState>(
       find.byType(ChannelStudioView),
     );
-    for (final selected in [false, true, false]) {
-      expect(
-        tester
-            .widgetList<HandheldRadioRow<Object?>>(rows)
-            .where((w) => w.selected)
-            .length,
-        selected ? 1 : 0,
-      );
-      expect(studio.dirty, selected);
-      expect(
-        find.textContaining('mixed source is preserved'),
-        selected ? findsNothing : findsOneWidget,
-      );
-      await tester.ensureVisible(rows.last);
+    int selected() => tester
+        .widgetList<HandheldRadioRow<Object?>>(rows)
+        .where((w) => w.selected)
+        .length;
+    Future<void> press(Finder target) async {
+      await tester.ensureVisible(target);
       await tester.pumpAndSettle();
-      await tester.tap(rows.last);
+      await tester.tap(target);
       await tester.pumpAndSettle();
     }
+
+    for (var round = 0; round < 2; round++) {
+      expect(rows, findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('studio-mix-summary')),
+          matching: find.byType(FactsText),
+        ),
+        findsNWidgets(2),
+      );
+      expectHandheldTarget(
+        tester,
+        find
+            .ancestor(
+              of: find.text('Replace source'),
+              matching: find.byType(LineupTouchTarget),
+            )
+            .first,
+        touch: true,
+      );
+      await press(find.text('Replace source'));
+      expect(rows, findsNWidgets(3));
+      expect(tester.getSize(rows.first).height, greaterThanOrEqualTo(64));
+      expect((selected(), studio.dirty), (0, false));
+      await press(rows.last);
+      expect((selected(), studio.dirty), (1, true));
+      await press(find.text('Keep the mix'));
+      expect(studio.dirty, isFalse);
+    }
+  });
+
+  testWidgets('a generated mix shows its sources read-only', (tester) async {
+    _window(tester, const Size(360, 800), 3);
+    final controller = _StudioController(
+      scenario: _studioScenario(mixed: true, generated: true),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _studio(controller, 1, mode: ChannelStudioMode.inspectGenerated),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('studio-mix-summary')), findsOneWidget);
+    expect(find.text('Replace source'), findsNothing);
   });
 
   for (final (size, dpr) in _windows) {

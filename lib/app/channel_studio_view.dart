@@ -801,6 +801,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
                       channels: widget.controller.channels,
                       name: _name.text,
                       sourceLabel: _describeSource(previewChannel.source),
+                      describeSource: _describeSource,
                       sourceExplanation: sourceExplanation,
                       programmingError: programmingError,
                       inventoryStatus: !showInventoryStatus

@@ -11,6 +11,7 @@ class _StudioProgramming extends StatefulWidget {
     required this.channels,
     required this.name,
     required this.sourceLabel,
+    required this.describeSource,
     required this.sourceExplanation,
     required this.programmingError,
     required this.inventoryStatus,
@@ -31,6 +32,7 @@ class _StudioProgramming extends StatefulWidget {
   final List<Channel> channels;
   final String name;
   final String sourceLabel;
+  final String Function(ContentSource) describeSource;
   final String? sourceExplanation;
   final String? programmingError;
   final Widget inventoryStatus;
@@ -56,6 +58,11 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
   final _reveal = _StudioProgramReveal();
   double _pickerMinimumHeight = 0;
   bool _selectionPending = false;
+  final _mixFocus = FocusNode(debugLabel: 'Replace source or keep the mix');
+
+  /// Whether the source choices are shown for a mix. The draft doesn't change
+  /// until one of them is chosen.
+  bool _replacingMix = false;
   ChannelStudioDraft get _session => widget.draft;
   bool get _saving => widget.saving;
 
@@ -142,8 +149,39 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
 
   Widget _sourceChoiceLabel(StudioSourceChoice choice, String label) => Text(
     label,
-    key: choice == _session.sourceChoice ? _sourceFocusKey : null,
+    key: choice == (_session.sourceChoice ?? StudioSourceChoice.library)
+        ? _sourceFocusKey
+        : null,
   );
+
+  void _replaceMix() {
+    setState(() => _replacingMix = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      focusSourceChoice();
+      _revealFocus();
+    });
+  }
+
+  void _keepMix() {
+    setState(() => _replacingMix = false);
+    // The other choices stay in the draft, as after any source switch.
+    _selectSource(null);
+    _mixFocus.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _revealFocus());
+  }
+
+  /// Scrolls only as far as the focused control needs.
+  void _revealFocus() {
+    final focused = FocusManager.instance.primaryFocus?.context;
+    if (!mounted || focused == null) return;
+    for (final policy in [
+      ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    ]) {
+      unawaited(Scrollable.ensureVisible(focused, alignmentPolicy: policy));
+    }
+  }
 
   void _selectSource(StudioSourceChoice? choice) {
     if (choice == _session.sourceChoice) return;
@@ -156,6 +194,7 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
 
   @override
   void dispose() {
+    _mixFocus.dispose();
     for (final node in _radioFocus.values) {
       node.dispose();
     }
@@ -214,6 +253,7 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
         const SizedBox(height: 8),
       widget.inventoryStatus,
       _studioSourceExplanation(context, widget.sourceExplanation),
+      ..._mixSummary(),
       if (programs.isNotEmpty) ...[
         const SizedBox(height: 16),
         _StudioProgramList(
@@ -240,8 +280,61 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
     ];
   }
 
+  List<Widget> _mixSummary() => switch (_session.source) {
+    final MixedSource mix => [
+      const SizedBox(height: 8),
+      _StudioMixSummary(mix: mix, describe: widget.describeSource),
+    ],
+    _ => const [],
+  };
+
+  /// A custom channel's mix, and the way to its replacement and back.
+  List<Widget> _mixEditor({required bool replacing}) => [
+    if (_session.sourceChoice == null)
+      widget.inventoryStatus
+    else
+      // The heading now names the replacement.
+      Text(
+        widget.describeSource(_session.source),
+        style: _studioSupportStyle(context),
+      ),
+    ..._mixSummary(),
+    const SizedBox(height: 12),
+    if (_session.sourceChoice == null && widget.sourceExplanation != null) ...[
+      _studioSourceExplanation(context, widget.sourceExplanation),
+      const SizedBox(height: 8),
+    ],
+    Text(
+      replacing
+          ? 'This replaces the whole mix, not just one of its sources.'
+          : 'This mixed source is preserved exactly.',
+      style: _studioSupportStyle(context),
+    ),
+    const SizedBox(height: 12),
+    Align(
+      alignment: Alignment.centerLeft,
+      child: LineupFocusReveal(
+        child: LineupTouchTarget.button(
+          OutlinedButton(
+            key: const Key('studio-mix-action'),
+            focusNode: _mixFocus,
+            onPressed: _saving
+                ? null
+                : replacing
+                ? _keepMix
+                : _replaceMix,
+            child: Text(replacing ? 'Keep the mix' : 'Replace source'),
+          ),
+        ),
+      ),
+    ),
+    if (replacing) const SizedBox(height: 16),
+  ];
+
   Widget _programmingCard() {
     final roles = LineupTheme.of(context);
+    final mixed = _session.source is MixedSource;
+    final replacing = mixed && (_replacingMix || _session.sourceChoice != null);
     final libraryActive =
         _session.sourceChoice == StudioSourceChoice.library ||
         _session.sourceChoice == StudioSourceChoice.filter;
@@ -281,17 +374,12 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
               style: _studioSupportStyle(context),
             ),
             _studioSourceExplanation(context, widget.sourceExplanation),
+            ..._mixSummary(),
           ] else ...[
-            if (_session.source is MixedSource &&
-                _session.sourceChoice == null) ...[
-              widget.inventoryStatus,
-              Text(
-                'This mixed source is preserved exactly. Choose a source below only if you want to replace it.',
-                style: _studioSupportStyle(context),
-              ),
-              SizedBox(height: 8),
-            ],
-            if (handheldStacked(context))
+            if (mixed) ..._mixEditor(replacing: replacing),
+            if (mixed && !replacing)
+              const SizedBox.shrink()
+            else if (handheldStacked(context))
               _sourceRows(
                 libraryActive
                     ? StudioSourceChoice.library
@@ -408,11 +496,62 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
                 ),
               ),
             ),
-            if (_session.sourceChoice == null)
-              _studioSourceExplanation(context, widget.sourceExplanation),
           ],
         ],
       ),
+    );
+  }
+}
+
+/// A mix's sources in order, one row each. A mix inside it keeps its own rows
+/// together below its name.
+class _StudioMixSummary extends StatelessWidget {
+  const _StudioMixSummary({required this.mix, required this.describe});
+  final MixedSource mix;
+  final String Function(ContentSource) describe;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    key: const Key('studio-mix-summary'),
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: _rows(context, mix),
+  );
+
+  List<Widget> _rows(BuildContext context, MixedSource mix) => [
+    for (final source in mix.sources) ...[
+      _row(context, describe(source)),
+      if (source is MixedSource)
+        Padding(
+          padding: const EdgeInsets.only(left: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: _rows(context, source),
+          ),
+        ),
+    ],
+  ];
+
+  Widget _row(BuildContext context, String label) {
+    final profile = DeviceProfile.of(context);
+    final row = Padding(
+      padding: EdgeInsets.symmetric(
+        vertical: 8,
+        horizontal: profile.isTv ? 8 : 0,
+      ),
+      child: Builder(
+        builder: (context) =>
+            FactsText(label, style: _studioBodyStyle(context)),
+      ),
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: LineupTheme.of(context).subtleBorder),
+        ),
+      ),
+      child: profile.isHandheld
+          ? row
+          : _StudioReadingRow(focusNode: null, child: row),
     );
   }
 }

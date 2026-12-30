@@ -973,6 +973,9 @@ text 1.0, 1.3 and 2.0; stacked rows instead of desktop tables).
 - No new touch editing (no drag redesign, no new pickers); the existing
   pickers follow B5/B6 when H5 touches them.
 - Rendered: `sheets/ub4-studio.png`.
+- **Mixed sources (J7, December 30, 2026):** a mix lists its sources in order. On a
+  custom channel, Replace source shows the three source choices and Keep the mix
+  hides them again. See `docs/desktop-ui-design-spec.md` for the rule.
 
 ### Item 5. Diagnostics
 
