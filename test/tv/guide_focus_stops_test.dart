@@ -124,6 +124,67 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  for (final scale in [1.0, 1.3]) {
+    testWidgets('the Guide opens with the cursor whole in view, text $scale', (
+      tester,
+    ) async {
+      final page = _Guide(tester, scale: scale);
+      await page.open();
+      final whole = page.wholeRows;
+      expect(whole, inInclusiveRange(3, 6));
+      // Remembered at the top, cursor far below: as few rows as it takes.
+      page.guide.moveVertical(24);
+      await tester.pumpAndSettle();
+      for (final (remembered, cursor, first) in [
+        (0, 24, 24 - whole + 1),
+        (0, whole, 1),
+        (0, whole - 1, 0),
+        (10, 10, 10),
+        (10, 10 + whole - 1, 10),
+        (10, 9, 9),
+        (30, 2, 2),
+      ]) {
+        await page.close();
+        page.guide
+          ..moveVertical(cursor - page.guide.focusedChannelIndex)
+          ..rememberVerticalOffset(remembered * 100, 100);
+        final inspected = page.guide.focusedProgramId;
+        final (from, time) = (page.guide.windowStart, page.guide.focusTime);
+        page.demands.clear();
+        await page.open();
+        final reason = 'remembered $remembered, cursor $cursor';
+        expect(page.firstRow, closeTo(first, .001), reason: reason);
+        page.expectCursorWhole(reason);
+        // Nothing was asked for at the old position first.
+        expect(page.demands.first, first, reason: reason);
+        expect(page.guide.focusedChannelIndex, cursor);
+        expect(page.guide.focusedProgramId, inspected);
+        expect((page.guide.windowStart, page.guide.focusTime), (from, time));
+      }
+      // The last channel, where the list ends.
+      await page.close();
+      page.guide.moveVertical(100);
+      page.guide.rememberVerticalOffset(0, 100);
+      await page.open();
+      expect(page.guide.focusedChannelIndex, 39);
+      page.expectCursorWhole('last');
+    });
+  }
+
+  testWidgets('scrolled rows are never pulled back to the cursor', (
+    tester,
+  ) async {
+    final page = _Guide(tester);
+    await page.open();
+    page.scroll.jumpTo(page.rowHeight * 12);
+    await tester.pumpAndSettle();
+    page.guide.refreshForPresentation();
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pumpAndSettle();
+    expect(page.firstRow, 12);
+    expect(page.guide.focusedChannelIndex, 0);
+  });
 }
 
 String? get _focused => FocusManager.instance.primaryFocus?.debugLabel;
@@ -191,7 +252,7 @@ class _RecordingGuide extends GuideController {
 }
 
 class _Guide {
-  _Guide(this.tester) {
+  _Guide(this.tester, {this.scale = 1}) {
     _tvView(tester);
     final lineup = _Lineup(40);
     guide = _RecordingGuide(demands, lineup);
@@ -201,6 +262,7 @@ class _Guide {
   }
 
   final WidgetTester tester;
+  final double scale;
   final demands = <int>[];
   final grid = FocusNode(debugLabel: 'grid');
   late final GuideController guide;
@@ -224,7 +286,10 @@ class _Guide {
           formFactor: FormFactor.tv,
         ),
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(scale),
+            disableAnimations: true,
+          ),
           child: DeviceProfileScope(
             profile: tvProfile,
             child: LineupCanvas(child: child!),

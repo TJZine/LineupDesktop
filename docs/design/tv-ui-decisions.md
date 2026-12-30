@@ -701,3 +701,6 @@ event's line and reaches 12 units past its text on both sides; the details stay 
     search field, Clear search, the top bar and a visible Retry or Next channel are. Whatever
     asks for the grid then, such as coming back to the Guide, gets Clear search. A pointer
     still opens the Player from the picture.
+  - *Opening the Guide.* It keeps the remembered position if the cursor's row is whole in view
+    there. Otherwise it moves by as few whole rows as that takes. Rows scrolled later are never
+    pulled back to the cursor.

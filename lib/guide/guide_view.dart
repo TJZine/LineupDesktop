@@ -785,19 +785,30 @@ class _GuideViewState extends State<GuideView>
 
   double _keyboardInset = 0;
 
+  /// The remembered position. On TV, which passes its [viewport], it gives way
+  /// by as few rows as bring the cursor's row whole into view.
+  double _openingOffset(double rowHeight, double? viewport) {
+    var first = (widget.controller.verticalOffsetFor(rowHeight) / rowHeight)
+        .round();
+    final cursor = widget.controller.focusedChannelIndex;
+    if (viewport != null && cursor >= 0) {
+      final whole = math.max(1, ((viewport + 0.000001) / rowHeight).floor());
+      first = math.min(cursor, math.max(first, cursor - whole + 1));
+    }
+    return first * rowHeight;
+  }
+
   ScrollController _scrollFor(
     double rowHeight, {
     bool compositionChanged = false,
+    double? tvViewport,
   }) {
     final existing = _scroll;
     if (existing == null) {
       _effectiveRowHeight = rowHeight;
       final created = _GuideRowScrollController(
         rowHeight: () => _effectiveRowHeight!,
-        initialScrollOffset:
-            (widget.controller.verticalOffsetFor(rowHeight) / rowHeight)
-                .round() *
-            rowHeight,
+        initialScrollOffset: _openingOffset(rowHeight, tvViewport),
       )..addListener(_scrolled);
       _scroll = created;
       return created;
@@ -1617,10 +1628,10 @@ class _GuideViewState extends State<GuideView>
     bool pinRuler = true,
   }) {
     final pinnedRulerHeight = pinRuler ? policy.timeHeaderHeight : 0.0;
-    final scroll = _scrollFor(
-      policy.rowHeight,
-      compositionChanged: compositionChanged,
-    );
+    // On TV the opening position needs the height of the rows' viewport.
+    if (_scroll != null || !DeviceProfile.of(context).isTv) {
+      _scrollFor(policy.rowHeight, compositionChanged: compositionChanged);
+    }
     final sourceRowFloor = DeviceProfile.of(context).isTv
         ? 78.0
         : _guideDesktopRowFloor;
@@ -1653,6 +1664,12 @@ class _GuideViewState extends State<GuideView>
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
+              final scroll =
+                  _scroll ??
+                  _scrollFor(
+                    policy.rowHeight,
+                    tvViewport: constraints.maxHeight - pinnedRulerHeight,
+                  );
               final offset = scroll.hasClients ? scroll.offset : 0.0;
               final visible = GuideGeometry.visibleRows(
                 // Dividing a whole-row offset can land just below its row.
