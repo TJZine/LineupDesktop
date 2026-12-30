@@ -1379,7 +1379,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
 
   // Opening the keyboard can shrink the results after the first search
   // jump. Recheck an aligned jump only while the keyboard is growing.
-  // Closing it or scrolling the list never moves content inside the list.
+  // Closing it or scrolling the list never moves the results.
   void _recheckSearchJump() {
     final inset = View.of(context).viewInsets.bottom;
     if (inset > _keyboardInset &&
@@ -1648,6 +1648,9 @@ class SetupReviewStepState extends State<SetupReviewStep> {
               pinned
                   ? _reviewIntro(leading)
                   : SliverList.list(children: leading),
+            // The overview gets shorter while the keyboard is open.
+            if (pinned && leading.isNotEmpty)
+              const HandheldRowsOrigin(pinnedExtent: 0, keepAligned: true),
             SliverList.list(
               key: pinned ? _filtersKey : null,
               children: [

@@ -508,6 +508,59 @@ void main() {
     expect(row.top, greaterThanOrEqualTo(viewport.top - .1));
     expect(row.bottom, lessThanOrEqualTo(viewport.bottom + .1));
   });
+  for (final scrolled in [false, true]) {
+    _handheldTest(
+      'wide Review keeps its ${scrolled ? 'scrolled' : 'aligned'} rows when the keyboard comes and goes',
+      (tester) async {
+        // The keyboard makes the page short, which shortens the overview. It is
+        // higher here to stand in for the bars around the step in the app.
+        _window(tester, const Size(1280, 900), 2);
+        await tester.runAsync(loadPinnedTestFonts);
+        await tester.pumpWidget(_host(1, const _ReviewFixture()));
+        await tester.pumpAndSettle();
+        expect(find.byType(HandheldChipRow), findsNothing);
+        final overview = tester.getSize(_key('review-build-method')).height;
+        tester
+            .state<SetupReviewStepState>(find.byType(SetupReviewStep))
+            .openSearch();
+        await tester.pumpAndSettle();
+        if (scrolled) {
+          await tester.drag(_roster, const Offset(0, -380));
+          await tester.pumpAndSettle();
+        }
+        // Each window change replaces the scroll position.
+        final scroll = tester.widget<CustomScrollView>(_roster).controller!;
+        // The jump puts the filters at the top, with the first row below them.
+        final anchor = scrolled ? _topRow(tester) : 'review-channel-channel-1';
+        double top() =>
+            tester.getTopLeft(_key(anchor)).dy - tester.getTopLeft(_roster).dy;
+        final before = top();
+        for (var round = 0; round < 2; round++) {
+          final open = scroll.offset;
+          tester.view.viewInsets = const FakeViewPadding(bottom: 800);
+          await tester.pumpAndSettle();
+          expect(scroll.offset, lessThan(open - 40));
+          expect(top(), closeTo(before, 1));
+          tester.view.resetViewInsets();
+          await tester.pump();
+          expect(top(), closeTo(before, 1));
+          await tester.pumpAndSettle();
+          expect(scroll.offset, closeTo(open, 1));
+          expect(top(), closeTo(before, 1));
+        }
+        // Someone reading the overview keeps the overview.
+        scroll.jumpTo(0);
+        await tester.pumpAndSettle();
+        tester.view.viewInsets = const FakeViewPadding(bottom: 800);
+        await tester.pumpAndSettle();
+        expect(scroll.offset, 0);
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+        expect(scroll.offset, 0);
+        expect(tester.getSize(_key('review-build-method')).height, overview);
+      },
+    );
+  }
   for (final (size, dpr, side) in [
     (const Size(800, 360), 3.0, 28.0),
     (const Size(915, 412), 2.625, 36.0),

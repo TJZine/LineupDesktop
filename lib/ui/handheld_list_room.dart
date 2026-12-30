@@ -66,24 +66,37 @@ class HandheldListRoom {
 /// under the pinned header stay where they are. Otherwise the first row stays in
 /// sight, and controls that come back are in sight again.
 class HandheldRowsOrigin extends LeafRenderObjectWidget {
-  const HandheldRowsOrigin({required this.pinnedExtent, super.key});
+  const HandheldRowsOrigin({
+    required this.pinnedExtent,
+    this.keepAligned = false,
+    super.key,
+  });
 
   /// Height of the header pinned over the rows, or zero.
   final double pinnedExtent;
 
+  /// Whether rows that begin right at the top also stay there, as after a jump
+  /// to them. The controls above then come back out of sight.
+  final bool keepAligned;
+
   @override
   RenderSliver createRenderObject(BuildContext context) =>
-      _RenderRowsOrigin(pinnedExtent);
+      _RenderRowsOrigin(pinnedExtent, keepAligned);
 
   @override
   void updateRenderObject(
     BuildContext context,
     covariant RenderSliver renderObject,
-  ) => (renderObject as _RenderRowsOrigin).pinnedExtent = pinnedExtent;
+  ) => (renderObject as _RenderRowsOrigin)
+    ..pinnedExtent = pinnedExtent
+    ..keepAligned = keepAligned;
 }
 
 class _RenderRowsOrigin extends RenderSliver {
-  _RenderRowsOrigin(this._pinnedExtent);
+  _RenderRowsOrigin(this._pinnedExtent, this.keepAligned);
+
+  // Read only when the origin moves, which already lays this out again.
+  bool keepAligned;
 
   double _pinnedExtent;
   set pinnedExtent(double value) {
@@ -103,7 +116,7 @@ class _RenderRowsOrigin extends RenderSliver {
     geometry = SliverGeometry.zero;
     if (previous == null || (origin - previous).abs() < .01) return;
     final pixels = (parent! as RenderViewport).offset.pixels;
-    final target = pixels > previous + .5
+    final target = pixels > previous + (keepAligned ? -.5 : .5)
         ? pixels + origin - previous
         : math.min(pixels, origin);
     if ((target - pixels).abs() < .01) return;
