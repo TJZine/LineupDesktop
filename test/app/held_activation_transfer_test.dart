@@ -101,8 +101,8 @@ void main() {
         // The phone layout, also of a tablet, has Select in its menu.
         if (profile.isHandheld) return;
         await page.focus(find.text('Select'));
-        // Nothing takes the focus here yet.
-        await page.hold(state, actsAfter: false);
+        // On TV the first row takes the focus, and a new press ticks it.
+        await page.hold(state, actsAfter: tv);
         await page.focus(find.text('Cancel'));
         await page.hold(state, actsAfter: false, fresh: false);
       });
