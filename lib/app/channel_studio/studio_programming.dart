@@ -52,6 +52,7 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
   late final _FilterPickerController _picker;
   final _radioFocus = <StudioSourceChoice, FocusNode>{};
   final _sourceFocusKey = GlobalKey();
+  final _choicesKey = GlobalKey();
   final _filterKey = GlobalKey<_StudioFilterEditorState>();
   final _manualKey = GlobalKey<_StudioManualEditorState>();
   BuildContext? _programmingContext;
@@ -60,11 +61,14 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
   bool _selectionPending = false;
   final _mixFocus = FocusNode(debugLabel: 'Replace source or keep the mix');
 
-  /// Whether the source choices are shown for a mix. The draft doesn't change
-  /// until one of them is chosen.
-  bool _replacingMix = false;
+  /// The version whose mix shows the source choices. A saved or loaded version
+  /// is another one, so its mix starts closed. The draft doesn't change until a
+  /// source is chosen.
+  ({String id, Channel? base})? _replacingMixOf;
   ChannelStudioDraft get _session => widget.draft;
   bool get _saving => widget.saving;
+  ({String id, Channel? base}) get _version =>
+      (id: _session.id, base: _session.expectedBase);
 
   @override
   void initState() {
@@ -155,31 +159,39 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
   );
 
   void _replaceMix() {
-    setState(() => _replacingMix = true);
+    setState(() => _replacingMixOf = _version);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       focusSourceChoice();
-      _revealFocus();
+      // Every choice where they fit, and always the focused one.
+      _showInView([
+        _choicesKey.currentContext,
+        _radioFocus[StudioSourceChoice.library]?.context ??
+            _sourceFocusKey.currentContext,
+      ]);
     });
   }
 
   void _keepMix() {
-    setState(() => _replacingMix = false);
+    setState(() => _replacingMixOf = null);
     // The other choices stay in the draft, as after any source switch.
     _selectSource(null);
     _mixFocus.requestFocus();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _revealFocus());
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _showInView([_mixFocus.context]),
+    );
   }
 
-  /// Scrolls only as far as the focused control needs.
-  void _revealFocus() {
-    final focused = FocusManager.instance.primaryFocus?.context;
-    if (!mounted || focused == null) return;
-    for (final policy in [
-      ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-      ScrollPositionAlignmentPolicy.keepVisibleAtStart,
-    ]) {
-      unawaited(Scrollable.ensureVisible(focused, alignmentPolicy: policy));
+  /// Scrolls only as far as each control needs, the last one with priority.
+  void _showInView(List<BuildContext?> controls) {
+    for (final control in controls) {
+      if (control == null || !control.mounted) continue;
+      for (final policy in [
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ]) {
+        unawaited(Scrollable.ensureVisible(control, alignmentPolicy: policy));
+      }
     }
   }
 
@@ -187,9 +199,57 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
     if (choice == _session.sourceChoice) return;
     _picker.close(notify: false);
     _selectionPending = false;
+    _holdMixAction();
     _session.sourceChoice = choice;
     _publishPending();
     widget.onChanged();
+  }
+
+  void _editorChanged() {
+    _holdMixAction();
+    widget.onChanged();
+  }
+
+  /// Whether the chosen source is there to replace a mix. Until then the
+  /// heading names the mix.
+  bool get _replacementResolves => switch (_session.sourceChoice) {
+    StudioSourceChoice.library ||
+    StudioSourceChoice.filter => widget.selectedLibraries.any(
+      (library) => library.id == _session.filterLibraryId,
+    ),
+    StudioSourceChoice.playlist => widget.inventory.playlists.any(
+      (playlist) => playlist.id == _session.playlistId,
+    ),
+    StudioSourceChoice.handPicked => _session.rundown.occurrences.isNotEmpty,
+    null => false,
+  };
+
+  /// Keeps the button and the choices below it where they are when the lines
+  /// above change out of sight.
+  void _holdMixAction() {
+    if (_session.source is! MixedSource) return;
+    final scrollable = Scrollable.maybeOf(context);
+    final viewport = scrollable?.context.findRenderObject();
+    double? top(BuildContext? of) => switch (of?.findRenderObject()) {
+      final RenderBox box when box.attached =>
+        box.localToGlobal(Offset.zero, ancestor: viewport).dy,
+      _ => null,
+    };
+    final heading = top(context);
+    final before = top(_mixFocus.context);
+    if (scrollable == null || before == null || heading == null) return;
+    if (heading >= 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final after = mounted ? top(_mixFocus.context) : null;
+      if (after == null || after == before) return;
+      final position = scrollable.position;
+      position.jumpTo(
+        (position.pixels + after - before).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+    });
   }
 
   @override
@@ -290,12 +350,10 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
 
   /// A custom channel's mix, and the way to its replacement and back.
   List<Widget> _mixEditor({required bool replacing}) => [
-    if (_session.sourceChoice == null)
-      widget.inventoryStatus
-    else
-      // The heading now names the replacement.
-      Text(
-        widget.describeSource(_session.source),
+    if (_session.sourceChoice == null) widget.inventoryStatus,
+    if (_replacementResolves)
+      FactsText(
+        'Being replaced · ${widget.describeSource(_session.source)}',
         style: _studioSupportStyle(context),
       ),
     ..._mixSummary(),
@@ -307,7 +365,7 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
     Text(
       replacing
           ? 'This replaces the whole mix, not just one of its sources.'
-          : 'This mixed source is preserved exactly.',
+          : 'The sources in a mix can’t be edited one by one.',
       style: _studioSupportStyle(context),
     ),
     const SizedBox(height: 12),
@@ -334,7 +392,9 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
   Widget _programmingCard() {
     final roles = LineupTheme.of(context);
     final mixed = _session.source is MixedSource;
-    final replacing = mixed && (_replacingMix || _session.sourceChoice != null);
+    final replacing =
+        mixed && (_replacingMixOf == _version || _session.sourceChoice != null);
+    final namesMix = mixed && !_replacementResolves;
     final libraryActive =
         _session.sourceChoice == StudioSourceChoice.library ||
         _session.sourceChoice == StudioSourceChoice.filter;
@@ -354,10 +414,13 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
               Text('Programming', style: _studioSectionHeadingStyle(context)),
               // The Channel programs tab carries a hand-picked count.
               if (!manualActive ||
+                  namesMix ||
                   _session.sourceReadOnly ||
                   DeviceProfile.of(context).isHandheld)
                 Text(
-                  widget.sourceLabel,
+                  namesMix
+                      ? widget.describeSource(_session.source)
+                      : widget.sourceLabel,
                   style: _studioSupportStyle(
                     context,
                     color: roles.secondaryText,
@@ -380,13 +443,17 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
             if (mixed && !replacing)
               const SizedBox.shrink()
             else if (handheldStacked(context))
-              _sourceRows(
-                libraryActive
-                    ? StudioSourceChoice.library
-                    : _session.sourceChoice,
+              KeyedSubtree(
+                key: _choicesKey,
+                child: _sourceRows(
+                  libraryActive
+                      ? StudioSourceChoice.library
+                      : _session.sourceChoice,
+                ),
               )
             else
               LayoutBuilder(
+                key: _choicesKey,
                 builder: (context, constraints) =>
                     LineupSegmentedControl<StudioSourceChoice>(
                       key: const Key('studio-source-choices'),
@@ -448,7 +515,7 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
                   inventoryStatus: widget.inventoryStatus,
                   sourceExplanation: widget.sourceExplanation,
                   programmingError: widget.programmingError,
-                  onChanged: widget.onChanged,
+                  onChanged: _editorChanged,
                 ),
               ),
             ),
@@ -468,7 +535,7 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
                 sourceExplanation: widget.sourceExplanation,
                 onChanged: (value) {
                   _session.playlistId = value;
-                  widget.onChanged();
+                  _editorChanged();
                 },
                 onOpenChannel: widget.onOpenChannel,
               ),
@@ -491,7 +558,7 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
                   name: widget.name,
                   inventoryStatus: widget.inventoryStatus,
                   sourceExplanation: widget.sourceExplanation,
-                  onChanged: widget.onChanged,
+                  onChanged: _editorChanged,
                   onSelectionPendingChanged: _selectionChanged,
                 ),
               ),

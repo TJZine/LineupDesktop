@@ -1596,7 +1596,7 @@ void main() {
   }
 
   for (final useArrow in [true, false]) {
-    for (final draft in ['clean', 'pending choice', 'dirty']) {
+    for (final draft in ['clean', 'open mix', 'pending choice', 'dirty']) {
       testWidgets('Studio ${useArrow ? 'arrow' : 'system'} Back with $draft', (
         tester,
       ) async {
@@ -1604,7 +1604,9 @@ void main() {
         try {
           _window(tester, const Size(412, 915), 2.625);
           await tester.runAsync(loadPinnedTestFonts);
-          final controller = _StudioController(scenario: _studioScenario());
+          final controller = _StudioController(
+            scenario: _studioScenario(mixed: draft == 'open mix'),
+          );
           addTearDown(controller.dispose);
           await tester.pumpWidget(
             UiFixture(controller: controller, profile: _handheld).build(),
@@ -1625,7 +1627,13 @@ void main() {
             tester.getBottomLeft(scroll).dy,
             closeTo(tester.getTopLeft(tabs).dy, .1),
           );
-          if (draft != 'clean') {
+          if (draft == 'open mix') {
+            await tester.ensureVisible(find.text('Replace source'));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Replace source'));
+            await tester.pumpAndSettle();
+            expect(find.text('Keep the mix'), findsOneWidget);
+          } else if (draft != 'clean') {
             await tester.enterText(
               find.byKey(const Key('studio-name')),
               'Edited',
@@ -1670,7 +1678,7 @@ void main() {
             await tester.binding.handlePopRoute();
           }
           await tester.pumpAndSettle();
-          if (draft == 'clean') {
+          if (draft == 'clean' || draft == 'open mix') {
             expect(find.byType(ChannelStudioView), findsNothing);
             expect(
               find.byKey(const ValueKey('channel-row-studio-channel')),

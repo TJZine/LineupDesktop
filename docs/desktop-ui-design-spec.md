@@ -859,8 +859,10 @@ order, one row each, with the labels Studio uses elsewhere; a mix inside a mix k
 its rows together, indented below its name. The three choices appear after Replace
 source, with “This replaces the whole mix, not just one of its sources.” and Keep the
 mix as the way back. Opening them changes no draft data. Keep the mix restores the
-original programming and keeps other edits and inactive choices. Generated channels
-show the summary read-only.
+original programming and keeps other edits and inactive choices. Once the replacement
+resolves, the heading names it and “Being replaced · 3-source mix · in sequence” follows
+above the mix's rows. A saved or newly loaded mix starts closed. Generated channels show
+the summary read-only.
 
 Source organization A approved: three choices Library / Plex playlist /
 Hand-picked, with collection as a prominent optional Library field and additional
