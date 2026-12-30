@@ -11,17 +11,12 @@ class SetupStage extends StatelessWidget {
     required this.child,
     required this.footer,
     this.footerGap = 12,
-    this.scrollsItself = false,
     super.key,
   });
 
   final Widget child;
   final Widget footer;
   final double footerGap;
-
-  /// Whether [child] fits any height by scrolling its own content. It then gets
-  /// the height there is instead of one page scroll in a small window.
-  final bool scrollsItself;
 
   @override
   Widget build(BuildContext context) {
@@ -37,7 +32,6 @@ class SetupStage extends StatelessWidget {
     }
     final media = MediaQuery.of(context);
     final singleScroll =
-        !scrollsItself &&
         !DeviceProfile.of(context).isTv &&
         (media.size.width < 900 ||
             media.size.height < 720 ||

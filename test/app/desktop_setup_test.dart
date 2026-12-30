@@ -4823,42 +4823,167 @@ void main() {
     }
   }
 
-  testWidgets('Review scrolls to its consent in a window without room for it', (
-    tester,
-  ) async {
-    await tester.runAsync(loadPinnedTestFonts);
-    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    final controller = _SetupController(channels: [_missingSource(0)]);
-    addTearDown(controller.dispose);
-    await _pump(tester, controller);
-    await _advanceToReview(tester);
-    tester
-        .widget<SetupReviewStep>(find.byType(SetupReviewStep))
-        .onRemovalChanged('missing-0', true);
-    await tester.pumpAndSettle();
-    final confirmation = find.byKey(
-      const ValueKey('channel-setup-replace-confirmation'),
-    );
-    final focus = Focus.of(tester.element(find.text('I understand')))
-      ..requestFocus();
-    await tester.pumpAndSettle();
-    expect(focus.hasFocus, isTrue);
+  for (final size in const [Size(640, 480), Size(640, 360)]) {
+    for (final replace in [false, true]) {
+      testWidgets('Review keeps everything in reach at ${size.width.toInt()}x'
+          '${size.height.toInt()}, text 2.0, replace $replace', (tester) async {
+        await tester.runAsync(loadPinnedTestFonts);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final controller = _SetupController(channels: [_missingSource(0)]);
+        addTearDown(controller.dispose);
+        await _pump(tester, controller);
+        await _advanceToReview(tester);
+        final review = tester.widget<SetupReviewStep>(
+          find.byType(SetupReviewStep),
+        );
+        replace
+            ? review.onModeChanged(ChannelBuildMode.replace)
+            : review.onRemovalChanged('missing-0', true);
+        await tester.pumpAndSettle();
+        final confirmation = find.byKey(
+          const ValueKey('channel-setup-replace-confirmation'),
+        );
+        final focus = Focus.of(tester.element(find.text('I understand')))
+          ..requestFocus();
+        await tester.pumpAndSettle();
+        expect(focus.hasFocus, isTrue);
 
-    tester.platformDispatcher.textScaleFactorTestValue = 2;
-    tester.view.physicalSize = const Size(640, 360);
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    expect(focus.hasFocus, isTrue);
-    await tester.ensureVisible(find.text('I understand'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('I understand'));
-    await tester.pumpAndSettle();
-    expect(tester.widget<CheckboxListTile>(confirmation).value, isTrue);
-    final apply = find.byKey(const ValueKey('apply-reviewed-lineup'));
-    expect(tester.widget<FilledButton>(apply).onPressed, isNotNull);
-    expect(apply.hitTestable(), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  }, variant: _desktop);
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(focus.hasFocus, isTrue);
+        final window = Offset.zero & size;
+        final list = find.byKey(const ValueKey('channel-setup-review-roster'));
+        // The whole box at once: the sentence and its checkbox.
+        final message = find.text(
+          '1 existing generated channel will be removed.',
+        );
+        await tester.ensureVisible(message);
+        await tester.pumpAndSettle();
+        for (final part in [message, confirmation]) {
+          final rect = tester.getRect(part);
+          final view = tester.getRect(list).intersect(window).inflate(.5);
+          expect(view.expandToInclude(rect), view);
+        }
+        await tester.tap(find.text('I understand'));
+        await tester.pumpAndSettle();
+        expect(tester.widget<CheckboxListTile>(confirmation).value, isTrue);
+        for (final key in ['back-to-configure', 'apply-reviewed-lineup']) {
+          final button = find.byKey(ValueKey(key));
+          await tester.ensureVisible(button);
+          await tester.pumpAndSettle();
+          expect(tester.widget<ButtonStyleButton>(button).onPressed, isNotNull);
+          expect(button.hitTestable(), findsOneWidget);
+          final rect = tester.getRect(button);
+          expect(window.expandToInclude(rect), window);
+        }
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('review-roster-header')),
+          100,
+          scrollable: find
+              .descendant(of: list, matching: find.byType(Scrollable))
+              .first,
+        );
+        expect(tester.takeException(), isNull);
+      }, variant: _desktop);
+    }
+  }
+
+  for (final (text, replace) in [(1.0, false), (2.0, false), (2.0, true)]) {
+    testWidgets(
+      'Review does not flip its consent, header or actions around their '
+      'limits at text $text, replace $replace',
+      (tester) async {
+        await tester.runAsync(loadPinnedTestFonts);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final controller = _SetupController(channels: [_missingSource(0)]);
+        addTearDown(controller.dispose);
+        await _pump(tester, controller);
+        await _advanceToReview(tester);
+        final review = tester.widget<SetupReviewStep>(
+          find.byType(SetupReviewStep),
+        );
+        replace
+            ? review.onModeChanged(ChannelBuildMode.replace)
+            : review.onRemovalChanged('missing-0', true);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('I understand'));
+        final focus = Focus.of(tester.element(find.text('I understand')))
+          ..requestFocus();
+        tester.platformDispatcher.textScaleFactorTestValue = text;
+        final confirmation = find.byKey(
+          const ValueKey('channel-setup-replace-confirmation'),
+          skipOffstage: false,
+        );
+        bool scrolls(String key) => find
+            .descendant(
+              of: find.byKey(const ValueKey('channel-setup-review-roster')),
+              matching: find.byKey(ValueKey(key), skipOffstage: false),
+            )
+            .evaluate()
+            .isNotEmpty;
+        Future<List<bool>> resize(double height) async {
+          tester.view.physicalSize = Size(640, height);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: '$height');
+          expect(focus.hasFocus, isTrue, reason: '$height');
+          expect(
+            tester
+                .widgetList<CheckboxListTile>(confirmation)
+                .map((tile) => tile.value),
+            contains(true),
+            reason: '$height',
+          );
+          return [
+            scrolls('channel-setup-replace-confirmation'),
+            scrolls('channel-setup-header'),
+            scrolls('apply-reviewed-lineup'),
+          ];
+        }
+
+        var last = await resize(720);
+        expect(last, [false, false, false]);
+        final limits = <double>[];
+        for (final step in [-4.0, 4.0]) {
+          final changes = [0, 0, 0];
+          for (
+            var height = step < 0 ? 716.0 : 360.0;
+            step < 0 ? height >= 360 : height <= 720;
+            height += step
+          ) {
+            final next = await resize(height);
+            if (step < 0 && '$next' != '$last') limits.add(height);
+            for (final part in [0, 1, 2]) {
+              if (next[part] != last[part]) changes[part]++;
+            }
+            last = next;
+          }
+          expect(changes, switch ((text, replace)) {
+            (1.0, _) => [1, 0, 0],
+            (_, false) => [1, 1, 0],
+            _ => [1, 1, 1],
+          }, reason: 'step $step');
+        }
+        expect(last, [false, false, false]);
+        // Shaking the window at a limit changes nothing more.
+        expect(limits, isNotEmpty);
+        for (final limit in limits) {
+          final at = await resize(limit);
+          for (final nudge in [4.0, -2.0, 6.0, 0.0]) {
+            expect(await resize(limit + nudge), at, reason: '$limit + $nudge');
+          }
+          await resize(720);
+          for (final height in [
+            for (var height = 700.0; height > limit; height -= 20) height,
+          ]) {
+            await resize(height);
+          }
+        }
+      },
+      variant: _desktop,
+    );
+  }
 
   testWidgets(
     'Review keeps its search, tab, consent and focus as the window changes',

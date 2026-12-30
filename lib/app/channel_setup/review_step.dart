@@ -197,6 +197,7 @@ class SetupReviewStep extends StatefulWidget {
     required this.initialSearch,
     this.searchButton,
     this.pageBar,
+    this.header,
     this.error,
     required this.onFilterChanged,
     required this.onSearchChanged,
@@ -224,6 +225,9 @@ class SetupReviewStep extends StatefulWidget {
   final String initialSearch;
   final FocusNode? searchButton;
   final HandheldPageBar? pageBar;
+
+  /// Desktop's page header, which scrolls in a window too short for it.
+  final Widget? header;
   final String? error;
   final ValueChanged<SetupReviewFilter> onFilterChanged;
   final ValueChanged<String> onSearchChanged;
@@ -253,6 +257,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
   late bool _searchOpen = widget.initialSearch.isNotEmpty;
   final _panelsKey = GlobalKey();
   final _consentKey = GlobalKey();
+  final _actionsKey = GlobalKey();
   _DesktopReviewLayout? _desktopLayout;
   final _filtersKey = GlobalKey();
   final _chipKeys = {
@@ -566,72 +571,76 @@ class SetupReviewStepState extends State<SetupReviewStep> {
         profile.isHandheld && !handheldStacked(context)
         ? LineupTouchTarget.button(button)
         : button;
-    final body = SetupStage(
-      scrollsItself: !profile.isTv && !profile.isHandheld,
-      footer: Focus(
-        canRequestFocus: false,
-        skipTraversal: true,
-        onKeyEvent: DeviceProfile.of(context).isTv ? _footerKey : null,
-        onFocusChange: _footerFocusChanged,
-        child: SetupFooter(
-          configuration: true,
-          confirmation: handheldStacked(context) && review.counts.removed > 0
-              ? _stackedConfirmation(review.counts.removed)
-              : null,
-          leading: [
-            footerButton(
-              TextButton(
-                key: const ValueKey('back-to-configure'),
-                focusNode: _backFocus,
-                onPressed: widget.onBack,
-                child: const Text('Back to channels'),
-              ),
+    // [probe] leaves out the buttons' own focus.
+    Widget footer({bool probe = false}) => Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: DeviceProfile.of(context).isTv ? _footerKey : null,
+      onFocusChange: _footerFocusChanged,
+      child: SetupFooter(
+        configuration: true,
+        confirmation: handheldStacked(context) && review.counts.removed > 0
+            ? _stackedConfirmation(review.counts.removed)
+            : null,
+        leading: [
+          footerButton(
+            TextButton(
+              key: const ValueKey('back-to-configure'),
+              focusNode: probe ? null : _backFocus,
+              onPressed: widget.onBack,
+              child: const Text('Back to channels'),
             ),
-          ],
-          summary: DeviceProfile.of(context).isTv && _rosterFocused
-              ? Text(
-                  'Press right on any channel to jump here',
-                  key: const ValueKey('review-footer-hint'),
-                  style: Theme.of(context).textTheme.bodyMedium!
-                      .copyWith(color: LineupTheme.of(context).mutedText),
-                )
-              : const SizedBox.shrink(),
-          trailing: footerButton(
-            noChanges
-                ? FilledButton(
-                    focusNode: _primaryFocus,
-                    onPressed: widget.onViewLineup,
-                    child: Text(
-                      DeviceProfile.of(context).isTv
-                          ? 'Open guide'
-                          : 'View lineup',
-                    ),
-                  )
-                : FilledButton(
-                    key: const ValueKey('apply-reviewed-lineup'),
-                    focusNode: _primaryFocus,
-                    onPressed: _primaryEnabled
-                        ? () {
-                            // The visible tab may be the fallback after an edit.
-                            final filter = _selectedFilter;
-                            if (filter != widget.initialFilter) {
-                              widget.onFilterChanged(filter);
-                            }
-                            widget.onApply();
-                          }
-                        : null,
-                    child: Text(_applyLabel(review.mode, _firstSetup)),
-                  ),
           ),
+        ],
+        summary: DeviceProfile.of(context).isTv && _rosterFocused
+            ? Text(
+                'Press right on any channel to jump here',
+                key: const ValueKey('review-footer-hint'),
+                style: Theme.of(context).textTheme.bodyMedium!
+                    .copyWith(color: LineupTheme.of(context).mutedText),
+              )
+            : const SizedBox.shrink(),
+        trailing: footerButton(
+          noChanges
+              ? FilledButton(
+                  focusNode: probe ? null : _primaryFocus,
+                  onPressed: widget.onViewLineup,
+                  child: Text(
+                    DeviceProfile.of(context).isTv
+                        ? 'Open guide'
+                        : 'View lineup',
+                  ),
+                )
+              : FilledButton(
+                  key: const ValueKey('apply-reviewed-lineup'),
+                  focusNode: probe ? null : _primaryFocus,
+                  onPressed: _primaryEnabled
+                      ? () {
+                          // The visible tab may be the fallback after an edit.
+                          final filter = _selectedFilter;
+                          if (filter != widget.initialFilter) {
+                            widget.onFilterChanged(filter);
+                          }
+                          widget.onApply();
+                        }
+                      : null,
+                  child: Text(_applyLabel(review.mode, _firstSetup)),
+                ),
         ),
       ),
+    );
+    if (!profile.isTv && !profile.isHandheld) {
+      return LayoutBuilder(
+        builder: (context, constraints) =>
+            _desktopReview(constraints, noChanges: noChanges, footer: footer),
+      );
+    }
+    final body = SetupStage(
+      footer: footer(),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final isTv = DeviceProfile.of(context).isTv;
           if (profile.isHandheld) _recheckSearchJump();
-          if (!isTv && !profile.isHandheld) {
-            return _desktopReview(constraints, noChanges: noChanges);
-          }
           // Replacing asks for consent, whose notice takes height from a short
           // review. The overview gives it back to the rows in question.
           final compact =
@@ -718,8 +727,12 @@ class SetupReviewStepState extends State<SetupReviewStep> {
 
   /// Keeps the panels still above a scrolling table while the table has room
   /// for its header and two rows. Otherwise everything but the consent scrolls.
-  /// The consent joins them only in a window that has no room beside it.
-  Widget _desktopReview(BoxConstraints constraints, {required bool noChanges}) {
+  /// In a window without room for that, more of the page does: [_ReviewScroll].
+  Widget _desktopReview(
+    BoxConstraints constraints, {
+    required bool noChanges,
+    required Widget Function({bool probe}) footer,
+  }) {
     final removed = widget.review.counts.removed;
     final sources = _missingSources.length;
     final missing = sources > 0;
@@ -735,8 +748,11 @@ class SetupReviewStepState extends State<SetupReviewStep> {
       ),
     );
     final changeWidth = _rosterChangeWidth;
+    final header = widget.header;
     return _MeasuredLayoutBuilder(
       probes: {
+        _ReviewPart.header: ?header,
+        _ReviewPart.footer: footer(probe: true),
         if (!tooMany) _ReviewPart.panels: panels(compact: false),
         // Channels that go, or may go, are what the rows are needed for.
         if (!tooMany && (missing || removed > 0))
@@ -759,6 +775,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
       },
       builder: (context, heights) {
         final layout = _resolveDesktopLayout(constraints.biggest, heights);
+        final scroll = layout.scroll;
         final panelsBox = KeyedSubtree(
           key: _panelsKey,
           child: panels(compact: layout.compact),
@@ -766,30 +783,70 @@ class SetupReviewStepState extends State<SetupReviewStep> {
         final consent = removed > 0
             ? KeyedSubtree(key: _consentKey, child: _removalNotice(removed))
             : null;
-        final pinned =
-            constraints.maxHeight - (heights[_ReviewPart.consent] ?? 0) >=
-            _leastRosterHeight;
+        final actions = Padding(
+          key: _actionsKey,
+          padding: const EdgeInsets.only(top: _footerGap),
+          // The table's compact buttons aren't for these.
+          child: Theme(data: Theme.of(this.context), child: footer()),
+        );
+        final headerScrolls = scroll.index >= _ReviewScroll.header.index;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (!headerScrolls) ?header,
             if (layout.fixed) panelsBox,
             Expanded(
               key: const ValueKey('review-table'),
               child: _roster(
                 leading: [
+                  if (headerScrolls) ?header,
                   if (!layout.fixed) panelsBox,
-                  if (!pinned && consent != null) ...[
+                  if (scroll != _ReviewScroll.table && consent != null) ...[
                     consent,
-                    const SizedBox(height: 12),
+                    const SizedBox(height: _consentGap),
+                  ],
+                  if (scroll == _ReviewScroll.page) ...[
+                    actions,
+                    const SizedBox(height: _consentGap),
                   ],
                 ],
               ),
             ),
-            if (pinned) ?consent,
+            if (scroll == _ReviewScroll.table) ?consent,
+            if (scroll != _ReviewScroll.page) actions,
           ],
         );
       },
     );
+  }
+
+  /// How much of the page scrolls in [height]. The quarter row that
+  /// [_resolveDesktopLayout] asks for, here [slack], keeps it from flipping.
+  _ReviewScroll _resolveScroll(
+    double height,
+    Map<Object, double> heights, {
+    required double slack,
+  }) {
+    final previous = _desktopLayout?.scroll;
+    final consent = heights[_ReviewPart.consent] ?? 0;
+    final header = heights[_ReviewPart.header] ?? 0;
+    final room = height - heights[_ReviewPart.footer]! - _footerGap;
+    // A pinned consent stays a little longer. One that scrolls has to be whole,
+    // so there the way back takes more room instead.
+    final least = previous == _ReviewScroll.table
+        ? math.max(0, _leastRosterHeight - slack)
+        : _leastRosterHeight;
+    if (room - header - consent >= least) return _ReviewScroll.table;
+    final whole = math.max(consent, _leastRosterHeight);
+    double back(_ReviewScroll scroll) =>
+        previous != null && previous.index > scroll.index ? slack : 0;
+    if (MediaQuery.textScalerOf(context).scale(1) <= _largestCommonText ||
+        room - header >= whole + back(_ReviewScroll.consent)) {
+      return _ReviewScroll.consent;
+    }
+    return room >= whole + back(_ReviewScroll.header)
+        ? _ReviewScroll.header
+        : _ReviewScroll.page;
   }
 
   /// The first two rows of every tab, so that neither a tab nor a search
@@ -806,9 +863,16 @@ class SetupReviewStepState extends State<SetupReviewStep> {
   ];
 
   _DesktopReviewLayout _resolveDesktopLayout(
-    Size size,
+    Size page,
     Map<Object, double> heights,
   ) {
+    final size = Size(
+      page.width,
+      page.height -
+          (heights[_ReviewPart.header] ?? 0) -
+          heights[_ReviewPart.footer]! -
+          _footerGap,
+    );
     final review = widget.review;
     final previous = _desktopLayout;
     final updating = widget.notice == 'Updating review…';
@@ -837,6 +901,13 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     final fullFits = fits(full, roomier: !keepsFull);
     final compact =
         !fullFits && (compactPanels != null || full == double.infinity);
+    final scroll = _resolveScroll(
+      page.height,
+      heights,
+      slack: previous == null || (previous.mode != review.mode && !updating)
+          ? 0
+          : rows / 8,
+    );
     final layout = (
       fixed:
           fullFits ||
@@ -845,6 +916,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
             roomier: previous != null && !previous.fixed,
           ),
       compact: compact,
+      scroll: scroll,
       mode: updating && previous != null ? previous.mode : review.mode,
       size: size,
     );
@@ -861,6 +933,28 @@ class SetupReviewStepState extends State<SetupReviewStep> {
             : offset > 0 && previous.size != size
             ? offset + panels
             : 0,
+      );
+    }
+    if (previous != null &&
+        previous.scroll != scroll &&
+        _rosterScroll.hasClients &&
+        _rosterScroll.offset > 0) {
+      // The same for the parts of the page around them.
+      double above(_ReviewScroll scroll) =>
+          (scroll != _ReviewScroll.table && review.counts.removed > 0
+              ? consent + _consentGap
+              : 0) +
+          (scroll.index >= _ReviewScroll.header.index
+              ? heights[_ReviewPart.header] ?? 0
+              : 0) +
+          (scroll == _ReviewScroll.page
+              ? _footerGap + heights[_ReviewPart.footer]! + _consentGap
+              : 0);
+      _rosterScroll.position.correctPixels(
+        math.max(
+          0,
+          _rosterScroll.offset + above(scroll) - above(previous.scroll),
+        ),
       );
     }
     return _desktopLayout = layout;
@@ -2272,6 +2366,7 @@ typedef _DesktopReviewLayout = ({
   /// The panels stay above the table's scroll view.
   bool fixed,
   bool compact,
+  _ReviewScroll scroll,
   ChannelBuildMode mode,
   Size size,
 });
@@ -2280,8 +2375,24 @@ const _compactSourceGap = 4.0;
 
 /// The least height worth scrolling Review in above the pinned consent.
 const _leastRosterHeight = 80.0;
+const _footerGap = 12.0;
+const _consentGap = 12.0;
 
-enum _ReviewPart { panels, compactPanels, tableTop, rows, consent }
+/// Up to here the header and the footer stay in place in any window.
+const _largestCommonText = 1.5;
+
+/// The parts of desktop Review that scroll, each with those before it.
+enum _ReviewScroll { table, consent, header, page }
+
+enum _ReviewPart {
+  header,
+  footer,
+  panels,
+  compactPanels,
+  tableTop,
+  rows,
+  consent,
+}
 
 /// Lays out [probes] unseen at the full width, then builds with their heights
 /// in the same frame.
