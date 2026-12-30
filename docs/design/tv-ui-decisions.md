@@ -646,3 +646,17 @@ their desktop versions in [the desktop second pass](../desktop-ui-second-pass.md
 **Final review, December 29, 2026 (R7).** A focused event in Diagnostics has the
 normal focus fill, ink and large-focus frame, collapsed and expanded. The fill covers the
 event's line and reaches 12 units past its text on both sides; the details stay on the page.
+
+**Joint review, December 30, 2026.** Agreed by Claude and both Astra reviewers.
+
+- **One focus in the Guide (J8).** The inspected program, or the channel rail cell when it
+  stands for the grid's cursor, has the focus fill only while the grid or a control in its rows
+  has the focus. While the top bar, a menu or the search field has it, the cell has the selected
+  treatment (`elevatedSurface`, normal ink). The inspected program, the selection, Watching and
+  the band above don't change.
+- **Manage channels (J10).** The favorite star of a focused row takes the fill's ink, in channel
+  order and grouped by source. Everywhere else it stays the filled accent star.
+- **Reorder (J11).** The toolbar says how many channel numbers will change, as on desktop.
+- **Diagnostics (J5).** One Recording settings button: in the message while recording is off,
+  in the events header while it is on. If recording changes while that button has the focus,
+  the focus moves to the other one.

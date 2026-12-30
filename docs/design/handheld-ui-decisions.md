@@ -1140,3 +1140,18 @@ win where they differ.
   room for it, else under every name, left-aligned. The scan status follows below.
 - **Selects in Studio, Setup and Settings (R16):** the chevron of a disabled field has the
   field's disabled text color.
+
+## December 30, 2026 joint review
+
+Agreed by Claude and both Astra reviewers. These amend the items named and win where they
+differ.
+
+- **Icons over the picture (J2):** Minimize and Full screen in the portrait Player and Shrink
+  picture in the Guide have a soft dark shade behind the icon that fades out and ends at the
+  picture's edge. No plate and no outline. The icon has at least 3 : 1 against its shade over a white
+  scene. Size, position, touches and semantics are the button's own. Enlarge picture sits on
+  the colored strip and has no shade. Neither has a stopped Player, which shows no picture.
+- **Settings, Visible hours (J3):** where the setting is offered, its helper text says that it
+  applies when the Guide is wide and that a narrower Guide uses a fixed scale.
+- **Diagnostics (J5):** one Recording settings button, in the message while recording is off
+  and in the events header while it is on.

@@ -755,6 +755,8 @@ Approved toolbar/menu arrangement and final refinements:
   the previous query/filter. Avoid presenting an active search that suggests it
   still constrains this complete-selection view.
 - Reorder: full lineup with changed-number summary, Cancel and Save order.
+  The summary reads "2 channel numbers will change" beside the buttons, singular
+  for one and absent at zero. It counts channels whose number differs, gaps kept.
   Disable Save order until the draft differs. Disable boundary movement controls.
 - Generated row menu: Duplicate as custom, Delete. Custom row menu: Delete only.
   No redundant Open item. Menus must remain reachable by mouse/keyboard/remote,
@@ -1413,7 +1415,8 @@ User accepted the final scope and requested layout comparison. Approved contract
   account or server objects; exclude identifying names, media titles, credentials,
   URLs and paths. Brief sharing guidance, not an absolute privacy guarantee.
 - Recording remains owned by Settings > Support, reached through a secondary
-  Recording settings action. Explain recording must be enabled before reproducing
+  Recording settings action. Show it once: in the recording-off message while
+  recording is off, in the events header while it is on. Explain recording must be enabled before reproducing
   a problem, events are session-only, and only the latest 250 are retained.
   Disabling recording clears the retained events, as current code does; communicate
   that effect with the setting. Distinguish recording off from on with no events.
