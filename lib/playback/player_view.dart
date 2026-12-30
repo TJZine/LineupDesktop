@@ -3342,7 +3342,7 @@ class _NowPlaying extends StatelessWidget {
                             if (offersMoreInfo && summary != null) {
                               summaryClamped = TextMeasure.exceedsMaxLines(
                                 text: summary,
-                                style: summaryStyle,
+                                style: resolvedTextStyle(context, summaryStyle),
                                 textDirection: Directionality.of(context),
                                 textScaler: MediaQuery.textScalerOf(context),
                                 locale: Localizations.maybeLocaleOf(context),

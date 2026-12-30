@@ -14935,6 +14935,45 @@ void main() {
       fixture.dispose();
     });
 
+    testWidgets('is offered when only bold text is cut', (tester) async {
+      RenderParagraph summary() => tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.byKey(const Key('player-now-playing-summary')),
+          matching: find.byType(RichText),
+        ),
+      );
+      final probe = reading(summary: 'Synopsis', cast: 4);
+      await pump(tester, probe);
+      // Three lines that each fit in regular weight and not in bold.
+      final available = summary().constraints.maxWidth;
+      final words = 'The first story goes on and on through the night '
+          .split(' ')
+          .where((word) => word.isNotEmpty)
+          .toList();
+      var line = words.first;
+      for (var n = 1; ; n++) {
+        final next = '$line ${words[n % words.length]}';
+        if (widthOnlyRegularFits(summary(), next) > available) break;
+        line = next;
+      }
+      while (widthOnlyRegularFits(summary(), '${line}i') < available) {
+        line = '${line}i';
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      probe.dispose();
+
+      final fixture = reading(summary: '$line\n$line\n$line', cast: 4);
+      await pump(tester, fixture);
+      expect(summary().didExceedMaxLines, isFalse);
+      expect(more, findsNothing);
+      setBoldText(tester);
+      await tester.pumpAndSettle();
+      expect(summary().didExceedMaxLines, isTrue);
+      expect(more, findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      fixture.dispose();
+    });
+
     testWidgets('returns to a More info that needs scrolling to', (
       tester,
     ) async {
