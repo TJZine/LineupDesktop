@@ -1116,16 +1116,18 @@ win where they differ.
   goes first, then the title gets an ellipsis. A time never stands without a title. If not
   even the first letters of the title fit, the part goes and the progress line takes its
   room. What is spoken keeps the time and both names.
-- **Item 4, Player tiles (R10):** while Subtitles or Audio is disabled, its value takes the
-  disabled color with its label. Enabled values are unchanged.
+- **Item 4, Player tiles and full-screen controls (R10):** while Subtitles or Audio is
+  disabled, its value takes the disabled color with its label. Enabled values are unchanged.
 - **B5, sheet rows with a detail line (R13):** above text size 1.0 they get 8 cu above and below,
   so a detail reads as part of its own label. At 1.0 the rows keep their size.
 - **Joined facts (R14):** a line never begins with "·". The dot
   ends the line before it, or is dropped where that line has no room for it.
+  A count stays with its word ("Genres 12", "6 channels") where the two fit one line at the
+  full text size.
   Spoken text and search keep the plain string, as do TV and desktop.
-- **Welcome (R5):** a phone in landscape leaves out the large logo, so the title, the
-  sentence and Sign in to Plex are visible without scrolling. The top bar keeps the small
-  one. Portrait and tablets keep both.
+- **Welcome (R5):** the title, the sentence and Sign in to Plex come first. The large logo
+  shows only where all of it fits without scrolling, so a phone in landscape and a small
+  split-screen window leave it out. The top bar keeps the small one.
 - **Sign-in code (R6):** phones and tablets follow the desktop and TV rule. An expired or
   failed code shows one problem line, and only Get a new code asks for a new one: no sentence
   in the instruction, the message or the QR caption repeats it. The instruction, code, button
@@ -1135,4 +1137,5 @@ win where they differ.
   large text the whole label takes the size its longest word needs.
 - **Setup, Libraries (R12):** the library's type stands beside its name where every row has
   room for it, else under every name, left-aligned. The scan status follows below.
-- **Studio (R16):** the chevron of a disabled field has the field's disabled text color.
+- **Selects in Studio, Setup and Settings (R16):** the chevron of a disabled field has the
+  field's disabled text color.
