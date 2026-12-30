@@ -48,24 +48,14 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
   @override
   void initState() {
     super.initState();
-    if (widget.picker.activeKey != 'choose') {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _filterPickerFocus.requestFocus();
-        // A long page can open the panel below the screen.
-        if (DeviceProfile.of(context).isTv) {
-          _filterPickerFocus.context?.findRenderObject()?.showOnScreen();
-        }
-      });
-    } else {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !DeviceProfile.of(context).isTv) return;
-        FocusTraversalPolicy.defaultTraversalRequestFocusCallback(
-          _firstCriterionFocus,
-          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
-        );
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.picker.activeKey != 'choose') {
+        _studioFocusInView(context, _filterPickerFocus);
+      } else if (DeviceProfile.of(context).isTv) {
+        _studioFocusInView(context, _firstCriterionFocus);
+      }
+    });
   }
 
   @override

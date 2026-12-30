@@ -11,6 +11,15 @@ Widget _studioFilterFieldInk(BuildContext context, LineupFieldButton field) {
   );
 }
 
+/// Opening and closing a filter changes the page's height above and below, so
+/// on TV the control that gets the focus is brought whole into view.
+void _studioFocusInView(BuildContext context, FocusNode node) {
+  node.requestFocus();
+  if (DeviceProfile.of(context).isTv) {
+    node.context?.findRenderObject()?.showOnScreen();
+  }
+}
+
 /// Shared only by the library filter editor and the manual browser.
 /// The open picker retains navigation state while values update the draft.
 final class _FilterPickerController extends ChangeNotifier {
@@ -151,7 +160,7 @@ mixin _StudioFilterControls<T extends StatefulWidget> on State<T> {
           ? opener
           : _filterControlFocus['choose'];
       if (target != null && target.parent != null && target.canRequestFocus) {
-        target.requestFocus();
+        _studioFocusInView(context, target);
       }
     });
   }

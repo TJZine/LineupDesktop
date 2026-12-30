@@ -718,6 +718,7 @@ event's line and reaches 12 units past its text on both sides; the details stay 
     button that means the opposite after its press, such as Keep the mix, acts once.
   - *Review.* Remove and Keep keep the focus and the choice in view when "No changes needed." goes
     or comes back above them.
-  - *A filter's search field* in Studio is whole in view when the filter opens.
+  - *A filter in Studio.* What gets the focus when it opens or closes is whole in view: its search
+    field, its first criterion, or the control that opened it.
   - *Studio's two dialogs about a newer saved version* start on the choice that changes nothing,
     Keep my draft or Keep my draft open.

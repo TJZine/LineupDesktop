@@ -488,6 +488,59 @@ void main() {
     });
   }
 
+  for (final (scale, large) in [(1.0, false), (1.3, true)]) {
+    _tv(
+      'a filter opened under long values and closed again is in view, '
+      'text $scale',
+      LineupThemeName.emberSteel,
+      (page) async {
+        await page.open(
+          _library(genres: [for (var i = 0; i < 60; i++) 'Unusual genre $i']),
+        );
+        final label = find.descendant(
+          of: _key('studio-applied-genre'),
+          matching: find.textContaining('Unusual genre 0'),
+        );
+        final more = find.text('Show all 60 genre values');
+        Focus.of(page.tester.element(more)).requestFocus();
+        await page.settle();
+        await page.press(LogicalKeyboardKey.select);
+        final add = find.text('+ Filter');
+        final first = find.descendant(
+          of: _key('studio-filter-collection'),
+          matching: find.byType(Text),
+        );
+        Focus.of(page.tester.element(add)).requestFocus();
+        for (final alignment in [0.0, 1.0]) {
+          await Scrollable.ensureVisible(
+            page.tester.element(add),
+            alignment: alignment,
+          );
+          await page.settle();
+          expect(page.focused(add), isTrue);
+          await page.press(LogicalKeyboardKey.select);
+          expect(page.focused(first), isTrue);
+          page.expectFocusWhole();
+          await page.press(LogicalKeyboardKey.escape);
+          expect(page.focused(add), isTrue);
+          page.expectFocusWhole();
+          // The same from a filter's values.
+          await page.press(LogicalKeyboardKey.select);
+          await page.walk(_down, find.text('Genre'));
+          await page.press(LogicalKeyboardKey.select);
+          page.expectFocusWhole();
+          await page.press(LogicalKeyboardKey.escape);
+          expect(page.focused(label), isTrue);
+          page.expectFocusWhole();
+          Focus.of(page.tester.element(add)).requestFocus();
+          await page.settle();
+        }
+      },
+      scale: scale,
+      large: large,
+    );
+  }
+
   _tv(
     'the ordinary editor stays where it is when a filter opens',
     LineupThemeName.emberSteel,
@@ -923,6 +976,7 @@ FixtureController _library({
   int? blockSize,
   bool films = false,
   String? genre,
+  List<String> genres = const [],
 }) => _controller([
   _channel(
     1,
@@ -931,7 +985,8 @@ FixtureController _library({
       libraryId: films ? 'movies' : 'tv',
       libraryType: films ? PlexLibraryType.movie : PlexLibraryType.show,
       filters: {
-        if (genre != null) LibraryFilter.genre: [genre],
+        if (genre != null || genres.isNotEmpty)
+          LibraryFilter.genre: [?genre, ...genres],
       },
     ),
     blockSize: blockSize,
