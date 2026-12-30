@@ -2403,7 +2403,7 @@ void main() {
             expect(
               find.descendant(
                 of: strip,
-                matching: find.text(tieFactDots('8 · Channel 1')),
+                matching: find.text(tieFacts('8 · Channel 1')),
               ),
               findsOneWidget,
             );

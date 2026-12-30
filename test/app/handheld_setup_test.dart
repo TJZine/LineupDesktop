@@ -99,7 +99,7 @@ void main() {
             find
                 .descendant(
                   of: _key('library-row-$id'),
-                  matching: find.textContaining('12 items'),
+                  matching: find.textContaining('12\u00a0items'),
                 )
                 .first,
           );
