@@ -1634,14 +1634,27 @@ class _GuideViewState extends State<GuideView>
                   (searchHeight != null ||
                       constraints.maxHeight - pinnedRulerHeight <
                           2 * policy.rowHeight);
-              // Without a program there is nothing to time. The ruler makes
-              // room for the row that holds Retry when it doesn't fit whole.
+              // Without a program there is nothing to time, so the ruler makes
+              // room where Retry doesn't fit under it. It gives up one row at
+              // most: a second one could hold programs that did load.
+              final retryHeight =
+                  math.max(
+                    56,
+                    GuideLayoutPolicy.controlHeight(
+                      constraints.biggest,
+                      textScale: textScale,
+                    ),
+                  ) +
+                  4;
               final showRuler =
                   pinRuler &&
                   !(inlineFailure &&
-                      constraints.maxHeight - pinnedRulerHeight <
-                          policy.rowHeight);
-              final rulerHeight = showRuler ? policy.timeHeaderHeight : 0.0;
+                      constraints.maxHeight - pinnedRulerHeight < retryHeight);
+              final rulerHeight = showRuler
+                  ? policy.timeHeaderHeight
+                  : pinRuler
+                  ? math.max(0.0, constraints.maxHeight - policy.rowHeight)
+                  : 0.0;
               Widget? replacement(int index) {
                 if (!_allVisibleFailed) return null;
                 if (inlineFailure && index == visible.first) {
@@ -1742,7 +1755,7 @@ class _GuideViewState extends State<GuideView>
                   ),
                   Column(
                     children: [
-                      if (showRuler) ruler,
+                      if (showRuler) ruler else SizedBox(height: rulerHeight),
                       Expanded(child: roster),
                     ],
                   ),

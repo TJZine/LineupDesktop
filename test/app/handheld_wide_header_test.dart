@@ -6,6 +6,7 @@ import 'package:lineup_desktop/app/channels_view.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/channels/channel.dart';
 import 'package:lineup_desktop/channels/channel_filter.dart';
+import 'package:lineup_desktop/channels/scheduler.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/guide/guide_view.dart';
 import 'package:lineup_desktop/playback/player_coordinator.dart';
@@ -360,6 +361,7 @@ void main() {
             for (final part in [retry, heading]) {
               final box = f.transformedBounds(part);
               expect(box.top, greaterThan(grid.top - .1), reason: where);
+              expect(box.top, lessThan(grid.bottom), reason: where);
               if (room) {
                 expect(box.bottom, lessThan(grid.bottom + .1), reason: where);
               }
@@ -392,6 +394,51 @@ void main() {
         },
       );
     }
+  }
+
+  for (final size in const [Size(840, 360), Size(915, 412)]) {
+    testWidgets(
+      'A channel that loaded stays within reach below a failed one at $size',
+      (t) async {
+        final f = _Fixture(
+          t,
+          size,
+          2,
+          count: 2,
+          loadSchedule: (channel) async => channel.id == 'row-1'
+              ? buildSchedule(
+                  (channel.source as ManualSource).items,
+                  mode: channel.playbackMode,
+                  seed: channel.shuffleSeed,
+                )
+              : throw StateError('offline'),
+        );
+        await f.pump(
+          GuideView(
+            controller: f.guide,
+            onClose: (_, _) {},
+            onOpenMenu: (_, _) {},
+            onTune: (_) async {},
+          ),
+        );
+        expect(f.guide.row('row-1').state, GuideLoadState.ready);
+        expect(find.text('Retry'), findsOneWidget);
+        await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await t.pumpAndSettle();
+        expect(f.guide.focusedChannelId, 'row-1');
+        final grid = f.transformedBounds(_key('guide-schedule-list'));
+        final row = f.transformedBounds(_key('guide-row-cursor-row-1'));
+        expect(row.top, closeTo(grid.top, 1));
+        expect(find.text('Retry'), findsNothing);
+        await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await t.pumpAndSettle();
+        expect(
+          FocusManager.instance.primaryFocus?.debugLabel,
+          isNot('Guide retry all schedules'),
+        );
+        await t.pumpWidget(const SizedBox.shrink());
+      },
+    );
   }
 
   testWidgets('Arrow keys leave the inline Retry of a short Guide', (t) async {
