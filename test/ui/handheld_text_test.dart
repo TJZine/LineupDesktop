@@ -14,6 +14,11 @@ import '../support/handheld_probe.dart';
 // would depend on how each platform rounds the measured width.
 const _fitWidth = 100.2;
 
+const _handheld = DeviceProfile(
+  host: TargetPlatform.android,
+  formFactor: FormFactor.handheld,
+);
+
 void main() {
   testWidgets('one text takes the size its longest word needs', (tester) async {
     await _pump(tester, _fitWidth, const HandheldWordText('Hi MMMM'));
@@ -218,12 +223,18 @@ void main() {
         'Added 3',
         'Genres 12',
       ],
+      'By source: Collections 100 · Recently Added 100 · Genres 12': [
+        'Collections 100',
+        'Added 100',
+        'Genres 12',
+      ],
       'Commentary · 6 channels · AAC': ['6 channels'],
       'Rota · 1h 54m left': ['1h 54m left'],
     };
+    final wide = <String>{};
     for (final factor in [1.0, 2.0]) {
       for (final MapEntry(key: facts, value: units) in cases.entries) {
-        for (var width = 240.0; width <= 420; width += 6) {
+        for (var width = 204.0; width <= 420; width += 6) {
           for (final text in [HandheldWordText(facts), FactsText(facts)]) {
             await tester.pumpWidget(
               MaterialApp(
@@ -246,13 +257,27 @@ void main() {
                 ),
               ),
             );
-            expectOneLine(_paragraph(tester), units);
-            expectTiedDots(_paragraph(tester));
+            final paragraph = _paragraph(tester);
+            final fitting = [
+              for (final unit in units)
+                if (TextPainter.computeWidth(
+                      text: TextSpan(text: unit, style: LineupTypography.body),
+                      textDirection: TextDirection.ltr,
+                      textScaler: AndroidFontScale(factor),
+                    ) <
+                    width - 1)
+                  unit,
+            ];
+            if (width >= 240) wide.addAll(fitting);
+            expectOneLine(paragraph, fitting);
+            expectTiedDots(paragraph);
+            expectHandheldWords([paragraph]);
             expect(find.bySemanticsLabel(facts), findsOneWidget);
           }
         }
       }
     }
+    expect(wide, cases.values.expand((units) => units).toSet());
     semantics.dispose();
   });
 
@@ -267,19 +292,72 @@ void main() {
     expect(_paragraph(tester).text.toPlainText(), 'MM 3 · M');
   });
 
-  test('a unit too long for a narrow phone keeps its ordinary space', () {
-    expect(
-      tieFacts('Genres 12 · 6 channels'),
-      'Genres\u00a012\u00a0· 6\u00a0channels',
-    );
-    expect(
-      tieFacts('Internationalization 12 · AAC'),
-      'Internationalization 12\u00a0· AAC',
-    );
-    expect(tieFacts('2 · Drama'), '2\u00a0· Drama');
+  // Ahem letters and spaces are 27 wide here.
+  testWidgets('facts keep an ordinary space where a count has no room', (
+    tester,
+  ) async {
+    Future<String> shown(String facts, double width) async {
+      await _pump(
+        tester,
+        width,
+        DeviceProfileScope(profile: _handheld, child: FactsText(facts)),
+      );
+      expect(find.bySemanticsLabel(facts), findsOneWidget);
+      return _paragraph(tester).text.toPlainText(includeSemanticsLabels: false);
+    }
+
+    const facts = 'Genres 12 · 6 channels';
+    // The ten characters of "6 channels" need 270, "Genres 12 ·" needs 297.
+    expect(await shown(facts, 310), 'Genres\u00a012\u00a0· 6\u00a0channels');
+    expect(await shown(facts, 280), 'Genres\u00a012\n6\u00a0channels');
+    expect(await shown(facts, 255), 'Genres\u00a012\n6 channels');
+    expect(await shown(facts, 230), 'Genres 12\u00a0· 6 channels');
+    expect(await shown('2 · Drama', 310), '2\u00a0· Drama');
     // Only joined facts have counts to tie.
-    expect(tieFacts('Blade Runner 2049'), 'Blade Runner 2049');
-    expect(tieFacts('1 selected'), '1 selected');
+    expect(await shown('Blade Runner 2049', 600), 'Blade Runner 2049');
+    expect(await shown('1 selected', 600), '1 selected');
+  });
+
+  testWidgets('facts have a size where one is asked for before the width', (
+    tester,
+  ) async {
+    const facts = 'By source: Collections 100 · Recently Added 100';
+    for (final width in [90.0, 200.0, 330.0, 800.0]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: DeviceProfileScope(
+            profile: _handheld,
+            child: DefaultTextStyle(
+              style: const TextStyle(fontFamily: 'Ahem', fontSize: 14),
+              child: Align(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: width),
+                  child: const IntrinsicWidth(
+                    child: IntrinsicHeight(
+                      child: Column(children: [FactsText(facts)]),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull, reason: '$width');
+      final box = tester.renderObject<RenderBox>(find.byType(FactsText));
+      final constraints = box.constraints;
+      expect(box.getDryLayout(constraints), box.size, reason: '$width');
+      expect(
+        box.getMaxIntrinsicHeight(box.size.width),
+        box.size.height,
+        reason: '$width',
+      );
+      expect(
+        box.getDryBaseline(constraints, TextBaseline.alphabetic),
+        _paragraph(tester).getDryBaseline(constraints, TextBaseline.alphabetic),
+        reason: '$width',
+      );
+    }
   });
 
   testWidgets('facts shared with TV and desktop keep their string there', (

@@ -572,25 +572,34 @@ class _SetupConfigureStepState extends State<SetupConfigureStep> {
       height: 1.4,
     );
     if (handheldStacked(context)) {
-      return Text.rich(
-        key: const ValueKey('configuration-allocation-summary'),
-        TextSpan(
-          children: [
-            TextSpan(
-              text: '$total generated ${total == 1 ? 'channel' : 'channels'}',
-              style: TextStyle(
-                color: roles.primaryText,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            if (details.isNotEmpty)
+      final style = secondaryStyle.copyWith(fontSize: 16);
+      final facts = ' · ${details.join(' · ')}';
+      return LayoutBuilder(
+        builder: (context, constraints) => Text.rich(
+          key: const ValueKey('configuration-allocation-summary'),
+          TextSpan(
+            children: [
               TextSpan(
-                text: tieFacts(' · ${details.join(' · ')}'),
-                semanticsLabel: ' · ${details.join(' · ')}',
+                text: '$total generated ${total == 1 ? 'channel' : 'channels'}',
+                style: TextStyle(
+                  color: roles.primaryText,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-          ],
+              if (details.isNotEmpty)
+                TextSpan(
+                  text: tieFacts(
+                    context,
+                    facts,
+                    maxWidth: constraints.maxWidth,
+                    style: style,
+                  ),
+                  semanticsLabel: facts,
+                ),
+            ],
+          ),
+          style: style,
         ),
-        style: secondaryStyle.copyWith(fontSize: 16),
       );
     }
     return MergeSemantics(
