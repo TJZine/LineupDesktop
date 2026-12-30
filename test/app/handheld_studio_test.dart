@@ -1006,6 +1006,68 @@ void main() {
     expect(tester.widget<LineupNavigationRow>(row).focusNode!.hasFocus, isTrue);
   });
 
+  for (final deleted in [true, false]) {
+    testWidgets(
+      'Opening the schedule resolves nothing after a second outside ${deleted ? 'deletion' : 'edit'} during recovery',
+      (tester) async {
+        _window(tester, const Size(412, 915), 2.625);
+        await tester.runAsync(loadPinnedTestFonts);
+        final controller = _StudioController(scenario: _studioScenario());
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(_studio(controller, 1));
+        await tester.pumpAndSettle();
+        final row = find.byKey(const Key('studio-schedule-row'));
+        final page = find.byKey(const Key('studio-schedule-page'));
+        final original = controller.channels.single;
+        Future<void> open() async {
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          await tester.tap(row);
+          await tester.pumpAndSettle();
+          expect(page, findsOneWidget);
+        }
+
+        await open();
+        controller.replace([original.copyWith(name: 'Their edit')]);
+        await tester.pumpAndSettle();
+        expect(page, findsNothing);
+        expect(
+          Focus.of(tester.element(find.text('Use saved version…')))
+              .hasPrimaryFocus,
+          isTrue,
+        );
+
+        controller.replace([
+          if (!deleted) original.copyWith(name: 'Their next edit'),
+        ]);
+        await tester.pumpAndSettle();
+        final heading = find.text(
+          deleted ? 'This channel was deleted' : 'Another edit was saved first',
+        );
+        final savedName = find.text('Their next edit', findRichText: true);
+        final action = find.text(
+          deleted ? 'Save as new custom channel' : 'Use saved version…',
+        );
+        final followed =
+            heading.evaluate().isNotEmpty &&
+            savedName.evaluate().length == (deleted ? 0 : 1);
+        final keptFocus =
+            action.evaluate().isNotEmpty &&
+            Focus.of(tester.element(action)).hasPrimaryFocus;
+
+        final before = (controller.loads, controller.inventoryReads);
+        await open();
+        await tester.tap(find.byTooltip('Back to Studio'));
+        await tester.pumpAndSettle();
+        await open();
+        expect((controller.loads, controller.inventoryReads), before);
+        // Recovery itself had followed the change, and kept its focus.
+        expect(followed, isTrue);
+        expect(keptFocus, isTrue);
+      },
+    );
+  }
+
   testWidgets('Source radios can restore a preserved mix', (tester) async {
     _window(tester, const Size(360, 800), 3);
     await tester.runAsync(loadPinnedTestFonts);

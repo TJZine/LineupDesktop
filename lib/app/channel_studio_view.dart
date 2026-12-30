@@ -478,28 +478,38 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   };
 
   void _checkScheduleBase() {
-    if (!_scheduleOpen.value || _saving) return;
+    if (_saving) return;
+    final open = _scheduleOpen.value;
+    // Recovery on screen follows later changes, so that opening the schedule
+    // has nothing left to bring up to date.
+    if (!open &&
+        !((_conflict || _baseDeleted) &&
+            DeviceProfile.of(context).isHandheld)) {
+      return;
+    }
     final current = _currentBase;
     // The draft's schedule can be read before choosing a version, until
     // there is another one to choose from.
     if (!_savedVersionIsNew(current)) return;
+    // Its buttons change when the channel is deleted or restored.
+    final focusRecovery =
+        open ||
+        _baseDeleted != (current == null) &&
+            FocusManager.instance.primaryFocus?.context
+                    ?.findAncestorStateOfType<_StudioRecoveryState>() !=
+                null;
     _scheduleOpen.value = false;
     setState(() {
       _success = null;
       _error = _retainDraft(current);
     });
+    if (!focusRecovery) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _recoveryKey.currentState?.focusPrimary();
     });
   }
 
   void _openSchedule() {
-    // Recovery follows changes saved while it was on screen, so they must not
-    // close the schedule later.
-    final current = _currentBase;
-    if ((_conflict || _baseDeleted) && _savedVersionIsNew(current)) {
-      setState(() => _error = _retainDraft(current));
-    }
     _scheduleOpen.value = true;
     // Autofocus loses to anything the scope focused before, such as a tab.
     WidgetsBinding.instance.addPostFrameCallback((_) {
