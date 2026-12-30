@@ -550,6 +550,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
   @override
   Widget build(BuildContext context) {
     final review = widget.review;
+    _missingSources = _findMissingSources();
     final noChanges =
         !review.counts.hasChanges &&
         (!widget.orderChanged || review.finalChannels.isEmpty) &&
@@ -717,7 +718,13 @@ class SetupReviewStepState extends State<SetupReviewStep> {
   /// for its header and two rows. Otherwise everything but the consent scrolls.
   Widget _desktopReview(BoxConstraints constraints, {required bool noChanges}) {
     final removed = widget.review.counts.removed;
-    final missing = _missingSources.isNotEmpty;
+    final sources = _missingSources.length;
+    final missing = sources > 0;
+    // Each source takes at least its line of text and the gap above it.
+    final tooMany =
+        sources *
+            (_compactSourceGap + MediaQuery.textScalerOf(context).scale(18)) >
+        constraints.maxHeight;
     Widget panels({required bool compact}) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: _beforeRoster(
@@ -727,9 +734,9 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     final changeWidth = _rosterChangeWidth;
     return _MeasuredLayoutBuilder(
       probes: {
-        _ReviewPart.panels: panels(compact: false),
+        if (!tooMany) _ReviewPart.panels: panels(compact: false),
         // Channels that go, or may go, are what the rows are needed for.
-        if (missing || removed > 0)
+        if (!tooMany && (missing || removed > 0))
           _ReviewPart.compactPanels: panels(compact: true),
         _ReviewPart.tableTop: LineupCompactControls(
           child: _rosterTop(changeWidth, probe: true),
@@ -807,10 +814,12 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     final compactPanels = heights[_ReviewPart.compactPanels];
     bool fits(double panels, {required bool roomier}) =>
         panels + below + (roomier ? slack : 0) <= size.height;
-    final full = heights[_ReviewPart.panels]!;
+    // Not measured when the missing sources alone can't fit.
+    final full = heights[_ReviewPart.panels] ?? double.infinity;
     final keepsFull = previous == null || (previous.fixed && !previous.compact);
     final fullFits = fits(full, roomier: !keepsFull);
-    final compact = !fullFits && compactPanels != null;
+    final compact =
+        !fullFits && (compactPanels != null || full == double.infinity);
     final layout = (
       fixed:
           fullFits ||
@@ -827,7 +836,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
         _rosterScroll.hasClients) {
       // The panels join or leave the scrolled content. A new window size keeps
       // the rows in place, a choice in the panels keeps the panels in view.
-      final panels = layout.compact ? compactPanels! : full;
+      final panels = layout.compact ? compactPanels ?? 0 : full;
       final offset = _rosterScroll.offset;
       _rosterScroll.position.correctPixels(
         layout.fixed
@@ -840,7 +849,10 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     return _desktopLayout = layout;
   }
 
-  List<Channel> get _missingSources =>
+  /// Checking a source searches the inventory, so each build does it once.
+  late List<Channel> _missingSources;
+
+  List<Channel> _findMissingSources() =>
       widget.review.mode == ChannelBuildMode.merge
       ? widget.review.unmatchedGenerated
             .where(widget.isGeneratedSourceConfirmedGone)
@@ -885,7 +897,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
             ],
             for (final channel in _missingSources)
               Padding(
-                padding: EdgeInsets.only(top: compact ? 6 : 16),
+                padding: EdgeInsets.only(top: compact ? _compactSourceGap : 16),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final choice = LineupSegmentedControl<bool>(
@@ -1051,7 +1063,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     final roles = LineupTheme.of(context);
     final textTheme = Theme.of(context).textTheme;
     final finalCount = review.finalChannels.length;
-    final generated = _finalGeneratedCounts(review.finalChannels);
+    final generated = _generatedCounts;
     final totalStyle = textTheme.titleLarge!.copyWith(
       color: roles.primaryText,
       fontSize: 36,
@@ -1658,6 +1670,18 @@ class SetupReviewStepState extends State<SetupReviewStep> {
           child: Container(height: height, color: color),
         );
 
+  SetupReview? _countedReview;
+  late ({Map<BuilderStrategy, int> byStrategy, int other}) _lastCounts;
+
+  /// Counting encodes every channel's source, so it runs once per review.
+  ({Map<BuilderStrategy, int> byStrategy, int other}) get _generatedCounts {
+    if (!identical(_countedReview, widget.review)) {
+      _countedReview = widget.review;
+      _lastCounts = _finalGeneratedCounts(widget.review.finalChannels);
+    }
+    return _lastCounts;
+  }
+
   ({Map<BuilderStrategy, int> byStrategy, int other}) _finalGeneratedCounts(
     List<Channel> channels,
   ) {
@@ -2223,6 +2247,8 @@ typedef _DesktopReviewLayout = ({
   ChannelBuildMode mode,
   Size size,
 });
+
+const _compactSourceGap = 6.0;
 
 enum _ReviewPart { panels, compactPanels, tableTop, rows, consent }
 

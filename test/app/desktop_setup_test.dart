@@ -4908,6 +4908,109 @@ void main() {
     }
   }, variant: _desktop);
 
+  testWidgets('typing in a long Review neither recounts nor measures panels', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final missing = [for (var i = 0; i < 200; i++) _missingSource(i)];
+    final added = [
+      for (var i = 0; i < 300; i++)
+        _generated('added-$i', 1000 + i, builderKey: 'added-$i'),
+    ];
+    var checks = 0;
+    final review = _CountingReview(
+      base: missing,
+      plan: (
+        channels: [...missing, ...added],
+        allocatedOriginals: 500,
+        excludedOriginals: 0,
+        allocatedExtras: 0,
+        excludedExtras: 0,
+        numberLimitExcluded: 0,
+        existingSkipped: 0,
+        unmatchedGenerated: missing,
+        eligibleOriginalsByStrategy: const {},
+        allocatedOriginalsByStrategy: const {},
+        allocatedChannelsByStrategy: const {},
+        truncated: false,
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: LineupTheme.forName(LineupThemeName.emberSteel),
+        builder: LineupCanvas.builder,
+        home: Scaffold(
+          body: SetupReviewStep(
+            review: review,
+            notice: null,
+            removalConfirmed: false,
+            sourceOrder: const [],
+            sourceLabel: (_) => 'Library',
+            initialFilter: SetupReviewFilter.all,
+            initialSearch: '',
+            onFilterChanged: (_) {},
+            onSearchChanged: (_) {},
+            isGeneratedSourceConfirmedGone: (_) {
+              checks++;
+              return true;
+            },
+            onBack: () {},
+            onModeChanged: (_) {},
+            onRemovalChanged: (_, _) {},
+            onRemovalConfirmationChanged: (_) {},
+            onApply: () {},
+            onViewLineup: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(review.lookups, review.finalChannels.length);
+    // Measured copies are out of reach for finders.
+    int built() {
+      var count = 0;
+      void visit(Element element) {
+        if (element.widget.key == const ValueKey('source-not-found')) count++;
+        element.visitChildren(visit);
+      }
+
+      tester.element(find.byType(SetupReviewStep)).visitChildren(visit);
+      return count;
+    }
+
+    expect(built(), 1);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('channel-setup-review-search')),
+      2000,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey('channel-setup-review-roster')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+      maxScrolls: 100,
+    );
+    checks = 0;
+    await tester.enterText(
+      find.byKey(const ValueKey('channel-setup-review-search')),
+      'added-29',
+    );
+    await tester.pump();
+    // One build for the focus and one for the text.
+    expect(checks, lessThanOrEqualTo(2 * missing.length));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('review-channel-added-29')),
+      findsOneWidget,
+    );
+    expect(review.lookups, review.finalChannels.length);
+    expect(built(), 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('review search reports and clears an empty result', (
     tester,
   ) async {
@@ -5968,3 +6071,16 @@ final _partialMedia = [
       parts: [PlexMediaPart(path: '/parts/member/$index')],
     ),
 ];
+
+class _CountingReview extends SetupReview {
+  _CountingReview({required super.base, required super.plan})
+    : super(mode: ChannelBuildMode.merge, strategyBySource: const {});
+
+  int lookups = 0;
+
+  @override
+  Map<String, BuilderStrategy> get strategyBySource {
+    lookups++;
+    return super.strategyBySource;
+  }
+}
