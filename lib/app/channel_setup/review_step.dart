@@ -252,6 +252,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
 
   late bool _searchOpen = widget.initialSearch.isNotEmpty;
   final _panelsKey = GlobalKey();
+  final _consentKey = GlobalKey();
   _DesktopReviewLayout? _desktopLayout;
   final _filtersKey = GlobalKey();
   final _chipKeys = {
@@ -566,6 +567,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
         ? LineupTouchTarget.button(button)
         : button;
     final body = SetupStage(
+      scrollsItself: !profile.isTv && !profile.isHandheld,
       footer: Focus(
         canRequestFocus: false,
         skipTraversal: true,
@@ -716,6 +718,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
 
   /// Keeps the panels still above a scrolling table while the table has room
   /// for its header and two rows. Otherwise everything but the consent scrolls.
+  /// The consent joins them only in a window that has no room beside it.
   Widget _desktopReview(BoxConstraints constraints, {required bool noChanges}) {
     final removed = widget.review.counts.removed;
     final sources = _missingSources.length;
@@ -760,15 +763,29 @@ class SetupReviewStepState extends State<SetupReviewStep> {
           key: _panelsKey,
           child: panels(compact: layout.compact),
         );
+        final consent = removed > 0
+            ? KeyedSubtree(key: _consentKey, child: _removalNotice(removed))
+            : null;
+        final pinned =
+            constraints.maxHeight - (heights[_ReviewPart.consent] ?? 0) >=
+            _leastRosterHeight;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (layout.fixed) panelsBox,
             Expanded(
               key: const ValueKey('review-table'),
-              child: _roster(leading: [if (!layout.fixed) panelsBox]),
+              child: _roster(
+                leading: [
+                  if (!layout.fixed) panelsBox,
+                  if (!pinned && consent != null) ...[
+                    consent,
+                    const SizedBox(height: 12),
+                  ],
+                ],
+              ),
             ),
-            if (removed > 0) _removalNotice(removed),
+            if (pinned) ?consent,
           ],
         );
       },
@@ -952,6 +969,21 @@ class SetupReviewStepState extends State<SetupReviewStep> {
 
   Widget _removalNotice(int count) {
     final roles = LineupTheme.of(context);
+    final profile = DeviceProfile.of(context);
+    final understood = LineupToggleSurface(
+      child: CheckboxListTile(
+        key: const ValueKey('channel-setup-replace-confirmation'),
+        controlAffinity: ListTileControlAffinity.leading,
+        contentPadding: EdgeInsets.zero,
+        minTileHeight: profile.isHandheld
+            ? LineupCanvas.minimumTouchExtentOf(context)
+            : null,
+        value: widget.removalConfirmed,
+        title: const Text('I understand'),
+        onChanged: (value) =>
+            widget.onRemovalConfirmationChanged(value == true),
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.only(top: 16),
       child: Material(
@@ -979,24 +1011,15 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                   ),
                 ],
               ),
-              SizedBox(
-                width: 220,
-                child: LineupToggleSurface(
-                  child: CheckboxListTile(
-                    key: const ValueKey('channel-setup-replace-confirmation'),
-                    controlAffinity: ListTileControlAffinity.leading,
-                    contentPadding: EdgeInsets.zero,
-                    minTileHeight: DeviceProfile.of(context).isHandheld
-                        ? LineupCanvas.minimumTouchExtentOf(context)
-                        : null,
-                    value: widget.removalConfirmed,
-                    title: const Text('I understand'),
-                    onChanged: (value) =>
-                        widget.onRemovalConfirmationChanged(value == true),
-                  ),
+              if (profile.isTv || profile.isHandheld)
+                SizedBox(width: 220, child: understood)
+              else
+                // One line at any text size leaves the rows more height.
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 220),
+                  child: IntrinsicWidth(stepWidth: 4, child: understood),
                 ),
-              ),
-              if (DeviceProfile.of(context).isHandheld) _removalShortcut(count),
+              if (profile.isHandheld) _removalShortcut(count),
             ],
           ),
         ),
@@ -1024,7 +1047,9 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                       800
                   ? Axis.vertical
                   : Axis.horizontal,
-              expanded: true,
+              // Not `expanded`: the tight width stretches the segments already,
+              // and SegmentedButton keeps its first value of it. A stacked
+              // control that was a row before then has no finite height.
               segments: const [
                 ButtonSegment(
                   value: ChannelBuildMode.merge,
@@ -2252,6 +2277,9 @@ typedef _DesktopReviewLayout = ({
 });
 
 const _compactSourceGap = 4.0;
+
+/// The least height worth scrolling Review in above the pinned consent.
+const _leastRosterHeight = 80.0;
 
 enum _ReviewPart { panels, compactPanels, tableTop, rows, consent }
 

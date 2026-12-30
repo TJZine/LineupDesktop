@@ -4669,86 +4669,196 @@ void main() {
     );
   }
 
+  // The windows set no smallest size. 800 x 600 is the size the Mac opens at.
   for (final size in const [
+    Size(800, 600),
     Size(1280, 720),
     Size(1366, 768),
     Size(1600, 900),
     Size(1920, 1080),
     Size(2560, 1440),
   ]) {
-    for (final text in [1.0, 1.3]) {
+    for (final text in [1.0, 1.3, 1.75, 2.0]) {
       testWidgets('Review keeps consent whole and rows in reach at '
           '${size.width.toInt()}x${size.height.toInt()}, text $text', (
         tester,
       ) async {
         await tester.runAsync(loadPinnedTestFonts);
-        tester.platformDispatcher.textScaleFactorTestValue = text;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-        for (final count in [1, 3, 20]) {
+        final window = Offset.zero & size;
+        final confirmation = find.byKey(
+          const ValueKey('channel-setup-replace-confirmation'),
+        );
+        final apply = find.byKey(const ValueKey('apply-reviewed-lineup'));
+        final rows = find.byKey(const ValueKey('channel-setup-review-roster'));
+        // There a long name can make one row taller than the list.
+        final tall = size.height < 720 && text > 1.3;
+        for (final (count, replace) in [
+          (0, false),
+          (1, false),
+          (3, false),
+          (20, false),
+          (3, true),
+        ]) {
+          final reason = '$count missing, replace $replace';
           final controller = _SetupController(
             channels: [for (var i = 0; i < count; i++) _missingSource(i)],
           );
+          tester.platformDispatcher.textScaleFactorTestValue = 1;
           await _pump(tester, controller);
+          await _advanceToConfigure(tester);
+          tester.platformDispatcher.textScaleFactorTestValue = text;
           tester.view.physicalSize = size;
-          await _advanceToReview(tester);
-          final reason = '$count missing';
-          expect(tester.takeException(), isNull, reason: reason);
-          expect(
-            find.byKey(const ValueKey('source-not-found')),
-            findsOneWidget,
-          );
-          if (count <= 3 && size.height >= 900) {
-            expect(_wholeReviewRows(tester), greaterThanOrEqualTo(2));
-          }
-
-          for (var i = 0; i < count; i++) {
-            tester
-                .widget<SetupReviewStep>(find.byType(SetupReviewStep))
-                .onRemovalChanged('missing-$i', true);
-            await tester.pumpAndSettle();
-          }
-          expect(tester.takeException(), isNull, reason: reason);
-          if (text == 1 && count <= 3 && size.height >= 900) {
-            expect(_wholeReviewRows(tester), greaterThanOrEqualTo(2));
-          }
-          final window = Offset.zero & size;
-          final confirmation = find.byKey(
-            const ValueKey('channel-setup-replace-confirmation'),
-          );
-          final apply = find.byKey(const ValueKey('apply-reviewed-lineup'));
-          final consent = tester.getRect(confirmation);
-          expect(window.expandToInclude(consent), window, reason: reason);
-          expect(
-            consent.bottom,
-            lessThanOrEqualTo(tester.getRect(apply).top),
-            reason: reason,
-          );
-          await tester.tap(confirmation);
           await tester.pumpAndSettle();
-          expect(tester.widget<CheckboxListTile>(confirmation).value, isTrue);
+          await tester.tap(find.byKey(const ValueKey('review-channels')));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: reason);
+
+          final review = tester.widget<SetupReviewStep>(
+            find.byType(SetupReviewStep),
+          );
+          if (replace) {
+            review.onModeChanged(ChannelBuildMode.replace);
+            await tester.pumpAndSettle();
+          } else if (count > 0) {
+            expect(
+              find.byKey(const ValueKey('source-not-found')),
+              findsOneWidget,
+            );
+            if (text <= 1.3 && count <= 3 && size.height >= 900) {
+              expect(_wholeReviewRows(tester), greaterThanOrEqualTo(2));
+            }
+            for (var i = 0; i < count; i++) {
+              tester
+                  .widget<SetupReviewStep>(find.byType(SetupReviewStep))
+                  .onRemovalChanged('missing-$i', true);
+              await tester.pumpAndSettle();
+            }
+            if (text == 1 && count <= 3 && size.height >= 900) {
+              expect(_wholeReviewRows(tester), greaterThanOrEqualTo(2));
+            }
+          }
+          expect(tester.takeException(), isNull, reason: reason);
+
+          Rect? consent;
+          if (count > 0) {
+            consent = tester.getRect(confirmation);
+            expect(window.expandToInclude(consent), window, reason: reason);
+            expect(
+              consent.top,
+              greaterThanOrEqualTo(tester.getRect(rows).bottom),
+              reason: reason,
+            );
+            expect(
+              consent.bottom,
+              lessThanOrEqualTo(tester.getRect(apply).top),
+              reason: reason,
+            );
+            expect(
+              find.ancestor(
+                of: confirmation,
+                matching: find.byType(Scrollable),
+              ),
+              findsNothing,
+              reason: reason,
+            );
+            await tester.tap(confirmation);
+            await tester.pumpAndSettle();
+            expect(tester.widget<CheckboxListTile>(confirmation).value, isTrue);
+          }
           expect(tester.widget<FilledButton>(apply).onPressed, isNotNull);
-          expect(apply.hitTestable(), findsOneWidget);
+          for (final button in [
+            apply,
+            find.byKey(const ValueKey('back-to-configure')),
+          ]) {
+            expect(button.hitTestable(), findsOneWidget, reason: reason);
+            final rect = tester.getRect(button);
+            expect(window.expandToInclude(rect), window, reason: reason);
+          }
 
           // The rows come into view with the panels when they have no room.
-          final rows = find.byKey(
-            const ValueKey('channel-setup-review-roster'),
+          final row = find.byWidgetPredicate(
+            (widget) => switch (widget.key) {
+              ValueKey<String>(:final value) => value.startsWith(
+                'review-channel-',
+              ),
+              _ => false,
+            },
           );
-          for (var i = 0; i < 20 && _wholeReviewRows(tester) < 2; i++) {
+          for (var i = 0; i < 80 && row.evaluate().isEmpty; i++) {
             await tester.drag(rows, const Offset(0, -200));
             await tester.pumpAndSettle();
           }
-          expect(
-            _wholeReviewRows(tester),
-            greaterThanOrEqualTo(2),
-            reason: reason,
-          );
-          expect(tester.getRect(confirmation), consent, reason: reason);
+          for (final alignment in [0.0, 1.0]) {
+            if (!tall && _wholeReviewRows(tester) >= 2) break;
+            await Scrollable.ensureVisible(
+              tester.element(row.first),
+              alignment: alignment,
+            );
+            await tester.pumpAndSettle();
+            if (!tall) continue;
+            final list = tester.getRect(rows);
+            final first = tester.getRect(row.first);
+            if (alignment == 0) {
+              expect(first.top, closeTo(list.top, 1), reason: reason);
+            } else {
+              expect(first.bottom, closeTo(list.bottom, 1), reason: reason);
+            }
+          }
+          if (!tall) {
+            expect(
+              _wholeReviewRows(tester),
+              greaterThanOrEqualTo(2),
+              reason: reason,
+            );
+          }
+          if (consent != null) {
+            expect(tester.getRect(confirmation), consent, reason: reason);
+          }
+          expect(tester.takeException(), isNull, reason: reason);
           await tester.pumpWidget(const SizedBox.shrink());
           controller.dispose();
         }
       }, variant: _desktop);
     }
   }
+
+  testWidgets('Review scrolls to its consent in a window without room for it', (
+    tester,
+  ) async {
+    await tester.runAsync(loadPinnedTestFonts);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final controller = _SetupController(channels: [_missingSource(0)]);
+    addTearDown(controller.dispose);
+    await _pump(tester, controller);
+    await _advanceToReview(tester);
+    tester
+        .widget<SetupReviewStep>(find.byType(SetupReviewStep))
+        .onRemovalChanged('missing-0', true);
+    await tester.pumpAndSettle();
+    final confirmation = find.byKey(
+      const ValueKey('channel-setup-replace-confirmation'),
+    );
+    final focus = Focus.of(tester.element(find.text('I understand')))
+      ..requestFocus();
+    await tester.pumpAndSettle();
+    expect(focus.hasFocus, isTrue);
+
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    tester.view.physicalSize = const Size(640, 360);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(focus.hasFocus, isTrue);
+    await tester.ensureVisible(find.text('I understand'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('I understand'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<CheckboxListTile>(confirmation).value, isTrue);
+    final apply = find.byKey(const ValueKey('apply-reviewed-lineup'));
+    expect(tester.widget<FilledButton>(apply).onPressed, isNotNull);
+    expect(apply.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, variant: _desktop);
 
   testWidgets(
     'Review keeps its search, tab, consent and focus as the window changes',
@@ -4833,6 +4943,33 @@ void main() {
       expectKept();
       tester.view.physicalSize = const Size(1280, 900);
       await tester.pumpAndSettle();
+      expectKept();
+
+      // Small windows and large text once put the whole step in a page scroll.
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      for (final (size, text) in const [
+        (Size(1280, 560), 1.0),
+        (Size(700, 900), 1.0),
+        (Size(1280, 900), 2.0),
+        (Size(800, 600), 2.0),
+        (Size(1280, 900), 1.0),
+      ]) {
+        tester.platformDispatcher.textScaleFactorTestValue = text;
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        final reason = '$size, text $text';
+        expect(tester.takeException(), isNull, reason: reason);
+        // The field may be scrolled out of a small window's list.
+        expect(FocusManager.instance.primaryFocus, same(focus), reason: reason);
+        final field = focus!.context!
+            .findAncestorWidgetOfExactType<TextField>();
+        expect(field!.controller!.text, 'Missing', reason: reason);
+        final consent = find.byKey(
+          const ValueKey('channel-setup-replace-confirmation'),
+        );
+        expect(tester.widget<CheckboxListTile>(consent).value, isTrue);
+        expect(consent.hitTestable(), findsOneWidget, reason: reason);
+      }
       expectKept();
 
       // A control inside the panels keeps the focus as they start to scroll.
