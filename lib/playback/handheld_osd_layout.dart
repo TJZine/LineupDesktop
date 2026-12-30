@@ -21,14 +21,18 @@ Widget _overlayWithBadge(
 // AnimatedSwitcher may be sliding several presentations at once. Each
 // heading follows the same curved animation as its own SlideTransition.
 class _HandheldOsdMotion extends InheritedWidget {
-  const _HandheldOsdMotion({required this.animation, required super.child});
+  const _HandheldOsdMotion({
+    required this.animation,
+    required this.steps,
+    required super.child,
+  });
+  final _ChannelStepPresentation? steps;
   final Animation<Offset> animation;
-  static Animation<Offset> of(BuildContext context) => context
-      .dependOnInheritedWidgetOfExactType<_HandheldOsdMotion>()!
-      .animation;
+  static _HandheldOsdMotion of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_HandheldOsdMotion>()!;
   @override
   bool updateShouldNotify(_HandheldOsdMotion oldWidget) =>
-      animation != oldWidget.animation;
+      animation != oldWidget.animation || steps != oldWidget.steps;
 }
 
 class _HandheldLayers extends MultiChildRenderObjectWidget {

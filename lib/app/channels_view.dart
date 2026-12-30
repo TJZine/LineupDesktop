@@ -13,9 +13,11 @@ import '../channels/channel_filter.dart';
 import '../playback/player_coordinator.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
+import '../ui/channel_facts.dart' show handheldChannelFacts;
 import '../ui/channel_identity.dart';
 import '../ui/program_text.dart';
 import '../ui/text_measure.dart';
+import '../ui/handheld_list_room.dart';
 import '../ui/handheld_management.dart';
 import '../ui/lineup_canvas.dart';
 import 'channel_health_monitor.dart';
@@ -32,7 +34,15 @@ typedef _DirectoryGroupHeader = ({String key, String label, int count});
 
 enum _RowAction { watch, favourite, edit, duplicate, delete }
 
-enum _StackedFilter { all, custom, generated }
+enum _StackedFilter {
+  all(ChannelFilter.all),
+  favourites(ChannelFilter.favourites),
+  custom(_customFilter),
+  generated(null);
+
+  const _StackedFilter(this.wideKey);
+  final ChannelFilterKey? wideKey;
+}
 
 const ChannelFilterKey _customFilter = (
   group: ChannelFilterGroup.sourceType,
@@ -105,9 +115,11 @@ class ChannelsViewState extends State<ChannelsView> {
   );
   final _search = TextEditingController();
   final _directoryScroll = ScrollController();
+  final _searchSlot = GlobalKey();
+  final _scrollingError = GlobalKey();
   final _searchFocus = FocusNode(debugLabel: 'Search channels');
   // A selection stays with its layout until the user explicitly picks another
-  // filter. Only All and Custom have equivalents across the B0 boundary.
+  // filter. Only All, Favorites and Custom have equivalents across the B0 boundary.
   ChannelFilterKey _filter = ChannelFilter.all;
   _StackedFilter _stackedFilter = _StackedFilter.all;
 
@@ -131,8 +143,11 @@ class ChannelsViewState extends State<ChannelsView> {
   List<String> _reorderIds = const [];
   final _openFocus = <String, FocusNode>{};
   final _stackedActionsFocus = <String, FocusNode>{};
+  int _actionsGeneration = 0;
   List<String> _lastChannelOrder = const [];
   final _addFocus = FocusNode(debugLabel: 'Add a custom channel');
+  final _filterFocus = FocusNode(debugLabel: 'Channel filter');
+  final _viewFocus = FocusNode(debugLabel: 'Channel view');
   final _selectionFocus = FocusNode(debugLabel: 'Select channels');
   final _reorderFocus = FocusNode(debugLabel: 'Reorder channels');
   Future<bool>? _leaveRequest;
@@ -209,6 +224,7 @@ class ChannelsViewState extends State<ChannelsView> {
   }
 
   void openNew() {
+    _actionsGeneration++;
     if (_saving) return;
     setState(() {
       _studioKey = GlobalKey<ChannelStudioViewState>();
@@ -221,6 +237,7 @@ class ChannelsViewState extends State<ChannelsView> {
   }
 
   void _open(Channel channel) => setState(() {
+    _actionsGeneration++;
     _studioKey = GlobalKey<ChannelStudioViewState>();
     _studioMode = channel.builderKey == null
         ? ChannelStudioMode.editCustom
@@ -408,6 +425,8 @@ class ChannelsViewState extends State<ChannelsView> {
     _directoryScroll.dispose();
     _searchFocus.dispose();
     _addFocus.dispose();
+    _filterFocus.dispose();
+    _viewFocus.dispose();
     _selectionFocus.dispose();
     _reorderFocus.dispose();
     for (final node in [..._openFocus.values, ..._stackedActionsFocus.values]) {
@@ -484,7 +503,7 @@ class ChannelsViewState extends State<ChannelsView> {
     final liveIds = channels.map((channel) => channel.id).toSet();
     _selectedIds.removeWhere((id) => !liveIds.contains(id));
     final matching = _matchingChannels(channels);
-    final filter = _filterFor(channels);
+    final filter = _channelFilter;
     final visible = _showSelected
         ? channels
               .where((channel) => _selectedIds.contains(channel.id))
@@ -513,7 +532,13 @@ class ChannelsViewState extends State<ChannelsView> {
     if (stacked) {
       final directory = _stackedDirectory(channels, matching, visible);
       return NotificationListener<ScrollNotification>(
-        onNotification: _anchor.cancelOnDrag,
+        onNotification: (notification) {
+          if (notification is UserScrollNotification &&
+              notification.direction != ScrollDirection.idle) {
+            _actionsGeneration++;
+          }
+          return _anchor.cancelOnDrag(notification);
+        },
         child: _mode == _DirectoryMode.reorder
             ? _layoutReorderPage(directory)
             : directory,
@@ -596,22 +621,26 @@ class ChannelsViewState extends State<ChannelsView> {
                         runSpacing: 8,
                         alignment: WrapAlignment.end,
                         children: [
-                          OutlinedButton(
-                            focusNode: widget.focusNode,
-                            onPressed: _saving
-                                ? null
-                                : widget.controller.enterChannelSetup,
-                            child: Text(
-                              'Update lineup…',
-                              style: actionLabelStyle,
+                          LineupTouchTarget.button(
+                            OutlinedButton(
+                              focusNode: widget.focusNode,
+                              onPressed: _saving
+                                  ? null
+                                  : widget.controller.enterChannelSetup,
+                              child: Text(
+                                'Update lineup…',
+                                style: actionLabelStyle,
+                              ),
                             ),
                           ),
-                          FilledButton(
-                            focusNode: _addFocus,
-                            onPressed: _saving ? null : openNew,
-                            child: Text(
-                              'Add a custom channel',
-                              style: actionLabelStyle,
+                          LineupTouchTarget.button(
+                            FilledButton(
+                              focusNode: _addFocus,
+                              onPressed: _saving ? null : openNew,
+                              child: Text(
+                                'Add a custom channel',
+                                style: actionLabelStyle,
+                              ),
                             ),
                           ),
                         ],
@@ -676,26 +705,30 @@ class ChannelsViewState extends State<ChannelsView> {
                               icon: Icons.view_list,
                               title: 'Build your first channel',
                               message: 'Generate a lineup from Plex or create one custom channel.',
-                              action: FilledButton.icon(
-                                focusNode: widget.focusNode,
-                                onPressed: _saving
-                                    ? null
-                                    : widget.controller.enterChannelSetup,
-                                icon: const Icon(Icons.auto_awesome_outlined),
-                                label: Text(
-                                  'Generate lineup…',
-                                  style: actionLabelStyle,
+                              action: LineupTouchTarget.button(
+                                FilledButton.icon(
+                                  focusNode: widget.focusNode,
+                                  onPressed: _saving
+                                      ? null
+                                      : widget.controller.enterChannelSetup,
+                                  icon: const Icon(Icons.auto_awesome_outlined),
+                                  label: Text(
+                                    'Generate lineup…',
+                                    style: actionLabelStyle,
+                                  ),
                                 ),
                               ),
                             ),
                             const SizedBox(height: 8),
-                            OutlinedButton.icon(
-                              focusNode: _addFocus,
-                              onPressed: _saving ? null : openNew,
-                              icon: const Icon(Icons.add),
-                              label: Text(
-                                'Add a custom channel',
-                                style: actionLabelStyle,
+                            LineupTouchTarget.button(
+                              OutlinedButton.icon(
+                                focusNode: _addFocus,
+                                onPressed: _saving ? null : openNew,
+                                icon: const Icon(Icons.add),
+                                label: Text(
+                                  'Add a custom channel',
+                                  style: actionLabelStyle,
+                                ),
                               ),
                             ),
                           ],
@@ -751,6 +784,7 @@ class ChannelsViewState extends State<ChannelsView> {
     final query = _search.text.trim().toLowerCase();
     if (query == _searchQuery) return;
     setState(() {
+      _actionsGeneration++;
       _searchQuery = query;
       _collapsedSearchGroups.clear();
     });
@@ -1150,68 +1184,143 @@ class ChannelsViewState extends State<ChannelsView> {
       ),
     };
 
-    return SafeArea(
-      child: Column(
-        children: [
-          if (widget.showNavigationMenu)
-            LineupTopBar(
-              menuKey: const Key('channels-app-menu'),
-              menuFocusNode: widget.menuFocusNode,
-              onOpenMenu: widget.onOpenMenu,
-              trailing: widget.onBack == null
-                  ? null
-                  : Align(
-                      alignment: Alignment.centerRight,
-                      child: LineupTouchTarget(
+    final navigation = widget.showNavigationMenu
+        ? LineupTopBar(
+            menuKey: const Key('channels-app-menu'),
+            menuFocusNode: widget.menuFocusNode,
+            onOpenMenu: widget.onOpenMenu,
+            trailing: widget.onBack == null
+                ? null
+                : Align(
+                    alignment: Alignment.centerRight,
+                    child: LineupTouchTarget(
+                      onPressed: widget.onBack,
+                      child: TextButton(
                         onPressed: widget.onBack,
-                        child: TextButton(
-                          onPressed: widget.onBack,
-                          child: Text(widget.backLabel),
-                        ),
+                        child: Text(widget.backLabel),
                       ),
                     ),
-            ),
-          Expanded(
-            child: HandheldColumnWidth(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  bar,
-                  if (channels.isNotEmpty && !reordering) ...[
-                    _stackedSearch(),
-                    const SizedBox(height: 10),
-                    _stackedFilters(channels),
-                    const Divider(height: 8),
-                  ],
-                  Expanded(
-                    child: channels.isEmpty
-                        ? _stackedEmptyDirectory()
-                        : reordering
-                        ? _reorderList(channels, stacked: true)
-                        : visible.isEmpty
-                        ? LineupEmptyState(
-                            icon: Icons.search_off,
-                            title: _showSelected
-                                ? 'No channels selected'
-                                : 'No matching channels',
-                            message: _showSelected
-                                ? 'Return to results and select channels to inspect.'
-                                : 'Adjust the search or channel type.',
-                          )
-                        : ListView.builder(
-                            key: const PageStorageKey('channels-directory'),
-                            controller: _directoryScroll,
-                            itemCount: visible.length,
-                            itemBuilder: (context, index) =>
-                                _stackedChannelRow(visible[index], selecting),
-                          ),
                   ),
-                  if (_error != null) LineupNotice(message: _error!),
-                ],
-              ),
+          )
+        : null;
+    Widget page(List<Widget> content, {bool pinNavigation = true}) => Column(
+      children: [
+        if (pinNavigation && navigation != null) navigation,
+        Expanded(
+          child: HandheldColumnWidth(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: content,
             ),
           ),
-        ],
+        ),
+      ],
+    );
+    if (channels.isEmpty || reordering) {
+      return SafeArea(
+        child: page([
+          bar,
+          Expanded(
+            child: reordering
+                ? _reorderList(channels, stacked: true)
+                : _stackedEmptyDirectory(),
+          ),
+          if (_error != null) LineupNotice(message: _error!),
+        ]),
+      );
+    }
+
+    return SafeArea(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = math.min(
+            handheldMaxContent,
+            constraints.maxWidth - 2 * handheldGutter,
+          );
+          var notice = _error == null ? null : LineupNotice(message: _error!);
+          HandheldListRoom resolve() => HandheldListRoom.resolve(
+            context,
+            availableHeight: constraints.maxHeight,
+            searchHeight: HandheldListRoom.searchFieldHeight(context),
+            pageBarHeight:
+                (navigation?.height ?? 0) + bar.naturalHeight(context, width),
+            chipsHeight: 10 + HandheldFilterChip.heightOf(context) + 8,
+            overviewHeight: notice?.naturalHeight(context, width) ?? 0,
+          );
+          var room = resolve();
+          final keyboard = View.of(context).viewInsets.bottom > 0;
+          if (keyboard && notice != null && !room.pinOverview) {
+            // The results need this room while typing. The notice returns
+            // when the keyboard closes.
+            notice = null;
+            room = resolve();
+          }
+          final filters = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 10),
+              _stackedFilters(channels),
+              const Divider(height: 8),
+            ],
+          );
+          final short = !room.pinOverview;
+          final typing = short && keyboard;
+          final search = SizedBox(
+            key: _searchSlot,
+            height: room.searchHeight,
+            child: _stackedSearch(compact: room.searchOnly, pinned: short),
+          );
+          final directory = CustomScrollView(
+            key: const PageStorageKey('channels-directory'),
+            controller: _directoryScroll,
+            slivers: [
+              if (short) ...[
+                if (!typing) ...[
+                  if (navigation != null) SliverToBoxAdapter(child: navigation),
+                  SliverToBoxAdapter(child: bar),
+                ],
+                PinnedHeaderSliver(
+                  child: ColoredBox(
+                    color: Theme.of(context).scaffoldBackgroundColor,
+                    child: search,
+                  ),
+                ),
+                if (!typing) SliverToBoxAdapter(child: filters),
+              ],
+              if (short && notice != null)
+                SliverToBoxAdapter(
+                  child: KeyedSubtree(key: _scrollingError, child: notice),
+                ),
+              HandheldRowsOrigin(
+                key: const ValueKey('channel-rows-origin'),
+                pinnedExtent: short ? room.searchHeight : 0,
+              ),
+              if (visible.isEmpty)
+                SliverToBoxAdapter(
+                  child: LineupEmptyState(
+                    icon: Icons.search_off,
+                    title: _showSelected
+                        ? 'No channels selected'
+                        : 'No matching channels',
+                    message: _showSelected
+                        ? 'Return to results and select channels to inspect.'
+                        : 'Adjust the search or channel type.',
+                  ),
+                )
+              else
+                SliverList.builder(
+                  itemCount: visible.length,
+                  itemBuilder: (context, index) =>
+                      _stackedChannelRow(visible[index], selecting),
+                ),
+            ],
+          );
+          return page([
+            if (!short) ...[bar, search, filters],
+            Expanded(key: const ValueKey('directory-rows'), child: directory),
+            if (!short) ?notice,
+          ], pinNavigation: !short);
+        },
       ),
     );
   }
@@ -1263,18 +1372,20 @@ class ChannelsViewState extends State<ChannelsView> {
     );
   }
 
-  Widget _stackedSearch() {
-    final extent = _channelTouchExtent(context);
-    return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: extent),
-      child: TextField(
+  Widget _stackedSearch({required bool compact, required bool pinned}) =>
+      TextField(
+        textAlignVertical: TextAlignVertical.center,
         key: const Key('channels-search'),
         controller: _search,
         focusNode: _searchFocus,
         enabled: !_saving,
-        scrollPadding: const EdgeInsets.all(96),
+        // Padding above a pinned field asks the list to scroll back to the top.
+        scrollPadding: pinned ? EdgeInsets.zero : const EdgeInsets.all(96),
         decoration: InputDecoration(
           hintText: 'Search by name or number',
+          contentPadding: compact
+              ? const EdgeInsets.symmetric(horizontal: 18)
+              : null,
           prefixIcon: const Icon(Icons.search),
           suffixIcon: _search.text.isEmpty
               ? null
@@ -1285,37 +1396,40 @@ class ChannelsViewState extends State<ChannelsView> {
                 ),
         ),
         onChanged: (_) => setState(() {}),
-      ),
-    );
-  }
+      );
 
   Widget _stackedFilters(List<Channel> channels) {
     final custom = channels
         .where((channel) => channel.builderKey == null)
         .length;
+    final favourites = channels.where((channel) => channel.favorite).length;
     return HandheldChipRow(
+      key: const PageStorageKey('channel-filters'),
       children: [
         for (final (filter, label, count) in [
           (_StackedFilter.all, 'All', channels.length),
+          if (favourites > 0)
+            (_StackedFilter.favourites, 'Favorites', favourites),
           (_StackedFilter.custom, 'Custom', custom),
           (_StackedFilter.generated, 'Generated', channels.length - custom),
         ])
           HandheldFilterChip(
+            key: ValueKey(filter),
             label: label,
             count: count,
             selected: _stackedFilter == filter && !_showSelected,
             onSelected: _saving
                 ? null
                 : () => setState(() {
+                    _actionsGeneration++;
                     _stackedFilter = filter;
-                    _filter = filter == _StackedFilter.custom
-                        ? _customFilter
-                        : ChannelFilter.all;
+                    _filter = filter.wideKey ?? ChannelFilter.all;
                     _showSelected = false;
                   }),
           ),
         if (_mode == _DirectoryMode.selection)
           HandheldFilterChip(
+            key: const ValueKey('selected-channels'),
             label: 'Selected ${_selectedIds.length}',
             selected: _showSelected,
             onSelected: _saving || _selectedIds.isEmpty
@@ -1327,6 +1441,7 @@ class ChannelsViewState extends State<ChannelsView> {
   }
 
   void _beginSelection([String? id]) => setState(() {
+    _actionsGeneration++;
     _mode = _DirectoryMode.selection;
     _selectedIds.clear();
     if (id != null) _selectedIds.add(id);
@@ -1334,16 +1449,14 @@ class ChannelsViewState extends State<ChannelsView> {
 
   Widget _stackedChannelRow(Channel channel, bool selecting) {
     _noteVisibleHealth(channel.id);
-    final source = channelSourceLabel(
-      channel.source,
-      widget.controller,
-      _personLabels,
+    final controller = widget.controller;
+    final facts = handheldChannelFacts(
+      channel,
+      libraries: controller.libraries,
+      playlists: controller.availablePlaylists,
+      resolveLabel: (library, filter, value) =>
+          _personLabels.label(controller, library, filter, value),
     );
-    final playback = channelRhythmLabel(
-      channel.playbackMode,
-      channel.blockSize,
-    );
-    final ownership = channel.builderKey == null ? 'Custom' : 'Generated';
     final extent = _channelTouchExtent(context);
     final actionsFocus = selecting
         ? null
@@ -1356,7 +1469,9 @@ class ChannelsViewState extends State<ChannelsView> {
       child: HandheldStackedRow(
         number: channel.number,
         name: channel.name,
-        facts: '$source · $playback · $ownership',
+        facts: facts.line,
+        fitFacts: facts.fit,
+        favorite: channel.favorite,
         warning: _healthMonitor.issueFor(channel.id) == true
             ? 'Schedule issue — open this channel to recover'
             : null,
@@ -1436,6 +1551,7 @@ class ChannelsViewState extends State<ChannelsView> {
   );
 
   Future<void> _stackedMoreActions() async {
+    _actionsGeneration++;
     final action = await showHandheldChoiceSheet(
       context,
       title: 'Channels',
@@ -1471,11 +1587,18 @@ class ChannelsViewState extends State<ChannelsView> {
   }
 
   Future<void> _stackedRowActions(Channel channel, FocusNode invoker) async {
+    _actionsGeneration++;
+    invoker.requestFocus();
     final action = await showHandheldChoiceSheet(
       context,
       title: '${channel.number} · ${channel.name}',
       showSelection: false,
       choices: [
+        const HandheldChoice(value: _RowAction.watch, label: 'Watch'),
+        HandheldChoice(
+          value: _RowAction.favourite,
+          label: channel.favorite ? 'Remove from favorites' : 'Favorite',
+        ),
         if (channel.builderKey != null)
           const HandheldChoice(
             value: _RowAction.duplicate,
@@ -1546,7 +1669,7 @@ class ChannelsViewState extends State<ChannelsView> {
       [...widget.controller.channels]
         ..sort((left, right) => left.number.compareTo(right.number));
 
-  ChannelFilter _filterFor(List<Channel> channels) {
+  List<Channel> _matchingChannels(List<Channel> channels) {
     final lineup = widget.controller.channels;
     if (!identical(_filterLineup, lineup)) {
       _filterLineup = lineup;
@@ -1554,23 +1677,13 @@ class ChannelsViewState extends State<ChannelsView> {
     }
     if (!_channelFilter.entries.any((entry) => entry.key == _filter)) {
       _filter = ChannelFilter.all;
+      _stackedFilter = _StackedFilter.all;
     }
-    return _channelFilter;
-  }
-
-  List<Channel> _matchingChannels(List<Channel> channels) {
     final query = _searchQuery;
-    final matching = handheldStacked(context)
-        ? switch (_stackedFilter) {
-            _StackedFilter.all => channels,
-            _StackedFilter.custom => channels.where(
-              (c) => c.builderKey == null,
-            ),
-            _StackedFilter.generated => channels.where(
-              (c) => c.builderKey != null,
-            ),
-          }
-        : _filterFor(channels).channelsFor(_filter);
+    final key = handheldStacked(context) ? _stackedFilter.wideKey : _filter;
+    final matching = key == null
+        ? channels.where((channel) => channel.builderKey != null)
+        : _channelFilter.channelsFor(key);
     return matching
         .where(
           (channel) =>
@@ -1591,16 +1704,26 @@ class ChannelsViewState extends State<ChannelsView> {
         unawaited(widget.player.tune(channel.id));
         widget.onOpenPlayer();
       case _RowAction.favourite:
-        final row = _openFocus[channel.id];
+        final stacked = handheldStacked(context);
+        final leavingFavorites =
+            stacked &&
+            channel.favorite &&
+            _stackedFilter == _StackedFilter.favourites;
+        final row = stacked ? invoker : _openFocus[channel.id];
         final rowScope = row?.enclosingScope;
-        final index = _visibleChannels().indexWhere(
-          (row) => row.id == channel.id,
-        );
+        final visible = _visibleChannels();
+        final index = visible.indexWhere((row) => row.id == channel.id);
+        final generation = _actionsGeneration;
         try {
           await widget.controller.setFavorite(channel.id, !channel.favorite);
           if (!mounted) return;
           setState(() => _error = null);
-          if (channel.favorite) {
+          if (leavingFavorites && index >= 0) {
+            _focusAfterFavoriteRemoval(invoker, rowScope, generation, [
+              for (final row in visible.skip(index + 1)) row.id,
+              for (var i = index - 1; i >= 0; i--) visible[i].id,
+            ]);
+          } else if (!stacked && channel.favorite) {
             _restoreNavigationFocus(
               preferredId: channel.id,
               preferredIndex: index,
@@ -1617,9 +1740,7 @@ class ChannelsViewState extends State<ChannelsView> {
             );
           }
         } catch (_) {
-          if (mounted) {
-            setState(() => _error = 'The favorite could not be saved.');
-          }
+          _showDirectoryError('The favorite could not be saved.', generation);
         }
       case _RowAction.edit:
         _open(channel);
@@ -1628,6 +1749,56 @@ class ChannelsViewState extends State<ChannelsView> {
       case _RowAction.delete:
         await _delete(channel, invoker: invoker);
     }
+  }
+
+  void _showDirectoryError(String message, int generation) {
+    if (!mounted) return;
+    setState(() => _error = message);
+    if (!handheldStacked(context)) return;
+    // Only inline notices need to scroll. A newer interaction owns the
+    // directory even if this save finished in the meantime.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _actionsGeneration) return;
+      final error = _scrollingError.currentContext;
+      if (error != null) unawaited(Scrollable.ensureVisible(error));
+    });
+  }
+
+  void _focusAfterFavoriteRemoval(
+    FocusNode invoker,
+    FocusScopeNode? scope,
+    int generation,
+    List<String> neighbors,
+  ) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          generation != _actionsGeneration ||
+          _studioOpen ||
+          !handheldStacked(context) ||
+          _mode != _DirectoryMode.normal) {
+        return;
+      }
+      final primary = FocusManager.instance.primaryFocus;
+      if (primary != null &&
+          primary != scope &&
+          primary != FocusManager.instance.rootScope &&
+          primary != invoker) {
+        return;
+      }
+      // All may already be selected. The former favorites list has no
+      // successor in that case, even if the removed row is still mounted.
+      if (_stackedFilter == _StackedFilter.favourites) {
+        final remaining = _visibleChannels().map((row) => row.id).toSet();
+        for (final id in neighbors.where(remaining.contains)) {
+          final actions = _stackedActionsFocus[id];
+          if (_usableFocus(actions)) {
+            actions!.requestFocus();
+            return;
+          }
+        }
+      }
+      if (_usableFocus(_searchFocus)) _searchFocus.requestFocus();
+    });
   }
 
   Widget _directorySource(Channel channel, TextStyle? style) {
@@ -2012,7 +2183,9 @@ class ChannelsViewState extends State<ChannelsView> {
     final tv = DeviceProfile.of(context).isTv;
     final roles = LineupTheme.of(context);
     final menuTheme = tv ? Theme.of(context) : null;
-    final filters = SizedBox(
+    final handheld = DeviceProfile.of(context).isHandheld;
+    final touch = LineupTouchTarget.headerExtentOf(context);
+    final filterBox = SizedBox(
       width: 180 * textScale.clamp(1, 1.5),
       child: LineupDropdownBox(
         compact: true,
@@ -2020,7 +2193,9 @@ class ChannelsViewState extends State<ChannelsView> {
         child: Builder(
           builder: (context) => DropdownButton<ChannelFilterKey>(
             key: const Key('channels-filter'),
+            focusNode: handheld ? _filterFocus : null,
             value: _filter,
+            itemHeight: handheld ? null : kMinInteractiveDimension,
             isExpanded: true,
             style: tv
                 ? _channelBodyStyle(context)
@@ -2029,12 +2204,15 @@ class ChannelsViewState extends State<ChannelsView> {
             iconEnabledColor: tv ? LineupTheme.of(context).secondaryText : null,
             selectedItemBuilder: (_) => [
               for (final entry in entries)
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(
-                    entry.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                SizedBox(
+                  height: handheld ? kMinInteractiveDimension : null,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      entry.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
             ],
@@ -2055,6 +2233,7 @@ class ChannelsViewState extends State<ChannelsView> {
               ],
               _filter,
               menuTheme: menuTheme,
+              minimumHeight: touch,
             ),
             onChanged: _saving
                 ? null
@@ -2062,15 +2241,21 @@ class ChannelsViewState extends State<ChannelsView> {
                     if (value == null) return;
                     setState(() {
                       _filter = value;
-                      _stackedFilter = value == _customFilter
-                          ? _StackedFilter.custom
-                          : _StackedFilter.all;
+                      _stackedFilter = _StackedFilter.values.firstWhere(
+                        (filter) => filter.wideKey == value,
+                        orElse: () => _StackedFilter.all,
+                      );
                       _showSelected = false;
                     });
                   },
           ),
         ),
       ),
+    );
+    final filters = LineupTouchTarget.dropdown(
+      focusNode: _filterFocus,
+      enabled: !_saving,
+      child: filterBox,
     );
     final viewStyle = tv
         ? _channelBodyStyle(context).copyWith(color: roles.primaryText)
@@ -2106,7 +2291,7 @@ class ChannelsViewState extends State<ChannelsView> {
           kMinInteractiveDimension,
           double.infinity,
         );
-    final view = SizedBox(
+    final viewBox = SizedBox(
       width: viewWidth,
       child: LineupDropdownBox(
         compact: true,
@@ -2114,6 +2299,7 @@ class ChannelsViewState extends State<ChannelsView> {
         child: Builder(
           builder: (context) => DropdownButton<_DirectoryView>(
             key: const Key('channels-view'),
+            focusNode: handheld ? _viewFocus : null,
             value: _view,
             isExpanded: true,
             underline: const SizedBox.shrink(),
@@ -2123,17 +2309,19 @@ class ChannelsViewState extends State<ChannelsView> {
                       .copyWith(color: LineupTheme.of(context).primaryText)
                 : viewStyle,
             iconEnabledColor: tv ? LineupTheme.of(context).secondaryText : null,
-            // A finite item height keeps DropdownButton's selected row and
-            // arrow centered inside the outer box, including scaled text.
-            itemHeight: viewItemHeight,
+            // Handheld menu rows grow independently of the closed trigger.
+            itemHeight: handheld ? null : viewItemHeight,
             selectedItemBuilder: (_) => [
               for (final label in viewLabels)
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                SizedBox(
+                  height: handheld ? viewItemHeight : null,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
             ],
@@ -2159,6 +2347,7 @@ class ChannelsViewState extends State<ChannelsView> {
               ],
               _view,
               menuTheme: menuTheme,
+              minimumHeight: touch,
             ),
             onChanged: _saving
                 ? null
@@ -2169,34 +2358,49 @@ class ChannelsViewState extends State<ChannelsView> {
         ),
       ),
     );
+    final view = LineupTouchTarget.dropdown(
+      focusNode: _viewFocus,
+      enabled: !_saving,
+      child: viewBox,
+    );
     final actions = [
-      OutlinedButton(
-        focusNode: _selectionFocus,
-        onPressed: _saving ? null : _beginSelection,
-        child: const Text('Select'),
+      LineupTouchTarget.button(
+        OutlinedButton(
+          focusNode: _selectionFocus,
+          onPressed: _saving ? null : _beginSelection,
+          child: const Text('Select'),
+        ),
       ),
-      OutlinedButton(
-        focusNode: _reorderFocus,
-        onPressed: _saving ? null : _beginReorder,
-        child: const Text('Reorder channels'),
+      LineupTouchTarget.button(
+        OutlinedButton(
+          focusNode: _reorderFocus,
+          onPressed: _saving ? null : _beginReorder,
+          child: const Text('Reorder channels'),
+        ),
       ),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
-        final search = Semantics(
-          container: true,
-          label: 'Search channels',
-          child: LineupTextFieldActivation(
-            focusNode: _searchFocus,
-            enabled: !_saving,
-            builder: (fieldContext, fieldFocus, finishEditing) => TextField(
-              onEditingComplete: finishEditing,
-              key: const Key('channels-search'),
+        final search = LineupTouchTarget.search(
+          focusNode: _searchFocus,
+          enabled: !_saving,
+          child: Semantics(
+            container: true,
+            label: 'Search channels',
+            child: LineupTextFieldActivation(
+              focusNode: _searchFocus,
               enabled: !_saving,
-              controller: _search,
-              focusNode: fieldFocus,
-              style: _channelBodyStyle(fieldContext),
-              decoration: InputDecoration(hintText: 'Search by name or number'),
+              builder: (fieldContext, fieldFocus, finishEditing) => TextField(
+                onEditingComplete: finishEditing,
+                key: const Key('channels-search'),
+                enabled: !_saving,
+                controller: _search,
+                focusNode: fieldFocus,
+                style: _channelBodyStyle(fieldContext),
+                decoration: InputDecoration(
+                  hintText: 'Search by name or number',
+                ),
+              ),
             ),
           ),
         );
@@ -2212,7 +2416,12 @@ class ChannelsViewState extends State<ChannelsView> {
               SizedBox(width: 8),
               if (_mode == _DirectoryMode.normal) ...[
                 const SizedBox(height: 28, child: VerticalDivider(width: 16)),
-                ...actions,
+                if (handheld) ...[
+                  actions.first,
+                  const SizedBox(width: 8),
+                  actions.last,
+                ] else
+                  ...actions,
               ],
             ],
           );
@@ -2422,6 +2631,7 @@ class ChannelsViewState extends State<ChannelsView> {
       'Delete ${selected.length} ${selected.length == 1 ? 'channel' : 'channels'}',
     );
     if (!confirmed || !mounted) return;
+    final generation = ++_actionsGeneration;
     setState(() => _saving = true);
     try {
       await widget.controller.deleteChannels(expectedChannels: selected);
@@ -2437,17 +2647,17 @@ class ChannelsViewState extends State<ChannelsView> {
       selected = widget.controller.channels
           .where((channel) => _selectedIds.contains(channel.id))
           .toList(growable: false);
-      setState(
-        () => _error = selected.isEmpty
+      _showDirectoryError(
+        selected.isEmpty
             ? 'The selected channels already changed or were removed.'
             : 'The selected channels changed. Review them and confirm deletion again.',
+        generation,
       );
     } catch (_) {
-      if (mounted) {
-        setState(
-          () => _error = 'The channels could not be deleted. No lineup changes were saved.',
-        );
-      }
+      _showDirectoryError(
+        'The channels could not be deleted. No lineup changes were saved.',
+        generation,
+      );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -2458,6 +2668,7 @@ class ChannelsViewState extends State<ChannelsView> {
       !_sameOrder(_reorderBase.map((channel) => channel.id), _reorderIds);
 
   void _beginReorder() {
+    _actionsGeneration++;
     _setView(_DirectoryView.channelOrder);
     setState(() {
       _mode = _DirectoryMode.reorder;
@@ -2757,6 +2968,8 @@ class ChannelsViewState extends State<ChannelsView> {
     final deletionAnchorIndex = _sortedChannels().indexWhere(
       (item) => item.id == channel.id,
     );
+    final generation = ++_actionsGeneration;
+    var failed = false;
     setState(() => _saving = true);
     try {
       await widget.controller.deleteChannels(expectedChannels: [channel]);
@@ -2765,13 +2978,31 @@ class ChannelsViewState extends State<ChannelsView> {
       _focusAfterDeletion(channel.id, preferredIndex: deletionAnchorIndex);
     } catch (_) {
       if (!mounted) return;
-      setState(
-        () => _error =
-            'The channel could not be deleted. No lineup changes were saved.',
+      _showDirectoryError(
+        'The channel could not be deleted. No lineup changes were saved.',
+        generation,
       );
-      _restoreNavigationFocus(preferredId: channel.id);
+      failed = true;
+      if (!handheldStacked(context)) {
+        _restoreNavigationFocus(preferredId: channel.id);
+      }
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) {
+        setState(() => _saving = false);
+        if (failed && handheldStacked(context)) {
+          // Saving disabled the button that opened the menu. Focus alone
+          // doesn't scroll, so the error stays in view.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final focused = FocusManager.instance.primaryFocus;
+            if (mounted &&
+                generation == _actionsGeneration &&
+                invoker?.context != null &&
+                (focused == null || focused is FocusScopeNode)) {
+              invoker!.requestFocus();
+            }
+          });
+        }
+      }
     }
   }
 }
@@ -3100,34 +3331,14 @@ class _DirectoryChannelIdentity extends StatelessWidget {
                 ? markerGap + customTag.width(context, measure)
                 : 0.0;
             final starWidth = favourite ? markerGap + starSize : 0.0;
-            final labelRoom = nameRoom - customWidth - starWidth;
-            final libraryStyle = baseStyle.merge(support);
-            final minimumLibrary = math.min(
-              measure(library, libraryStyle),
-              measure('${library.characters.first}…', libraryStyle),
+            final tag = identity.fitLibraryTag(
+              context,
+              labelRoom: nameRoom - customWidth - starWidth,
+              maxWidth: constraints.maxWidth,
+              gap: markerGap,
             );
-            final name = identity.channel.name;
-            final fullNameWidth = measure(name, nameStyle);
-            // Prefer up to four name characters. Give up gap space when it
-            // lets both the name prefix and the library prefix stay visible.
-            for (
-              var prefix = name.characters.take(4);
-              prefix.isNotEmpty;
-              prefix = prefix.skipLast(1)
-            ) {
-              final nameWidth = math.min(
-                fullNameWidth,
-                measure('$prefix…', nameStyle),
-              );
-              final spare = labelRoom - nameWidth - minimumLibrary;
-              if (spare < 0) continue;
-              libraryGap = math.min(markerGap, spare);
-              libraryWidth = math.min(
-                minimumLibrary + (spare - libraryGap),
-                math.max(minimumLibrary, constraints.maxWidth * .3),
-              );
-              break;
-            }
+            libraryGap = tag.gap;
+            libraryWidth = tag.width;
           }
           int lines;
           if (constraints.hasBoundedHeight) {

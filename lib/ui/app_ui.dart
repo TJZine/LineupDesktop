@@ -12,6 +12,7 @@ import 'handheld_text.dart';
 import 'lineup_canvas.dart';
 import 'lineup_focus.dart';
 import 'lineup_controls.dart';
+import 'text_measure.dart';
 
 export 'handheld_text.dart' show HandheldWordText;
 export 'lineup_controls.dart';
@@ -203,6 +204,22 @@ class LineupNotice extends StatelessWidget {
 
   final String message;
 
+  static const _padding = 14.0;
+  static const _icon = 24.0;
+  static const _gap = 12.0;
+
+  double naturalHeight(BuildContext context, double width) {
+    const inset = 2 * (_padding + 1); // Include the one-unit border.
+    final text = TextMeasure.size(
+      text: message,
+      style: DefaultTextStyle.of(context).style,
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: Directionality.of(context),
+      maxWidth: math.max(0, width - inset - _icon - _gap),
+    );
+    return inset + math.max(_icon, text.height);
+  }
+
   @override
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme.error;
@@ -212,7 +229,7 @@ class LineupNotice extends StatelessWidget {
       container: true,
       child: Container(
         width: double.infinity,
-        padding: EdgeInsets.all(14),
+        padding: const EdgeInsets.all(_padding),
         decoration: BoxDecoration(
           color: color.withValues(alpha: 0.09),
           borderRadius: BorderRadius.circular(radius),
@@ -220,8 +237,8 @@ class LineupNotice extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(Icons.error_outline, color: color, size: 24),
-            SizedBox(width: 12),
+            Icon(Icons.error_outline, color: color, size: _icon),
+            const SizedBox(width: _gap),
             Expanded(child: Text(message)),
           ],
         ),

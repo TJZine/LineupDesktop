@@ -55,3 +55,42 @@ void _focusStudioNode(BuildContext owner, FocusNode node) {
   node.requestFocus();
   unawaited(Scrollable.ensureVisible(focusContext, alignment: 0.35));
 }
+
+Widget _studioSelect<T>(
+  BuildContext context, {
+  required Key key,
+  required String label,
+  required T? value,
+  required List<HandheldChoice<T>> choices,
+  required ValueChanged<T?>? onChanged,
+  TextStyle? style,
+  InputDecoration decoration = const InputDecoration(),
+}) => LineupField(
+  label: label,
+  child: DeviceProfile.of(context).isHandheld
+      ? HandheldSelectField<T>(
+          key: key,
+          label: label,
+          value: value,
+          choices: choices,
+          onChanged: choices.isEmpty ? null : onChanged,
+        )
+      : lineupDropdownField<T>(
+          context: context,
+          key: key,
+          initialValue: value,
+          iconSize: 24,
+          itemHeight: null,
+          style: style,
+          decoration: decoration,
+          items: [
+            for (final choice in choices)
+              DropdownMenuItem(
+                value: choice.value,
+                enabled: choice.enabled,
+                child: Text(choice.label),
+              ),
+          ],
+          onChanged: onChanged,
+        ),
+);

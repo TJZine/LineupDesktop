@@ -4,7 +4,10 @@
 
 ### New
 
-- Watch on Android phones and tablets with a touch Guide, channel management and a portrait Player.
+- Watch on Android phones and tablets: tap a program once to tune in, and pause and resume in either orientation.
+- Browse 24 hours ahead in the touch Guide, shrink the picture to make room, and see the next five programs on a channel.
+- Change channels from the list in the portrait Player, or from the Channels panel while you watch in landscape.
+- Mark favorite channels on your phone, and check which channels a new setup removes before you apply it.
 - Ask your Plex server to convert titles your device can't play directly.
 - A documentation site covers installing Lineup, first-run setup, the Guide and Player, channels, settings and troubleshooting.
 

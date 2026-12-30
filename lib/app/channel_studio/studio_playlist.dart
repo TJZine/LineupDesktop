@@ -32,25 +32,16 @@ class _StudioPlaylist extends StatelessWidget {
           style: _studioSupportStyle(context),
         ),
 
-        LineupField(
+        _studioSelect<String>(
+          context,
           label: 'Video playlist',
-          child: lineupDropdownField<String>(
-            context: context,
-            key: const Key('studio-playlist'),
-            isExpanded: true,
-            iconSize: 24,
-            itemHeight: null,
-            initialValue: selected ? selectedId : null,
-            decoration: const InputDecoration(),
-            items: [
-              for (final playlist in available)
-                DropdownMenuItem(
-                  value: playlist.id,
-                  child: Text(playlist.title),
-                ),
-            ],
-            onChanged: saving ? null : onChanged,
-          ),
+          key: const Key('studio-playlist'),
+          value: selected ? selectedId : null,
+          choices: [
+            for (final playlist in available)
+              HandheldChoice(value: playlist.id, label: playlist.title),
+          ],
+          onChanged: saving ? null : onChanged,
         ),
         _studioSourceExplanation(context, sourceExplanation),
         if (otherUses.isNotEmpty) ...[

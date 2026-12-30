@@ -2,12 +2,14 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:lineup_desktop/platform/device_profile.dart';
 
 import 'app_theme.dart';
 import 'handheld_text.dart';
 import 'lineup_canvas.dart';
 import 'lineup_controls.dart';
+import 'text_measure.dart';
 
 /// UI-B's canvas-width threshold for the stacked management composition.
 const handheldTableMinimum = 1100.0;
@@ -96,6 +98,34 @@ class HandheldPageBar extends StatelessWidget {
   /// Optional separators after which the visual title may wrap.
   final Pattern? titleBreakAfter;
 
+  TextStyle get _titleStyle =>
+      LineupTypography.title(tabRoot ? 30 : 26, 90, height: 1.12);
+  TextStyle get _subtitleStyle => LineupTypography.small.copyWith(fontSize: 15);
+
+  /// Used by short list pages before deciding whether to pin this bar.
+  double naturalHeight(BuildContext context, double width) {
+    final extent = _minimumTouchExtent(context, designExtent: 56);
+    final horizontal =
+        (onBack == null && !tabRoot ? handheldGutter : 4) +
+        4 +
+        (tabRoot ? 50 : 0) +
+        (onBack == null ? 0 : extent) +
+        extent * actions.length;
+    final scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3);
+    double height(String value, TextStyle style, int lines) => TextMeasure.size(
+      text: value,
+      style: DefaultTextStyle.of(context).style.merge(style),
+      textDirection: Directionality.of(context),
+      textScaler: scaler,
+      maxWidth: math.max(0, width - horizontal),
+      maxLines: lines,
+    ).height;
+    final text =
+        height(title, _titleStyle, 2) +
+        (subtitle == null ? 0 : height(subtitle!, _subtitleStyle, 1));
+    return math.max(72, 12 + math.max(extent, text));
+  }
+
   Widget _backButton(BuildContext context) {
     final extent = _minimumTouchExtent(context, designExtent: 56);
     return LineupTouchTarget(
@@ -114,11 +144,7 @@ class HandheldPageBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
-    final titleStyle = LineupTypography.title(
-      tabRoot ? 30 : 26,
-      90,
-      height: 1.12,
-    ).copyWith(color: roles.primaryText);
+    final titleStyle = _titleStyle.copyWith(color: roles.primaryText);
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
       child: ConstrainedBox(
@@ -168,9 +194,8 @@ class HandheldPageBar extends StatelessWidget {
                       if (subtitle != null)
                         Text(
                           subtitle!,
-                          style: LineupTypography.small.copyWith(
+                          style: _subtitleStyle.copyWith(
                             color: roles.secondaryText,
-                            fontSize: 15,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -259,6 +284,7 @@ class HandheldSetupActionBar extends StatelessWidget {
     // unconsumed source and keeps the bar hidden for the full IME lifetime.
     if (View.of(context).viewInsets.bottom > 0) return const SizedBox.shrink();
     final roles = LineupTheme.of(context);
+    final compact = consent != null && MediaQuery.sizeOf(context).height < 500;
     return DecoratedBox(
       key: const ValueKey('handheld-setup-action-bar'),
       decoration: BoxDecoration(
@@ -268,11 +294,9 @@ class HandheldSetupActionBar extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            handheldGutter,
-            12,
-            handheldGutter,
-            12,
+          padding: EdgeInsets.symmetric(
+            horizontal: handheldGutter,
+            vertical: compact ? 2 : 12,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -282,7 +306,7 @@ class HandheldSetupActionBar extends StatelessWidget {
               if (summary != null && (consent != null || secondary != null))
                 const SizedBox(height: 10),
               ?consent,
-              if (consent != null) const SizedBox(height: 10),
+              if (consent != null) SizedBox(height: compact ? 4 : 10),
               HandheldActionRow(primary: primary, secondary: secondary),
             ],
           ),
@@ -471,6 +495,7 @@ class _HandheldRowLayout extends MultiChildRenderObjectWidget {
     required this.text,
     required this.trailing,
     required this.name,
+    required this.nameInset,
     required this.facts,
     required this.warning,
     required this.nameStyle,
@@ -501,6 +526,7 @@ class _HandheldRowLayout extends MultiChildRenderObjectWidget {
   final Widget text;
   final Widget? trailing;
   final String name;
+  final double nameInset;
   final String facts;
   final String? warning;
   final TextStyle nameStyle;
@@ -513,6 +539,7 @@ class _HandheldRowLayout extends MultiChildRenderObjectWidget {
   @override
   RenderObject createRenderObject(BuildContext context) => _RenderHandheldRow(
     name: name,
+    nameInset: nameInset,
     facts: facts,
     warning: warning,
     nameStyle: nameStyle,
@@ -529,6 +556,7 @@ class _HandheldRowLayout extends MultiChildRenderObjectWidget {
     _RenderHandheldRow renderObject,
   ) {
     renderObject
+      ..nameInset = nameInset
       ..name = name
       ..facts = facts
       ..warning = warning
@@ -548,6 +576,7 @@ class _RenderHandheldRow extends RenderBox
         RenderBoxContainerDefaultsMixin<RenderBox, _HandheldRowParentData> {
   _RenderHandheldRow({
     required this.name,
+    required this.nameInset,
     required this.facts,
     required this.warning,
     required this.nameStyle,
@@ -559,6 +588,7 @@ class _RenderHandheldRow extends RenderBox
   });
 
   String name;
+  double nameInset;
   String facts;
   String? warning;
   TextStyle nameStyle;
@@ -583,16 +613,23 @@ class _RenderHandheldRow extends RenderBox
     );
   }
 
-  bool _wordTooWide(String value, TextStyle style, double maxWidth) {
+  bool _wordTooWide(
+    String value,
+    TextStyle style,
+    double maxWidth, {
+    double lastInset = 0,
+  }) {
     if (value.trim().isEmpty) return false;
-    for (final word in value.trim().split(RegExp(r'\s+'))) {
+    final words = value.trim().split(RegExp(r'\s+'));
+    for (final (i, word) in words.indexed) {
       final painter = TextPainter(
         text: TextSpan(text: word, style: style),
         textDirection: textDirection,
         textScaler: textScaler,
         maxLines: 1,
       )..layout();
-      final tooWide = painter.width > maxWidth;
+      final tooWide =
+          painter.width + (i == words.length - 1 ? lastInset : 0) > maxWidth;
       painter.dispose();
       if (tooWide) return true;
     }
@@ -643,7 +680,7 @@ class _RenderHandheldRow extends RenderBox
     final listStacked = nameScale <= 0 || width / nameScale < 280;
     final stacked =
         listStacked ||
-        _wordTooWide(name, nameStyle, sideWidth) ||
+        _wordTooWide(name, nameStyle, sideWidth, lastInset: nameInset) ||
         _wordTooWide(facts, factsStyle, sideWidth) ||
         (warning != null && _wordTooWide(warning!, warningStyle, sideWidth));
 
@@ -727,6 +764,8 @@ class HandheldStackedRow extends StatelessWidget {
     required this.number,
     required this.name,
     required this.facts,
+    this.fitFacts,
+    this.favorite = false,
     this.next,
     this.leading,
     this.badge,
@@ -743,6 +782,8 @@ class HandheldStackedRow extends StatelessWidget {
   final int? next;
   final String name;
   final String facts;
+  final bool favorite;
+  final String Function(bool Function(String) fits)? fitFacts;
   final Widget? leading;
   final Widget? badge;
   final String? warning;
@@ -775,6 +816,8 @@ class HandheldStackedRow extends StatelessWidget {
         fontSize: 15,
       ),
     );
+    const starSize = 18.0;
+    const starGap = 8.0;
     final text = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -783,15 +826,54 @@ class HandheldStackedRow extends StatelessWidget {
           name,
           style: nameStyle,
           unfitWord: HandheldUnfitWord.lastResortBreak,
+          semanticsLabel: favorite ? '$name, Favorite' : null,
+          trailing: favorite
+              ? (
+                  width: starGap + starSize,
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.only(start: starGap),
+                    child: Icon(
+                      Icons.star,
+                      size: starSize,
+                      color: roles.progressFill,
+                    ),
+                  ),
+                )
+              : null,
         ),
         if (facts.isNotEmpty) ...[
           const SizedBox(height: 2),
-          for (final line in facts.split('\n'))
-            HandheldWordText(
-              line,
-              style: factsStyle,
-              unfitWord: HandheldUnfitWord.lastResortBreak,
-            ),
+          if (fitFacts case final fit?)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                final display = fit(
+                  (value) =>
+                      TextMeasure.size(
+                        text: value,
+                        style: factsStyle,
+                        textDirection: Directionality.of(context),
+                        textScaler: MediaQuery.textScalerOf(context),
+                        locale: Localizations.maybeLocaleOf(context),
+                      ).width <=
+                      width,
+                );
+                return HandheldWordText(
+                  display,
+                  style: factsStyle,
+                  maxWidth: width,
+                  maxLines: 1,
+                  semanticsLabel: facts,
+                );
+              },
+            )
+          else
+            for (final line in facts.split('\n'))
+              HandheldWordText(
+                line,
+                style: factsStyle,
+                unfitWord: HandheldUnfitWord.lastResortBreak,
+              ),
         ],
         if (warning != null)
           Padding(
@@ -822,7 +904,8 @@ class HandheldStackedRow extends StatelessWidget {
         text: text,
         trailing: trailingWidget,
         name: name,
-        facts: facts,
+        nameInset: favorite ? starGap + starSize : 0,
+        facts: fitFacts == null ? facts : '',
         warning: warning,
         nameStyle: nameStyle,
         factsStyle: factsStyle,
@@ -900,6 +983,8 @@ class HandheldFilterChip extends StatelessWidget {
   final int? section;
   final int sectionCount;
 
+  static double heightOf(BuildContext context) => _minimumTouchExtent(context);
+
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
@@ -908,7 +993,7 @@ class HandheldFilterChip extends StatelessWidget {
         ? null
         : 'Section $section of $sectionCount';
     final semanticsLabel = sectionText == null ? text : '$text, $sectionText';
-    final extent = _minimumTouchExtent(context, designExtent: 54);
+    final extent = heightOf(context);
     return Semantics(
       label: semanticsLabel,
       selected: selected,
@@ -971,15 +1056,23 @@ class HandheldChoice<T> {
   const HandheldChoice({
     required this.value,
     required this.label,
+    this.enabled = true,
+    this.labelWidget,
     this.detail,
     this.destructive = false,
   });
 
   final T value;
   final String label;
+  final bool enabled;
+  final Widget? labelWidget;
   final String? detail;
   final bool destructive;
 }
+
+/// Choice routes are outside the shell's focus subtree. Its key-repeat guard
+/// must still see activations that start on a sheet and end on the field.
+const handheldChoiceRoute = RouteSettings(name: 'handheld-choice');
 
 /// Opens a B5 bottom choice sheet and resolves with the tapped option.
 Future<T?> showHandheldChoiceSheet<T>(
@@ -990,6 +1083,7 @@ Future<T?> showHandheldChoiceSheet<T>(
   bool showSelection = true,
 }) => showModalBottomSheet<T>(
   context: context,
+  routeSettings: handheldChoiceRoute,
   isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: false,
@@ -1034,61 +1128,81 @@ class HandheldChoiceSheet<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
-    return ListView(
-      shrinkWrap: true,
-      padding: const EdgeInsets.only(bottom: 12),
-      children: [
-        Semantics(
-          header: true,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              handheldGutter + 4,
-              0,
-              handheldGutter,
-              8,
-            ),
-            child: Column(
-              children: [
-                SizedBox(
-                  height: 43,
-                  child: Center(
-                    child: SizedBox(
-                      width: 36,
-                      height: 4,
-                      child: DecoratedBox(
-                        decoration: ShapeDecoration(
-                          color: roles.mutedText,
-                          shape: const StadiumBorder(),
+    final enabled = choices.where((choice) => choice.enabled);
+    final initial =
+        enabled.where((choice) => choice.value == selected).firstOrNull ??
+        enabled.firstOrNull;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+            FocusScope.of(context).previousFocus(),
+        const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+            FocusScope.of(context).nextFocus(),
+        const SingleActivator(LogicalKeyboardKey.goBack): () =>
+            Navigator.of(context).pop(),
+      },
+      child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.only(bottom: 12),
+        children: [
+          Semantics(
+            header: true,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                handheldGutter + 4,
+                0,
+                handheldGutter,
+                8,
+              ),
+              child: Column(
+                children: [
+                  SizedBox(
+                    height: 43,
+                    child: Center(
+                      child: SizedBox(
+                        width: 36,
+                        height: 4,
+                        child: DecoratedBox(
+                          decoration: ShapeDecoration(
+                            color: roles.mutedText,
+                            shape: const StadiumBorder(),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: MediaQuery.withClampedTextScaling(
-                    maxScaleFactor: 1.3,
-                    child: HandheldWordText(
-                      title,
-                      style: LineupTypography.title(
-                        24,
-                        90,
-                      ).copyWith(color: roles.primaryText),
-                      maxLines: 2,
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.3,
+                      child: HandheldWordText(
+                        title,
+                        style: LineupTypography.title(
+                          24,
+                          90,
+                        ).copyWith(color: roles.primaryText),
+                        maxLines: 2,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-        for (final choice in choices)
-          _HandheldChoiceRow<T>(
-            choice: choice,
-            selected: choice.value == selected,
-            showSelection: showSelection,
+          // Build the entire focus order, including off-screen selections.
+          Column(
+            children: [
+              for (final choice in choices)
+                _HandheldChoiceRow<T>(
+                  autofocus: identical(choice, initial),
+                  choice: choice,
+                  selected: choice.enabled && choice.value == selected,
+                  showSelection: showSelection,
+                ),
+            ],
           ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -1096,63 +1210,95 @@ class HandheldChoiceSheet<T> extends StatelessWidget {
 class _HandheldChoiceRow<T> extends StatelessWidget {
   const _HandheldChoiceRow({
     required this.choice,
+    required this.autofocus,
     required this.selected,
     required this.showSelection,
   });
 
   final HandheldChoice<T> choice;
+  final bool autofocus;
   final bool selected;
   final bool showSelection;
 
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
-    final color = choice.destructive
+    final color = !choice.enabled
+        ? roles.mutedText
+        : choice.destructive
         ? Theme.of(context).colorScheme.error
         : roles.primaryText;
     final label = choice.detail == null
         ? choice.label
         : '${choice.label}, ${choice.detail}';
     final extent = _minimumTouchExtent(context, designExtent: 64);
+    final choose = choice.enabled
+        ? () => Navigator.of(context).pop(choice.value)
+        : null;
     return Semantics(
+      enabled: choice.enabled,
       label: label,
       selected: selected,
       button: true,
-      onTap: () => Navigator.of(context).pop(choice.value),
+      onTap: choose,
       excludeSemantics: true,
-      child: InkWell(
-        onTap: () => Navigator.of(context).pop(choice.value),
-        excludeFromSemantics: true,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: extent),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: handheldGutter + 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      HandheldWordText(
-                        choice.label,
-                        style: _controlStyle(context, color: color),
-                      ),
-                      if (choice.detail != null)
-                        HandheldWordText(
-                          choice.detail!,
-                          style: LineupTypography.small.copyWith(
-                            color: roles.secondaryText,
-                            fontSize: 15,
+      child: LineupRowSurface(
+        selected: false,
+        child: InkWell(
+          autofocus: autofocus,
+          canRequestFocus: choice.enabled,
+          onFocusChange: (focused) {
+            if (focused && autofocus) {
+              Scrollable.ensureVisible(
+                context,
+                alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+              );
+            }
+          },
+          onTap: choose,
+          excludeFromSemantics: true,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: extent),
+            child: Padding(
+              padding: const EdgeInsets.only(
+                left:
+                    handheldGutter + 4 - LineupRowSurface.selectionBorderWidth,
+                right: handheldGutter + 4,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        choice.labelWidget == null
+                            ? HandheldWordText(
+                                choice.label,
+                                style: _controlStyle(context, color: color),
+                              )
+                            : DefaultTextStyle.merge(
+                                style: _controlStyle(context, color: color),
+                                child: choice.labelWidget!,
+                              ),
+                        if (choice.detail != null)
+                          HandheldWordText(
+                            choice.detail!,
+                            style: LineupTypography.small.copyWith(
+                              color: choice.enabled
+                                  ? roles.secondaryText
+                                  : roles.mutedText,
+                              fontSize: 15,
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                if (showSelection && selected)
-                  Icon(Icons.check, color: roles.progressFill),
-              ],
+                  if (showSelection && selected)
+                    Icon(Icons.check, color: roles.progressFill),
+                ],
+              ),
             ),
           ),
         ),
@@ -1163,43 +1309,73 @@ class _HandheldChoiceRow<T> extends StatelessWidget {
 
 /// B5 select field. The current value stays on one line and opens a choice
 /// sheet on activation.
-class HandheldSelectField<T> extends StatelessWidget {
+class HandheldSelectField<T> extends StatefulWidget {
   const HandheldSelectField({
     required this.label,
     required this.value,
     required this.choices,
     required this.onChanged,
+    this.focusNode,
+    this.fallbackText = '',
+    this.saving = false,
     super.key,
   });
 
   final String label;
-  final T value;
+  final T? value;
+  final FocusNode? focusNode;
+  final String fallbackText;
+
+  /// Temporary Settings lock. Keep keyboard focus until the user navigates.
+  final bool saving;
   final List<HandheldChoice<T>> choices;
   final ValueChanged<T>? onChanged;
 
   @override
+  State<HandheldSelectField<T>> createState() => _HandheldSelectFieldState<T>();
+}
+
+class _HandheldSelectFieldState<T> extends State<HandheldSelectField<T>> {
+  final _ownFocus = FocusNode();
+  FocusNode get _focus => widget.focusNode ?? _ownFocus;
+
+  @override
+  void dispose() {
+    _ownFocus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open() async {
+    if (widget.onChanged == null) return;
+    final picked = await showHandheldChoiceSheet<T>(
+      context,
+      title: widget.label,
+      choices: widget.choices,
+      selected: widget.value,
+    );
+    if (!mounted || widget.onChanged == null) return;
+    _focus.requestFocus();
+    if (picked != null &&
+        widget.choices.any((item) => item.enabled && item.value == picked)) {
+      widget.onChanged!(picked);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
-    final current = choices.cast<HandheldChoice<T>?>().firstWhere(
-      (choice) => choice?.value == value,
-      orElse: () => null,
-    );
+    final current = widget.choices
+        .where((choice) => choice.value == widget.value)
+        .firstOrNull;
+    final text = current?.label ?? widget.fallbackText;
+    final open = widget.onChanged == null ? null : _open;
     final extent = _minimumTouchExtent(context, designExtent: 54);
     return Semantics(
-      label: '$label, ${current?.label ?? ''}',
+      enabled: open != null,
+      label: '${widget.label}, $text',
       button: true,
       excludeSemantics: true,
-      onTap: onChanged == null
-          ? null
-          : () async {
-              final picked = await showHandheldChoiceSheet<T>(
-                context,
-                title: label,
-                choices: choices,
-                selected: value,
-              );
-              if (picked != null) onChanged!(picked);
-            },
+      onTap: open,
       child: Material(
         color: roles.primarySurface,
         shape: RoundedRectangleBorder(
@@ -1208,17 +1384,10 @@ class HandheldSelectField<T> extends StatelessWidget {
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(8),
-          onTap: onChanged == null
-              ? null
-              : () async {
-                  final picked = await showHandheldChoiceSheet<T>(
-                    context,
-                    title: label,
-                    choices: choices,
-                    selected: value,
-                  );
-                  if (picked != null) onChanged!(picked);
-                },
+          focusNode: _focus,
+          // InkWell drops focus if all callbacks go away during a save.
+          canRequestFocus: open != null || widget.saving,
+          onTap: widget.saving ? _open : open,
           excludeFromSemantics: true,
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: extent),
@@ -1228,8 +1397,13 @@ class HandheldSelectField<T> extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      current?.label ?? '',
-                      style: _controlStyle(context),
+                      text,
+                      style: _controlStyle(
+                        context,
+                        color: open == null
+                            ? roles.mutedText
+                            : roles.primaryText,
+                      ),
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,
