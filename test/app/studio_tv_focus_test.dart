@@ -82,6 +82,36 @@ void main() {
       await page.expectFilled(row);
     });
 
+    for (final large in [false, true]) {
+      _tv(
+        'a filter chip and its remove icon show the focus apart'
+        '${large ? ', large' : ''}',
+        theme,
+        (page) async {
+          await page.open(_library(genre: 'Comedy'));
+          final chip = _key('studio-applied-genre');
+          final remove = find.descendant(
+            of: chip,
+            matching: find.byIcon(Icons.close),
+          );
+          final label = find.text('Genre: Comedy');
+          final after = find.text('+ Filter');
+          final place = page.tester.getRect(after).left;
+          await page.walk(_down, remove);
+          await page.expectChip(remove, filled: true, large: large);
+          await page.expectChip(label, filled: false, large: large);
+          await page.walk(LogicalKeyboardKey.arrowLeft, label);
+          await page.expectChip(label, filled: true, large: large);
+          await page.expectChip(remove, filled: true, large: false);
+          // The focus moves nothing.
+          expect(page.tester.getRect(after).left, place);
+          await page.press(LogicalKeyboardKey.select);
+          expect(_key('studio-filter-picker-genre'), findsOneWidget);
+        },
+        large: large,
+      );
+    }
+
     _tv('a library program and its Add button show the focus apart', theme, (
       page,
     ) async {
@@ -486,6 +516,42 @@ class _Page {
     expect(_strongest(title, surface), greaterThanOrEqualTo(4.5));
   }
 
+  /// [part] of a chip, its words or its remove icon, on the fill or beside it.
+  /// Both are pictures of their own shape, so the surface is read next to them.
+  Future<void> expectChip(
+    Finder part, {
+    required bool filled,
+    required bool large,
+  }) async {
+    await shoot();
+    final rect = tester.getRect(part);
+    final icon = tester.widget(part) is Icon;
+    // The frame of the icon's own fill lies right beside the icon.
+    final framed = filled && large && icon;
+    final surface = framed
+        ? roles.focusedSurface
+        : at(rect.centerLeft - const Offset(1, 0));
+    if (filled) {
+      expect(surface, roles.focusedSurface, reason: 'fill at $part');
+    } else {
+      expect(_contrast(surface, roles.focusedSurface), greaterThan(3));
+    }
+    expect(_strongest(rect, surface), greaterThanOrEqualTo(icon ? 3 : 4.5));
+    if (!filled || !large) return;
+    final shape = icon
+        ? rect.inflate(3)
+        : tester.getRect(
+            find
+                .descendant(
+                  of: find.byType(InputChip),
+                  matching: find.byType(Material),
+                )
+                .first,
+          );
+    expect(at(shape.centerLeft + const Offset(.75, 0)), roles.focusBorder);
+    expect(at(shape.centerLeft + const Offset(2.25, 0)), roles.onFocus);
+  }
+
   /// The mark at [control] on the fill.
   Future<void> expectContrast(Finder control) async {
     await shoot();
@@ -502,21 +568,22 @@ double _contrast(Color a, Color b) {
   return (math.max(first, second) + .05) / (math.min(first, second) + .05);
 }
 
+PlexMediaItem _episode(int i) => PlexMediaItem(
+  id: 'item-$i',
+  title: 'Program $i',
+  type: 'episode',
+  libraryId: 'tv',
+  grandparentTitle: 'Show',
+  grandparentRatingKey: 'show',
+  seasonNumber: 1,
+  episodeNumber: i + 1,
+  duration: const Duration(minutes: 30),
+  genres: const ['Drama', 'Comedy'],
+  parts: [PlexMediaPart(path: '/p/$i')],
+);
+
 final _media = [
-  for (var i = 0; i < 6; i++)
-    PlexMediaItem(
-      id: 'item-$i',
-      title: 'Program $i',
-      type: 'episode',
-      libraryId: 'tv',
-      grandparentTitle: 'Show',
-      grandparentRatingKey: 'show',
-      seasonNumber: 1,
-      episodeNumber: i + 1,
-      duration: const Duration(minutes: 30),
-      genres: const ['Drama', 'Comedy'],
-      parts: [PlexMediaPart(path: '/p/$i')],
-    ),
+  for (var i = 0; i < 6; i++) _episode(i),
   PlexMediaItem(
     id: 'film',
     title: 'Film',
@@ -542,12 +609,13 @@ class _Controller extends FixtureController {
       );
 }
 
-_Controller _controller(List<Channel> channels) => _Controller(
+_Controller _controller(List<Channel> channels, {int extra = 0}) => _Controller(
   scenario: LineupScenario(
     stage: SetupStage.ready,
-    availableMedia: _media
-        .where((m) => m.id != 'film' || channels.first.id == 'films')
-        .toList(),
+    availableMedia: [
+      ..._media.where((m) => m.id != 'film' || channels.first.id == 'films'),
+      for (var i = 6; i < 6 + extra; i++) _episode(i),
+    ],
     availablePlaylists: [
       PlexPlaylist(id: 'p', title: 'Evening', items: _media.take(3).toList()),
     ],
@@ -580,27 +648,33 @@ Channel _channel(
   shuffleSeed: number,
 );
 
-FixtureController _library({int? blockSize, bool films = false}) =>
-    _controller([
-      _channel(
-        1,
-        'One',
-        LibrarySource(
-          libraryId: films ? 'movies' : 'tv',
-          libraryType: films ? PlexLibraryType.movie : PlexLibraryType.show,
-        ),
-        blockSize: blockSize,
-        id: films ? 'films' : 'one',
-      ),
-    ]);
+FixtureController _library({
+  int? blockSize,
+  bool films = false,
+  String? genre,
+}) => _controller([
+  _channel(
+    1,
+    'One',
+    LibrarySource(
+      libraryId: films ? 'movies' : 'tv',
+      libraryType: films ? PlexLibraryType.movie : PlexLibraryType.show,
+      filters: {
+        if (genre != null) LibraryFilter.genre: [genre],
+      },
+    ),
+    blockSize: blockSize,
+    id: films ? 'films' : 'one',
+  ),
+]);
 
-FixtureController _handPicked({int count = 5}) => _controller([
+FixtureController _handPicked({int count = 5, int extra = 0}) => _controller([
   _channel(
     1,
     'One',
     ManualSource([for (final item in _media.take(count)) channelItemFor(item)]),
   ),
-]);
+], extra: extra);
 
 FixtureController _playlist() => _controller([
   _channel(1, 'One', const PlaylistSource('p')),

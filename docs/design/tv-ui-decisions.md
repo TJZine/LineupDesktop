@@ -547,6 +547,7 @@ focus fill, its ink and the large focus frame, without moving at rest. A switch,
 or radio stands for its row. Add, and the buttons of a channel program, are filled alone
 while they have the focus. The Mini-marathons explanation shows the focus too. Choose a
 filter starts on its first filter. A playlist's other channels are no stops; Open channel is.
+An applied filter's chip and its remove icon are each filled alone, in their round shape.
 
 ## 5. Review Channels: getting between the roster and the footer
 
