@@ -535,6 +535,8 @@ F7.
   info** action, which opens the same reader. It scrolls by wheel, trackpad,
   scrollbar or arrow keys, and has no remote hint. Escape, Close and a click
   on the picture return to Now playing with focus on More info.
+  Whether the synopsis is cut is measured in the style it is drawn with,
+  bold text included, on TV as well.
 - Track drawers: the list scrolls in its own area below the header (never
   beneath the title), with short fades at its top and bottom edges. "Off" is
   the first subtitle row; the focused row is always scrolled fully into view.

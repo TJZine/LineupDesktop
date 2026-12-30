@@ -434,6 +434,8 @@ Player polish, approved 2026-12-29 (shared with desktop):
 - Info and return from More info expand directly. The tuned channel/program
   row in the Lineup menu returns to the Player (UX assessment decision,
   2026-11-13/14).
+- More info is offered when the synopsis is cut, measured in the style it is
+  drawn with, bold text included, as on desktop (December 30).
 - **Track-drawer return** (clarified November 5, 2026, maintainer decision, replacing "track-drawer return" in the list above): closing a drawer returns to the presentation it was opened from, with its invoking action focused. A drawer opened from the compact OSD returns compact, which keeps an explicit minimize; one opened from expanded details returns expanded.
 - **Discoverability:** an optional quiet "▾ Details" chevron on the compact OSD's bottom edge remains unapproved.
   - The chevron is a **change to the protected OSD layout**, so it would need its own render and approval. It is not in M1 by default.

@@ -14823,8 +14823,10 @@ void main() {
       int cast = 6,
       DateTime Function()? now,
       bool controls = false,
+      DeviceProfile profile = desktopProfile,
     }) => _Fixture(
       PlayerState.playing,
+      profile: profile,
       dvrControlsEnabled: controls,
       guideClock: now ?? () => DateTime(2026, 1, 15, 12),
       preferClearLogos: false,
@@ -14848,6 +14850,7 @@ void main() {
       Size size = const Size(1280, 720),
       double scale = 1,
       bool tune = true,
+      bool tv = false,
     }) async {
       await tester.runAsync(loadPinnedTestFonts);
       await tester.binding.setSurfaceSize(size);
@@ -14857,11 +14860,14 @@ void main() {
       fixture.player.showNowPlaying();
       await tester.pumpWidget(
         MaterialApp(
-          theme: LineupTheme.forName(LineupThemeName.emberSteel),
+          theme: LineupTheme.forName(
+            LineupThemeName.emberSteel,
+            formFactor: profileFor(tv).formFactor,
+          ),
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context)
                 .copyWith(textScaler: TextScaler.linear(scale)),
-            child: _playerDesktopCanvasBuilder(context, child),
+            child: _playerCanvasBuilderFor(tv)(context, child),
           ),
           home: PlayerView(controller: fixture.player, openGuide: () {}),
         ),
@@ -14948,44 +14954,63 @@ void main() {
       fixture.dispose();
     });
 
-    testWidgets('is offered when only bold text is cut', (tester) async {
-      RenderParagraph summary() => tester.renderObject<RenderParagraph>(
-        find.descendant(
-          of: find.byKey(const Key('player-now-playing-summary')),
-          matching: find.byType(RichText),
-        ),
-      );
-      final probe = reading(summary: 'Synopsis', cast: 4);
-      await pump(tester, probe);
-      // Three lines that each fit in regular weight and not in bold.
-      final available = summary().constraints.maxWidth;
-      final words = 'The first story goes on and on through the night '
-          .split(' ')
-          .where((word) => word.isNotEmpty)
-          .toList();
-      var line = words.first;
-      for (var n = 1; ; n++) {
-        final next = '$line ${words[n % words.length]}';
-        if (widthOnlyRegularFits(summary(), next) > available) break;
-        line = next;
-      }
-      while (widthOnlyRegularFits(summary(), '${line}i') < available) {
-        line = '${line}i';
-      }
-      await tester.pumpWidget(const SizedBox.shrink());
-      probe.dispose();
+    for (final tv in [false, true]) {
+      testWidgets('is offered when only bold text is cut (tv: $tv)', (
+        tester,
+      ) async {
+        RenderParagraph summary() => tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.byKey(const Key('player-now-playing-summary')),
+            matching: find.byType(RichText),
+          ),
+        );
+        final probe = reading(
+          summary: 'Synopsis',
+          cast: 4,
+          profile: profileFor(tv),
+        );
+        await pump(tester, probe, tv: tv);
+        // Three lines that each fit in regular weight and not in bold.
+        final available = summary().constraints.maxWidth;
+        final words = 'The first story goes on and on through the night '
+            .split(' ')
+            .where((word) => word.isNotEmpty)
+            .toList();
+        var line = words.first;
+        for (var n = 1; ; n++) {
+          final next = '$line ${words[n % words.length]}';
+          if (widthOnlyRegularFits(summary(), next) > available) break;
+          line = next;
+        }
+        while (widthOnlyRegularFits(summary(), '${line}i') < available) {
+          line = '${line}i';
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        probe.dispose();
 
-      final fixture = reading(summary: '$line\n$line\n$line', cast: 4);
-      await pump(tester, fixture);
-      expect(summary().didExceedMaxLines, isFalse);
-      expect(more, findsNothing);
-      setBoldText(tester);
-      await tester.pumpAndSettle();
-      expect(summary().didExceedMaxLines, isTrue);
-      expect(more, findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
-      fixture.dispose();
-    });
+        final fixture = reading(
+          summary: '$line\n$line\n$line',
+          cast: 4,
+          profile: profileFor(tv),
+        );
+        await pump(tester, fixture, tv: tv);
+        expect(summary().didExceedMaxLines, isFalse);
+        expect(more, findsNothing);
+        setBoldText(tester);
+        await tester.pumpAndSettle();
+        expect(summary().didExceedMaxLines, isTrue);
+        expect(more, findsOneWidget);
+        if (tv) {
+          await key(tester, LogicalKeyboardKey.arrowUp);
+          expect(focusLabel(), 'Player moreInfo');
+          await key(tester, LogicalKeyboardKey.select);
+          expect(fixture.player.overlay, PlayerOverlay.programInfo);
+          expect(focusLabel(), 'More info reading');
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+        fixture.dispose();
+      });
+    }
 
     testWidgets('returns to a More info that needs scrolling to', (
       tester,
