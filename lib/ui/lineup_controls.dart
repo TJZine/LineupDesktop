@@ -749,6 +749,8 @@ class LineupTab extends StatelessWidget {
             child: Builder(
               builder: (context) {
                 final roles = LineupTheme.of(context);
+                final handheld = DeviceProfile.of(context).isHandheld;
+                final suffix = ' · $count';
                 return Text.rich(
                   TextSpan(
                     children: [
@@ -761,7 +763,8 @@ class LineupTab extends StatelessWidget {
                         ),
                       ),
                       TextSpan(
-                        text: ' · $count',
+                        text: handheld ? tieFactDots(suffix) : suffix,
+                        semanticsLabel: handheld ? suffix : null,
                         style: LineupTypography.control.copyWith(
                           color: roles.mutedText,
                         ),

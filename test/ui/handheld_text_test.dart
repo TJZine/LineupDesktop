@@ -5,6 +5,7 @@ import 'package:lineup_desktop/platform/device_profile.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/handheld_text.dart';
+import 'package:lineup_desktop/ui/lineup_controls.dart';
 
 import '../support/golden_test_support.dart';
 import '../support/handheld_probe.dart';
@@ -226,6 +227,51 @@ void main() {
       final text = tester.widget<Text>(find.text(facts));
       expect(text.semanticsLabel, isNull);
     }
+  });
+
+  testWidgets('a wrapped tab never begins a line with its count dot', (
+    tester,
+  ) async {
+    await tester.runAsync(loadPinnedTestFonts);
+    final semantics = tester.ensureSemantics();
+    Future<void> pump(FormFactor formFactor, double width) => tester.pumpWidget(
+      MaterialApp(
+        theme: LineupTheme.forName(LineupThemeName.emberSteel),
+        home: DeviceProfileScope(
+          profile: DeviceProfile(
+            host: TargetPlatform.android,
+            formFactor: formFactor,
+          ),
+          child: MediaQuery(
+            data: const MediaQueryData(textScaler: AndroidFontScale(2)),
+            child: Center(
+              child: SizedBox(
+                width: width,
+                child: LineupTab(
+                  label: 'Channel programs',
+                  count: 12,
+                  selected: true,
+                  onPressed: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (var width = 220.0; width <= 420; width += 5) {
+      await pump(FormFactor.handheld, width);
+      expectTiedDots(_paragraph(tester));
+      expect(
+        find.bySemanticsLabel(RegExp(r'^Channel programs · 12$')),
+        findsOneWidget,
+      );
+    }
+    for (final formFactor in [FormFactor.tv, FormFactor.desktop]) {
+      await pump(formFactor, 300);
+      expect(_paragraph(tester).text.toPlainText(), 'Channel programs · 12');
+    }
+    semantics.dispose();
   });
 
   testWidgets('a word without room for its dot stays whole', (tester) async {
