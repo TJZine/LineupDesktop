@@ -395,93 +395,170 @@ void main() {
   }
 
   for (final theme in LineupThemeName.values) {
-    testWidgets('the menu icon stays readable on a focused TV row $theme', (
-      tester,
-    ) async {
-      tester.view
-        ..physicalSize = const Size(1920, 1080)
-        ..devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        UiFixture(
-          profile: tvProfile,
-          scenario: LineupScenario(
-            stage: SetupStage.ready,
-            settings: LineupSettings(theme: theme),
-            channels: [
-              for (final (index, name) in ['One', 'Two'].indexed)
-                _channel(
-                  name,
-                  index + 1,
-                  name,
-                  sourceLibraries: const {'one': 'Library One'},
-                ),
-            ],
-          ),
-        ).build(),
-      );
-      await tester.pumpAndSettle();
-      await openDestination(tester, 'Channels');
-      Finder row(String id) => find.byKey(ValueKey('channel-row-$id'));
-      final roles = LineupTheme.of(tester.element(row('Two')));
-      Finder icon(String id) =>
-          find.descendant(of: row(id), matching: find.byIcon(Icons.more_vert));
-      // What is painted, after the button's own style.
-      Color ink(Finder text) => tester
-          .widget<RichText>(
-            find.descendant(
-              of: text,
-              matching: find.byType(RichText),
-              matchRoot: true,
+    testWidgets(
+      'one thing looks focused in a TV row, and its icons stay readable, $theme',
+      (tester) async {
+        tester.view
+          ..physicalSize = const Size(1920, 1080)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          UiFixture(
+            profile: tvProfile,
+            scenario: LineupScenario(
+              stage: SetupStage.ready,
+              settings: LineupSettings(theme: theme),
+              channels: [
+                for (final (index, name) in ['One', 'Two'].indexed)
+                  _channel(
+                    name,
+                    index + 1,
+                    name,
+                    sourceLibraries: const {'one': 'Library One'},
+                  ).copyWith(favorite: true),
+              ],
             ),
-          )
-          .text
-          .style!
-          .color!;
-      double contrast(Color a, Color b) {
-        final x = a.computeLuminance() + .05;
-        final y = b.computeLuminance() + .05;
-        return x > y ? x / y : y / x;
-      }
+          ).build(),
+        );
+        await tester.pumpAndSettle();
+        await openDestination(tester, 'Channels');
+        Finder row(String id) => find.byKey(ValueKey('channel-row-$id'));
+        final roles = LineupTheme.of(tester.element(row('Two')));
+        Finder icon(String id) => find.descendant(
+          of: row(id),
+          matching: find.byIcon(Icons.more_vert),
+        );
+        // What is painted, after the button's own style.
+        Color ink(Finder text) => tester
+            .widget<RichText>(
+              find.descendant(
+                of: text,
+                matching: find.byType(RichText),
+                matchRoot: true,
+              ),
+            )
+            .text
+            .style!
+            .color!;
+        double contrast(Color a, Color b) {
+          final x = a.computeLuminance() + .05;
+          final y = b.computeLuminance() + .05;
+          return x > y ? x / y : y / x;
+        }
 
-      Future<void> check() async {
-        // The remote shows the focus, which a tap had hidden.
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-        Focus.of(
-          tester.element(
+        Future<void> press(LogicalKeyboardKey key) async {
+          await tester.sendKeyEvent(
+            key,
+            // The simulator has no physical mapping for the remote Back key.
+            physicalKey: key == LogicalKeyboardKey.goBack
+                ? PhysicalKeyboardKey.escape
+                : null,
+          );
+          await tester.pumpAndSettle();
+        }
+
+        Color? rowFill() =>
+            (tester
+                        .widget<Container>(
+                          find
+                              .ancestor(
+                                of: row('One'),
+                                matching: find.byType(Container),
+                              )
+                              .first,
+                        )
+                        .decoration!
+                    as BoxDecoration)
+                .color;
+
+        // One thing looks focused: the row, or the button in it.
+        void expectOn({required bool button}) {
+          final focus = Focus.of(tester.element(icon('One')));
+          expect(focus.hasPrimaryFocus, button);
+          final buttonFill = tester
+              .widget<Material>(
+                find
+                    .ancestor(of: icon('One'), matching: find.byType(Material))
+                    .first,
+              )
+              .color;
+          final star = tester
+              .widget<Icon>(find.byKey(const ValueKey('channel-favourite-One')))
+              .color;
+          final name = ink(
             find.descendant(of: row('One'), matching: find.text('One')).first,
-          ),
-        ).requestFocus();
-        await tester.pumpAndSettle();
-        // The number is supporting text.
-        final support = ink(
-          find.descendant(of: row('One'), matching: find.text('1')).first,
-        );
-        expect(ink(icon('One')), support);
-        expect(
-          contrast(
-            Color.alphaBlend(ink(icon('One')), roles.focusedSurface),
-            roles.focusedSurface,
-          ),
-          greaterThanOrEqualTo(3),
-        );
-        expect(ink(icon('Two')), roles.secondaryText);
+          );
+          expect(
+            rowFill(),
+            button ? roles.elevatedSurface : roles.focusedSurface,
+          );
+          expect(
+            buttonFill,
+            button ? roles.focusedSurface : isNot(roles.focusedSurface),
+          );
+          expect(star, button ? roles.progressFill : roles.onFocus);
+          expect(name, button ? roles.primaryText : roles.onFocus);
+        }
 
-        // With the focus on it, the button keeps its own ink.
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-        await tester.pumpAndSettle();
-        expect(Focus.of(tester.element(icon('One'))).hasPrimaryFocus, isTrue);
-        expect(ink(icon('One')), roles.onFocus);
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-        await tester.pumpAndSettle();
-        expect(ink(icon('One')), support);
-      }
+        Future<void> check() async {
+          // The remote shows the focus, which a tap had hidden.
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          Focus.of(
+            tester.element(
+              find.descendant(of: row('One'), matching: find.text('One')).first,
+            ),
+          ).requestFocus();
+          await tester.pumpAndSettle();
+          // The number is supporting text.
+          final support = ink(
+            find.descendant(of: row('One'), matching: find.text('1')).first,
+          );
+          expect(ink(icon('One')), support);
+          expect(
+            contrast(
+              Color.alphaBlend(ink(icon('One')), roles.focusedSurface),
+              roles.focusedSurface,
+            ),
+            greaterThanOrEqualTo(3),
+          );
+          expect(ink(icon('Two')), roles.secondaryText);
+          expectOn(button: false);
 
-      await check();
-      await _chooseDirectoryView(tester, 'Grouped by source');
-      await check();
-      expect(tester.takeException(), isNull);
-    });
+          // With the focus on it, the button keeps its own ink.
+          await press(LogicalKeyboardKey.arrowRight);
+          expect(ink(icon('One')), roles.onFocus);
+          expectOn(button: true);
+          await press(LogicalKeyboardKey.arrowLeft);
+          expect(ink(icon('One')), support);
+          expectOn(button: false);
+
+          // Holding Select opens the menu from the row, and Back returns there.
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+          await tester.pump(const Duration(milliseconds: 600));
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+          await tester.pumpAndSettle();
+          expect(find.text('Watch'), findsOneWidget);
+          expect(rowFill(), Colors.transparent);
+          await press(LogicalKeyboardKey.goBack);
+          expect(find.text('Watch'), findsNothing);
+          expectOn(button: false);
+
+          // Opened from the button, Back returns to the row as well.
+          await press(LogicalKeyboardKey.arrowRight);
+          await press(LogicalKeyboardKey.select);
+          expect(find.text('Watch'), findsOneWidget);
+          expect(rowFill(), Colors.transparent);
+          await press(LogicalKeyboardKey.goBack);
+          expect(find.text('Watch'), findsNothing);
+          expectOn(button: false);
+        }
+
+        await check();
+        await _chooseDirectoryView(tester, 'Grouped by source');
+        await check();
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets(
@@ -1399,13 +1476,7 @@ void main() {
             tester
                     .widget<Container>(
                       find
-                          .descendant(
-                            of: find.ancestor(
-                              of: row,
-                              matching: find.byType(LineupRowSurface),
-                            ),
-                            matching: find.byType(Container),
-                          )
+                          .ancestor(of: row, matching: find.byType(Container))
                           .first,
                     )
                     .decoration!

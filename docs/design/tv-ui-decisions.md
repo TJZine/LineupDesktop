@@ -654,10 +654,12 @@ event's line and reaches 12 units past its text on both sides; the details stay 
   has the focus. While the top bar, a menu or the search field has it, the cell has the selected
   treatment (`elevatedSurface`, normal ink). The inspected program, the selection, Watching and
   the band above don't change.
-- **Manage channels (J10).** The favorite star of a focused row takes the fill's ink, in channel
-  order and grouped by source. Everywhere else it stays the filled accent star. The row's menu
-  icon takes the ink of the row's supporting text while the row has the fill. With the focus on
-  the button itself, it keeps the button's own treatment.
+- **Manage channels (J10).** A channel's row has the focus fill only while the row itself has
+  the focus. While its menu button has it, only the button is filled and the row takes the
+  selected treatment (`elevatedSurface`, normal ink). On the fill the favorite star takes the
+  fill's ink and the menu icon the ink of the row's supporting text. Without it both keep their
+  normal colors. Back from the row's menu returns to the row, which has its fill again. This
+  holds in channel order and grouped by source.
 - **Reorder (J11).** The toolbar says how many channel numbers will change, as on desktop.
 - **Diagnostics (J5).** One Recording settings button: in the message while recording is off,
   in the events header while it is on. If recording changes while that button has the focus,

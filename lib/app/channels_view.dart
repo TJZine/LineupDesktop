@@ -1017,13 +1017,18 @@ class ChannelsViewState extends State<ChannelsView> {
     if (_view == _DirectoryView.groupedBySource) _requestSchedule(channel);
     // The selection-mode checkbox alone shows checked
     // state; the row surface carries focus and hover only.
-    return LineupRowSurface(
-      selected: false,
+    final rowFocus = _openFocus.putIfAbsent(
+      channel.id,
+      () => FocusNode(debugLabel: 'Open ${channel.name}'),
+    );
+    rowFocus.debugLabel = 'Open ${channel.name}';
+    return _DirectoryRowSurface(
+      focusNode: rowFocus,
+      // In selection mode the checkbox stands for the row.
+      fillForChildren: _mode == _DirectoryMode.selection,
       child: Builder(
         builder: (context) {
-          final focusedTv =
-              DeviceProfile.of(context).isTv &&
-              LineupFocusScope.visible(context, Focus.of(context).hasFocus);
+          final focusedTv = LineupFocusInk.isActive(context);
           final rowNameStyle = Theme.of(context).textTheme.titleMedium
               ?.copyWith(
                 fontSize: _directorySize(22, 16),
@@ -1034,11 +1039,6 @@ class ChannelsViewState extends State<ChannelsView> {
                 fontSize: 18,
                 color: LineupTheme.of(context).secondaryText,
               );
-          final rowFocus = _openFocus.putIfAbsent(
-            channel.id,
-            () => FocusNode(debugLabel: 'Open ${channel.name}'),
-          );
-          rowFocus.debugLabel = 'Open ${channel.name}';
           return Material(
             key: ValueKey('channel-row-${channel.id}'),
             color: Colors.transparent,
@@ -3538,6 +3538,83 @@ class _DirectoryCustomTag extends StatelessWidget {
     ),
     child: Text(_label, style: _textStyle),
   );
+}
+
+/// A channel's row. On TV it has the focus fill only while the row itself has
+/// the focus. While its menu button has it, only the button is filled and the
+/// row takes the selected treatment, so that one thing looks focused.
+class _DirectoryRowSurface extends StatefulWidget {
+  const _DirectoryRowSurface({
+    required this.focusNode,
+    required this.fillForChildren,
+    required this.child,
+  });
+
+  /// The row's own node. Its controls are below it in the focus tree.
+  final FocusNode focusNode;
+  final bool fillForChildren;
+  final Widget child;
+
+  @override
+  State<_DirectoryRowSurface> createState() => _DirectoryRowSurfaceState();
+}
+
+class _DirectoryRowSurfaceState extends State<_DirectoryRowSurface> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!DeviceProfile.of(context).isTv) {
+      return LineupRowSurface(selected: false, child: widget.child);
+    }
+    return LineupFocusReveal(
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: ListenableBuilder(
+          listenable: widget.focusNode,
+          builder: (context, child) {
+            final roles = LineupTheme.of(context);
+            final node = widget.focusNode;
+            final within = LineupFocusScope.visible(context, node.hasFocus);
+            final fill =
+                within && (node.hasPrimaryFocus || widget.fillForChildren);
+            // Always a decoration: without one the row below would be rebuilt
+            // from scratch and lose its state.
+            return Container(
+              decoration: BoxDecoration(
+                color: fill
+                    ? roles.focusedSurface
+                    : within
+                    ? roles.elevatedSurface
+                    : _hovered
+                    ? roles.primaryText.withValues(alpha: .08)
+                    : Colors.transparent,
+                // The same inset as other row surfaces.
+                border: const Border(
+                  left: BorderSide(
+                    color: Colors.transparent,
+                    width: LineupRowSurface.selectionBorderWidth,
+                  ),
+                ),
+              ),
+              child: LineupFocusInk(
+                focused: fill,
+                child: LineupFocusFrame(
+                  focused: fill,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: child,
+                  ),
+                ),
+              ),
+            );
+          },
+          child: widget.child,
+        ),
+      ),
+    );
+  }
 }
 
 class _DirectoryRow extends StatefulWidget {
