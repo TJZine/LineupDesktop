@@ -863,7 +863,18 @@ class ChannelsViewState extends State<ChannelsView> {
     if (!toggled.remove(key)) toggled.add(key);
   });
 
+  /// A row's focus and hover stay with its channel when the list changes.
+  Key _directoryRowKey(Channel channel) =>
+      ValueKey('channel-entry-${channel.id}');
+
   Widget _directoryList(List<Channel> visible) {
+    int? indexOf(Key key, List<Object> rows) {
+      final index = rows.indexWhere(
+        (row) => row is Channel && _directoryRowKey(row) == key,
+      );
+      return index < 0 ? null : index;
+    }
+
     if (_usesFlatDirectory) {
       return ListView.separated(
         controller: _directoryScroll,
@@ -871,6 +882,7 @@ class ChannelsViewState extends State<ChannelsView> {
           _showSelected ? 'channels-directory-selected' : 'channels-directory',
         ),
         itemCount: visible.length,
+        findItemIndexCallback: (key) => indexOf(key, visible),
         separatorBuilder: (_, _) => const Divider(height: 1),
         itemBuilder: (context, index) => _channelRow(context, visible[index]),
       );
@@ -880,10 +892,12 @@ class ChannelsViewState extends State<ChannelsView> {
       controller: _directoryScroll,
       key: const PageStorageKey('channels-directory-grouped'),
       itemCount: entries.length,
+      findChildIndexCallback: (key) => indexOf(key, entries),
       itemBuilder: (context, index) {
         final entry = entries[index];
         if (entry is Channel) {
           return Column(
+            key: _directoryRowKey(entry),
             mainAxisSize: MainAxisSize.min,
             children: [_channelRow(context, entry), const Divider(height: 1)],
           );
@@ -1028,6 +1042,7 @@ class ChannelsViewState extends State<ChannelsView> {
     );
     rowFocus.debugLabel = 'Open ${channel.name}';
     return LineupRowSurface(
+      key: _directoryRowKey(channel),
       selected: false,
       // In selection mode the checkbox stands for the row.
       fillNode: _mode == _DirectoryMode.selection ? null : rowFocus,

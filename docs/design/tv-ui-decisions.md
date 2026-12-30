@@ -706,3 +706,4 @@ event's line and reaches 12 units past its text on both sides; the details stay 
     pulled back to the cursor.
   - *Reorder channels* starts on the first row's first usable move control, or on Cancel with
     fewer than two channels.
+  - *Manage channels.* A row's fill belongs to its channel and leaves with it.

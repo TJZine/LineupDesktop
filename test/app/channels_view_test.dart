@@ -3772,6 +3772,83 @@ void main() {
     expect(focusOn(tester, find.text('Reorder channels')), isTrue);
   });
 
+  testWidgets('no row keeps the fill of a row that left the selection', (
+    tester,
+  ) async {
+    await openTvChannels(tester, 4);
+    await tester.tap(find.text('Select'));
+    await tester.pumpAndSettle();
+    for (final id in ['c1', 'c2', 'c3']) {
+      await tester.tap(find.byKey(ValueKey('channel-row-$id')));
+      await tester.pumpAndSettle();
+    }
+    Focus.of(tester.element(find.text('3 selected'))).requestFocus();
+    await tester.pumpAndSettle();
+    await pressTv(tester, LogicalKeyboardKey.select);
+    Color? fill(String id) {
+      final box = tester.widget<Container>(
+        find
+            .ancestor(
+              of: find.byKey(ValueKey('channel-row-$id')),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      return (box.decoration! as BoxDecoration).color;
+    }
+
+    final roles = LineupTheme.of(tester.element(find.byType(ChannelsView)));
+    await pressTv(tester, LogicalKeyboardKey.arrowDown);
+    expect(fill('c1'), roles.focusedSurface);
+    await pressTv(tester, LogicalKeyboardKey.select);
+    expect(find.byKey(const ValueKey('channel-row-c1')), findsNothing);
+    expect(find.text('2 selected'), findsOneWidget);
+    for (final id in ['c2', 'c3']) {
+      expect(fill(id), isNot(roles.focusedSurface), reason: id);
+    }
+    // And the row that is reached next has it alone.
+    await pressTv(tester, LogicalKeyboardKey.arrowDown);
+    expect(
+      [fill('c2'), fill('c3')].where((color) => color == roles.focusedSurface),
+      hasLength(1),
+    );
+  });
+
+  for (final grouped in [false, true]) {
+    testWidgets('rows keep their state and focus when another one leaves, '
+        'grouped $grouped', (tester) async {
+      final fixture = await openTvChannels(tester, 4);
+      if (grouped) {
+        await _chooseDirectoryView(tester, 'Grouped by source');
+        if (find.byKey(const ValueKey('channel-row-c1')).evaluate().isEmpty) {
+          await tester.tap(find.byKey(const ValueKey('channel-group-custom')));
+          await tester.pumpAndSettle();
+        }
+      }
+      final row = find.byKey(const ValueKey('channel-row-c3'));
+      State surface() => tester.state(
+        find.ancestor(of: row, matching: find.byType(LineupRowSurface)).first,
+      );
+      final focus = tester
+          .widgetList<Focus>(
+            find.descendant(of: row, matching: find.byType(Focus)),
+          )
+          .map((widget) => widget.focusNode)
+          .firstWhere((node) => node?.debugLabel == 'Open Channel 3')!;
+      focus.requestFocus();
+      await tester.pumpAndSettle();
+      final before = surface();
+      fixture.controller.fixtureActor.replaceChannels([
+        for (final channel in fixture.controller.channels)
+          if (channel.id != 'c1') channel,
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('channel-row-c1')), findsNothing);
+      expect(surface(), same(before));
+      expect(focus.hasPrimaryFocus, isTrue);
+    });
+  }
+
   for (final isTv in [false, true]) {
     final device = isTv ? 'TV' : 'desktop';
     Future<void> open(WidgetTester tester, List<Channel> channels) async {
