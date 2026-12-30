@@ -2,6 +2,7 @@ import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
@@ -494,17 +495,23 @@ void main() {
           const Key('diagnostics-recording-settings-message'),
           skipOffstage: false,
         );
+        FocusNode focusOf(Finder place) => tester
+            .widget<TextButton>(
+              find.descendant(
+                of: place,
+                matching: find.byType(TextButton, skipOffstage: false),
+                skipOffstage: false,
+              ),
+            )
+            .focusNode!;
         void focusedOn(Finder button) {
           expect(button.hitTestable(), findsOneWidget);
-          expect(
-            FocusManager.instance.primaryFocus,
-            same(tester.widget<TextButton>(button).focusNode),
-          );
+          expect(FocusManager.instance.primaryFocus, same(focusOf(button)));
         }
 
         expect(header, findsNothing);
         expect(find.text('Recording off'), findsOneWidget);
-        tester.widget<TextButton>(message).focusNode!.requestFocus();
+        focusOf(message).requestFocus();
         await tester.ensureVisible(message);
         await tester.pumpAndSettle();
         focusedOn(message);
@@ -534,6 +541,63 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+  }
+
+  for (final theme in LineupThemeName.values) {
+    testWidgets('the recording settings button that takes over the focus on TV '
+        'is filled at once, ${theme.label}', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final controller = FixtureController();
+      addTearDown(controller.dispose);
+      await show(tester, controller, isTv: true, theme: theme);
+      await tester.pumpAndSettle();
+      final message = find.byKey(
+        const Key('diagnostics-recording-settings-message'),
+        skipOffstage: false,
+      );
+      final header = find.byKey(
+        const Key('diagnostics-recording-settings-header'),
+      );
+      // Inside the button, left of its words and of its round corner.
+      Future<Color> paintedBeside(Finder button) async {
+        final page = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(const Key('diagnostic-render')),
+        );
+        final rect = tester.getRect(button);
+        final point = page.globalToLocal(rect.centerLeft + const Offset(4, 0));
+        return (await tester.runAsync(() async {
+          final image = await page.toImage();
+          final pixels = (await image.toByteData())!;
+          final i = (point.dy.floor() * image.width + point.dx.floor()) * 4;
+          image.dispose();
+          return Color.fromARGB(
+            255,
+            pixels.getUint8(i),
+            pixels.getUint8(i + 1),
+            pixels.getUint8(i + 2),
+          );
+        }))!;
+      }
+
+      final fill = LineupTheme.of(tester.element(message)).focusedSurface;
+      Focus.of(
+        tester.element(find.text('Recording settings', skipOffstage: false)),
+      ).requestFocus();
+      await tester.pumpAndSettle();
+      expect(await paintedBeside(message), fill);
+      for (final (recording, button) in [(true, header), (false, message)]) {
+        controller.diagnostics.enabled = recording;
+        // The frame of the change and the one after it, no animation.
+        await tester.pump();
+        await tester.pump();
+        expect(await paintedBeside(button), fill, reason: 'at once');
+        await tester.pumpAndSettle();
+        expect(await paintedBeside(button), fill, reason: 'at rest');
+      }
+    });
   }
 
   testWidgets('diagnostics exposes its report and technical details', (

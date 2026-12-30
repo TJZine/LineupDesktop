@@ -44,7 +44,9 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
   final _scroll = ScrollController();
   final _technicalExpansion = ExpansibleController();
   // The header and the recording-off message take turns showing this button.
-  // Sharing the node hands focus over when recording changes elsewhere.
+  // It moves with its state, so it keeps the focus and its fill when recording
+  // changes elsewhere.
+  final _recordingButton = GlobalKey();
   final _recordingFocus = FocusNode(debugLabel: 'Recording settings');
   late bool _recording;
   List<DiagnosticEntry> _visibleEvents = const [];
@@ -89,6 +91,16 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
       }
     });
   }
+
+  Widget _recordingSettings(Key place, [TextStyle? style]) => KeyedSubtree(
+    key: place,
+    child: TextButton(
+      key: _recordingButton,
+      focusNode: _recordingFocus,
+      onPressed: widget.onRecordingSettings,
+      child: Text('Recording settings', style: style),
+    ),
+  );
 
   @override
   void dispose() {
@@ -239,18 +251,11 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                               child: LineupEmptyState(
                                 title: 'Diagnostic recording is off',
                                 message: 'Turn on recording, then reproduce the issue.',
-                                action: TextButton(
-                                  key: const Key(
+                                action: _recordingSettings(
+                                  const Key(
                                     'diagnostics-recording-settings-message',
                                   ),
-                                  focusNode: _recordingFocus,
-                                  onPressed: widget.onRecordingSettings,
-                                  child: Text(
-                                    'Recording settings',
-                                    style: LineupTypography.tvLabelStyle(
-                                      context,
-                                    ),
-                                  ),
+                                  LineupTypography.tvLabelStyle(context),
                                 ),
                               ),
                             )
@@ -804,11 +809,8 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
         recording,
         // With recording off, the message below holds this action.
         if (snapshot.recordingEnabled)
-          TextButton(
-            key: const Key('diagnostics-recording-settings-header'),
-            focusNode: _recordingFocus,
-            onPressed: widget.onRecordingSettings,
-            child: const Text('Recording settings'),
+          _recordingSettings(
+            const Key('diagnostics-recording-settings-header'),
           ),
       ],
     );
