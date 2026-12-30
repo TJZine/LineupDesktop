@@ -1670,7 +1670,20 @@ class _GuideViewState extends State<GuideView>
                     policy.rowHeight,
                     tvViewport: constraints.maxHeight - pinnedRulerHeight,
                   );
-              final offset = scroll.hasClients ? scroll.offset : 0.0;
+              // Before the first layout the list has no position yet. On TV it
+              // can open anywhere.
+              final offset = scroll.hasClients
+                  ? scroll.offset
+                  : DeviceProfile.of(context).isTv
+                  ? math.min(
+                      scroll.initialScrollOffset,
+                      math.max(
+                        0.0,
+                        channels.length * policy.rowHeight -
+                            (constraints.maxHeight - pinnedRulerHeight),
+                      ),
+                    )
+                  : 0.0;
               final visible = GuideGeometry.visibleRows(
                 // Dividing a whole-row offset can land just below its row.
                 scrollOffset: offset + 0.000001,

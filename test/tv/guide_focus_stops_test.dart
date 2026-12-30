@@ -175,6 +175,39 @@ void main() {
     });
   }
 
+  for (final failedAtTop in [true, false]) {
+    testWidgets('the first frame shows the schedules where the Guide opens, '
+        'failed at the top: $failedAtTop', (tester) async {
+      final page = _Guide(tester);
+      page.lineup.failing.addAll([
+        for (var i = 0; i < 40; i++)
+          if ((i < 15) == failedAtTop) 'channel-$i',
+      ]);
+      // Both screens load once and stay cached.
+      await page.open();
+      await page.close();
+      page.guide.moveVertical(24);
+      await page.open();
+      await page.close();
+      final message = find.text('Schedules couldn’t load');
+      for (final top in [false, true]) {
+        page.guide
+          ..moveVertical((top ? 0 : 24) - page.guide.focusedChannelIndex)
+          ..rememberVerticalOffset(top ? 2400 : 0, 100);
+        await page.open(settle: false);
+        final failed = top == failedAtTop;
+        expect(message, failed ? findsOneWidget : findsNothing);
+        final cells = find.byKey(
+          ValueKey('guide-timeline-${page.guide.focusedChannelId}'),
+        );
+        expect(cells, failed ? findsNothing : findsOneWidget);
+        await tester.pumpAndSettle();
+        expect(message, failed ? findsOneWidget : findsNothing);
+        await page.close();
+      }
+    });
+  }
+
   testWidgets('scrolled rows are never pulled back to the cursor', (
     tester,
   ) async {
@@ -200,17 +233,7 @@ void main() {
     addTearDown(fixture.controller.dispose);
     await tester.pumpWidget(fixture.build());
     await tester.pumpAndSettle();
-    final shared = tester
-        .widgetList<Actions>(
-          find.descendant(
-            of: find.byType(LineupFocusScope),
-            matching: find.byType(Actions),
-          ),
-        )
-        .firstWhere((w) => w.actions.containsKey(DirectionalFocusIntent))
-        .actions;
-    final counting = _Counting();
-    shared[DirectionalFocusIntent] = counting;
+    final counting = _countArrows(tester);
     Future<void> press(LogicalKeyboardKey key, [int times = 1]) async {
       await tester.sendKeyDownEvent(key);
       for (var i = 1; i < times; i++) {
@@ -270,6 +293,21 @@ void main() {
 }
 
 String? get _focused => FocusManager.instance.primaryFocus?.debugLabel;
+
+/// Puts a counting action in the place of the shared one.
+_Counting _countArrows(WidgetTester tester) {
+  final shared = tester
+      .widgetList<Actions>(
+        find.descendant(
+          of: find.byType(LineupFocusScope),
+          matching: find.byType(Actions),
+        ),
+      )
+      .firstWhere((w) => w.actions.containsKey(DirectionalFocusIntent))
+      .actions;
+  return shared[DirectionalFocusIntent] = _Counting();
+}
+
 final _now = DateTime.utc(2026, 1, 15, 3, 17);
 final _clearResults = find.byKey(const Key('guide-clear-search-results'));
 
@@ -321,9 +359,18 @@ class _Lineup extends FixtureController {
         ),
       );
 
+  final failing = <String>{};
+  int loads = 0;
+
   @override
-  Future<ScheduleIndex> loadScheduleFor(Channel channel) async =>
-      buildChannelSchedule(channel, (channel.source as ManualSource).items);
+  Future<ScheduleIndex> loadScheduleFor(Channel channel) async {
+    loads++;
+    if (failing.contains(channel.id)) throw StateError('synthetic');
+    return buildChannelSchedule(
+      channel,
+      (channel.source as ManualSource).items,
+    );
+  }
 }
 
 class _RecordingGuide extends GuideController {
@@ -345,7 +392,6 @@ class _RecordingGuide extends GuideController {
 class _Guide {
   _Guide(this.tester, {this.scale = 1}) {
     _tvView(tester);
-    final lineup = _Lineup(40);
     guide = _RecordingGuide(demands, lineup);
     addTearDown(lineup.dispose);
     addTearDown(guide.dispose);
@@ -355,6 +401,7 @@ class _Guide {
   final WidgetTester tester;
   final double scale;
   final demands = <int>[];
+  final lineup = _Lineup(40);
   final grid = FocusNode(debugLabel: 'grid');
   late final GuideController guide;
 
@@ -369,7 +416,11 @@ class _Guide {
   int get wholeRows =>
       ((scroll.position.viewportDimension + .001) / rowHeight).floor();
 
-  Future<void> open({Widget? picture, VoidCallback? onOpenPlayer}) async {
+  Future<void> open({
+    Widget? picture,
+    VoidCallback? onOpenPlayer,
+    bool settle = true,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: LineupTheme.forName(
@@ -399,6 +450,7 @@ class _Guide {
         ),
       ),
     );
+    if (!settle) return;
     await tester.pumpAndSettle();
     expect(grid.hasPrimaryFocus, isTrue);
   }
