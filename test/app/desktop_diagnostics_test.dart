@@ -318,7 +318,7 @@ void main() {
           const PageStorageKey('diagnostic-technical-details'),
         );
         final recording = find.byKey(
-          const Key('diagnostics-recording-settings-header'),
+          const Key('diagnostics-recording-settings-message'),
         );
         // Enter through normal remote traversal, with no pointer or requestFocus.
         await key(LogicalKeyboardKey.arrowDown);
@@ -444,11 +444,8 @@ void main() {
                 .hasPrimaryFocus,
             isTrue,
           );
-          for (var step = 0; step < 6 && !focused(header); step++) {
-            await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-            await tester.pumpAndSettle();
-          }
-          expect(focused(header), isTrue);
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
           await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
           await tester.pumpAndSettle();
           expect(focused(inline), isTrue);
@@ -460,6 +457,7 @@ void main() {
         }
         await tester.pumpAndSettle();
         expect(calls, 1);
+        expect(header, findsNothing);
         final stateBounds = tester.getRect(offState);
         for (final content in [
           find.text('Diagnostic recording is off'),
@@ -471,6 +469,68 @@ void main() {
           expect(bounds.bottom, lessThanOrEqualTo(stateBounds.bottom));
         }
         expect(inline.hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final tv in [true, false]) {
+    testWidgets(
+      'one recording settings button follows recording and keeps focus TV=$tv',
+      (tester) async {
+        // Short enough that the page scrolls between the two places.
+        tester.view
+          ..physicalSize = tv ? const Size(1920, 1080) : const Size(1280, 480)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final controller = FixtureController();
+        addTearDown(controller.dispose);
+        await show(tester, controller, isTv: tv);
+        await tester.pumpAndSettle();
+        final header = find.byKey(
+          const Key('diagnostics-recording-settings-header'),
+        );
+        final message = find.byKey(
+          const Key('diagnostics-recording-settings-message'),
+          skipOffstage: false,
+        );
+        void focusedOn(Finder button) {
+          expect(button.hitTestable(), findsOneWidget);
+          expect(
+            FocusManager.instance.primaryFocus,
+            same(tester.widget<TextButton>(button).focusNode),
+          );
+        }
+
+        expect(header, findsNothing);
+        expect(find.text('Recording off'), findsOneWidget);
+        tester.widget<TextButton>(message).focusNode!.requestFocus();
+        await tester.ensureVisible(message);
+        await tester.pumpAndSettle();
+        focusedOn(message);
+
+        controller.diagnostics.enabled = true;
+        await tester.pumpAndSettle();
+        expect(message, findsNothing);
+        expect(find.text('Recording on'), findsOneWidget);
+        focusedOn(header);
+
+        controller.diagnostics.enabled = false;
+        await tester.pumpAndSettle();
+        expect(header, findsNothing);
+        focusedOn(message);
+
+        // Focus somewhere else stays there.
+        final copy = Focus.of(
+          tester.element(
+            find.text('Copy redacted report', skipOffstage: false),
+          ),
+        );
+        copy.requestFocus();
+        await tester.pumpAndSettle();
+        controller.diagnostics.enabled = true;
+        await tester.pumpAndSettle();
+        expect(copy.hasPrimaryFocus, isTrue);
         expect(tester.takeException(), isNull);
       },
     );
