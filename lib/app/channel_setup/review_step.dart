@@ -821,7 +821,8 @@ class SetupReviewStepState extends State<SetupReviewStep> {
   }
 
   /// How much of the page scrolls in [height]. The quarter row that
-  /// [_resolveDesktopLayout] asks for, here [slack], keeps it from flipping.
+  /// [_resolveDesktopLayout] asks for keeps it from flipping, up to a limit:
+  /// [slack].
   _ReviewScroll _resolveScroll(
     double height,
     Map<Object, double> heights, {
@@ -834,7 +835,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     // A pinned consent stays a little longer. One that scrolls has to be whole,
     // so there the way back takes more room instead.
     final least = previous == _ReviewScroll.table
-        ? math.max(0, _leastRosterHeight - slack)
+        ? _leastRosterHeight - slack
         : _leastRosterHeight;
     if (room - header - consent >= least) return _ReviewScroll.table;
     // Its sentence and its checkbox, without the space around them.
@@ -911,7 +912,8 @@ class SetupReviewStepState extends State<SetupReviewStep> {
       heights,
       slack: previous == null || (previous.mode != review.mode && !updating)
           ? 0
-          : rows / 8,
+          // Rows have no greatest height, and the list has to stay usable.
+          : math.min(rows / 8, _leastRosterHeight / 4),
     );
     final layout = (
       fixed:

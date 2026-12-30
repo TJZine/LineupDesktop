@@ -4995,6 +4995,43 @@ void main() {
     );
   }
 
+  testWidgets('Review keeps a usable list while the window shrinks, also with '
+      'very tall rows', (tester) async {
+    await tester.runAsync(loadPinnedTestFonts);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final name = List.filled(12, 'Extraordinarily long collection').join(' ');
+    final controller = _SetupController(
+      channels: [
+        for (var i = 0; i < 2; i++) _missingSource(i, name: '$name $i'),
+      ],
+    );
+    addTearDown(controller.dispose);
+    await _pump(tester, controller);
+    await _advanceToReview(tester);
+    for (var i = 0; i < 2; i++) {
+      tester
+          .widget<SetupReviewStep>(find.byType(SetupReviewStep))
+          .onRemovalChanged('missing-$i', true);
+      await tester.pumpAndSettle();
+    }
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    final list = find.byKey(const ValueKey('channel-setup-review-roster'));
+    for (final height in [
+      for (var height = 1000.0; height >= 360; height -= 4) height,
+      for (var height = 360.0; height <= 1000; height += 4) height,
+    ]) {
+      tester.view.physicalSize = Size(640, height);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: '$height');
+      // 60 units, which the desktop draws at .8 in this window.
+      expect(
+        tester.getRect(list).height,
+        greaterThanOrEqualTo(48 - .01),
+        reason: '$height',
+      );
+    }
+  }, variant: _desktop);
+
   testWidgets(
     'Review keeps its search, tab, consent and focus as the window changes',
     (tester) async {
@@ -6284,15 +6321,15 @@ Channel _generated(String id, int number, {required String builderKey}) =>
 /// The platform sets the height of the segmented controls.
 final _desktop = TargetPlatformVariant.only(TargetPlatform.windows);
 
-Channel _missingSource(int index) => Channel(
+Channel _missingSource(int index, {String? name}) => Channel(
   id: 'missing-$index',
   number: 90 + index,
-  name: 'Missing collection $index',
+  name: name ?? 'Missing collection $index',
   source: LibrarySource(
     libraryId: 'movies',
     libraryType: PlexLibraryType.movie,
     filters: {
-      LibraryFilter.collection: ['Missing collection $index'],
+      LibraryFilter.collection: [name ?? 'Missing collection $index'],
     },
   ),
   playbackMode: PlaybackMode.shuffle,
