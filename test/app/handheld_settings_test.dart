@@ -240,6 +240,45 @@ void main() {
     });
   }
 
+  for (final size in const [Size(800, 1280), Size(1280, 800)]) {
+    for (final expired in [false, true]) {
+      _h4Test(
+        'the QR placeholder keeps its words whole at $size expired=$expired',
+        (tester) async {
+          _window(tester, size, 1, 2);
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              const FakeAccessibilityFeatures(boldText: true);
+          addTearDown(
+            tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+          );
+          final now = DateTime.utc(2026);
+          await _pump(
+            tester,
+            UiFixture(
+              profile: _handheld,
+              controller: FixtureController(
+                clock: () => now,
+                scenario: LineupScenario(
+                  stage: SetupStage.linking,
+                  activePin: PlexPin(
+                    id: 1,
+                    code: 'ABCD',
+                    expiresAt: now.add(Duration(minutes: expired ? -1 : 4)),
+                  ),
+                  error: expired ? null : 'Plex did not accept this sign-in. Request a new code and try again.',
+                ),
+              ),
+            ),
+          );
+          _checkParagraphWords(
+            tester,
+            find.byKey(const ValueKey('linking-qr-slot')),
+          );
+        },
+      );
+    }
+  }
+
   for (final scale in [1.0, 2.0]) {
     _h4Test('the tablet link button has room for its label at $scale', (
       tester,

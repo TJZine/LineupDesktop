@@ -893,6 +893,12 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                       padding: EdgeInsets.zero,
                       semanticsLabel: 'QR code for plex.tv/link',
                     )
+                  : _isHandheld
+                  ? HandheldWordText(
+                      expired ? 'Code expired' : 'Unavailable',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: roles.mutedText),
+                    )
                   : Text(
                       expired ? 'Code expired' : 'Unavailable',
                       textAlign: TextAlign.center,
@@ -1253,7 +1259,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                       padding: EdgeInsets.zero,
                       semanticsLabel: 'QR code for plex.tv/link',
                     )
-                  : Text(
+                  : HandheldWordText(
                       expired ? 'Code expired' : 'Unavailable',
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: Color(0xFF2D241C)),
