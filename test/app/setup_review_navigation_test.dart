@@ -672,6 +672,50 @@ void main() {
     expect(find.byKey(const ValueKey('source-not-found')), findsNothing);
     expect(_footerLine(tester), _rightLine);
   });
+
+  for (final theme in LineupThemeName.values) {
+    testWidgets('the arrow of a focused row is readable, ${theme.name}', (
+      tester,
+    ) async {
+      final fixture = _Fixture()
+        ..theme = theme
+        ..review = _review(count: 3, updated: 1);
+      await fixture.pump(tester);
+      final row = _row(1);
+      final arrow = find.descendant(of: row, matching: find.byType(Icon)).last;
+      Color ink() => tester
+          .widget<RichText>(
+            find.descendant(of: arrow, matching: find.byType(RichText)),
+          )
+          .text
+          .style!
+          .color!;
+      expect(tester.widget<Icon>(arrow).icon, Icons.expand_more);
+      final resting = ink();
+      await _walk(tester, LogicalKeyboardKey.arrowDown, 'row 1');
+      final surface = tester
+          .widgetList<DecoratedBox>(
+            find.ancestor(of: row, matching: find.byType(DecoratedBox)),
+          )
+          .map((box) => box.decoration)
+          .whereType<BoxDecoration>()
+          .map((box) => box.color)
+          .whereType<Color>()
+          .first;
+      final roles = LineupTheme.of(tester.element(_roster));
+      expect(surface, roles.focusedSurface);
+      expect(_contrast(ink(), surface), greaterThanOrEqualTo(3));
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Name: '), findsOneWidget);
+      expect(_contrast(ink(), surface), greaterThanOrEqualTo(3));
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(ink(), resting);
+    });
+  }
 }
 
 const _confirmLine = 'Confirm the removals above to continue';
@@ -684,6 +728,13 @@ Finder get _consent =>
 String? _footerLine(WidgetTester tester) {
   final line = find.byKey(const ValueKey('review-footer-hint'));
   return line.evaluate().isEmpty ? null : tester.widget<Text>(line).data;
+}
+
+double _contrast(Color a, Color b) {
+  final (first, second) = (a.computeLuminance(), b.computeLuminance());
+  return first > second
+      ? (first + .05) / (second + .05)
+      : (second + .05) / (first + .05);
 }
 
 /// What the remote stands on, by its nearest known ancestor.
@@ -917,6 +968,7 @@ class _Fixture {
   String? notice;
   bool confirmed = false;
   int actions = 0;
+  LineupThemeName theme = LineupThemeName.emberSteel;
   Future<void> pump(
     WidgetTester tester, {
     bool tv = true,
@@ -930,7 +982,7 @@ class _Fixture {
     await tester.pumpWidget(
       MaterialApp(
         theme: LineupTheme.forName(
-          LineupThemeName.emberSteel,
+          theme,
           formFactor: profileFor(tv).formFactor,
         ),
         builder: (context, child) => MediaQuery(

@@ -674,6 +674,8 @@ event's line and reaches 12 units past its text on both sides; the details stay 
   the focus moves to the other one.
 
 **Joint review, December 30, 2026 (J6).** Review's missing sources and the removal
+
+**Joint review, December 30, 2026 (J6, J9).** Review's missing sources and the removal
 confirmation stand after the overview and before the tabs, search and rows, missing sources
 first, as on desktop. Everything stays one scrolling list, and the remote visits the controls
 in that order. Search keeps the entry focus and is brought into view with the confirmation
@@ -683,3 +685,5 @@ Down goes to the footer.
 While only the confirmation is missing, the footer line reads "Confirm the removals above to
 continue", wherever the focus is. At all other times the "Press right" hint of section 5
 applies unchanged, and so do the rules for Right, Up, Down and consent.
+
+The arrow of a focused Review row that opens has the ink of the focus fill, open and closed.

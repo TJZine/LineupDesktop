@@ -2374,6 +2374,8 @@ class SetupReviewStepState extends State<SetupReviewStep> {
       child: entry.kind == SetupReviewKind.updated && changes.isNotEmpty
           ? ExpansionTile(
               tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+              iconColor: focusedTv ? roles.onFocus : null,
+              collapsedIconColor: focusedTv ? roles.onFocus : null,
               title: content,
               childrenPadding: const EdgeInsets.fromLTRB(92, 0, 12, 16),
               children: [
