@@ -507,6 +507,11 @@ class SetupReviewStepState extends State<SetupReviewStep> {
 
   bool get _firstSetup => widget.review.base.isEmpty;
 
+  static bool _noChanges(SetupReviewStep step) =>
+      !step.review.counts.hasChanges &&
+      (!step.orderChanged || step.review.finalChannels.isEmpty) &&
+      step.review.base.isNotEmpty;
+
   bool get _entryFocusIsEligible {
     if (!mounted || ModalRoute.of(context)?.isCurrent != true) return false;
     if (!_searchFocus.canRequestFocus ||
@@ -567,6 +572,11 @@ class SetupReviewStepState extends State<SetupReviewStep> {
         _rowScopes.remove(id)!.dispose();
       }
     }
+    if (DeviceProfile.of(context).isTv &&
+        _noChanges(oldWidget) != _noChanges(widget)) {
+      // The lines above the panels come or go and move the focused choice.
+      _revealFocusAfterLayout();
+    }
     if (oldWidget.initialFilter != widget.initialFilter) {
       _filter = widget.initialFilter;
     }
@@ -586,10 +596,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
   Widget build(BuildContext context) {
     final review = widget.review;
     _missingSources = _findMissingSources();
-    final noChanges =
-        !review.counts.hasChanges &&
-        (!widget.orderChanged || review.finalChannels.isEmpty) &&
-        !_firstSetup;
+    final noChanges = _noChanges(widget);
     final profile = DeviceProfile.of(context);
     if (profile.isHandheld) {
       _anchor.update(context, handheldStacked(context), [
@@ -744,7 +751,10 @@ class SetupReviewStepState extends State<SetupReviewStep> {
           const Text('No changes needed.'),
           const SizedBox(height: 8),
         ],
-        _reviewOverview(compact: compact),
+        KeyedSubtree(
+          key: const ValueKey('review-overview'),
+          child: _reviewOverview(compact: compact),
+        ),
         if (handheldStacked(context) && !_firstSetup) ...[
           const SizedBox(height: 16),
           _stackedMethod(),
@@ -758,11 +768,19 @@ class SetupReviewStepState extends State<SetupReviewStep> {
         SizedBox(height: compact ? 12 : 24),
       ];
 
+  /// The panels with controls keep their state and focus when a choice in them
+  /// brings or removes lines above, such as "No changes needed."
+  static Key? _slotKey(Widget panel) => switch (panel.key) {
+    null => null,
+    final key => ValueKey(key),
+  };
+
   List<Widget> _beforeRoster(List<Widget> children) => [
     // In the order of the page. Controls in a LayoutBuilder come later in the
     // focus tree than others below them.
     for (final (index, child) in children.indexed)
       FocusTraversalOrder(
+        key: _slotKey(child),
         order: NumericFocusOrder((index - children.length).toDouble()),
         child: child,
       ),
@@ -1787,6 +1805,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     final query = _search.text.trim().toLowerCase();
     final textStyle = TextStyle(color: roles.secondaryText, fontSize: 16);
     Widget gutter(Widget child) => Padding(
+      key: _slotKey(child),
       padding: const EdgeInsets.symmetric(horizontal: handheldGutter),
       child: child,
     );

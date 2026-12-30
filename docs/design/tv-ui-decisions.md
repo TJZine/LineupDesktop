@@ -716,6 +716,8 @@ event's line and reaches 12 units past its text on both sides; the details stay 
     The same holds for Space, numpad Enter and a gamepad's A, on every platform. Repeats on the
     same control go on working, such as moving a channel with an arrow in Reorder channels. A
     button that means the opposite after its press, such as Keep the mix, acts once.
+  - *Review.* Remove and Keep keep the focus and the choice in view when "No changes needed." goes
+    or comes back above them.
   - *A filter's search field* in Studio is whole in view when the filter opens.
   - *Studio's two dialogs about a newer saved version* start on the choice that changes nothing,
     Keep my draft or Keep my draft open.

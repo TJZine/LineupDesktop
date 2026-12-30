@@ -735,6 +735,62 @@ void main() {
     expect(_footerLine(tester), _rightLine);
   });
 
+  for (final (missing, scale) in [(1, 1.0), (3, 1.0), (20, 1.0), (3, 1.3)]) {
+    testWidgets('Remove and Keep as the only change keep the focus, missing '
+        '$missing, text $scale', (tester) async {
+      final panels = _PanelFixture(missing: missing, onlyMissing: true);
+      await panels.pump(tester, scale: scale);
+      Future<void> press(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      final heading = find.text('No changes needed.');
+      for (final source in {missing, 1}) {
+        final place = 'source $source';
+        FocusNode on(String label) => Focus.of(
+          tester.element(
+            find.descendant(
+              of: find.byKey(ValueKey('missing-source-choice-missing-$source')),
+              matching: find.text(label),
+            ),
+          ),
+        );
+        expect(heading, findsOneWidget);
+        await _walk(tester, LogicalKeyboardKey.arrowUp, place);
+        final remove = on('Remove');
+        expect(remove.hasPrimaryFocus, isTrue);
+        await press(LogicalKeyboardKey.select);
+        expect(panels.review.removeSourceIds, {'missing-$source'});
+        expect(heading, findsNothing);
+        expect(on('Remove').hasPrimaryFocus, isTrue);
+        expect(on('Remove'), same(remove));
+        _expectFocusInView(tester);
+        for (var i = source; i < missing; i++) {
+          await press(LogicalKeyboardKey.arrowDown);
+          expect(_place(), 'source ${i + 1}');
+          await press(LogicalKeyboardKey.arrowDown);
+        }
+        await press(LogicalKeyboardKey.arrowDown);
+        expect(_place(), 'consent');
+        await _walk(tester, LogicalKeyboardKey.arrowUp, place);
+        await press(LogicalKeyboardKey.arrowUp);
+        final keep = on('Keep');
+        expect(keep.hasPrimaryFocus, isTrue);
+        await press(LogicalKeyboardKey.select);
+        expect(panels.review.removeSourceIds, isEmpty);
+        expect(heading, findsOneWidget);
+        expect(on('Keep').hasPrimaryFocus, isTrue);
+        expect(on('Keep'), same(keep));
+        _expectFocusInView(tester);
+        await press(LogicalKeyboardKey.arrowDown);
+        expect(on('Remove').hasPrimaryFocus, isTrue);
+        _expectFocusInView(tester);
+        await _walk(tester, LogicalKeyboardKey.arrowDown, 'search');
+      }
+    });
+  }
+
   testWidgets('the footer asks for the consent only when nothing else is '
       'missing', (tester) async {
     final panels = _PanelFixture(missing: 1, removing: true)
@@ -888,6 +944,7 @@ class _PanelFixture {
   _PanelFixture({
     required int missing,
     bool removing = false,
+    bool onlyMissing = false,
     ChannelBuildMode mode = ChannelBuildMode.merge,
   }) {
     Channel channel(String id, int number, String name) => Channel(
@@ -911,9 +968,12 @@ class _PanelFixture {
       base: [...kept, ...gone],
       plan: (
         channels: [
-          for (var i = 1; i <= 12; i++) channel('channel-$i', i, 'Channel $i'),
-          channel('channel-13', 13, 'Renamed channel'),
-          ...kept.skip(1),
+          if (!onlyMissing) ...[
+            for (var i = 1; i <= 12; i++)
+              channel('channel-$i', i, 'Channel $i'),
+            channel('channel-13', 13, 'Renamed channel'),
+          ],
+          ...kept.skip(onlyMissing ? 0 : 1),
         ],
         allocatedOriginals: 18,
         excludedOriginals: 0,
