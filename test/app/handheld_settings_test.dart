@@ -100,7 +100,14 @@ void main() {
     });
   }
 
-  for (final size in const [Size(800, 360), Size(915, 412)]) {
+  for (final size in const [
+    Size(800, 360),
+    Size(915, 412),
+    // Split screen, upright.
+    Size(360, 420),
+    Size(360, 520),
+    Size(412, 460),
+  ]) {
     _h4Test('Welcome shows its button without scrolling at $size', (
       tester,
     ) async {
@@ -135,7 +142,7 @@ void main() {
     });
   }
 
-  for (final size in const [Size(360, 800), Size(960, 600)]) {
+  for (final size in const [Size(360, 800), Size(360, 640), Size(960, 600)]) {
     _h4Test('Welcome keeps its large logo at $size', (tester) async {
       _window(tester, size, 1, 1);
       await _pump(

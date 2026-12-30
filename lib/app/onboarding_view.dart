@@ -9,6 +9,7 @@ import 'package:lineup_desktop/platform/device_profile.dart';
 import '../plex/plex_models.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
+import '../ui/resolved_text_style.dart';
 import '../ui/text_measure.dart';
 import '../ui/lineup_canvas.dart';
 import '../ui/lineup_unseen.dart';
@@ -503,31 +504,41 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                         menuFocusNode: widget.menuFocusNode,
                       ),
                     Expanded(
-                      child: Center(
-                        child: SingleChildScrollView(
-                          padding: EdgeInsets.symmetric(
+                      child: LayoutBuilder(
+                        builder: (context, page) {
+                          final padding = EdgeInsets.symmetric(
                             horizontal: handheldPin ? 18 : 48,
                             vertical: 24,
-                          ),
-                          child: ConstrainedBox(
-                            key: const ValueKey('onboarding-content'),
-                            constraints: BoxConstraints(
-                              maxWidth: contentMaxWidth,
-                            ),
-                            child: FocusTraversalGroup(
-                              policy: ReadingOrderTraversalPolicy(),
-                              child: AnimatedSwitcher(
-                                duration:
-                                    widget.controller.settings.reduceMotion
-                                    ? Duration.zero
-                                    : const Duration(milliseconds: 180),
-                                child: _screen(
-                                  key: ValueKey(widget.controller.stage),
+                          );
+                          final room = padding.deflateSize(page.biggest);
+                          return Center(
+                            child: SingleChildScrollView(
+                              padding: padding,
+                              child: ConstrainedBox(
+                                key: const ValueKey('onboarding-content'),
+                                constraints: BoxConstraints(
+                                  maxWidth: contentMaxWidth,
+                                ),
+                                child: FocusTraversalGroup(
+                                  policy: ReadingOrderTraversalPolicy(),
+                                  child: AnimatedSwitcher(
+                                    duration:
+                                        widget.controller.settings.reduceMotion
+                                        ? Duration.zero
+                                        : const Duration(milliseconds: 180),
+                                    child: _screen(
+                                      key: ValueKey(widget.controller.stage),
+                                      room: Size(
+                                        math.min(room.width, contentMaxWidth),
+                                        room.height,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
+                          );
+                        },
                       ),
                     ),
                   ],
@@ -547,12 +558,12 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         : child,
   );
 
-  Widget _screen({required Key key}) {
+  Widget _screen({required Key key, required Size room}) {
     final controller = widget.controller;
     final content = _pinUser != null
         ? _profilePin(key: key)
         : switch (controller.stage) {
-            SetupStage.welcome => _welcome(),
+            SetupStage.welcome => _welcome(room),
             SetupStage.linking
                 when widget.controller.activePin == null && _actionsBusy =>
               Center(
@@ -570,18 +581,47 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     return Theme(key: key, data: Theme.of(context), child: content);
   }
 
-  Widget _welcome() {
+  Widget _welcome(Size room) {
+    const title = 'Your Plex library, scheduled like television';
+    const subtitle =
+        'Link Plex once, choose who is watching, then tune Lineup to your server.';
     final enabled = !_actionsBusy;
-    // A phone in landscape has no room for the picture above the button. The
-    // top bar keeps the logo in sight.
-    final window = LineupCanvas.windowSizeOf(context);
-    final showLogo =
-        !_isHandheld || window.height >= 480 || window.height >= window.width;
+    // The button comes first: a short window has no large logo, which the top
+    // bar still shows small, and then less space above the button.
+    var showLogo = true;
+    var tight = false;
+    if (_isHandheld) {
+      double height(String text, TextStyle style) => TextMeasure.size(
+        text: text,
+        style: resolvedTextStyle(context, style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        locale: Localizations.maybeLocaleOf(context),
+        maxWidth: room.width,
+      ).height;
+      final button = math.max(
+        56.0,
+        height('Sign in to Plex', LineupTypography.control) + 16,
+      );
+      final needed =
+          height(title, LineupTypography.pageTitle) +
+          _HeroContent.titleGap +
+          height(subtitle, LineupTypography.body) +
+          _HeroContent.childGap +
+          button;
+      tight = needed > room.height;
+      showLogo =
+          needed + _welcomeLogoHeight + _HeroContent.leadingGap <= room.height;
+    }
     return _HeroContent(
-      title: 'Your Plex library, scheduled like television',
-      subtitle: 'Link Plex once, choose who is watching, then tune Lineup to your server.',
+      title: title,
+      subtitle: subtitle,
+      compact: tight,
       leading: showLogo
-          ? Image.asset('assets/branding/lineup-logo-mark.png', height: 120)
+          ? Image.asset(
+              'assets/branding/lineup-logo-mark.png',
+              height: _welcomeLogoHeight,
+            )
           : null,
       child: Shortcuts(
         shortcuts: const {
@@ -605,6 +645,8 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
       ),
     );
   }
+
+  static const _welcomeLogoHeight = 120.0;
 
   bool get _usableLink {
     return widget.controller.pinUsable;
@@ -1927,6 +1969,10 @@ class _HeroContent extends StatelessWidget {
   final double? maxWidth;
   final Widget child;
 
+  static const leadingGap = 28.0;
+  static const titleGap = 10.0;
+  static const childGap = 30.0;
+
   @override
   Widget build(BuildContext context) {
     final content = Column(
@@ -1934,7 +1980,10 @@ class _HeroContent extends StatelessWidget {
           ? CrossAxisAlignment.center
           : CrossAxisAlignment.start,
       children: [
-        if (leading != null) ...[leading!, SizedBox(height: compact ? 20 : 28)],
+        if (leading != null) ...[
+          leading!,
+          SizedBox(height: compact ? 20 : leadingGap),
+        ],
         Semantics(
           header: true,
           child: centered && DeviceProfile.of(context).isHandheld
@@ -1949,7 +1998,7 @@ class _HeroContent extends StatelessWidget {
                   style: LineupTypography.pageTitle,
                 ),
         ),
-        SizedBox(height: 10),
+        const SizedBox(height: titleGap),
         Text(
           subtitle,
           textAlign: centered ? TextAlign.center : TextAlign.left,
@@ -1957,7 +2006,7 @@ class _HeroContent extends StatelessWidget {
             color: LineupTheme.of(context).secondaryText,
           ),
         ),
-        SizedBox(height: (compact ? 16 : 30)),
+        SizedBox(height: compact ? 16 : childGap),
         child,
       ],
     );
