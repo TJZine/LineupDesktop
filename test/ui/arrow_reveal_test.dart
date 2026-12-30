@@ -339,6 +339,78 @@ void main() {
     }
   });
 
+  testWidgets('going there and back before layout leaves one reveal', (
+    tester,
+  ) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await _pump(tester, columns(scroll), motion: true);
+    _focus('left');
+    scroll.jumpTo(180);
+    await tester.pumpAndSettle();
+    final scrolling = scroll.position.isScrollingNotifier;
+    // ignore: invalid_use_of_protected_member
+    bool listened() => scrolling.hasListeners;
+    final before = listened();
+    final done = scroll.animateTo(
+      500,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.linear,
+    );
+    await tester.sendKeyEvent(_right);
+    await tester.sendKeyEvent(_left);
+    await tester.sendKeyEvent(_right);
+    expect(_focused, 'right');
+    await tester.pumpAndSettle();
+    await done;
+    expect(scroll.offset, 200);
+    expect(before, isFalse);
+    expect(listened(), isFalse);
+  });
+
+  testWidgets('focus that left and came back drops the waiting reveal', (
+    tester,
+  ) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await _pump(tester, columns(scroll), motion: true);
+    _focus('left');
+    scroll.jumpTo(180);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(_right);
+    final done = scroll.animateTo(
+      500,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.linear,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    _focus('end');
+    await tester.pump();
+    _focus('right');
+    await tester.pumpAndSettle();
+    await done;
+    expect(_focused, 'right');
+    expect(scroll.offset, 500);
+  });
+
+  testWidgets('a pointer drops the reveal, also when a key follows', (
+    tester,
+  ) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await _pump(tester, columns(scroll));
+    _focus('left');
+    scroll.jumpTo(230);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(_right);
+    await tester.tapAt(const Offset(790, 590));
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(_focused, 'right');
+    expect(scroll.offset, 230);
+  });
+
   testWidgets('it works in a dialog and leaves menus their own arrows', (
     tester,
   ) async {

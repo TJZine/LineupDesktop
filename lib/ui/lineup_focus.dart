@@ -164,6 +164,7 @@ class _LineupFocusScopeState extends State<LineupFocusScope> {
   }
 
   void _setVisible(bool value) {
+    if (!value) _reveal.stop();
     if (mounted && _visible != value) setState(() => _visible = value);
   }
 
@@ -210,13 +211,21 @@ class _ArrowAction extends DirectionalFocusAction {
 class _ArrowReveal {
   _ArrowReveal(this._active);
   final bool Function() _active;
-  FocusNode? _node;
-  VoidCallback? _stopWaiting;
+
+  /// The control to show, until it is shown or the focus or the pointer leaves
+  /// it. Every reveal is a new object, also when the focus comes back.
+  _Reveal? _pending;
 
   void stop() {
-    _stopWaiting?.call();
-    _stopWaiting = null;
-    _node = null;
+    final reveal = _pending;
+    if (reveal == null) return;
+    _pending = null;
+    reveal.stopWaiting?.call();
+    FocusManager.instance.removeListener(_focusChanged);
+  }
+
+  void _focusChanged() {
+    if (_pending?.node.hasPrimaryFocus == false) stop();
   }
 
   void move(FocusNode from, TraversalDirection direction) {
@@ -227,47 +236,48 @@ class _ArrowReveal {
       final node = FocusManager.instance.primaryFocus;
       if (node == null || node is FocusScopeNode || node == before) return;
       stop();
-      _node = node;
-      _afterLayout(node);
+      final reveal = _pending = _Reveal(node);
+      FocusManager.instance.addListener(_focusChanged);
+      _afterLayout(reveal);
     });
   }
 
-  bool _pending(FocusNode node) =>
-      identical(_node, node) &&
+  bool _isPending(_Reveal reveal) =>
+      identical(_pending, reveal) &&
       _active() &&
-      node.hasPrimaryFocus &&
-      node.context?.mounted == true;
+      reveal.node.hasPrimaryFocus &&
+      reveal.node.context?.mounted == true;
 
-  void _afterLayout(FocusNode node) => WidgetsBinding.instance
+  void _afterLayout(_Reveal reveal) => WidgetsBinding.instance
     ..addPostFrameCallback((_) {
-      if (!_pending(node)) return;
-      final scrolls = _scrollsAround(node.context!);
+      if (!_isPending(reveal)) return;
+      final scrolls = _scrollsAround(reveal.node.context!);
       if (scrolls.isEmpty) return stop();
       final offsets = [for (final scroll in scrolls) scroll.pixels];
       // A row that reveals itself starts in this same frame. It goes first.
       scheduleMicrotask(() {
-        if (!_pending(node)) return;
+        if (!_isPending(reveal)) return;
         for (final (index, scroll) in scrolls.indexed) {
-          if (scroll.isScrollingNotifier.value) return _wait(node, scroll);
-          if (scroll.pixels != offsets[index]) return _afterLayout(node);
+          if (scroll.isScrollingNotifier.value) return _wait(reveal, scroll);
+          if (scroll.pixels != offsets[index]) return _afterLayout(reveal);
         }
         stop();
-        _show(node.context!, scrolls);
+        _show(reveal.node.context!, scrolls);
       });
     })
     ..ensureVisualUpdate();
 
-  void _wait(FocusNode node, ScrollPosition scroll) {
+  void _wait(_Reveal reveal, ScrollPosition scroll) {
     final scrolling = scroll.isScrollingNotifier;
     void changed() {
       if (scrolling.value) return;
-      _stopWaiting?.call();
-      _stopWaiting = null;
-      if (_pending(node)) _afterLayout(node);
+      scrolling.removeListener(changed);
+      reveal.stopWaiting = null;
+      if (_isPending(reveal)) _afterLayout(reveal);
     }
 
     scrolling.addListener(changed);
-    _stopWaiting = () => scrolling.removeListener(changed);
+    reveal.stopWaiting = () => scrolling.removeListener(changed);
   }
 
   static List<ScrollPosition> _scrollsAround(BuildContext context) {
@@ -325,6 +335,14 @@ class _ArrowReveal {
           ),
     );
   }
+}
+
+class _Reveal {
+  _Reveal(this.node);
+  final FocusNode node;
+
+  /// Removes the listener on a scroll view that still moves.
+  VoidCallback? stopWaiting;
 }
 
 /// Applies the current modality to a palette without introducing another
