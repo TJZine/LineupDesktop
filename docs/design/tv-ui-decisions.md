@@ -642,3 +642,7 @@ Manage channels, Review, sign-in, Libraries, Diagnostics and Subtitles are recor
 their desktop versions in [the desktop second pass](../desktop-ui-second-pass.md),
 [the desktop spec](../desktop-ui-design-spec.md) and
 [the subtitle record](subtitle-ui-decisions.md).
+
+**Final review (approved December 29, 2026).** R7: a focused event in Diagnostics has the
+normal focus fill, ink and large-focus frame, collapsed and expanded. The fill covers the
+event's line and reaches 12 units past its text on both sides; the details stay on the page.

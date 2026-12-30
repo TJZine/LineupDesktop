@@ -42,7 +42,6 @@ class DiagnosticsView extends StatefulWidget {
 class _DiagnosticsViewState extends State<DiagnosticsView> {
   final _scroll = ScrollController();
   final _technicalExpansion = ExpansibleController();
-  final _technicalStates = WidgetStatesController();
   List<DiagnosticEntry> _visibleEvents = const [];
   bool _copying = false;
   String? _copyFeedback;
@@ -74,7 +73,6 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
   @override
   void dispose() {
     widget.controller.diagnostics.removeListener(_eventsChanged);
-    _technicalStates.dispose();
     _technicalExpansion.dispose();
     _scroll.dispose();
     super.dispose();
@@ -498,53 +496,32 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
             canRequestFocus: false,
             skipTraversal: true,
             onKeyEvent: _readTechnicalDetails,
-            child: ListenableBuilder(
-              listenable: _technicalStates,
-              builder: (context, _) {
-                final fill =
-                    DeviceProfile.of(context).isTv &&
-                    roles.focusTreatment == LineupFocusTreatment.fill &&
-                    LineupFocusScope.visible(
-                      context,
-                      _technicalStates.value.contains(WidgetState.focused),
-                    );
-                final tileTheme = ListTileTheme.of(context);
-                return ListTileTheme(
-                  data: tileTheme.copyWith(
-                    tileColor: fill
-                        ? roles.focusedSurface
-                        : tileTheme.tileColor,
-                    shape:
-                        LineupFocusFrame.shape(context, focused: fill) ??
-                        tileTheme.shape,
-                  ),
-                  child: ExpansionTile(
-                    controller: _technicalExpansion,
-                    statesController: _technicalStates,
-                    key: const PageStorageKey('diagnostic-technical-details'),
-                    tilePadding: EdgeInsets.only(left: 28),
-                    minTileHeight: 48,
-                    iconColor: fill ? roles.onFocus : null,
-                    collapsedIconColor: fill ? roles.onFocus : null,
-                    title: LineupFocusInk(
-                      focused: fill,
-                      child: Builder(
-                        builder: (context) => Text(
-                          'Technical details',
-                          style: TextStyle(
-                            color: LineupTheme.of(context).primaryText,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
+            child: _FocusedHeader(
+              builder: (context, states, fill) => ExpansionTile(
+                controller: _technicalExpansion,
+                statesController: states,
+                key: const PageStorageKey('diagnostic-technical-details'),
+                tilePadding: EdgeInsets.only(left: 28),
+                minTileHeight: 48,
+                iconColor: fill ? roles.onFocus : null,
+                collapsedIconColor: fill ? roles.onFocus : null,
+                title: LineupFocusInk(
+                  focused: fill,
+                  child: Builder(
+                    builder: (context) => Text(
+                      'Technical details',
+                      style: TextStyle(
+                        color: LineupTheme.of(context).primaryText,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
-                    childrenPadding: EdgeInsets.fromLTRB(28, 0, 28, 28),
-                    expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                    children: [_technicalDetails(context, snapshot, telemetry)],
                   ),
-                );
-              },
+                ),
+                childrenPadding: EdgeInsets.fromLTRB(28, 0, 28, 28),
+                expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                children: [_technicalDetails(context, snapshot, telemetry)],
+              ),
             ),
           ),
         ],
@@ -842,6 +819,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
   }
 
   Widget _eventTile(DiagnosticEntry event) {
+    final roles = LineupTheme.of(context);
     final area = _eventAreaLabel(event.area);
     return Semantics(
       label:
@@ -852,67 +830,77 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
             bottom: BorderSide(color: LineupTheme.of(context).subtleBorder),
           ),
         ),
-        child: ExpansionTile(
+        child: _FocusedHeader(
           key: ObjectKey(event),
-          tilePadding: EdgeInsets.zero,
-          minTileHeight: 64,
-          title: ExcludeSemantics(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final isTv = DeviceProfile.of(context).isTv;
-                final eventScale = 1.0 * _effectiveTextScale(context);
-                final double gap = 16 * eventScale;
-                final time = Text(
-                  _eventTime(event.time),
-                  style: TextStyle(
-                    color: LineupTheme.of(context).secondaryText,
-                    fontSize: isTv ? LineupTypography.tvTextFloor : 14,
-                  ),
-                );
-                final area = Text(
-                  _eventAreaLabel(event.area),
-                  style: TextStyle(
-                    color: LineupTheme.of(context).secondaryText,
-                    fontSize: isTv ? LineupTypography.tvTextFloor : 14,
-                  ),
-                );
-                final message = Text(
-                  event.message,
-                  style: TextStyle(
-                    fontSize: isTv ? LineupTypography.tvTextFloor : 18,
-                  ),
-                );
-                if (constraints.maxWidth < 520 * eventScale) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: gap,
-                        runSpacing: 4 * eventScale,
-                        children: [time, area],
+          overhang: 12,
+          builder: (context, states, fill) => ExpansionTile(
+            statesController: states,
+            tilePadding: EdgeInsets.zero,
+            minTileHeight: 64,
+            iconColor: fill ? roles.onFocus : null,
+            collapsedIconColor: fill ? roles.onFocus : null,
+            title: ExcludeSemantics(
+              child: LineupFocusInk(
+                focused: fill,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isTv = DeviceProfile.of(context).isTv;
+                    final eventScale = 1.0 * _effectiveTextScale(context);
+                    final double gap = 16 * eventScale;
+                    final time = Text(
+                      _eventTime(event.time),
+                      style: TextStyle(
+                        color: LineupTheme.of(context).secondaryText,
+                        fontSize: isTv ? LineupTypography.tvTextFloor : 14,
                       ),
-                      SizedBox(height: 4 * eventScale),
-                      message,
-                    ],
-                  );
-                }
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    SizedBox(width: 104 * eventScale, child: time),
-                    SizedBox(width: gap),
-                    SizedBox(width: 120 * eventScale, child: area),
-                    SizedBox(width: gap),
-                    Expanded(child: message),
-                  ],
-                );
-              },
+                    );
+                    final area = Text(
+                      _eventAreaLabel(event.area),
+                      style: TextStyle(
+                        color: LineupTheme.of(context).secondaryText,
+                        fontSize: isTv ? LineupTypography.tvTextFloor : 14,
+                      ),
+                    );
+                    final message = Text(
+                      event.message,
+                      style: TextStyle(
+                        color: fill ? roles.onFocus : null,
+                        fontSize: isTv ? LineupTypography.tvTextFloor : 18,
+                      ),
+                    );
+                    if (constraints.maxWidth < 520 * eventScale) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: gap,
+                            runSpacing: 4 * eventScale,
+                            children: [time, area],
+                          ),
+                          SizedBox(height: 4 * eventScale),
+                          message,
+                        ],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        SizedBox(width: 104 * eventScale, child: time),
+                        SizedBox(width: gap),
+                        SizedBox(width: 120 * eventScale, child: area),
+                        SizedBox(width: gap),
+                        Expanded(child: message),
+                      ],
+                    );
+                  },
+                ),
+              ),
             ),
+            childrenPadding: EdgeInsets.zero,
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            children: [_eventDetails(event)],
           ),
-          childrenPadding: EdgeInsets.zero,
-          expandedCrossAxisAlignment: CrossAxisAlignment.start,
-          children: [_eventDetails(event)],
         ),
       ),
     );
@@ -1100,4 +1088,106 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
     PlayerState.error => 'Error',
     PlayerState.unsupported => 'Unsupported',
   };
+}
+
+/// Gives an expansion tile's header the TV focus fill. The tile's content stays
+/// on the page.
+class _FocusedHeader extends StatefulWidget {
+  const _FocusedHeader({required this.builder, this.overhang = 0, super.key});
+
+  /// How far the fill reaches past a header whose text starts at its edge.
+  final double overhang;
+  final Widget Function(
+    BuildContext context,
+    WidgetStatesController states,
+    bool fill,
+  )
+  builder;
+
+  @override
+  State<_FocusedHeader> createState() => _FocusedHeaderState();
+}
+
+class _FocusedHeaderState extends State<_FocusedHeader> {
+  final _states = WidgetStatesController();
+
+  @override
+  void dispose() {
+    _states.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _states,
+      builder: (context, _) {
+        final roles = LineupTheme.of(context);
+        final fill =
+            DeviceProfile.of(context).isTv &&
+            roles.focusTreatment == LineupFocusTreatment.fill &&
+            LineupFocusScope.visible(
+              context,
+              _states.value.contains(WidgetState.focused),
+            );
+        final tileTheme = ListTileTheme.of(context);
+        return ListTileTheme(
+          data: tileTheme.copyWith(
+            tileColor: fill ? roles.focusedSurface : tileTheme.tileColor,
+            shape: fill && widget.overhang > 0
+                ? _OverhangShape(
+                    LineupFocusFrame.shape(context, focused: true) ??
+                        const Border(),
+                    widget.overhang,
+                  )
+                : LineupFocusFrame.shape(context, focused: fill) ??
+                      tileTheme.shape,
+          ),
+          child: widget.builder(context, _states, fill),
+        );
+      },
+    );
+  }
+}
+
+/// Draws [shape] wider than its box, without changing the layout.
+class _OverhangShape extends ShapeBorder {
+  const _OverhangShape(this.shape, this.overhang);
+
+  final ShapeBorder shape;
+  final double overhang;
+
+  Rect _wide(Rect rect) => Rect.fromLTRB(
+    rect.left - overhang,
+    rect.top,
+    rect.right + overhang,
+    rect.bottom,
+  );
+
+  @override
+  EdgeInsetsGeometry get dimensions => shape.dimensions;
+
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
+      shape.getInnerPath(_wide(rect), textDirection: textDirection);
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) =>
+      shape.getOuterPath(_wide(rect), textDirection: textDirection);
+
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) =>
+      shape.paint(canvas, _wide(rect), textDirection: textDirection);
+
+  @override
+  ShapeBorder scale(double t) => _OverhangShape(shape.scale(t), overhang * t);
+
+  @override
+  bool operator ==(Object other) =>
+      other is _OverhangShape &&
+      other.shape == shape &&
+      other.overhang == overhang;
+
+  @override
+  int get hashCode => Object.hash(shape, overhang);
 }
