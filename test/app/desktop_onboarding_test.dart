@@ -2371,12 +2371,15 @@ void main() {
           return result;
         }
 
-        bool announced() => tester
-            .widget<Semantics>(
-              find.byKey(const ValueKey('linking-message-slot')),
-            )
-            .properties
-            .liveRegion!;
+        // Android announces a live region when it is new or its label changes.
+        ({int id, bool live}) announcement() {
+          final node = tester.getSemantics(find.text(problem));
+          expect(node.label, problem);
+          return (
+            id: node.id,
+            live: node.getSemanticsData().flagsCollection.isLiveRegion,
+          );
+        }
 
         void expectNoCode() {
           expect(find.text('POLL'), findsNothing);
@@ -2387,16 +2390,18 @@ void main() {
         await tester.pump();
         await tester.pump();
         expect(find.text(problem), findsOneWidget);
-        expect(announced(), isTrue);
+        if (handheld) expect(announcement().live, isTrue);
         expectNoCode();
         for (final succeeds in [false, true]) {
           await tester.ensureVisible(find.text(retry));
           await tester.pump();
           final button = tester.getTopLeft(find.text(retry));
+          final place = tester.getRect(find.text(problem));
+          final before = handheld ? announcement() : null;
           final result = await tap(retry);
           if (handheld) {
             expect(find.text(problem), findsOneWidget);
-            expect(announced(), isFalse);
+            expect(announcement(), before);
             expect(find.text('Connecting to Plex…'), findsNothing);
             expect(tester.getTopLeft(find.text(retry)), button);
             expect(
@@ -2421,8 +2426,15 @@ void main() {
           await tester.pump();
           await tester.pump();
           expect(find.text(problem), findsOneWidget);
-          // The same words count as new, so they are spoken once more.
-          expect(announced(), isTrue);
+          if (handheld) {
+            // The same words in a new node, so they are spoken once more.
+            expect(announcement().live, isTrue);
+            expect(announcement().id, isNot(before!.id));
+            expect(tester.getRect(find.text(problem)), place);
+            final again = announcement();
+            await tester.pump(const Duration(seconds: 2));
+            expect(announcement(), again);
+          }
         }
         credentials.clearing!.complete();
         await tester.pump();

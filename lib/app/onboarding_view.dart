@@ -122,6 +122,20 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
   /// The problem last shown, which a retried cancellation clears at its start.
   String? _lastLinkProblem;
 
+  /// Counts failed cancellations. Android announces a live region only when its
+  /// label changes, so the same problem needs a new one to be heard again.
+  int _failedCancellations = 0;
+
+  Widget _linkProblem(String message, TextStyle? style) => KeyedSubtree(
+    key: ValueKey(_failedCancellations),
+    child: Semantics(
+      key: const ValueKey('linking-message-slot'),
+      container: _isHandheld,
+      liveRegion: true,
+      child: Text(message, style: style),
+    ),
+  );
+
   void _rememberLink() {
     final controller = widget.controller;
     if (!_isHandheld || controller.stage != SetupStage.linking) {
@@ -262,6 +276,12 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         controller.stage == SetupStage.profiles &&
         _pinContentGeneration != controller.contentGeneration;
     setState(() {
+      if (_isHandheld &&
+          _busy &&
+          !nextBusy &&
+          controller.secureCancellationRequired) {
+        _failedCancellations++;
+      }
       _rememberLink();
       _linkingStopped = nextLinkingStopped;
       _wasLinking = controller.stage == SetupStage.linking;
@@ -1040,11 +1060,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
             child: Align(
               alignment: Alignment.centerLeft,
               child: message != null
-                  ? Semantics(
-                      key: const ValueKey('linking-message-slot'),
-                      liveRegion: !_retryingCancellation,
-                      child: Text(message, style: bodyStyle),
-                    )
+                  ? _linkProblem(message, bodyStyle)
                   : pin == null || _retryingCancellation
                   ? const SizedBox.shrink()
                   : Semantics(
@@ -1290,14 +1306,9 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     );
     final problem = message == null
         ? null
-        : Semantics(
-            key: const ValueKey('linking-message-slot'),
-            // Off during a retry, so that the same problem is announced again.
-            liveRegion: !_retryingCancellation,
-            child: Text(
-              message,
-              style: bodyStyle?.copyWith(color: roles.secondaryText),
-            ),
+        : _linkProblem(
+            message,
+            bodyStyle?.copyWith(color: roles.secondaryText),
           );
     final qrSize = narrow ? 172.0 : 200.0;
     final qr = SizedBox(
