@@ -285,6 +285,50 @@ void main() {
   );
 
   _tv(
+    'a focused library program is whole in view',
+    LineupThemeName.emberSteel,
+    (page) async {
+      await page.open(_handPicked(count: 1, extra: 20));
+      await page.walk(
+        _down,
+        find.text('Channel programs · 1', findRichText: true),
+      );
+      await page.walk(
+        LogicalKeyboardKey.arrowLeft,
+        find.text('Browse library · 26', findRichText: true),
+      );
+      await page.press(LogicalKeyboardKey.select);
+      for (final selecting in [false, true]) {
+        if (selecting) {
+          await page.walk(
+            LogicalKeyboardKey.arrowUp,
+            find.text('Channel programs · 1', findRichText: true),
+          );
+          await page.walk(LogicalKeyboardKey.arrowRight, find.text('Select'));
+          await page.press(LogicalKeyboardKey.select);
+        }
+        Finder title(int i) => find.descendant(
+          of: _key('studio-result-item-$i'),
+          matching: find.text('Program $i'),
+        );
+        // The first row that isn't in the channel, a middle one, and back up.
+        await page.walk(_down, title(1));
+        page.expectWhole(1);
+        for (var i = 2; i <= 10; i++) {
+          await page.press(_down);
+          expect(page.focused(title(i)), isTrue);
+          page.expectWhole(i);
+        }
+        for (var i = 9; i >= 1; i--) {
+          await page.press(LogicalKeyboardKey.arrowUp);
+          expect(page.focused(title(i)), isTrue);
+          page.expectWhole(i);
+        }
+      }
+    },
+  );
+
+  _tv(
     'a playlist’s other channel is not a stop, its button is',
     LineupThemeName.emberSteel,
     (page) async {
@@ -418,6 +462,19 @@ class _Page {
   Future<void> toSpecials() async {
     await press(_down);
     await walk(LogicalKeyboardKey.arrowRight, find.text('Include specials'));
+  }
+
+  void expectWhole(int program) {
+    final row = tester.getRect(_key('studio-result-item-$program'));
+    for (final view in [_key('studio-results'), _key('studio-scroll')]) {
+      final rect = tester.getRect(view);
+      expect(row.top, greaterThanOrEqualTo(rect.top - .01), reason: '$program');
+      expect(
+        row.bottom,
+        lessThanOrEqualTo(rect.bottom + .01),
+        reason: '$program',
+      );
+    }
   }
 
   Future<void> shoot() async {
