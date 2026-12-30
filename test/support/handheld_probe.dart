@@ -1,6 +1,7 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/ui/lineup_controls.dart';
+import 'package:lineup_desktop/ui/text_measure.dart';
 
 /// Reveals a control before auditing its transformed reach and center hit.
 Future<void> expectHandheldReachable(
@@ -126,4 +127,28 @@ class AndroidFontScale extends TextScaler {
 
   @override
   int get hashCode => factor.hashCode;
+}
+
+/// Turns on Android's "Bold text" for the rest of the test.
+void setBoldText(WidgetTester tester) {
+  tester.platformDispatcher.accessibilityFeaturesTestValue =
+      const FakeAccessibilityFeatures(boldText: true);
+  addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+}
+
+/// A width halfway between regular and bold [text] in the style [paragraph] is
+/// drawn with: regular fits it and bold doesn't, on every platform.
+double widthOnlyRegularFits(RenderParagraph paragraph, String text) {
+  double width(FontWeight? weight) => TextMeasure.size(
+    text: text,
+    style: (paragraph.text.style ?? const TextStyle()).copyWith(
+      fontWeight: weight,
+    ),
+    textDirection: TextDirection.ltr,
+    textScaler: paragraph.textScaler,
+  ).width;
+  final regular = width(null);
+  final bold = width(FontWeight.bold);
+  expect(bold - regular, greaterThan(4), reason: 'too close to tell apart');
+  return (regular + bold) / 2;
 }

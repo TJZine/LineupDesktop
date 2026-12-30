@@ -10,15 +10,16 @@ import '../playback/player_coordinator.dart';
 import '../settings/lineup_settings.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
+import '../ui/handheld_sheet.dart' show HandheldSheetHandle;
 import '../ui/lineup_canvas.dart';
 import '../ui/media_badges.dart';
 import '../ui/program_text.dart';
+import '../ui/resolved_text_style.dart';
 import '../ui/schedule_wall_time.dart';
 import '../ui/text_measure.dart';
 import 'artwork_band_color.dart';
 import 'guide_controller.dart';
 import 'guide_program_facts.dart';
-import 'resolved_text_style.dart';
 
 /// Keep every part of a remaining time together when a facts line wraps.
 String handheldRemainingLabel(Duration remaining) =>
@@ -642,7 +643,7 @@ class _HandheldProgramSheet extends StatelessWidget {
                       width: 44,
                       height: 5,
                       decoration: BoxDecoration(
-                        color: roles.defaultBorder,
+                        color: HandheldSheetHandle.colorOf(context),
                         borderRadius: BorderRadius.circular(3),
                       ),
                     ),

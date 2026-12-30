@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
@@ -1575,6 +1576,134 @@ void main() {
       expect(fullName.maxLines, isNull);
       expect(fullName.style?.fontFamily, 'Inter');
       expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final repeats in [1, 12]) {
+    testWidgets(
+      'a focused long name stays in the window above its badges x$repeats',
+      (tester) async {
+        tester.view
+          ..physicalSize = const Size(1280, 720)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final name = List.filled(
+          repeats,
+          'A very long profile name that needs the focused treatment',
+        ).join(' ');
+        final controller = FixtureController(
+          scenario: LineupScenario(
+            stage: SetupStage.profiles,
+            profile: PlexHomeUser(
+              id: 'long',
+              name: name,
+              protected: false,
+              admin: true,
+              restricted: true,
+            ),
+            profiles: [
+              for (var i = 0; i < 7; i++)
+                PlexHomeUser(id: '$i', name: 'Profile $i', protected: false),
+              PlexHomeUser(
+                id: 'long',
+                name: name,
+                protected: false,
+                admin: true,
+                restricted: true,
+              ),
+            ],
+          ),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          LineupBootstrap(
+            player: _FakePlayer(),
+            controller: controller,
+            profile: desktopProfile,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final card = find.byKey(const ValueKey('profile-card-long'));
+        final resting = tester.getRect(card);
+        Focus.of(tester.element(find.text(name))).requestFocus();
+        await tester.pumpAndSettle();
+
+        final full = find.byKey(const ValueKey('profile-name-full-long'));
+        final bounds = tester.getRect(full);
+        final text = tester.renderObject<RenderParagraph>(
+          find.descendant(of: full, matching: find.byType(RichText)),
+        );
+        expect(text.didExceedMaxLines, isFalse);
+        expect(
+          (Offset.zero & const Size(1280, 720)).expandToInclude(bounds),
+          Offset.zero & const Size(1280, 720),
+        );
+        for (final badge in ['Admin', 'Restricted', 'Current']) {
+          expect(
+            bounds.bottom,
+            lessThanOrEqualTo(tester.getRect(find.text(badge)).top),
+            reason: badge,
+          );
+        }
+        expect(tester.getRect(card).size, resting.size);
+      },
+    );
+  }
+
+  for (final last in [true, false]) {
+    testWidgets('a focused long name leaves with its tile, last $last', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(1280, 720)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const name = 'A very long profile name that needs the focused treatment';
+      const long = PlexHomeUser(id: 'long', name: name, protected: false);
+      final controller = FixtureController(
+        scenario: LineupScenario(
+          stage: SetupStage.profiles,
+          profiles: [
+            if (!last) long,
+            for (var i = 0; i < 40; i++)
+              PlexHomeUser(id: '$i', name: 'Profile $i', protected: false),
+            if (last) long,
+          ],
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        LineupBootstrap(
+          player: _FakePlayer(),
+          controller: controller,
+          profile: desktopProfile,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final card = find.byKey(
+        const ValueKey('profile-card-long'),
+        skipOffstage: false,
+      );
+      await tester.ensureVisible(card);
+      await tester.pumpAndSettle();
+      Focus.of(tester.element(find.text(name).first)).requestFocus();
+      await tester.pumpAndSettle();
+      final full = find.byKey(const ValueKey('profile-name-full-long'));
+      final shown = tester.getRect(full);
+      expect(shown.bottom, lessThan(720));
+      final position = Scrollable.of(tester.element(card)).position;
+      position.jumpTo(last ? 0 : position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      final tile = tester.getRect(card);
+      final left = tester.getRect(full);
+      if (last) {
+        expect(tile.top, greaterThan(720));
+        expect(left.bottom, greaterThan(tile.top));
+      } else {
+        expect(tile.bottom, lessThan(0));
+        expect(left.bottom, lessThan(tile.bottom));
+      }
+      expect(left.width, shown.width);
     });
   }
 

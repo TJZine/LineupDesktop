@@ -1797,7 +1797,7 @@ void main() {
 
       if (expired) {
         expect(
-          find.text('Get a new code to continue signing in.'),
+          find.text('That code expired before sign-in finished.'),
           findsOneWidget,
         );
         expect(find.text('Get a new code'), findsOneWidget);
@@ -1833,7 +1833,10 @@ void main() {
     expect(controller.activePin, isNull);
     expect(controller.error, 'The Plex link code expired. Request a new code.');
     await show(tester, controller);
-    expect(find.text('Get a new code to continue signing in.'), findsOneWidget);
+    expect(
+      find.text('That code expired before sign-in finished.'),
+      findsOneWidget,
+    );
     expect(find.text('Code expired'), findsOneWidget);
     expect(find.text('Get a new code'), findsOneWidget);
     expect(find.text('Lineup could not complete that request.'), findsNothing);
@@ -1897,7 +1900,10 @@ void main() {
     await expire(first);
     await show(tester, controller);
     expect(controller.pinExpired, isTrue);
-    expect(find.text('Get a new code to continue signing in.'), findsOneWidget);
+    expect(
+      find.text('That code expired before sign-in finished.'),
+      findsOneWidget,
+    );
     expect(find.text('Code expired'), findsOneWidget);
 
     await tester.ensureVisible(find.text('Get a new code'));
@@ -1907,7 +1913,10 @@ void main() {
     expect(controller.activePin?.id, second.id);
     expect(controller.pinUsable, isTrue);
     expect(controller.pinExpired, isFalse);
-    expect(find.text('Get a new code to continue signing in.'), findsNothing);
+    expect(
+      find.text('That code expired before sign-in finished.'),
+      findsNothing,
+    );
     expect(find.text('Code expired'), findsNothing);
     expect(find.text('SECOND'), findsOneWidget);
 
@@ -1952,7 +1961,10 @@ void main() {
     expect(controller.activePin, isNull);
     expect(controller.pinExpired, isFalse);
     expect(find.text('Unavailable'), findsOneWidget);
-    expect(find.text('Get a new code to continue signing in.'), findsNothing);
+    expect(
+      find.text('That code expired before sign-in finished.'),
+      findsNothing,
+    );
     await controller.cancelLinking();
   });
 
@@ -2151,16 +2163,19 @@ void main() {
             );
             if (state == 'expired') {
               expect(find.text('Code expired'), findsOneWidget);
-              expect(find.text('Request a new code'), findsNothing);
-              expect(
-                find.textContaining('Request a fresh code', findRichText: true),
-                findsNothing,
-              );
             }
+            expect(
+              find.textContaining(
+                RegExp('(new|fresh) code'),
+                findRichText: true,
+              ),
+              state == 'expired' ? findsNWidgets(2) : findsOneWidget,
+              reason: 'the button, and the footer while a code can renew',
+            );
             expect(
               find.text(
                 state == 'expired'
-                    ? 'Get a new code to continue signing in.'
+                    ? 'That code expired before sign-in finished.'
                     : 'Synthetic safe Plex failure.',
               ),
               findsOneWidget,
@@ -2170,6 +2185,72 @@ void main() {
         },
       );
     }
+  }
+
+  for (final tv in [false, true]) {
+    testWidgets(
+      '${tv ? 'TV' : 'desktop'} sign-in failures leave renewal to the button',
+      (tester) async {
+        for (final (failure, problem) in [
+          (
+            'network-timeout',
+            'Plex did not respond in time. Check your connection.',
+          ),
+          (
+            'offline',
+            'Lineup could not connect to Plex. Check your connection.',
+          ),
+          (
+            'rate-limited',
+            'Plex is receiving too many requests. Wait a moment.',
+          ),
+          ('access-denied', 'Plex did not accept this sign-in.'),
+          (
+            'parse-error',
+            'Plex returned an unavailable or malformed response.',
+          ),
+          ('mystery', 'Lineup could not complete Plex sign-in.'),
+        ]) {
+          final now = DateTime.utc(2026, 10, 15, 12);
+          final controller = LineupController(
+            store: MemoryAppStore(),
+            credentials: MemoryCredentialStore(),
+            plex: _FailedPollPlex(
+              PlexPin(
+                id: 10,
+                code: 'POLL',
+                expiresAt: now.add(const Duration(minutes: 4)),
+              ),
+              failure,
+            ),
+            clock: () => now,
+            pinPollInterval: Duration.zero,
+          );
+          await controller.startLinking();
+          await tester.pump(const Duration(milliseconds: 1));
+          await show(tester, controller, isTv: tv);
+          await tester.pump();
+
+          // The shared message still carries the advice for handheld.
+          expect(controller.error, contains('equest a new code'));
+          expect(
+            find.descendant(
+              of: find.byKey(const ValueKey('linking-message-slot')),
+              matching: find.text(problem),
+            ),
+            findsOneWidget,
+            reason: failure,
+          );
+          expect(
+            find.textContaining(RegExp('(new|fresh) code'), findRichText: true),
+            findsOneWidget,
+          );
+          expect(find.text('Get a new code'), findsOneWidget);
+          await tester.pumpWidget(const SizedBox.shrink());
+          controller.dispose();
+        }
+      },
+    );
   }
 
   testWidgets('linking slots stay aligned across code and failure states', (
@@ -2284,7 +2365,10 @@ void main() {
       );
     }
     expect(find.text('or'), findsNothing);
-    expect(find.text('Get a new code to continue signing in.'), findsNothing);
+    expect(
+      find.text('That code expired before sign-in finished.'),
+      findsNothing,
+    );
     expect(find.text('Synthetic safe Plex failure.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -3296,6 +3380,16 @@ class _PinPollingPlex extends PlexClient {
   Future<void> cancelPin(PlexPin pin) async {
     cancelPinCalls++;
   }
+}
+
+class _FailedPollPlex extends _PinPollingPlex {
+  _FailedPollPlex(super.pin, this.code);
+
+  final String code;
+
+  @override
+  Future<String?> pollPin(PlexPin pin) async =>
+      throw PlexException(code, 'Synthetic poll failure');
 }
 
 class _QueuedPinPlex extends PlexClient {

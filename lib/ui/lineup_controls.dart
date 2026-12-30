@@ -131,6 +131,7 @@ class LineupCompactControls extends StatelessWidget {
       tier,
       compact: true,
       focusVisible: LineupFocusScope.visible(context),
+      handheld: DeviceProfile.of(context).isHandheld,
     );
     return Theme(
       data: theme.copyWith(
@@ -183,6 +184,7 @@ class LineupNavigationRow extends StatelessWidget {
     required this.child,
     this.focusNode,
     this.autofocus = false,
+    this.contentInset,
     super.key,
   });
   final bool selected;
@@ -190,6 +192,9 @@ class LineupNavigationRow extends StatelessWidget {
   final Widget child;
   final FocusNode? focusNode;
   final bool autofocus;
+
+  /// Distance from both edges of the row to its content.
+  final double? contentInset;
   @override
   Widget build(BuildContext context) {
     final roles = LineupTheme.of(context);
@@ -229,8 +234,16 @@ class LineupNavigationRow extends StatelessWidget {
                     }
                     return selected ? roles.primaryText : roles.secondaryText;
                   }),
-                  padding: const WidgetStatePropertyAll(
-                    EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding: WidgetStatePropertyAll(
+                    contentInset == null
+                        ? const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          )
+                        : EdgeInsets.symmetric(
+                            horizontal: contentInset!,
+                            vertical: 12,
+                          ),
                   ),
                   textStyle: const WidgetStatePropertyAll(
                     LineupTypography.control,
@@ -403,6 +416,10 @@ class LineupProfileAvatar extends StatelessWidget {
       0,
       (value, unit) => (value * 31 + unit) & 0x7fffffff,
     );
+    final initialSize =
+        DeviceProfile.of(context).isHandheld && size * .32 < 13.5
+        ? 13.5
+        : size * .32;
     final avatar = ClipOval(
       child: ColoredBox(
         color: _tones[hash % _tones.length],
@@ -411,7 +428,7 @@ class LineupProfileAvatar extends StatelessWidget {
                 child: Text(
                   initials,
                   style: LineupTypography.control.copyWith(
-                    fontSize: size * .32,
+                    fontSize: initialSize,
                     color: const Color(0xFF20150F),
                   ),
                 ),
@@ -423,7 +440,7 @@ class LineupProfileAvatar extends StatelessWidget {
                   child: Text(
                     initials,
                     style: LineupTypography.control.copyWith(
-                      fontSize: size * .32,
+                      fontSize: initialSize,
                       color: const Color(0xFF20150F),
                     ),
                   ),
@@ -1202,8 +1219,10 @@ class LineupInlineLink extends StatelessWidget {
     required this.child,
     this.focusNode,
     this.autofocus = false,
+    this.horizontalPadding,
     super.key,
   });
+  final double? horizontalPadding;
   final VoidCallback? onPressed;
   final Widget child;
   final FocusNode? focusNode;
@@ -1216,15 +1235,83 @@ class LineupInlineLink extends StatelessWidget {
       onPressed: onPressed,
       focusNode: focusNode,
       autofocus: autofocus,
-      style: LineupTheme.buttonStyle(
-        LineupTheme.of(context),
-        LineupButtonTier.link,
-        compact: true,
-        focusVisible: LineupFocusScope.visible(context),
-      ),
+      style:
+          LineupTheme.buttonStyle(
+            LineupTheme.of(context),
+            LineupButtonTier.link,
+            compact: true,
+            focusVisible: LineupFocusScope.visible(context),
+          ).copyWith(
+            padding: horizontalPadding == null
+                ? null
+                : WidgetStatePropertyAll(
+                    EdgeInsets.symmetric(horizontal: horizontalPadding!),
+                  ),
+          ),
       child: child,
     ),
   );
+}
+
+/// The named link above a page title. On desktop its text starts at the page
+/// edge, and the hover and focus shape extends past that edge.
+class LineupBackLink extends StatelessWidget {
+  const LineupBackLink({
+    required this.onPressed,
+    required this.child,
+    this.focusNode,
+    this.autofocus = false,
+    super.key,
+  });
+  final VoidCallback? onPressed;
+  final Widget child;
+  final FocusNode? focusNode;
+  final bool autofocus;
+
+  static bool _aligns(BuildContext context) =>
+      DeviceProfile.of(context).formFactor == FormFactor.desktop;
+
+  static double _inset(BuildContext context) => LineupTheme.buttonStyle(
+    LineupTheme.of(context),
+    LineupButtonTier.link,
+    compact: true,
+  ).padding!.resolve(const {})!.resolve(Directionality.of(context)).left;
+
+  /// The clip for a scroll view that holds a back link. Pair it with
+  /// [clipSides], which still clips the scroll view's top and bottom.
+  static Clip scrollClip(BuildContext context) =>
+      _aligns(context) ? Clip.none : Clip.hardEdge;
+
+  static Widget clipSides(BuildContext context, {required Widget child}) =>
+      _aligns(context)
+      ? ClipRect(clipper: _SideOutsetClipper(_inset(context)), child: child)
+      : child;
+
+  @override
+  Widget build(BuildContext context) {
+    final link = LineupInlineLink(
+      onPressed: onPressed,
+      focusNode: focusNode,
+      autofocus: autofocus,
+      child: child,
+    );
+    return _aligns(context)
+        ? Transform.translate(offset: Offset(-_inset(context), 0), child: link)
+        : link;
+  }
+}
+
+class _SideOutsetClipper extends CustomClipper<Rect> {
+  const _SideOutsetClipper(this.outset);
+  final double outset;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(-outset, 0, size.width + outset, size.height);
+
+  @override
+  bool shouldReclip(_SideOutsetClipper oldClipper) =>
+      oldClipper.outset != outset;
 }
 
 class LineupDestructiveButton extends StatelessWidget {
@@ -1241,6 +1328,7 @@ class LineupDestructiveButton extends StatelessWidget {
       LineupTheme.of(context),
       LineupButtonTier.destructive,
       focusVisible: LineupFocusScope.visible(context),
+      handheld: DeviceProfile.of(context).isHandheld,
     ),
     onPressed: onPressed,
     child: child,

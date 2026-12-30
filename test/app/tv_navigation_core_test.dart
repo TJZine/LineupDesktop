@@ -11,6 +11,7 @@ import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/focus_ink.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
+import 'package:lineup_desktop/ui/lineup_controls.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/app/settings_view.dart';
 import 'package:lineup_desktop/app/lineup_shell.dart';
@@ -903,6 +904,14 @@ void main() {
     await tester.enterText(name, 'Kept draft');
     await openDestination(tester, 'Settings');
     expect(find.text('Discard changes?'), findsOneWidget);
+    expect(
+      find.widgetWithText(LineupDestructiveButton, 'Discard changes'),
+      findsOneWidget,
+    );
+    expect(
+      Focus.of(tester.element(find.text('Keep editing'))).hasPrimaryFocus,
+      isTrue,
+    );
     await tester.tap(find.text('Keep editing'));
     await tester.pumpAndSettle();
     expect(find.byType(SettingsView), findsNothing);

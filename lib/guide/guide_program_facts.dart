@@ -5,8 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../channels/channel.dart';
 import '../platform/device_profile.dart';
 import '../ui/app_theme.dart';
+import '../ui/resolved_text_style.dart';
 import '../ui/text_measure.dart';
-import 'resolved_text_style.dart';
 
 // Match Text's ambient accessibility overrides when budgeting the desktop
 // identity. A larger font weight or wider spacing can add a whole line.

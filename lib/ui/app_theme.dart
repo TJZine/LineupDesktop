@@ -379,10 +379,18 @@ abstract final class LineupTheme {
       ),
       iconButtonTheme: IconButtonThemeData(style: iconStyle(palette)),
       filledButtonTheme: FilledButtonThemeData(
-        style: buttonStyle(palette, LineupButtonTier.primary),
+        style: buttonStyle(
+          palette,
+          LineupButtonTier.primary,
+          handheld: formFactor == FormFactor.handheld,
+        ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
-        style: buttonStyle(palette, LineupButtonTier.secondary),
+        style: buttonStyle(
+          palette,
+          LineupButtonTier.secondary,
+          handheld: formFactor == FormFactor.handheld,
+        ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: buttonStyle(palette, LineupButtonTier.text),
@@ -571,10 +579,14 @@ abstract final class LineupTheme {
     LineupButtonTier tier, {
     bool compact = false,
     bool focusVisible = true,
+    bool handheld = false,
   }) {
     final filled =
         tier == LineupButtonTier.primary ||
         tier == LineupButtonTier.destructive;
+    // On handheld a framed label can wrap. It stays centered and clear of the
+    // frame; the minimum height still decides the height of a single line.
+    final wraps = handheld && (filled || tier == LineupButtonTier.secondary);
     final accent = tier == LineupButtonTier.destructive
         ? roles.liveAccent
         : roles.progressFill;
@@ -582,7 +594,10 @@ abstract final class LineupTheme {
     return ButtonStyle(
       minimumSize: WidgetStatePropertyAll(Size(0, compact ? 44 : 56)),
       padding: WidgetStatePropertyAll(
-        EdgeInsets.symmetric(horizontal: compact ? 20 : 28),
+        EdgeInsets.symmetric(
+          horizontal: compact ? 20 : 28,
+          vertical: wraps ? 8 : 0,
+        ),
       ),
       textStyle: WidgetStatePropertyAll(
         LineupTypography.button.copyWith(fontSize: compact ? 16 : 18),
@@ -653,12 +668,22 @@ abstract final class LineupTheme {
               child: child,
             )
           : child ?? const SizedBox.shrink(),
-      foregroundBuilder: (context, states, child) => fillFocus
-          ? LineupFocusInk(
-              focused: states.contains(WidgetState.focused),
-              child: child,
-            )
-          : child ?? const SizedBox.shrink(),
+      foregroundBuilder: (context, states, child) {
+        final label = wraps && child != null
+            ? DefaultTextStyle.merge(
+                textAlign: TextAlign.center,
+                // Keeps an icon next to the words.
+                textWidthBasis: TextWidthBasis.longestLine,
+                child: child,
+              )
+            : child;
+        return fillFocus
+            ? LineupFocusInk(
+                focused: states.contains(WidgetState.focused),
+                child: label,
+              )
+            : label ?? const SizedBox.shrink();
+      },
     );
   }
 

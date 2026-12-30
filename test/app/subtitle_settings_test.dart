@@ -622,6 +622,114 @@ void main() {
     });
   }
 
+  subtitleTest('720p desktop shows two whole rows below a complete preview', (
+    tester,
+  ) async {
+    final controller = FixtureController();
+    addTearDown(controller.dispose);
+    await showSettings(tester, controller, size: const Size(1280, 720));
+    final rows = find.byKey(const ValueKey('subtitle-rows'));
+    void expectEntry(List<String> names) {
+      final viewport = tester.getRect(rows);
+      final scale = viewport.height / tester.getSize(rows).height;
+      final picture = tester.getRect(
+        find.byKey(const ValueKey('subtitle-preview')),
+      );
+      expect(picture.top, greaterThanOrEqualTo(viewport.top - .1));
+      for (final name in names) {
+        final row = tester.getRect(subtitleRow(name));
+        expect(row.top, greaterThan(picture.bottom));
+        expect(
+          row.bottom,
+          lessThanOrEqualTo(viewport.bottom - 40 * scale + .1),
+          reason: '$name clears the fade',
+        );
+      }
+    }
+
+    expectEntry(['subtitlePreset', 'subtitleSize']);
+    await reveal(tester, field('TextColor'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await tester.tap(field('Customise'));
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus!.debugLabel, 'subtitleTextColor');
+    expectEntry(['subtitleTextColor', 'subtitleTextOpacity']);
+  });
+
+  subtitleTest('the capped preview keeps the whole 16:9 picture', (
+    tester,
+  ) async {
+    final controller = FixtureController();
+    addTearDown(controller.dispose);
+    for (final (size, text) in [
+      (const Size(1280, 720), 1.0),
+      (const Size(1280, 720), 1.3),
+      (const Size(1024, 600), 1.3),
+    ]) {
+      await showSettings(tester, controller, size: size, text: text);
+      for (final page in ['Subtitles', 'Customize']) {
+        final frame = tester.getRect(
+          find.byKey(const ValueKey('subtitle-preview')),
+        );
+        final picture = tester.getRect(find.byType(SubtitleLayer));
+        final reason = '$page $size $text';
+        expect(
+          picture.width / picture.height,
+          closeTo(16 / 9, .001),
+          reason: reason,
+        );
+        expect(picture.top, greaterThan(frame.top), reason: reason);
+        expect(picture.bottom, lessThan(frame.bottom), reason: reason);
+        if (page == 'Subtitles') await reveal(tester, field('TextColor'));
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    }
+  });
+
+  for (final tv in [false, true]) {
+    subtitleTest('Customize is its own page with a named way back, TV=$tv', (
+      tester,
+    ) async {
+      final controller = FixtureController();
+      addTearDown(controller.dispose);
+      await showSettings(tester, controller, tv: tv);
+      final page = find.byKey(const Key('settings-detail-pane'));
+      Finder onPage(String text) =>
+          find.descendant(of: page, matching: find.text(text));
+      Color? ink(String text) => tester
+          .renderObject<RenderParagraph>(
+            find.descendant(of: onPage(text), matching: find.byType(RichText)),
+          )
+          .text
+          .style
+          ?.color;
+      expect(ink('Customize'), ink('Position'));
+
+      await tester.ensureVisible(field('Customise'));
+      await tester.tap(field('Customise'));
+      await tester.pumpAndSettle();
+      expect(onPage('Subtitles'), findsNothing);
+      expect(onPage('Text, edges, background and window.'), findsOneWidget);
+      expect(onPage('Text color'), findsOneWidget);
+      final back = tester.getRect(onPage('‹ Subtitles'));
+      final title = tester.getRect(onPage('Customize'));
+      expect(back.bottom, lessThan(title.top));
+      if (!tv) expect(back.left, closeTo(title.left, .1));
+      await reveal(tester, field('EdgeColor'));
+      expect(onPage('Edge color'), findsOneWidget);
+
+      await tester.tap(onPage('‹ Subtitles'));
+      await tester.pumpAndSettle();
+      expect(onPage('Subtitles'), findsOneWidget);
+      expect(
+        FocusManager.instance.primaryFocus!.debugLabel,
+        'subtitleCustomise',
+      );
+    });
+  }
+
   subtitleTest('TV traversal skips disabled controls and follows one column', (
     tester,
   ) async {

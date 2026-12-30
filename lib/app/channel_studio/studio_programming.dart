@@ -16,6 +16,7 @@ class _StudioProgramming extends StatefulWidget {
     required this.inventoryStatus,
     required this.saving,
     required this.sourceRevision,
+    required this.resolvedPrograms,
     required this.onChanged,
     required this.onPendingChanged,
     required this.onOpenChannel,
@@ -35,6 +36,9 @@ class _StudioProgramming extends StatefulWidget {
   final Widget inventoryStatus;
   final bool saving;
   final int sourceRevision;
+
+  /// What the source resolves to, in order, or null when it can't.
+  final List<ChannelItem>? resolvedPrograms;
   final VoidCallback onChanged;
   final ValueChanged<_StudioPendingChoice?> onPendingChanged;
   final Future<void> Function(Channel)? onOpenChannel;
@@ -44,10 +48,12 @@ class _StudioProgramming extends StatefulWidget {
 
 class _StudioProgrammingState extends State<_StudioProgramming> {
   late final _FilterPickerController _picker;
+  final _radioFocus = <StudioSourceChoice, FocusNode>{};
   final _sourceFocusKey = GlobalKey();
   final _filterKey = GlobalKey<_StudioFilterEditorState>();
   final _manualKey = GlobalKey<_StudioManualEditorState>();
   BuildContext? _programmingContext;
+  final _reveal = _StudioProgramReveal();
   double _pickerMinimumHeight = 0;
   bool _selectionPending = false;
   ChannelStudioDraft get _session => widget.draft;
@@ -61,6 +67,15 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
   }
 
   void focusSourceChoice() {
+    final selected = _session.sourceChoice;
+    final radio =
+        _radioFocus[selected == StudioSourceChoice.filter
+            ? StudioSourceChoice.library
+            : selected ?? StudioSourceChoice.library];
+    if (radio?.context != null) {
+      radio!.requestFocus();
+      return;
+    }
     final sourceContext = _sourceFocusKey.currentContext;
     if (sourceContext != null &&
         ModalRoute.of(sourceContext)?.isCurrent != false) {
@@ -141,6 +156,9 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
 
   @override
   void dispose() {
+    for (final node in _radioFocus.values) {
+      node.dispose();
+    }
     _picker.removeListener(_pickerChanged);
     _picker.dispose();
     super.dispose();
@@ -158,6 +176,70 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
       );
     },
   );
+  Widget _sourceRows(StudioSourceChoice? selected) =>
+      RadioGroup<StudioSourceChoice>(
+        key: const Key('studio-source-choices'),
+        groupValue: selected,
+        onChanged: _selectSource,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
+          children: [
+            for (final (choice, label) in const [
+              (StudioSourceChoice.library, 'Library'),
+              (StudioSourceChoice.playlist, 'Plex playlist'),
+              (StudioSourceChoice.handPicked, 'Hand-picked'),
+            ])
+              HandheldRadioRow(
+                value: choice,
+                title: label,
+                selected: choice == selected,
+                focusNode: _radioFocus.putIfAbsent(choice, FocusNode.new),
+                toggleable: _session.source is MixedSource,
+                enabled: !_saving,
+              ),
+          ],
+        ),
+      );
+
+  List<Widget> _readOnlyPrograms() {
+    final programs = widget.resolvedPrograms ?? const <ChannelItem>[];
+    return [
+      Text(
+        'Programming and playback order are read-only and will be preserved exactly.',
+        style: _studioSupportStyle(context),
+      ),
+      if (widget.inventoryStatus is _StudioInventoryStatus ||
+          widget.sourceExplanation != null)
+        const SizedBox(height: 8),
+      widget.inventoryStatus,
+      _studioSourceExplanation(context, widget.sourceExplanation),
+      if (programs.isNotEmpty) ...[
+        const SizedBox(height: 16),
+        _StudioProgramList(
+          controller: widget.controller,
+          reveal: _reveal,
+          rule: canonicalSourceIdentity(_session.source),
+          count: programs.length,
+          countLabel: _studioProgramCount(programs.length, 'matching'),
+          programAt: (index) {
+            final item = programs[index];
+            return (
+              title: item.title,
+              facts: _studioProgramFacts(
+                series: item.showTitle,
+                season: item.seasonNumber,
+                episode: item.episodeNumber,
+                duration: item.duration,
+              ),
+              artwork: item.poster,
+            );
+          },
+        ),
+      ],
+    ];
+  }
+
   Widget _programmingCard() {
     final roles = LineupTheme.of(context);
     final libraryActive =
@@ -177,14 +259,23 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
             runSpacing: 4,
             children: [
               Text('Programming', style: _studioSectionHeadingStyle(context)),
-              Text(
-                widget.sourceLabel,
-                style: _studioSupportStyle(context, color: roles.secondaryText),
-              ),
+              // The Channel programs tab carries a hand-picked count.
+              if (!manualActive ||
+                  _session.sourceReadOnly ||
+                  DeviceProfile.of(context).isHandheld)
+                Text(
+                  widget.sourceLabel,
+                  style: _studioSupportStyle(
+                    context,
+                    color: roles.secondaryText,
+                  ),
+                ),
             ],
           ),
           SizedBox(height: 16),
-          if (_session.sourceReadOnly) ...[
+          if (_session.sourceReadOnly && !DeviceProfile.of(context).isHandheld)
+            ..._readOnlyPrograms()
+          else if (_session.sourceReadOnly) ...[
             Text(
               'Programming is read-only and will be preserved exactly.',
               style: _studioSupportStyle(context),
@@ -200,48 +291,55 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
               ),
               SizedBox(height: 8),
             ],
-            LayoutBuilder(
-              builder: (context, constraints) =>
-                  LineupSegmentedControl<StudioSourceChoice>(
-                    key: const Key('studio-source-choices'),
-                    expanded: true,
-                    direction:
-                        MediaQuery.textScalerOf(context).scale(14) > 21 ||
-                            constraints.maxWidth < 480
-                        ? Axis.vertical
-                        : Axis.horizontal,
-                    multiSelectionEnabled: false,
-                    emptySelectionAllowed: _session.source is MixedSource,
-                    segments: [
-                      ButtonSegment(
-                        value: StudioSourceChoice.library,
-                        label: _sourceChoiceLabel(
-                          StudioSourceChoice.library,
-                          'Library',
+            if (handheldStacked(context))
+              _sourceRows(
+                libraryActive
+                    ? StudioSourceChoice.library
+                    : _session.sourceChoice,
+              )
+            else
+              LayoutBuilder(
+                builder: (context, constraints) =>
+                    LineupSegmentedControl<StudioSourceChoice>(
+                      key: const Key('studio-source-choices'),
+                      expanded: true,
+                      direction:
+                          MediaQuery.textScalerOf(context).scale(14) > 21 ||
+                              constraints.maxWidth < 480
+                          ? Axis.vertical
+                          : Axis.horizontal,
+                      multiSelectionEnabled: false,
+                      emptySelectionAllowed: _session.source is MixedSource,
+                      segments: [
+                        ButtonSegment(
+                          value: StudioSourceChoice.library,
+                          label: _sourceChoiceLabel(
+                            StudioSourceChoice.library,
+                            'Library',
+                          ),
                         ),
-                      ),
-                      ButtonSegment(
-                        value: StudioSourceChoice.playlist,
-                        label: _sourceChoiceLabel(
-                          StudioSourceChoice.playlist,
-                          'Plex playlist',
+                        ButtonSegment(
+                          value: StudioSourceChoice.playlist,
+                          label: _sourceChoiceLabel(
+                            StudioSourceChoice.playlist,
+                            'Plex playlist',
+                          ),
                         ),
-                      ),
-                      ButtonSegment(
-                        value: StudioSourceChoice.handPicked,
-                        label: _sourceChoiceLabel(
-                          StudioSourceChoice.handPicked,
-                          'Hand-picked',
+                        ButtonSegment(
+                          value: StudioSourceChoice.handPicked,
+                          label: _sourceChoiceLabel(
+                            StudioSourceChoice.handPicked,
+                            'Hand-picked',
+                          ),
                         ),
-                      ),
-                    ],
-                    selected: {?_session.sourceChoice},
-                    showSelectedIcon: false,
-                    onSelectionChanged: _saving
-                        ? null
-                        : (value) => _selectSource(value.singleOrNull),
-                  ),
-            ),
+                      ],
+                      selected: {?_session.sourceChoice},
+                      showSelectedIcon: false,
+                      onSelectionChanged: _saving
+                          ? null
+                          : (value) => _selectSource(value.singleOrNull),
+                    ),
+              ),
             SizedBox(height: 8),
             // Retain completed searches and browser filters across source switches.
             // Inactive editors retain State without building inventory-derived controls.

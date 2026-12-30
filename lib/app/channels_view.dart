@@ -11,9 +11,11 @@ import '../channels/channel.dart';
 import '../channels/channel_builder.dart';
 import '../channels/channel_filter.dart';
 import '../playback/player_coordinator.dart';
+import '../plex/plex_models.dart' show PlexLibrary;
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
-import '../ui/channel_facts.dart' show handheldChannelFacts;
+import '../ui/channel_facts.dart'
+    show channelLibraryNames, channelSourceColumnLabel, handheldChannelFacts;
 import '../ui/channel_identity.dart';
 import '../ui/program_text.dart';
 import '../ui/text_measure.dart';
@@ -116,6 +118,7 @@ class ChannelsViewState extends State<ChannelsView> {
   final _search = TextEditingController();
   final _directoryScroll = ScrollController();
   final _searchSlot = GlobalKey();
+  final _rowsOrigin = GlobalKey();
   final _scrollingError = GlobalKey();
   final _searchFocus = FocusNode(debugLabel: 'Search channels');
   // A selection stays with its layout until the user explicitly picks another
@@ -343,10 +346,16 @@ class ChannelsViewState extends State<ChannelsView> {
               onPressed: () => Navigator.pop(context, false),
               child: const Text('Keep editing'),
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Discard changes'),
-            ),
+            if (DeviceProfile.of(context).isHandheld)
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Discard changes'),
+              )
+            else
+              LineupDestructiveButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Discard changes'),
+              ),
           ],
         ),
       ) ??
@@ -444,7 +453,7 @@ class ChannelsViewState extends State<ChannelsView> {
         canPop: AndroidBackScope.claims(context),
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop && !AndroidBackScope.claims(context)) {
-            unawaited(closeStudio());
+            unawaited(profile.isHandheld ? _handleStudioBack() : closeStudio());
           }
         },
         child: Focus(
@@ -665,7 +674,7 @@ class ChannelsViewState extends State<ChannelsView> {
               child: _mode == _DirectoryMode.reorder
                   ? _reorderColumns(
                       drag: const SizedBox.shrink(),
-                      number: const Text('No.'),
+                      number: Text('No.', textAlign: _numberAlignment),
                       name: const Text('Channel'),
                       source: const Text('Source'),
                       playback: const Text('Playback'),
@@ -676,7 +685,7 @@ class ChannelsViewState extends State<ChannelsView> {
                       leading: _mode == _DirectoryMode.selection
                           ? const SizedBox.shrink()
                           : null,
-                      number: const Text('No.'),
+                      number: Text('No.', textAlign: _numberAlignment),
                       name: const Text('Channel'),
                       source: Text(
                         _view == _DirectoryView.groupedBySource
@@ -783,12 +792,17 @@ class ChannelsViewState extends State<ChannelsView> {
   void _searchChanged() {
     final query = _search.text.trim().toLowerCase();
     if (query == _searchQuery) return;
+    _showFirstRow();
     setState(() {
       _actionsGeneration++;
       _searchQuery = query;
       _collapsedSearchGroups.clear();
     });
   }
+
+  /// Another search or filter chip starts its stacked list at the first row.
+  void _showFirstRow() =>
+      HandheldRowsOrigin.reveal(_rowsOrigin, _directoryScroll);
 
   void _clearSearch() {
     _search.clear();
@@ -1056,6 +1070,7 @@ class ChannelsViewState extends State<ChannelsView> {
                       widget.controller.channels,
                     ),
                     numberWidth: 52 * MediaQuery.textScalerOf(context).scale(1),
+                    numberAlignment: _numberAlignment,
                     numberStyle: rowSupportStyle,
                     nameStyle: rowNameStyle,
                     supportStyle: rowSupportStyle,
@@ -1128,6 +1143,7 @@ class ChannelsViewState extends State<ChannelsView> {
         subtitle:
             '${channels.length} ${channels.length == 1 ? 'channel' : 'channels'}',
         tabRoot: true,
+        showMark: !widget.showNavigationMenu,
         actions: [
           _channelIcon(
             'Add a custom channel',
@@ -1147,6 +1163,7 @@ class ChannelsViewState extends State<ChannelsView> {
       _DirectoryMode.selection => HandheldPageBar(
         title: '${_selectedIds.length} selected',
         onBack: _saving ? null : _cancelSelection,
+        reserveBack: true,
         backIcon: Icons.close,
         backTooltip: 'Cancel selection',
         actions: [
@@ -1173,6 +1190,7 @@ class ChannelsViewState extends State<ChannelsView> {
       _DirectoryMode.reorder => HandheldPageBar(
         title: 'Reorder channels',
         onBack: _saving ? null : handleBack,
+        reserveBack: true,
         backIcon: Icons.close,
         backTooltip: 'Cancel reorder',
         actions: [
@@ -1203,11 +1221,15 @@ class ChannelsViewState extends State<ChannelsView> {
                   ),
           )
         : null;
+    Widget inset(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: handheldGutter),
+      child: child,
+    );
     Widget page(List<Widget> content, {bool pinNavigation = true}) => Column(
       children: [
         if (pinNavigation && navigation != null) navigation,
         Expanded(
-          child: HandheldColumnWidth(
+          child: HandheldPageWidth(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: content,
@@ -1221,11 +1243,13 @@ class ChannelsViewState extends State<ChannelsView> {
         child: page([
           bar,
           Expanded(
-            child: reordering
-                ? _reorderList(channels, stacked: true)
-                : _stackedEmptyDirectory(),
+            child: inset(
+              reordering
+                  ? _reorderList(channels, stacked: true)
+                  : _stackedEmptyDirectory(),
+            ),
           ),
-          if (_error != null) LineupNotice(message: _error!),
+          if (_error != null) inset(LineupNotice(message: _error!)),
         ]),
       );
     }
@@ -1234,8 +1258,8 @@ class ChannelsViewState extends State<ChannelsView> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final width = math.min(
-            handheldMaxContent,
-            constraints.maxWidth - 2 * handheldGutter,
+            handheldMaxContent + 2 * handheldGutter,
+            constraints.maxWidth,
           );
           var notice = _error == null ? null : LineupNotice(message: _error!);
           HandheldListRoom resolve() => HandheldListRoom.resolve(
@@ -1245,7 +1269,8 @@ class ChannelsViewState extends State<ChannelsView> {
             pageBarHeight:
                 (navigation?.height ?? 0) + bar.naturalHeight(context, width),
             chipsHeight: 10 + HandheldFilterChip.heightOf(context) + 8,
-            overviewHeight: notice?.naturalHeight(context, width) ?? 0,
+            overviewHeight:
+                notice?.naturalHeight(context, width - 2 * handheldGutter) ?? 0,
           );
           var room = resolve();
           final keyboard = View.of(context).viewInsets.bottom > 0;
@@ -1259,8 +1284,8 @@ class ChannelsViewState extends State<ChannelsView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SizedBox(height: 10),
-              _stackedFilters(channels),
-              const Divider(height: 8),
+              inset(_stackedFilters(channels)),
+              inset(const Divider(height: 8)),
             ],
           );
           final short = !room.pinOverview;
@@ -1268,7 +1293,9 @@ class ChannelsViewState extends State<ChannelsView> {
           final search = SizedBox(
             key: _searchSlot,
             height: room.searchHeight,
-            child: _stackedSearch(compact: room.searchOnly, pinned: short),
+            child: inset(
+              _stackedSearch(compact: room.searchOnly, pinned: short),
+            ),
           );
           final directory = CustomScrollView(
             key: const PageStorageKey('channels-directory'),
@@ -1289,36 +1316,41 @@ class ChannelsViewState extends State<ChannelsView> {
               ],
               if (short && notice != null)
                 SliverToBoxAdapter(
-                  child: KeyedSubtree(key: _scrollingError, child: notice),
+                  child: KeyedSubtree(
+                    key: _scrollingError,
+                    child: inset(notice),
+                  ),
                 ),
               HandheldRowsOrigin(
-                key: const ValueKey('channel-rows-origin'),
+                key: _rowsOrigin,
                 pinnedExtent: short ? room.searchHeight : 0,
               ),
               if (visible.isEmpty)
                 SliverToBoxAdapter(
-                  child: LineupEmptyState(
-                    icon: Icons.search_off,
-                    title: _showSelected
-                        ? 'No channels selected'
-                        : 'No matching channels',
-                    message: _showSelected
-                        ? 'Return to results and select channels to inspect.'
-                        : 'Adjust the search or channel type.',
+                  child: inset(
+                    LineupEmptyState(
+                      icon: Icons.search_off,
+                      title: _showSelected
+                          ? 'No channels selected'
+                          : 'No matching channels',
+                      message: _showSelected
+                          ? 'Return to results and select channels to inspect.'
+                          : 'Adjust the search or channel type.',
+                    ),
                   ),
                 )
               else
                 SliverList.builder(
                   itemCount: visible.length,
                   itemBuilder: (context, index) =>
-                      _stackedChannelRow(visible[index], selecting),
+                      inset(_stackedChannelRow(visible[index], selecting)),
                 ),
             ],
           );
           return page([
             if (!short) ...[bar, search, filters],
             Expanded(key: const ValueKey('directory-rows'), child: directory),
-            if (!short) ?notice,
+            if (!short && notice != null) inset(notice),
           ], pinNavigation: !short);
         },
       ),
@@ -1420,12 +1452,17 @@ class ChannelsViewState extends State<ChannelsView> {
             selected: _stackedFilter == filter && !_showSelected,
             onSelected: _saving
                 ? null
-                : () => setState(() {
-                    _actionsGeneration++;
-                    _stackedFilter = filter;
-                    _filter = filter.wideKey ?? ChannelFilter.all;
-                    _showSelected = false;
-                  }),
+                : () {
+                    if (_stackedFilter != filter || _showSelected) {
+                      _showFirstRow();
+                    }
+                    setState(() {
+                      _actionsGeneration++;
+                      _stackedFilter = filter;
+                      _filter = filter.wideKey ?? ChannelFilter.all;
+                      _showSelected = false;
+                    });
+                  },
           ),
         if (_mode == _DirectoryMode.selection)
           HandheldFilterChip(
@@ -1434,7 +1471,10 @@ class ChannelsViewState extends State<ChannelsView> {
             selected: _showSelected,
             onSelected: _saving || _selectedIds.isEmpty
                 ? null
-                : () => setState(() => _showSelected = !_showSelected),
+                : () {
+                    _showFirstRow();
+                    setState(() => _showSelected = !_showSelected);
+                  },
           ),
       ],
     );
@@ -1802,34 +1842,14 @@ class ChannelsViewState extends State<ChannelsView> {
   }
 
   Widget _directorySource(Channel channel, TextStyle? style) {
-    final source = channel.source;
-    final type = switch (channelSourceType(channel)) {
-      BuilderStrategy.collections => 'Collection',
-      BuilderStrategy.recentlyAdded => 'Recently added',
-      BuilderStrategy.genres => 'Genre',
-      BuilderStrategy.studios => 'Studio',
-      BuilderStrategy.actors => 'Actor',
-      BuilderStrategy.decades => 'Decade',
-      BuilderStrategy.directors => 'Director',
-      BuilderStrategy.playlists => 'Playlist',
-      null => _directorySourceType(source),
-    };
-    final savedLibraries = channel.sourceLibraries.values;
-    final sourceLibraryIds = channelSourceLibraryIds(source);
-    final libraryTitles = savedLibraries.isNotEmpty
-        ? savedLibraries
-        : widget.controller.libraries
-              .where((library) => sourceLibraryIds.contains(library.id))
-              .map((library) => library.title);
-    final libraries = libraryTitles.toSet().join(', ');
     final text = Text(
-      libraries.isEmpty ? type : '$type · $libraries',
+      channelSourceColumnLabel(channel, widget.controller.libraries),
       maxLines: 1,
       softWrap: false,
       overflow: TextOverflow.ellipsis,
       style: style,
     );
-    final people = _directorySourcePeople(source).toSet();
+    final people = _directorySourcePeople(channel.source).toSet();
     return people.isEmpty
         ? text
         : Tooltip(message: people.join(', '), child: text);
@@ -1853,24 +1873,6 @@ class ChannelsViewState extends State<ChannelsView> {
       }
     }
   }
-
-  String _directorySourceType(ContentSource source) => switch (source) {
-    LibrarySource(:final filters, :final order) =>
-      order == LibraryOrder.addedDescending && filters.isEmpty
-          ? 'Recently added'
-          : switch (filters.keys.singleOrNull) {
-              LibraryFilter.collection => 'Collection',
-              LibraryFilter.genre => 'Genre',
-              LibraryFilter.studio => 'Studio',
-              LibraryFilter.actor => 'Actor',
-              LibraryFilter.director => 'Director',
-              LibraryFilter.decade => 'Decade',
-              null => filters.isEmpty ? 'Library' : 'Filtered library',
-            },
-    PlaylistSource() => 'Playlist',
-    ManualSource() => 'Hand-picked',
-    MixedSource() => 'Mixed sources',
-  };
 
   bool get _usesFlatDirectory =>
       handheldStacked(context) ||
@@ -2032,6 +2034,9 @@ class ChannelsViewState extends State<ChannelsView> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final lead = leading == null ? 0 : (36 + 16);
+            final border = DeviceProfile.of(context).isHandheld
+                ? 0.0
+                : LineupRowSurface.selectionBorderWidth;
             final actionWidth = DeviceProfile.of(context).isHandheld
                 ? _channelTouchExtent(context)
                 : 44.0;
@@ -2053,8 +2058,9 @@ class ChannelsViewState extends State<ChannelsView> {
                   SizedBox(width: 16),
                 ],
                 if (identity == null) ...[
-                  SizedBox(width: numberWidth, child: number),
-                  SizedBox(width: 16),
+                  // Rows start inside their surface's leading border.
+                  SizedBox(width: numberWidth + border, child: number),
+                  SizedBox(width: 16 - border),
                   SizedBox(
                     width: identityWidth - numberWidth - 16,
                     child: name,
@@ -2166,6 +2172,9 @@ class ChannelsViewState extends State<ChannelsView> {
       ),
     );
   }
+
+  TextAlign get _numberAlignment =>
+      DeviceProfile.of(context).isHandheld ? TextAlign.start : TextAlign.end;
 
   double _directorySize(double expanded, double compact) =>
       LineupLayout.isCompactWidth(MediaQuery.sizeOf(context).width)
@@ -2416,12 +2425,9 @@ class ChannelsViewState extends State<ChannelsView> {
               SizedBox(width: 8),
               if (_mode == _DirectoryMode.normal) ...[
                 const SizedBox(height: 28, child: VerticalDivider(width: 16)),
-                if (handheld) ...[
-                  actions.first,
-                  const SizedBox(width: 8),
-                  actions.last,
-                ] else
-                  ...actions,
+                actions.first,
+                const SizedBox(width: 8),
+                actions.last,
               ],
             ],
           );
@@ -2610,6 +2616,8 @@ class ChannelsViewState extends State<ChannelsView> {
           context: context,
           builder: (context) => _ChannelDeletionDialog(
             channels: channels,
+            lineup: widget.controller.channels,
+            libraries: widget.controller.libraries,
             confirmLabel: confirmLabel,
             expandActions: expandActions,
           ),
@@ -2764,6 +2772,7 @@ class ChannelsViewState extends State<ChannelsView> {
               channel.number == nextNumber
                   ? '${channel.number}'
                   : '${channel.number} → $nextNumber',
+              textAlign: _numberAlignment,
               style: rowSupportStyle?.copyWith(
                 fontFamilyFallback: const ['Arial'],
               ),
@@ -3181,6 +3190,10 @@ class _MoveChannelDialogState extends State<_MoveChannelDialog> {
       onPressed: () => Navigator.pop(context),
       child: const Text('Cancel'),
     );
+    Widget inset(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: handheldGutter),
+      child: child,
+    );
     return Padding(
       padding: EdgeInsets.only(bottom: keyboard),
       child: Material(
@@ -3191,17 +3204,19 @@ class _MoveChannelDialogState extends State<_MoveChannelDialog> {
           height: height,
           child: SafeArea(
             top: false,
-            child: HandheldColumnWidth(
+            child: HandheldPageWidth(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (compact)
-                    Row(
-                      children: [
-                        Expanded(child: search),
-                        const SizedBox(width: 8),
-                        cancel,
-                      ],
+                    inset(
+                      Row(
+                        children: [
+                          Expanded(child: search),
+                          const SizedBox(width: 8),
+                          cancel,
+                        ],
+                      ),
                     )
                   else ...[
                     SizedBox(
@@ -3217,11 +3232,14 @@ class _MoveChannelDialogState extends State<_MoveChannelDialog> {
                       ),
                     ),
                     HandheldPageBar(title: 'Move $name', actions: [cancel]),
-                    search,
+                    inset(search),
                     const SizedBox(height: 8),
                   ],
                   Expanded(
                     child: ListView.builder(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: handheldGutter,
+                      ),
                       itemCount: channels.length,
                       itemBuilder: (context, index) {
                         final channel = channels[index];
@@ -3378,6 +3396,7 @@ class _DirectoryChannelIdentity extends StatelessWidget {
                 child: ChannelIdentity(
                   channel: identity.channel,
                   numberWidth: identity.numberWidth,
+                  numberAlignment: identity.numberAlignment,
                   nameStyle: identity.nameStyle,
                   numberStyle: identity.numberStyle,
                   supportStyle: support,
@@ -3784,11 +3803,15 @@ class _DirectoryMenuItemState
 class _ChannelDeletionDialog extends StatefulWidget {
   const _ChannelDeletionDialog({
     required this.channels,
+    required this.lineup,
+    required this.libraries,
     required this.confirmLabel,
     required this.expandActions,
   });
 
   final List<Channel> channels;
+  final List<Channel> lineup;
+  final List<PlexLibrary> libraries;
   final String confirmLabel;
   final bool expandActions;
 
@@ -3805,6 +3828,18 @@ class _ChannelDeletionDialogState extends State<_ChannelDeletionDialog> {
     _readerFocus.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  /// Tells apart channels that share a name, in the list or outside it.
+  String? _libraryBeside(Channel channel) {
+    if (DeviceProfile.of(context).isHandheld ||
+        !widget.lineup.any(
+          (other) => other.id != channel.id && other.name == channel.name,
+        )) {
+      return null;
+    }
+    final names = channelLibraryNames(channel, widget.libraries);
+    return names.isEmpty ? null : names;
   }
 
   KeyEventResult _readSelectedNames(FocusNode _, KeyEvent event) {
@@ -4002,8 +4037,27 @@ class _ChannelDeletionDialogState extends State<_ChannelDeletionDialog> {
                                               ),
                                               SizedBox(width: 16),
                                               Expanded(
-                                                child: Text(
-                                                  channel.name,
+                                                child: Text.rich(
+                                                  TextSpan(
+                                                    text: channel.name,
+                                                    children: [
+                                                      if (_libraryBeside(
+                                                            channel,
+                                                          )
+                                                          case final library?)
+                                                        TextSpan(
+                                                          text: ' · $library',
+                                                          semanticsLabel:
+                                                              ', $library library',
+                                                          style: numberStyle
+                                                              ?.copyWith(
+                                                                color: LineupTheme.of(
+                                                                  context,
+                                                                ).secondaryText,
+                                                              ),
+                                                        ),
+                                                    ],
+                                                  ),
                                                   softWrap: true,
                                                   style: fill
                                                       ? nameStyle?.copyWith(

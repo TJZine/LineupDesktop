@@ -20,12 +20,14 @@ import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/playback/player_coordinator.dart';
 import 'package:lineup_desktop/playback/player_view.dart';
 import 'package:lineup_desktop/plex/plex_models.dart';
+import 'package:lineup_desktop/ui/lineup_canvas.dart';
 import 'package:lineup_desktop/ui/lineup_controls.dart';
 import 'package:lineup_desktop/ui/channel_identity.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/focus_ink.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
 
+import '../support/golden_test_support.dart';
 import '../support/text_painter_lifetime.dart';
 import '../support/ui_fixture.dart';
 
@@ -3337,6 +3339,141 @@ void main() {
       }
     },
   );
+
+  for (final isTv in [false, true]) {
+    final device = isTv ? 'TV' : 'desktop';
+    Future<void> open(WidgetTester tester, List<Channel> channels) async {
+      await tester.runAsync(loadPinnedTestFonts);
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final fixture = UiFixture(
+        profile: profileFor(isTv),
+        scenario: LineupScenario(stage: SetupStage.ready, channels: channels),
+      );
+      addTearDown(fixture.controller.dispose);
+      await tester.pumpWidget(fixture.build());
+      await tester.pumpAndSettle();
+      await openDestination(tester, 'Channels');
+    }
+
+    testWidgets('$device numbers and their heading share a right edge', (
+      tester,
+    ) async {
+      await open(tester, [
+        _channel('one', 1, 'First'),
+        _channel('two', 104, 'Second'),
+      ]);
+      double glyphRight(String text) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: find.text(text), matching: find.byType(RichText)),
+        );
+        final box = paragraph
+            .getBoxesForSelection(
+              TextSelection(baseOffset: 0, extentOffset: text.length),
+            )
+            .last;
+        return paragraph.localToGlobal(Offset(box.right, box.top)).dx;
+      }
+
+      void expectAligned(List<String> values) {
+        for (final value in values) {
+          expect(
+            glyphRight(value),
+            closeTo(glyphRight('No.'), .5),
+            reason: value,
+          );
+        }
+      }
+
+      final select = tester.getRect(
+        find.widgetWithText(OutlinedButton, 'Select'),
+      );
+      final reorder = tester.getRect(
+        find.widgetWithText(OutlinedButton, 'Reorder channels'),
+      );
+      expect(select.top, reorder.top);
+      expect(
+        reorder.left - select.right,
+        closeTo(
+          8 * LineupCanvas.scaleOf(tester.element(find.byType(ChannelsView))),
+          .1,
+        ),
+      );
+
+      expectAligned(['1', '104']);
+      await _chooseDirectoryView(tester, 'Grouped by source');
+      expectAligned(['1', '104']);
+      await _chooseDirectoryView(tester, 'Channel order');
+      await tester.tap(find.text('Select'));
+      await tester.pumpAndSettle();
+      expectAligned(['1', '104']);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reorder channels'));
+      await tester.pumpAndSettle();
+      expectAligned(['1', '104']);
+      await tester.tap(find.byTooltip('Move First down'));
+      await tester.pumpAndSettle();
+      expectAligned(['1 → 104', '104 → 1']);
+    });
+
+    testWidgets('$device delete confirmation tells same-name channels apart', (
+      tester,
+    ) async {
+      await open(tester, [
+        _channel('tv', 1, 'Drama', sourceLibraries: const {'tv': 'TV Shows'}),
+        _channel(
+          'film',
+          2,
+          'Drama',
+          sourceLibraries: const {'movies': 'Movies'},
+        ),
+        _channel(
+          'other',
+          3,
+          'Comedy',
+          sourceLibraries: const {'movies': 'Movies'},
+        ),
+        _channel(
+          'mix',
+          4,
+          'Drama',
+          sourceLibraries: const {'tv': 'TV Shows', 'kids': 'Kids TV'},
+        ),
+      ]);
+      InlineSpan name(String id) => tester
+          .renderObject<RenderParagraph>(
+            find
+                .descendant(
+                  of: find.byKey(ValueKey('delete-dialog-row-$id')),
+                  matching: find.byType(RichText),
+                )
+                .last,
+          )
+          .text;
+      await tester.tap(find.text('Select'));
+      await tester.pumpAndSettle();
+      // The other Drama stays in the lineup, outside this selection.
+      await tester.tap(find.byKey(const ValueKey('channel-row-film')));
+      await tester.tap(find.byKey(const ValueKey('channel-row-other')));
+      await tester.tap(find.byKey(const ValueKey('channel-row-mix')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete selected'));
+      await tester.pumpAndSettle();
+      expect(
+        name('film').toPlainText(includeSemanticsLabels: false),
+        'Drama · Movies',
+      );
+      expect(
+        name('mix').toPlainText(includeSemanticsLabels: false),
+        'Drama · TV Shows, Kids TV',
+      );
+      expect(name('film').toPlainText(), 'Drama, Movies library');
+      expect(name('other').toPlainText(), 'Comedy');
+    });
+  }
 }
 
 Channel _channel(

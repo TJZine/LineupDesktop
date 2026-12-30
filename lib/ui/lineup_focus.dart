@@ -126,8 +126,13 @@ class LineupFocusTheme extends StatelessWidget {
   Widget build(BuildContext context) {
     final visible = LineupFocusScope.visible(context);
     final roles = data.extension<LineupThemeRoles>() ?? LineupTheme.of(context);
-    ButtonStyle style(LineupButtonTier tier) =>
-        LineupTheme.buttonStyle(roles, tier, focusVisible: visible);
+    final handheld = DeviceProfile.of(context).isHandheld;
+    ButtonStyle style(LineupButtonTier tier) => LineupTheme.buttonStyle(
+      roles,
+      tier,
+      focusVisible: visible,
+      handheld: handheld,
+    );
     final segmented = data.segmentedButtonTheme.style?.copyWith(
       side: WidgetStateProperty.resolveWith((states) {
         final focused = visible && states.contains(WidgetState.focused);

@@ -40,6 +40,180 @@ const _protectedOverwideProfileName =
 
 void main() {
   setUpAll(loadPinnedTestFonts);
+  for (final (scale, below) in [(1.0, true), (2.0, true), (1.0, false)]) {
+    _h4Test('servers keep button words whole at $scale, below $below', (
+      tester,
+    ) async {
+      _window(
+        tester,
+        below ? const Size(360, 800) : const Size(690, 840),
+        1,
+        scale,
+      );
+      await _pump(
+        tester,
+        UiFixture(
+          profile: _handheld,
+          scenario: const LineupScenario(
+            stage: SetupStage.servers,
+            profiles: [
+              PlexHomeUser(id: 'one', name: 'One', protected: false),
+              PlexHomeUser(id: 'two', name: 'Two', protected: false),
+            ],
+            servers: [
+              PlexServer(id: 'a', name: 'Living Room', connections: []),
+            ],
+          ),
+        ),
+      );
+      final refresh = find.text('Refresh servers');
+      final change = find.text('Switch profile');
+      final out = find.text('Sign out');
+      await tester.ensureVisible(out);
+      await tester.pumpAndSettle();
+      for (final label in [refresh, change]) {
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(of: label, matching: find.byType(RichText)),
+        );
+        expectHandheldWords([paragraph]);
+        if (scale == 1) {
+          expect(
+            paragraph
+                .getBoxesForSelection(
+                  TextSelection(
+                    baseOffset: 0,
+                    extentOffset: paragraph.text.toPlainText().length,
+                  ),
+                )
+                .map((box) => box.top)
+                .toSet(),
+            hasLength(1),
+          );
+        }
+      }
+      expect(
+        tester.getTopLeft(out).dy,
+        below
+            ? greaterThan(tester.getBottomLeft(change).dy)
+            : closeTo(tester.getTopLeft(change).dy, 1),
+      );
+    });
+  }
+
+  for (final scale in [1.0, 2.0]) {
+    _h4Test('the tablet link button has room for its label at $scale', (
+      tester,
+    ) async {
+      _window(tester, const Size(800, 1280), 1, scale);
+      final now = DateTime.utc(2026);
+      Rect slot() =>
+          tester.getRect(find.byKey(const ValueKey('linking-action-slot')));
+      final slots = <Rect>[];
+      for (final (state, label) in [
+        ('ready', 'Open browser'),
+        ('expired', 'Get a new code'),
+        ('failed', 'Get a new code'),
+      ]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await _pump(
+          tester,
+          UiFixture(
+            profile: _handheld,
+            controller: FixtureController(
+              clock: () => now,
+              scenario: LineupScenario(
+                stage: SetupStage.linking,
+                activePin: PlexPin(
+                  id: 1,
+                  code: 'ABCD',
+                  expiresAt: now.add(
+                    Duration(minutes: state == 'expired' ? -1 : 4),
+                  ),
+                ),
+                error: state == 'failed' ? 'Sign-in unavailable' : null,
+              ),
+            ),
+          ),
+        );
+        final button = tester.getRect(
+          find
+              .ancestor(
+                of: find.text(label),
+                matching: find.bySubtype<FilledButton>(),
+              )
+              .first,
+        );
+        final text = tester.getRect(find.text(label));
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.text(label),
+            matching: find.byType(RichText),
+          ),
+        );
+        expect(
+          paragraph.size.height,
+          greaterThanOrEqualTo(
+            paragraph.getMaxIntrinsicHeight(paragraph.size.width) - .01,
+          ),
+          reason: 'the label is clipped',
+        );
+        expect(text.top - button.top, greaterThanOrEqualTo(8 * .9 - .01));
+        expect(button.bottom - text.bottom, greaterThanOrEqualTo(8 * .9 - .01));
+        expect(slot().height, closeTo(button.height, .01));
+        slots.add(slot());
+      }
+      if (scale == 1) {
+        expect(slots.first.height, closeTo(56 * .9, .01));
+        for (final other in slots.skip(1)) {
+          expect(other.top, closeTo(slots.first.top, .01));
+          expect(other.height, closeTo(slots.first.height, .01));
+        }
+      }
+    });
+  }
+
+  _h4Test('a save error and the row lines keep the text edges', (tester) async {
+    _window(tester, const Size(360, 800), 1, 1);
+    await _pump(
+      tester,
+      UiFixture(profile: _handheld, controller: _FailingSettings()),
+    );
+    await _openSettings(tester);
+    await _tap(tester, find.text('Appearance'));
+    final title = find.text('Use title artwork', findRichText: true).first;
+    await _tap(tester, title);
+    final error = find.textContaining('The previous value was restored');
+    await tester.ensureVisible(error);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(error).dx,
+      closeTo(tester.getTopLeft(title).dx, .5),
+    );
+    Rect line(Finder label) => tester.getRect(
+      find
+          .ancestor(
+            of: label,
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Container &&
+                  switch (w.decoration) {
+                    BoxDecoration(border: Border(:final bottom)) =>
+                      bottom.width > 0 && bottom.style == BorderStyle.solid,
+                    _ => false,
+                  },
+            ),
+          )
+          .first,
+    );
+    final toggle = line(title);
+    final field = line(
+      find.text('Guide information background', findRichText: true).first,
+    );
+    expect(tester.getTopLeft(error).dy - toggle.bottom, closeTo(8 * .9, .1));
+    expect(toggle.left, closeTo(field.left, .1));
+    expect(toggle.right, closeTo(field.right, .1));
+  });
+
   _h4Test('touch to keyboard paints the choice and switch focus ring', (
     tester,
   ) async {
@@ -600,11 +774,212 @@ void main() {
       }
     });
   }
-  for (final display in const [Size(412, 915), Size(800, 1280)]) {
-    _h4Test('browser failure follows QR visibility on $display', (
+  for (final back in [false, true]) {
+    _h4Test(
+      'pending cleanup blocks both copy actions and browser, Back=$back',
+      (tester) async {
+        _window(tester, const Size(360, 800), 1, 1);
+        final controller = _CancellingLink();
+        final clipboard = Completer<void>();
+        final messenger = tester.binding.defaultBinaryMessenger;
+        var opened = 0;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'Clipboard.setData') await clipboard.future;
+          return null;
+        });
+        const channel = MethodChannel('lineup/platform');
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'openPlexLink') opened++;
+          return true;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        await _pump(
+          tester,
+          UiFixture(profile: _handheld, controller: controller),
+        );
+        await tester.tap(find.text('Copy code and open Plex'));
+        await tester.pump();
+        if (back) {
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tap(find.text('Cancel'));
+        }
+        await tester.pumpAndSettle();
+        expect(controller.cleanup.started, isTrue);
+        expect(controller.activePin, isNotNull);
+        clipboard.complete();
+        await tester.pumpAndSettle();
+        expect(opened, 0);
+        for (final label in ['Copy code', 'Copy code and open Plex']) {
+          final action = find.ancestor(
+            of: find.text(label),
+            matching: find.bySubtype<ButtonStyleButton>(),
+          );
+          expect(tester.widget<ButtonStyleButton>(action).onPressed, isNull);
+        }
+        controller.cleanup.gate.complete();
+        await tester.pumpAndSettle();
+        expect(opened, 0);
+      },
+    );
+  }
+  for (final outcome in [
+    'success',
+    'copy failure',
+    'both fail',
+    'end after failures',
+    'cancel',
+    'renew',
+    'expire',
+    'error',
+    'unmount',
+  ]) {
+    _h4Test('phone locks and rechecks the PIN across copy: $outcome', (
       tester,
     ) async {
-      _window(tester, const Size(412, 915), 1, 1);
+      _window(tester, const Size(360, 800), 2, 2);
+      var now = DateTime.utc(2026, 1, 1);
+      final expires = now.add(const Duration(minutes: 4));
+      final controller = FixtureController(
+        clock: () => now,
+        scenario: LineupScenario(
+          stage: SetupStage.linking,
+          activePin: PlexPin(id: 7, code: 'ABCD', expiresAt: expires),
+        ),
+      );
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final bothFail =
+          outcome == 'both fail' || outcome == 'end after failures';
+      final copyFailed = outcome == 'copy failure' || bothFail;
+      final pending = Completer<void>();
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          calls.add('copy');
+          expect(call.arguments, {'text': 'ABCD'});
+          await pending.future;
+          if (copyFailed) {
+            throw PlatformException(code: 'unavailable');
+          }
+        }
+        return null;
+      });
+      const channel = MethodChannel('lineup/platform');
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'openPlexLink') {
+          expect(call.arguments, isNull);
+          calls.add('open');
+          return !bothFail;
+        }
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await _pump(
+        tester,
+        UiFixture(profile: _handheld, controller: controller),
+      );
+      final copy = find.widgetWithText(OutlinedButton, 'Copy code');
+      expect(tester.getRect(copy).height, greaterThanOrEqualTo(47.99));
+      final button = find.ancestor(
+        of: find.text('Copy code and open Plex'),
+        matching: find.bySubtype<FilledButton>(),
+      );
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      final label = tester.getRect(find.text('Copy code and open Plex'));
+      final slot = tester.getRect(
+        find.byKey(const ValueKey('linking-action-slot')),
+      );
+      expect(slot.height, greaterThan(56 * .9));
+      expect(label.bottom, lessThanOrEqualTo(slot.bottom + .01));
+      final unit = LineupCanvas.scaleOf(tester.element(button));
+      expect(
+        tester.getRect(button).top - tester.getRect(copy).bottom,
+        greaterThanOrEqualTo(12 * unit - .01),
+      );
+      await tester.tap(button);
+      await tester.tap(button);
+      await tester.pump();
+      expect(calls, ['copy']);
+      expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      switch (outcome) {
+        case 'cancel':
+          await _tap(tester, find.text('Cancel'));
+        case 'renew':
+          controller.fixtureActor.present(
+            LineupPresentation(
+              pin: (PlexPin(id: 8, code: 'EFGH', expiresAt: expires),),
+            ),
+          );
+        case 'expire':
+          now = expires.add(const Duration(seconds: 1));
+        case 'error':
+          controller.fixtureActor.present(
+            const LineupPresentation(error: ('Sign-in unavailable',)),
+          );
+        case 'unmount':
+          await tester.pumpWidget(const SizedBox.shrink());
+      }
+      pending.complete();
+      await tester.pumpAndSettle();
+      final valid = outcome == 'success' || copyFailed;
+      expect(calls, valid ? ['copy', 'open'] : ['copy']);
+      if (outcome == 'error') {
+        expect(
+          tester.getRect(find.byType(FilledButton)).top -
+              tester
+                  .getRect(find.byKey(const ValueKey('linking-message-slot')))
+                  .bottom,
+          greaterThanOrEqualTo(12 * unit - .01),
+        );
+        _checkParagraphWords(
+          tester,
+          find
+              .descendant(
+                of: find.byKey(const ValueKey('linking-footer')),
+                matching: find.byType(Text),
+              )
+              .first,
+        );
+      }
+      if (copyFailed) {
+        expect(
+          find.text('Couldn’t copy the code. Enter the code shown here.'),
+          findsOneWidget,
+        );
+        expect(find.text('Code copied'), findsNothing);
+        if (outcome == 'end after failures') {
+          controller.fixtureActor.present(
+            const LineupPresentation(stage: SetupStage.welcome, pin: (null,)),
+          );
+          await tester.pumpAndSettle();
+          expect(find.textContaining('Couldn’t copy'), findsNothing);
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pumpAndSettle();
+          expect(find.textContaining("Couldn't open"), findsNothing);
+        }
+        if (outcome == 'both fail') {
+          await tester.pump(const Duration(seconds: 5));
+          await tester.pumpAndSettle();
+          expect(
+            find.textContaining("Couldn't open your browser."),
+            findsOneWidget,
+          );
+        }
+      }
+    });
+  }
+  for (final (window, display) in const [
+    (Size(412, 915), Size(412, 915)),
+    (Size(412, 915), Size(800, 1280)),
+    (Size(1280, 800), Size(412, 915)),
+  ]) {
+    _h4Test('browser failure follows QR visibility on $display in $window', (
+      tester,
+    ) async {
+      _window(tester, window, 1, 1);
       tester.view.display.size = display;
       const channel = MethodChannel('lineup/platform');
       final messenger = tester.binding.defaultBinaryMessenger;
@@ -626,7 +1001,10 @@ void main() {
       );
       final phone = display.shortestSide < 600;
       expect(find.byType(QrImageView), phone ? findsNothing : findsOneWidget);
-      await _tap(tester, find.text('Open browser'));
+      await _tap(
+        tester,
+        find.text(phone ? 'Copy code and open Plex' : 'Open browser'),
+      );
       expect(
         find.text(
           phone
@@ -761,7 +1139,9 @@ void main() {
           find.text('Scan with your camera'),
           size.shortestSide < 600 ? findsNothing : findsOneWidget,
         );
-        final browser = find.text('Open browser');
+        final browser = find.text(
+          size.shortestSide < 600 ? 'Copy code and open Plex' : 'Open browser',
+        );
         await tester.ensureVisible(browser);
         await tester.pumpAndSettle();
         expect(browser.hitTestable(), findsOneWidget);
@@ -1222,6 +1602,16 @@ void _h4Test(String name, WidgetTesterCallback body) {
   });
 }
 
+class _FailingSettings extends FixtureController {
+  _FailingSettings()
+    : super(scenario: const LineupScenario(stage: SetupStage.ready));
+
+  @override
+  Future<void> updateSettings(
+    LineupSettings Function(LineupSettings) change,
+  ) async => throw StateError('failure');
+}
+
 Future<void> _pump(WidgetTester tester, UiFixture fixture) async {
   addTearDown(fixture.controller.dispose);
   await tester.pumpWidget(fixture.build());
@@ -1332,4 +1722,31 @@ class _PendingStore extends MemoryAppStore {
     await gate.future;
     await super.save(value);
   }
+}
+
+class _HeldCleanup extends MemoryCredentialStore {
+  final gate = Completer<void>();
+  bool started = false;
+  @override
+  Future<void> clear() {
+    started = true;
+    return gate.future;
+  }
+}
+
+class _CancellingLink extends FixtureController {
+  _CancellingLink()
+    : super(
+        scenario: LineupScenario(
+          stage: SetupStage.linking,
+          activePin: PlexPin(
+            id: 1,
+            code: 'ABCD',
+            expiresAt: DateTime.now().add(const Duration(minutes: 5)),
+          ),
+        ),
+      );
+  final cleanup = _HeldCleanup();
+  @override
+  MemoryCredentialStore get credentials => cleanup;
 }

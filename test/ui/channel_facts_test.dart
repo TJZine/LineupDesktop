@@ -37,6 +37,41 @@ void main() {
   HandheldChannelFacts facts(Channel channel) =>
       handheldChannelFacts(channel, libraries: libraries, playlists: playlists);
 
+  test('the Source column names the recipe and its libraries', () {
+    String label(
+      ContentSource source, {
+      bool custom = false,
+      bool saved = true,
+    }) => channelSourceColumnLabel(
+      Channel(
+        id: 'one',
+        number: 1,
+        name: 'Drama',
+        source: source,
+        playbackMode: PlaybackMode.shuffle,
+        anchor: DateTime.utc(2026),
+        shuffleSeed: 1,
+        builderKey: custom ? null : 'drama',
+        sourceLibraries: saved ? const {'tv': 'Series'} : const {},
+      ),
+      libraries,
+    );
+    expect(label(tv), 'Genre · Series');
+    expect(label(tv, saved: false), 'Genre · TV Shows');
+    expect(
+      label(const MixedSource(sources: [tv]), saved: false),
+      'Genre · TV Shows',
+    );
+    expect(
+      label(const MixedSource(sources: [tv]), custom: true, saved: false),
+      'Mixed sources · TV Shows',
+    );
+    expect(
+      label(const ManualSource([]), custom: true, saved: false),
+      'Hand-picked',
+    );
+  });
+
   test('Guide source is separate from playback and generated facts', () {
     expect(facts(_channel(tv)).source, 'TV Shows');
     expect(facts(_channel(tv)).line, 'TV Shows · Shuffle');

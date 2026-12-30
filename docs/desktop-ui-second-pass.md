@@ -43,7 +43,8 @@ this log is silent, the earlier documents still govern.
   Connect for the working current server").
 - The Guide no-playback aperture shows dimmed backdrop artwork (replaces the
   earlier cold-start/no-playback treatment).
-- The sleep status reads "Sleep · 42m" (replaces "Stops in N min").
+- The sleep status reads "42m left", left-aligned with the menu's title
+  (polish C8, December 29; replaces "Sleep · 42m" and "Stops in N min").
 - Studio's retained schedule reads "Previous schedule · <source>" (replaces
   "Previous preview").
 - The October 7 [Player and Guide polish plan](player-guide-polish-plan.md)
@@ -103,6 +104,9 @@ Reference mocks: `build/design-review/f1-headers.html`, `f1-round2.html`.
   pages (Channels) have no back link. Rejected: the "← Parent / Current"
   breadcrumb in the bar, an unnamed round back button, and Back at the bar's
   right edge.
+  On desktop the link's text starts at the page edge, in line with the title
+  below it; its hover and focus shape extends past that edge (December 29).
+  TV keeps the shape inside the page.
 - First-run (linking, profiles, servers, setup): the same 80px bar with the logo +
   LINEUP lockup pinned top-left and no menu; setup keeps its steps on the right.
   Welcome keeps no bar.
@@ -264,7 +268,7 @@ and the Mini Guide hint row 2.5:1; Now Playing and the track drawers pass.
   lists (audio and subtitle tracks) as right-edge drawers.
 - Short fixed choices pop up from their OSD button in the same material; the
   sleep timer is a small popover above the Sleep button, which shows the
-  remaining time ("Sleep · 42m"). Rejected: the sleep timer as a full drawer.
+  remaining time ("Sleep 42m"). Rejected: the sleep timer as a full drawer.
 - Now Playing becomes the OSD's expanded state: Info (or Down) grows the same
   bottom panel upward to add poster, synopsis, badges and cast, sharing the
   progress lane. This replaces the floating Now Playing card. As a structural
@@ -373,13 +377,17 @@ Reference mocks: `build/design-review/s1-onboarding.html` (round one),
     (Open browser, then Get a new code after expiry or failure). One message
     slot: the code row shows the problem instead ("That code expired before
     sign-in finished." or the connection error); the title never moves and the
-    footer never repeats it. The QR slot keeps its size, with a placeholder
+    footer never repeats it. On desktop and TV the button is the only prompt to
+    renew: a failure keeps its problem and any connection or wait advice, and
+    the QR caption and instruction slots stay empty but keep their room
+    (December 29). The QR slot keeps its size, with a placeholder
     when expired or unavailable; the "or" divider appears only in the code
     state.
 - Who's watching: Plex profile photos when available, otherwise initials on a
   distinct warm tone per profile; PIN shown as a lock on the avatar; Admin and
   Restricted as quiet chips; the active profile as an amber "Current" chip;
-  equal cards with names clamped to two lines (full name on focus); focus is
+  equal cards with names clamped to two lines (full name on focus; on desktop it
+  grows upward from the name, inside the window, so the chips stay readable); focus is
   the pale-gold ring only; Sign out becomes a quiet text button.
 - Profile PIN: a full-screen step replaces the dialog: "‹ Profiles" back link,
   large avatar and name, 24px PIN dots, a 104×76 keypad with a ⌫ key, and an
@@ -506,6 +514,13 @@ F7.
   change) and the F5 ring for keyboard focus. Layout is today's: title, status
   and time on the left; actions with "Up next" beneath on the right;
   full-width progress lane at the bottom edge.
+  Approved December 29 (review item 17): when the whole action row, measured as
+  drawn, does not fit in the 65% beside the title, the title and actions stack
+  and the actions take the full width. Track values stay while they fit there;
+  otherwise both are dropped together and remain in the tooltips and spoken
+  labels. Full screen always shares a line with the action before it.
+  The episode line reads "S3 E3 — Rota" (polish C5).
+  An unavailable Subtitles action dims its "Off" with the label (polish C10).
 - Now Playing (the OSD's expanded state, per F7): HEVC joins the format chips
   (rating · resolution · HDR · video codec · audio codec · channels) and the
   lone "Playback • HEVC" line is removed. Its runtime facts (decoded size when
@@ -513,9 +528,20 @@ F7.
   which already shows them; the "Source • CODEC" fallback becomes the codec
   chip. Cast shows the role under each name,
   at most four people in one row so it never wraps.
+  Its spoken text names the season and episode once, in full, without
+  repeating the abbreviation (polish C5, December 29; desktop and TV).
+  Approved December 29 (review item 12): when the three-line synopsis is cut
+  off or there are more than four cast members, desktop shows TV's **More
+  info** action, which opens the same reader. It scrolls by wheel, trackpad,
+  scrollbar or arrow keys, and has no remote hint. Escape, Close and a click
+  on the picture return to Now playing with focus on More info.
+  Whether the synopsis is cut is measured in the style it is drawn with,
+  bold text included, on TV as well.
 - Track drawers: the list scrolls in its own area below the header (never
   beneath the title), with short fades at its top and bottom edges. "Off" is
   the first subtitle row; the focused row is always scrolled fully into view.
+  The list opens and ends with its first visible row on a row edge (polish C12,
+  December 29); free scrolling between them does not snap.
   Opening a drawer with a click shows the selection but no ring (F5 focus
   visibility).
 - Status states replace today's five unrelated treatments (Material error
@@ -565,14 +591,16 @@ Studio
   The selected-program block, explicit On now row and date context are kept as
   approved.
 - Filters return to the approved design: Search, Library and Media type stay as
-  prominent fields; other facets appear as removable chips once applied
+  prominent fields (Library programming has no Media type since 2026-12-29); other facets appear as removable chips once applied
   ("Genre: Comedy, Family ✕") plus "＋ Filter", which opens the approved
   full-width picker. Applies to Browse library and Library programming. The
   approved hint copy ("Any selected value within each filter; all filters
   together.") is unchanged.
 - Browse library rows: "✓ Added" (secondary text, amber check) or a compact
-  "Add" button. "Select" is a compact secondary button at the end of the count
-  line ("4 matching · 2 added") instead of a full-size button on its own row.
+  "Add" button. "Select" is a compact secondary button at the end of the
+  Browse library / Channel programs tabs. Those tabs carry the only hand-picked
+  counts; a filtered Channel programs list adds "X of Y shown", and count changes
+  are still announced (UI review item 15, 2026-12-29, replacing the count line).
   Each row's second line includes episode and length ("Saturday Signals · S1 E3
   · 30m") at the same row height.
 - Channel programs rows: drag handle at the left edge; ↑ ↓ (disabled arrows use
@@ -590,6 +618,8 @@ Studio
 Channels directory (approved full-width table kept)
 - Reorder page: "Move to…" compact text button replaces the icon; disabled
   arrows use the setup dimming; column header "No." matches the directory.
+- "No." and its numbers are right-aligned in every view, old → new included, and
+  Select and Reorder channels stand 8 apart (December 29; desktop and TV).
 - Row menu (⋮) uses the theme's raised surface, 8px radius and F5 rows; "Delete…"
   carries an ellipsis because it confirms.
 - Delete confirmation: channel numbers share the names' baseline.
@@ -877,3 +907,11 @@ Phase 9a (Player)
 - Hover and focus treatment covers the DVR transport buttons when they are
   enabled, not only the five standard actions.
 - Full-screen tooltips read "Full screen" and "Exit full screen".
+
+Leftovers from the December 22 review (approved December 29, 2026)
+- These apply to desktop and TV unless an item names one. Handheld keeps its own
+  versions.
+- Libraries footer: Switch server, Cancel and Scan again share a baseline.
+- Counts use the singular: “1 channel ready to create”, “1 event”. Handheld shares
+  this wording.
+- Diagnostics: an event's expanded details start in line with its message.

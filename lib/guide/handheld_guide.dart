@@ -18,50 +18,34 @@ class _HandheldGuideHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final extent = math.max(54.0, LineupCanvas.minimumTouchExtentOf(context));
-    return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: 1.3,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 14, 8, 10),
-        child: Row(
-          children: [
-            Image.asset('assets/branding/lineup-logo-mark.png', height: 34),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'Guide',
-                maxLines: 1,
-                overflow: TextOverflow.fade,
-                softWrap: false,
-                style: LineupTypography.title(
-                  30,
-                  92,
-                ).copyWith(color: LineupTheme.of(context).primaryText),
-              ),
-            ),
-            LineupTouchTarget(
+    return HandheldPageWidth(
+      child: HandheldPageBar(
+        tabRoot: true,
+        title: 'Guide',
+        actions: [
+          LineupTouchTarget(
+            onPressed: onNow,
+            child: TextButton(
+              key: const Key('handheld-guide-now'),
               onPressed: onNow,
-              child: TextButton(
-                key: const Key('handheld-guide-now'),
-                onPressed: onNow,
-                child: const Text('Now'),
-              ),
+              child: const Text('Now'),
             ),
-            _headerIcon(
-              extent,
-              'Channel filter',
-              Icons.tune,
-              onFilter,
-              filterLabel,
-            ),
-            _headerIcon(
-              extent,
-              'Search channels',
-              Icons.search,
-              onSearch,
-              query.isEmpty ? null : query,
-            ),
-          ],
-        ),
+          ),
+          _headerIcon(
+            extent,
+            'Channel filter',
+            Icons.tune,
+            onFilter,
+            filterLabel,
+          ),
+          _headerIcon(
+            extent,
+            'Search channels',
+            Icons.search,
+            onSearch,
+            query.isEmpty ? null : query,
+          ),
+        ],
       ),
     );
   }
@@ -167,7 +151,7 @@ Future<void> _openHandheldChannelSearch(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const _GuideSearchDragHandle(),
+              const HandheldSheetHandle(),
               Semantics(
                 header: true,
                 child: Text(
@@ -221,26 +205,6 @@ Future<void> _openHandheldChannelSearch(
     );
   },
 );
-
-class _GuideSearchDragHandle extends StatelessWidget {
-  const _GuideSearchDragHandle();
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 48,
-    child: Center(
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color:
-              Theme.of(context).bottomSheetTheme.dragHandleColor ??
-              Theme.of(context).colorScheme.onSurfaceVariant,
-          shape: const StadiumBorder(),
-        ),
-        child: const SizedBox(width: 32, height: 4),
-      ),
-    ),
-  );
-}
 
 const _handheldTimelineStorageKey = 'handheld-guide-timeline-start';
 

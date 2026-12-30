@@ -146,6 +146,10 @@ class _LibraryScanState {
   Completer<void>? _cancelled;
   Object? failure;
   bool discoveryObsolete = false;
+
+  /// How the last refresh ended when it left the previous inventory, and its
+  /// status, in place.
+  LibraryScanStatus? _retainedAfter;
   bool catalogUnavailable = true;
   Set<String> failedPlaylistIds = const {};
   PlexPlaylistProgress? playlistProgress;
@@ -186,6 +190,16 @@ class _LibraryScanState {
         );
 
   LibraryScanStatus get currentStatus => status;
+
+  /// What the last refresh did. [status] describes the usable inventory, which
+  /// can be older than a refresh that failed or was cancelled.
+  LibraryScanStatus refreshStatus(Set<String> selectedIds) {
+    if (status == LibraryScanStatus.scanning) return status;
+    if (_retainedAfter case final outcome?) return outcome;
+    return selectedIds.any((id) => rows[id]?.retainedAfterFailure ?? false)
+        ? LibraryScanStatus.transientFailure
+        : status;
+  }
 
   void restoreStatus(LibraryScanStatus value) => status = value;
 
@@ -323,6 +337,7 @@ class _LibraryScanState {
     _updateDiscoveryFreshness();
     catalogUnavailable = true;
     failedPlaylistIds = const {};
+    _retainedAfter = null;
     status = LibraryScanStatus.scanning;
     return retainedIds;
   }
@@ -342,7 +357,7 @@ class _LibraryScanState {
       ]);
 
   void failAttempt(int contentScope) {
-    _retainPrevious(contentScope);
+    _retainPrevious(contentScope, LibraryScanStatus.transientFailure);
     if (_ready == null) {
       rows = Map.unmodifiable({
         for (final entry in rows.entries)
@@ -505,7 +520,7 @@ class _LibraryScanState {
     status = result.status;
   }
 
-  void _retainPrevious(int contentScope) {
+  void _retainPrevious(int contentScope, LibraryScanStatus outcome) {
     final previous = _attempt?.previous;
     if (previous == null ||
         previous.contentScope != contentScope ||
@@ -534,6 +549,7 @@ class _LibraryScanState {
     catalogUnavailable = previous.catalogUnavailable;
     failedPlaylistIds = previous.result.failedPlaylistIds;
     status = previous.result.status;
+    _retainedAfter = outcome;
     discoveryObsolete = true;
   }
 
@@ -556,13 +572,18 @@ class _LibraryScanState {
   }
 
   void finishRefresh(int contentScope, {required bool failed}) {
-    if (failed && _attempt?.retry == false) _retainPrevious(contentScope);
+    if (failed && _attempt?.retry == false) {
+      _retainPrevious(contentScope, LibraryScanStatus.transientFailure);
+    }
     _attempt = null;
     _retryBaseline = const {};
   }
 
-  void interruptRefresh(int contentScope) {
-    _retainPrevious(contentScope);
+  void interruptRefresh(
+    int contentScope, {
+    LibraryScanStatus outcome = LibraryScanStatus.transientFailure,
+  }) {
+    _retainPrevious(contentScope, outcome);
     _attempt = null;
     _retryBaseline = const {};
   }
@@ -583,7 +604,7 @@ class _LibraryScanState {
               )
             : entry.value,
     });
-    interruptRefresh(contentScope);
+    interruptRefresh(contentScope, outcome: LibraryScanStatus.cancelled);
   }
 
   Completer<void> startIo() => _cancelled = Completer<void>();
@@ -613,6 +634,7 @@ class _LibraryScanState {
     _retryBaseline = const {};
     failure = null;
     discoveryObsolete = false;
+    _retainedAfter = null;
     catalogUnavailable = true;
     failedPlaylistIds = const {};
     status = LibraryScanStatus.idle;

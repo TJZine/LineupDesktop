@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
@@ -137,13 +137,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        for (final label in [
-          'Channel name',
-          'Number',
-          mode == ChannelStudioMode.inspectGenerated
-              ? 'Playback order · Read-only'
-              : 'Playback order',
-        ]) {
+        for (final label in ['Channel name', 'Number', 'Playback order']) {
           final rect = tester.getRect(find.text(label).first);
           final viewport = tester.getRect(
             find.byKey(const Key('studio-scroll')),
@@ -172,13 +166,7 @@ void main() {
             ),
             findsOneWidget,
           );
-          for (final label in [
-            'Channel name',
-            'Number',
-            mode == ChannelStudioMode.inspectGenerated
-                ? 'Playback order · Read-only'
-                : 'Playback order',
-          ]) {
+          for (final label in ['Channel name', 'Number', 'Playback order']) {
             final rect = tester.getRect(find.text(label).first);
             final viewport = tester.getRect(
               find.byKey(const Key('studio-scroll')),
@@ -749,8 +737,8 @@ void main() {
       );
       await _settleAirCheck(tester);
 
-      void expectHint(String count, String controls) {
-        final hint = find.text('$count · $controls');
+      void expectHint(String? count, String controls) {
+        final hint = find.text([?count, controls].join(' · '));
         expect(hint, findsOneWidget);
         if (tv) {
           final text = tester.widget<Text>(hint).data!;
@@ -765,13 +753,13 @@ void main() {
       const desktopControls = 'Alt+Up/Down reorders · Delete removes';
       const desktopFilteredControls =
           '$desktopControls · Clear search to drag reorder';
-      expectHint('2 programs', tv ? tvControls : desktopControls);
+      expectHint(null, tv ? tvControls : desktopControls);
       await tester.enterText(
         find.byKey(const Key('studio-rundown-search')),
         's',
       );
       await tester.pumpAndSettle();
-      expectHint('2 programs', tv ? tvControls : desktopFilteredControls);
+      expectHint('2 of 2 shown', tv ? tvControls : desktopFilteredControls);
       await tester.enterText(
         find.byKey(const Key('studio-rundown-search')),
         'Second',
@@ -811,9 +799,18 @@ void main() {
         _studio(controller, ChannelStudioMode.editCustom, channel: channel),
       );
       await _settleAirCheck(tester);
-      expect(find.text('20 added'), findsOneWidget);
+      Finder tab(String key, String label) => find.descendant(
+        of: find.byKey(Key(key)),
+        matching: find.text(label, findRichText: true),
+      );
       expect(
-        find.text('20 programs · Alt+Up/Down reorders · Delete removes'),
+        tab('studio-manual-rundown-stage', 'Channel programs · 20'),
+        findsOneWidget,
+      );
+      expect(find.text('20 added'), findsNothing);
+      expect(find.text('20 hand-picked programs'), findsNothing);
+      expect(
+        find.text('Alt+Up/Down reorders · Delete removes'),
         findsOneWidget,
       );
       expect(find.textContaining('1 of 20'), findsWidgets);
@@ -822,7 +819,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.text(
-          '20 programs · Alt+Up/Down reorders · Delete removes · Clear search to drag reorder',
+          '20 of 20 shown · Alt+Up/Down reorders · Delete removes · Clear search to drag reorder',
         ),
         findsOneWidget,
       );
@@ -840,13 +837,19 @@ void main() {
       final browseSearch = find.byKey(const Key('studio-search'));
       await tester.enterText(browseSearch, 'Program');
       await tester.pumpAndSettle();
-      expect(find.text('20 matching · 20 added'), findsOneWidget);
+      expect(
+        tab('studio-manual-browse-stage', 'Browse library · 20'),
+        findsOneWidget,
+      );
       await tester.enterText(browseSearch, 'Program 1');
       await tester.pumpAndSettle();
-      expect(find.text('11 matching · 20 added'), findsOneWidget);
+      expect(
+        tab('studio-manual-browse-stage', 'Browse library · 11'),
+        findsOneWidget,
+      );
+      expect(find.textContaining(' added'), findsNothing);
       await tester.enterText(browseSearch, '');
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('20 added'), findsOneWidget);
       expect(
         tester
             .widgetList<Semantics>(find.byType(Semantics))
@@ -1216,7 +1219,9 @@ void main() {
     expect(find.text('Saved'), findsOneWidget);
     expect(find.text('Schedule preview'), findsOneWidget);
     expect(
-      find.text('Programming is read-only and will be preserved exactly.'),
+      find.text(
+        'Programming and playback order are read-only and will be preserved exactly.',
+      ),
       findsOneWidget,
     );
     expect(find.textContaining('Mini-marathons of 4'), findsOneWidget);
@@ -2187,6 +2192,346 @@ void main() {
       expect(controller.channels, isEmpty);
     },
   );
+
+  // Text large enough to put the action below the first third.
+  for (final (profile, scale) in [(desktopProfile, 2.0), (tvProfile, 3.0)]) {
+    testWidgets('a deleted channel keeps its save action a third down on '
+        '${profile.formFactor.name}', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1280, 720)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final original = _channel(
+        id: 'c',
+        number: 3,
+        name: 'Original',
+        source: const PlaylistSource('playlist'),
+      );
+      final controller = _ExpectedBaseController(
+        scenario: LineupScenario(
+          channels: [original],
+          availablePlaylists: [_playlist('playlist')],
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(
+          controller,
+          ChannelStudioMode.editCustom,
+          channel: original,
+          profile: profile,
+          textScaler: TextScaler.linear(scale),
+        ),
+      );
+      await _settleAirCheck(tester);
+      await tester.enterText(find.byKey(const Key('studio-name')), 'Mine');
+      await _settleAirCheck(tester);
+      controller.fixtureActor.replaceChannels(const []);
+      await tester.ensureVisible(find.text('Save changes'));
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+      expect(find.text('This channel was deleted'), findsOneWidget);
+      final save = find.widgetWithText(
+        OutlinedButton,
+        'Save as new custom channel',
+      );
+      final focus = tester.widget<OutlinedButton>(save).focusNode!;
+      expect(focus.hasPrimaryFocus, isTrue);
+      final position = Scrollable.of(focus.context!).position;
+      final target = RenderAbstractViewport.of(
+        focus.context!.findRenderObject(),
+      ).getOffsetToReveal(focus.context!.findRenderObject()!, .35).offset;
+      expect(target, inExclusiveRange(0, position.maxScrollExtent));
+      expect(position.pixels, closeTo(target, .1));
+    });
+  }
+
+  group('a conflict lists what differs from the saved version', () {
+    final savedLabel = find.text('SAVED NOW');
+    final comparison = find.byKey(const Key('studio-recovery-comparison'));
+    Future<_ExpectedBaseController> openConflict(
+      WidgetTester tester, {
+      required Channel original,
+      required Channel saved,
+      Future<void> Function()? edit,
+      DeviceProfile profile = desktopProfile,
+      TextScaler? textScaler,
+    }) async {
+      final controller = _ExpectedBaseController(
+        scenario: LineupScenario(
+          channels: [original],
+          libraries: const [
+            PlexLibrary(
+              id: 'movies',
+              title: 'Movies',
+              type: PlexLibraryType.movie,
+            ),
+          ],
+          selectedLibraryIds: {'movies'},
+          availableMedia: [
+            for (final id in ['one', 'two', 'three'])
+              _media(
+                id,
+                libraryId: 'movies',
+                type: 'episode',
+                showTitle: 'Show',
+              ),
+          ],
+          availablePlaylists: [_playlist('first'), _playlist('second')],
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(
+          controller,
+          ChannelStudioMode.editCustom,
+          channel: original,
+          profile: profile,
+          textScaler: textScaler,
+        ),
+      );
+      await _settleAirCheck(tester);
+      if (edit == null) {
+        await tester.enterText(find.byKey(const Key('studio-name')), 'Mine');
+      } else {
+        await edit();
+      }
+      await _settleAirCheck(tester);
+      controller.fixtureActor.replaceChannels([saved]);
+      await tester.ensureVisible(find.text('Save changes'));
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+      expect(find.text('Another edit was saved first'), findsOneWidget);
+      return controller;
+    }
+
+    Finder shown(String text) =>
+        find.descendant(of: comparison, matching: find.text(text));
+    void expectFields(List<String> labels) {
+      for (final label in ['Number', 'Name', 'Source', 'Playback order']) {
+        expect(
+          shown(label),
+          labels.contains(label) ? findsOneWidget : findsNothing,
+          reason: label,
+        );
+      }
+    }
+
+    testWidgets('number and name, saved version first', (tester) async {
+      final original = _channel(id: 'c', number: 3, name: 'Original');
+      await openConflict(
+        tester,
+        original: original,
+        saved: original.copyWith(number: 9, name: 'Theirs'),
+      );
+      expectFields(['Number', 'Name']);
+      expect(
+        tester.getTopLeft(shown('Number')).dy,
+        lessThan(tester.getTopLeft(shown('Name')).dy),
+      );
+      expect(
+        tester.getTopLeft(shown('Theirs')).dx,
+        lessThan(tester.getTopLeft(shown('Mine')).dx),
+      );
+      expect(
+        find.text(
+          'Your complete draft is retained. Choose which version to keep.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('should own channel'), findsNothing);
+      expect(tester.widget<Text>(savedLabel).style!.fontSize, 18);
+      expect(
+        find.bySemanticsLabel('Name, saved now Theirs, your draft Mine'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('source by its detailed description', (tester) async {
+      final original = _channel(
+        id: 'c',
+        number: 3,
+        name: 'Mine',
+        source: const PlaylistSource('first'),
+      );
+      await openConflict(
+        tester,
+        original: original,
+        saved: _channel(
+          id: 'c',
+          number: 3,
+          name: 'Mine',
+          source: const PlaylistSource('second'),
+        ),
+        edit: () =>
+            tester.enterText(find.byKey(const Key('studio-number')), '4'),
+      );
+      expectFields(['Number', 'Source']);
+      expect(shown('Playlist: Playlist second'), findsOneWidget);
+      expect(shown('Playlist: Playlist first'), findsOneWidget);
+    });
+
+    testWidgets('playback with its effective block size and specials', (
+      tester,
+    ) async {
+      Channel version({int? blockSize, bool specials = false}) => Channel(
+        id: 'c',
+        number: 3,
+        name: 'Same',
+        source: ManualSource([
+          channelItemFor(_media('one', type: 'episode', showTitle: 'Show')),
+        ]),
+        playbackMode: PlaybackMode.block,
+        anchor: DateTime.utc(2026),
+        shuffleSeed: 3,
+        blockSize: blockSize,
+        includeSpecials: specials,
+      );
+      await openConflict(
+        tester,
+        original: version(blockSize: 2),
+        saved: version(specials: true),
+        edit: () => _chooseDropdown(tester, 'studio-block-size', '5'),
+      );
+      expectFields(['Playback order']);
+      expect(shown('Mini-marathons of 3 · Include specials'), findsOneWidget);
+      expect(shown('Mini-marathons of 5'), findsOneWidget);
+    });
+
+    testWidgets('a playback edit is not also a source difference', (
+      tester,
+    ) async {
+      final original = _channel(
+        id: 'c',
+        number: 3,
+        name: 'Same',
+        source: const LibrarySource(
+          libraryId: 'movies',
+          libraryType: PlexLibraryType.movie,
+          order: LibraryOrder.title,
+        ),
+      );
+      await openConflict(
+        tester,
+        original: original,
+        saved: original.copyWith(favorite: true),
+        edit: () => _choosePlayback(tester, 'Shuffle'),
+      );
+      expectFields(['Playback order']);
+      expect(shown('In order'), findsOneWidget);
+      expect(shown('Shuffle'), findsOneWidget);
+      expect(find.text('Programming is different'), findsNothing);
+    });
+
+    testWidgets('different programs behind the same description', (
+      tester,
+    ) async {
+      ManualSource picked(List<String> ids) => ManualSource([
+        for (final id in ids)
+          channelItemFor(_media(id, type: 'episode', showTitle: 'Show')),
+      ]);
+      await openConflict(
+        tester,
+        original: _channel(
+          id: 'c',
+          number: 3,
+          name: 'Original',
+          source: picked(['one', 'two']),
+        ),
+        saved: _channel(
+          id: 'c',
+          number: 3,
+          name: 'Original',
+          source: picked(['one', 'three']),
+        ),
+      );
+      expectFields(['Name']);
+      expect(shown('Programming is different'), findsOneWidget);
+    });
+
+    for (final (reason, saved, note) in [
+      (
+        'other saved details',
+        _channel(id: 'c', number: 3, name: 'Mine').copyWith(favorite: true),
+        'Other channel details changed',
+      ),
+      (
+        'nothing',
+        _channel(id: 'c', number: 3, name: 'Mine'),
+        'The saved version matches your draft.',
+      ),
+    ]) {
+      testWidgets('$reason left to differ', (tester) async {
+        await openConflict(
+          tester,
+          original: _channel(id: 'c', number: 3, name: 'Original'),
+          saved: saved,
+        );
+        expectFields([]);
+        expect(savedLabel, findsNothing);
+        expect(shown(note), findsOneWidget);
+      });
+    }
+
+    testWidgets('opens at its heading with the first action in reach', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(1280, 720)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await openConflict(
+        tester,
+        original: _channel(id: 'c', number: 3, name: 'Original'),
+        saved: _channel(
+          id: 'c',
+          number: 9,
+          name: 'Theirs',
+          source: const PlaylistSource('second'),
+          mode: PlaybackMode.shuffle,
+        ),
+      );
+      expectFields(['Number', 'Name', 'Source', 'Playback order']);
+      final viewport = tester.getRect(find.byKey(const Key('studio-scroll')));
+      for (final text in [
+        'Another edit was saved first',
+        'Use saved version…',
+      ]) {
+        final rect = tester.getRect(find.text(text));
+        expect(rect.top, greaterThanOrEqualTo(viewport.top), reason: text);
+        expect(rect.bottom, lessThanOrEqualTo(viewport.bottom), reason: text);
+      }
+      expect(
+        Focus.of(tester.element(find.text('Use saved version…')))
+            .hasPrimaryFocus,
+        isTrue,
+      );
+    });
+
+    testWidgets('large text stacks both versions on TV', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final original = _channel(id: 'c', number: 3, name: 'Original');
+      await openConflict(
+        tester,
+        original: original,
+        saved: original.copyWith(name: 'Theirs'),
+        profile: tvProfile,
+        textScaler: const TextScaler.linear(3),
+      );
+      expect(
+        tester.getTopLeft(shown('Theirs')).dx,
+        tester.getTopLeft(shown('Mine')).dx,
+      );
+      expect(
+        tester.getTopLeft(shown('Theirs')).dy,
+        lessThan(tester.getTopLeft(shown('Mine')).dy),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
 
   testWidgets('conflict reload refreshes visible recipe fields', (
     tester,
@@ -3856,7 +4201,582 @@ void main() {
       expect(find.text('Sample $index'), findsOneWidget);
     }
     expect(find.text('Sample 5'), findsNothing);
-    expect(find.text('Showing 5 of 7 matching programs.'), findsOneWidget);
+    expect(find.text('Showing 5 of 7 matching programs'), findsOneWidget);
+  });
+
+  for (final size in [const Size(1920, 1080), const Size(800, 900)]) {
+    testWidgets('mini-marathon notes sit under Playback order at $size', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = size
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final note = find.byKey(const Key('studio-mini-marathon-explanation'));
+      final order = find.byKey(const Key('studio-playback-order'));
+      void expectUnderOrder() {
+        expect(
+          tester.getTopLeft(note).dx,
+          closeTo(tester.getTopLeft(order).dx, 1),
+        );
+        expect(
+          tester.getTopLeft(note).dy - tester.getBottomLeft(order).dy,
+          inInclusiveRange(0, 30),
+        );
+      }
+
+      for (final mode in [PlaybackMode.shuffle, PlaybackMode.block]) {
+        final channel = _channel(
+          id: 'notes',
+          number: 3,
+          name: 'Notes',
+          mode: mode,
+          blockSize: 3,
+        );
+        final controller = _RecordingSaveController(
+          scenario: LineupScenario(
+            channels: [
+              channel,
+              // The number conflict's link stays with the number, not the note.
+              _channel(id: 'other', number: 4, name: 'Other'),
+            ],
+            libraries: const [
+              PlexLibrary(
+                id: 'movies',
+                title: 'Movies',
+                type: PlexLibraryType.movie,
+              ),
+            ],
+            selectedLibraryIds: {'movies'},
+            libraryScanStatus: LibraryScanStatus.complete,
+            availableMedia: [_media('one', libraryId: 'movies')],
+          ),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _studio(controller, ChannelStudioMode.editCustom, channel: channel),
+        );
+        await _settleAirCheck(tester);
+        expectUnderOrder();
+        await tester.enterText(find.byKey(const Key('studio-number')), '4');
+        await tester.pumpAndSettle();
+        expect(find.text('Use next available'), findsOneWidget);
+        expectUnderOrder();
+      }
+    });
+  }
+
+  group('matching programs past five', () {
+    const movies = LibrarySource(
+      libraryId: 'movies',
+      libraryType: PlexLibraryType.movie,
+    );
+    LineupScenario library({
+      int count = 64,
+      List<Channel> channels = const [],
+    }) => LineupScenario(
+      channels: channels,
+      libraries: const [
+        PlexLibrary(id: 'movies', title: 'Movies', type: PlexLibraryType.movie),
+      ],
+      selectedLibraryIds: {'movies'},
+      availableMedia: [
+        for (var index = 0; index < count; index++)
+          _media(
+            'sample-$index',
+            title: 'Sample ${'$index'.padLeft(2, '0')}',
+            libraryId: 'movies',
+            thumbPath: '/library/metadata/$index/thumb/1',
+            viewed: index.isEven,
+          ),
+      ],
+    );
+    final more = find.byKey(const Key('studio-show-more-programs'));
+    final programming = find.byKey(const Key('studio-programming'));
+    Finder row(int index) => find.descendant(
+      of: programming,
+      matching: find.text('Sample ${'$index'.padLeft(2, '0')}'),
+    );
+    Future<void> showMore(WidgetTester tester) async {
+      await tester.ensureVisible(more);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('reveal 25 at a time until none are left', (tester) async {
+      final controller = _ProgramRequestsController(scenario: library());
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(controller, ChannelStudioMode.createCustom),
+      );
+      await _settleAirCheck(tester);
+      expect(find.text('Showing 5 of 64 matching programs'), findsOneWidget);
+      expect(find.text('64 matching programs'), findsNothing);
+      expect(row(4), findsOneWidget);
+      expect(row(5), findsNothing);
+      await showMore(tester);
+      expect(find.text('Showing 30 of 64 matching programs'), findsOneWidget);
+      expect(row(29), findsOneWidget);
+      expect(row(30), findsNothing);
+      await showMore(tester);
+      expect(find.text('Showing 55 of 64 matching programs'), findsOneWidget);
+      await showMore(tester);
+      expect(find.text('64 matching programs'), findsOneWidget);
+      expect(row(63), findsOneWidget);
+      expect(more, findsNothing);
+    });
+
+    testWidgets('go back to five for a new rule or search', (tester) async {
+      final controller = _RecordingSaveController(scenario: library());
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(controller, ChannelStudioMode.createCustom),
+      );
+      await _settleAirCheck(tester);
+      await showMore(tester);
+      final watched = find.byKey(const Key('studio-filter-include-watched'));
+      await tester.ensureVisible(watched);
+      await tester.tap(watched);
+      await _settleAirCheck(tester);
+      expect(find.text('Showing 5 of 32 matching programs'), findsOneWidget);
+      await showMore(tester);
+      expect(find.text('Showing 30 of 32 matching programs'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('studio-library-search')),
+        'sample',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Showing 5 of 32 matching programs'), findsOneWidget);
+    });
+
+    testWidgets('Show more hands keyboard focus to the first new program', (
+      tester,
+    ) async {
+      final controller = _RecordingSaveController(scenario: library(count: 7));
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(controller, ChannelStudioMode.createCustom),
+      );
+      await _settleAirCheck(tester);
+      Focus.of(tester.element(find.text('Show more'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(more, findsNothing);
+      expect(Focus.of(tester.element(row(5))).hasPrimaryFocus, isTrue);
+      expect(row(5).hitTestable(), findsOneWidget);
+    });
+
+    _studioTvTest('moving through rows does not load their artwork again', (
+      tester,
+    ) async {
+      final controller = _ProgramRequestsController(
+        scenario: library(count: 40),
+      );
+      addTearDown(controller.dispose);
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _studio(
+          controller,
+          ChannelStudioMode.createCustom,
+          theme: LineupTheme.forName(
+            LineupThemeName.emberSteel,
+            formFactor: FormFactor.tv,
+          ),
+          profile: tvProfile,
+        ),
+      );
+      await _settleAirCheck(tester);
+      Focus.of(tester.element(row(0))).requestFocus();
+      await tester.pumpAndSettle();
+      final requests = controller.artwork.length;
+      for (var index = 1; index < 5; index++) {
+        await _studioKey(tester, LogicalKeyboardKey.arrowDown);
+        expect(Focus.of(tester.element(row(index))).hasPrimaryFocus, isTrue);
+      }
+      for (var index = 3; index >= 0; index--) {
+        await _studioKey(tester, LogicalKeyboardKey.arrowUp);
+        expect(Focus.of(tester.element(row(index))).hasPrimaryFocus, isTrue);
+      }
+      expect(controller.artwork, hasLength(requests));
+    });
+
+    testWidgets('Show more by keyboard loads each new artwork once', (
+      tester,
+    ) async {
+      final controller = _ProgramRequestsController(scenario: library());
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(controller, ChannelStudioMode.createCustom),
+      );
+      await _settleAirCheck(tester);
+      final before = controller.artwork.length;
+      Focus.of(tester.element(find.text('Show more'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      final first = Focus.of(tester.element(row(5)));
+      expect(first.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(first.hasPrimaryFocus, isFalse);
+      expect(
+        controller.artwork
+            .skip(before)
+            .map((request) => request.path.pathSegments[2]),
+        [for (var index = 5; index < 30; index++) '$index'],
+      );
+    });
+
+    testWidgets('a generated channel lists them without another request', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final channel = _channel(
+        id: 'generated',
+        number: 3,
+        name: 'Generated',
+        source: movies,
+        builderKey: 'builder:movies',
+      );
+      final controller = _ProgramRequestsController(
+        scenario: library(channels: [channel]),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(
+          controller,
+          ChannelStudioMode.inspectGenerated,
+          channel: channel,
+          clock: () => DateTime.utc(2026, 1, 1, 0, 1),
+        ),
+      );
+      await _settleAirCheck(tester);
+      expect(find.textContaining('Library: Movies'), findsOneWidget);
+      expect(find.textContaining('Generator recipe'), findsNothing);
+      expect(find.textContaining('read-only'), findsOneWidget);
+      expect(find.textContaining('Read-only'), findsNothing);
+      expect(find.text('Showing 5 of 64 matching programs'), findsOneWidget);
+      expect(controller.loads, 1);
+      // Reading a later program does not repeat the recipe.
+      final later = find.byKey(
+        ValueKey(
+          tester
+              .widgetList(
+                find.byWidgetPredicate(
+                  (widget) =>
+                      widget.key is ValueKey<String> &&
+                      (widget.key! as ValueKey<String>).value.startsWith(
+                        'air-check-program-',
+                      ),
+                ),
+              )
+              .map((widget) => (widget.key! as ValueKey<String>).value)
+              .elementAt(1),
+        ),
+      );
+      await tester.ensureVisible(later);
+      await tester.tap(later);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('air-check-selection')), findsOneWidget);
+      expect(find.textContaining('Library: Movies'), findsOneWidget);
+
+      List<String> requested() => controller.artwork
+          .where((request) => request.width == 132)
+          .map((request) => request.path.pathSegments[2])
+          .toList();
+      final before = requested().length;
+      final reads = controller.inventoryReads;
+      await showMore(tester);
+      expect(find.text('Showing 30 of 64 matching programs'), findsOneWidget);
+      expect(requested().skip(before), [
+        for (var index = 5; index < 30; index++) '$index',
+      ]);
+      expect(controller.loads, 1);
+      expect(controller.scans, 0);
+      expect(controller.inventoryReads, reads);
+    });
+
+    testWidgets(
+      'a generated channel keeps source order, repeats and specials',
+      (tester) async {
+        PlexMediaItem episode(String title, int season) => _media(
+          title,
+          title: title,
+          type: 'episode',
+          showTitle: 'Show',
+          seasonNumber: season,
+          episodeNumber: 1,
+        );
+        final channel = _channel(
+          id: 'generated',
+          number: 3,
+          name: 'Generated',
+          source: const PlaylistSource('list'),
+          builderKey: 'builder:list',
+          mode: PlaybackMode.block,
+          blockSize: 2,
+        );
+        final controller = _RecordingSaveController(
+          scenario: LineupScenario(
+            channels: [channel],
+            availablePlaylists: [
+              PlexPlaylist(
+                id: 'list',
+                title: 'List',
+                items: [
+                  episode('Zulu', 1),
+                  episode('Special', 0),
+                  episode('Alpha', 1),
+                  episode('Zulu', 1),
+                ],
+              ),
+            ],
+          ),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _studio(
+            controller,
+            ChannelStudioMode.inspectGenerated,
+            channel: channel,
+          ),
+        );
+        await _settleAirCheck(tester);
+        expect(find.text('4 matching programs'), findsOneWidget);
+        expect(
+          tester
+              .widgetList<Text>(
+                find.descendant(of: programming, matching: find.byType(Text)),
+              )
+              .map((text) => text.data)
+              .where((text) => ['Zulu', 'Special', 'Alpha'].contains(text)),
+          ['Zulu', 'Special', 'Alpha', 'Zulu'],
+        );
+        expect(find.text('Show · S0 E1 · 30m'), findsOneWidget);
+      },
+    );
+
+    for (final (name, source, status, selected, playable, shown) in [
+      (
+        'loading',
+        movies,
+        LibraryScanStatus.scanning,
+        true,
+        false,
+        'Loading programming: 0 items loaded.',
+      ),
+      (
+        'loading over retained programs',
+        movies,
+        LibraryScanStatus.scanning,
+        true,
+        true,
+        'Loading programming: 0 items loaded.',
+      ),
+      (
+        'a failed scan',
+        movies,
+        LibraryScanStatus.transientFailure,
+        true,
+        false,
+        'Library loading failed. The last usable programming and this draft were preserved.',
+      ),
+      (
+        'a failed scan over retained programs',
+        movies,
+        LibraryScanStatus.transientFailure,
+        true,
+        true,
+        'Library loading failed. The last usable programming and this draft were preserved.',
+      ),
+      (
+        'an unavailable library',
+        movies,
+        LibraryScanStatus.complete,
+        false,
+        false,
+        'The saved library is unavailable.',
+      ),
+      (
+        'an unavailable playlist',
+        const PlaylistSource('gone'),
+        LibraryScanStatus.complete,
+        true,
+        true,
+        'The saved playlist is unavailable.',
+      ),
+      (
+        'a missing filter value',
+        const LibrarySource(
+          libraryId: 'movies',
+          libraryType: PlexLibraryType.movie,
+          filters: {
+            LibraryFilter.genre: ['Gone'],
+          },
+        ),
+        LibraryScanStatus.complete,
+        true,
+        true,
+        '1 selected filter value is unavailable.',
+      ),
+      (
+        'confirmed empty',
+        movies,
+        LibraryScanStatus.complete,
+        true,
+        false,
+        'No programs match.',
+      ),
+      (
+        'nothing loaded yet',
+        movies,
+        LibraryScanStatus.idle,
+        true,
+        false,
+        'No usable programming is loaded for this source.',
+      ),
+    ]) {
+      testWidgets('a read-only source explains $name without advice', (
+        tester,
+      ) async {
+        final channel = _channel(
+          id: 'generated',
+          number: 3,
+          name: 'Generated',
+          source: source,
+          builderKey: 'builder:state',
+        );
+        final controller = _RecordingSaveController(
+          scenario: LineupScenario(
+            channels: [channel],
+            libraries: const [
+              PlexLibrary(
+                id: 'movies',
+                title: 'Movies',
+                type: PlexLibraryType.movie,
+              ),
+            ],
+            selectedLibraryIds: {if (selected) 'movies'},
+            availableMedia: [
+              if (playable) _media('one', title: 'One', libraryId: 'movies'),
+            ],
+          ),
+        );
+        addTearDown(controller.dispose);
+        controller.fixtureActor.reportScan(
+          status: status,
+          facts: {'movies': LibraryScanFact(status: status)},
+        );
+        await tester.pumpWidget(
+          _studio(
+            controller,
+            ChannelStudioMode.inspectGenerated,
+            channel: channel,
+          ),
+        );
+        await tester.pump(channelAirCheckDebounce);
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text(shown), findsOneWidget);
+        expect(
+          find.text('1 matching program'),
+          playable && name.contains('retained') ? findsOneWidget : findsNothing,
+        );
+        for (final other in {
+          'No programs match.',
+          'The saved library is unavailable.',
+          'No usable programming is loaded for this source.',
+        }.difference({shown})) {
+          expect(find.text(other), findsNothing);
+        }
+        for (final advice in ['Choose', 'Replace', 'Remove a filter']) {
+          expect(find.textContaining(advice), findsNothing);
+        }
+      });
+    }
+
+    _studioTvTest('the remote travels programs, Show more and out', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final channel = _channel(
+        id: 'generated',
+        number: 3,
+        name: 'Generated',
+        source: movies,
+        builderKey: 'builder:movies',
+      );
+      final controller = _RecordingSaveController(
+        scenario: library(count: 40, channels: [channel]),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(
+          controller,
+          ChannelStudioMode.inspectGenerated,
+          channel: channel,
+          theme: LineupTheme.forName(
+            LineupThemeName.emberSteel,
+            formFactor: FormFactor.tv,
+          ),
+          profile: tvProfile,
+        ),
+      );
+      await _settleAirCheck(tester);
+      _studioFieldNavigation(
+        tester,
+        find.byKey(const Key('studio-name')),
+      ).requestFocus();
+      await tester.pump();
+      bool onRow(int index) =>
+          Focus.of(tester.element(row(index))).hasPrimaryFocus;
+      bool onMore() =>
+          Focus.of(tester.element(find.text('Show more'))).hasPrimaryFocus;
+      for (var index = 0; index < 5; index++) {
+        await _studioKey(tester, LogicalKeyboardKey.arrowDown);
+        expect(onRow(index), isTrue, reason: 'row $index');
+        expect(row(index).hitTestable(), findsOneWidget);
+      }
+      await _studioKey(tester, LogicalKeyboardKey.arrowDown);
+      expect(onMore(), isTrue);
+      await _studioKey(tester, LogicalKeyboardKey.select);
+      expect(onRow(5), isTrue);
+      expect(row(5).hitTestable(), findsOneWidget);
+      await _studioKey(tester, LogicalKeyboardKey.arrowDown);
+      expect(onRow(6), isTrue);
+      await _studioKey(tester, LogicalKeyboardKey.arrowUp);
+      await _studioKey(tester, LogicalKeyboardKey.arrowUp);
+      expect(onRow(4), isTrue);
+      await _studioKey(tester, LogicalKeyboardKey.arrowRight);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('channel-air-check')),
+          matching: find.byWidget(
+            FocusManager.instance.primaryFocus!.context!.widget,
+          ),
+        ),
+        findsWidgets,
+      );
+      await _studioKey(tester, LogicalKeyboardKey.arrowLeft);
+      expect(
+        find.descendant(
+          of: programming,
+          matching: find.byWidget(
+            FocusManager.instance.primaryFocus!.context!.widget,
+          ),
+        ),
+        findsWidgets,
+      );
+    });
   });
 
   testWidgets('matching programs carry their facts and their own search', (
@@ -4333,7 +5253,10 @@ void main() {
       renderedSelection();
       await tester.pump();
 
-      expect(find.text('0 added'), findsOneWidget);
+      expect(
+        find.text('Channel programs · 0', findRichText: true),
+        findsOneWidget,
+      );
       expect(find.byKey(const Key('studio-result-candidate-a')), findsNothing);
       expect(
         find.byKey(const Key('studio-result-candidate-b')),
@@ -5882,7 +6805,10 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('1200 added'), findsOneWidget);
+      expect(
+        find.text('Channel programs · 1200', findRichText: true),
+        findsOneWidget,
+      );
       expect(find.text('Unavailable — retained until removed'), findsOneWidget);
       expect(controller.playableInventoryReads, lessThanOrEqualTo(4));
 
@@ -6614,6 +7540,41 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
   });
 
+  for (final profile in [desktopProfile, tvProfile]) {
+    testWidgets('Studio opens on its back link, ${profile.formFactor.name}', (
+      tester,
+    ) async {
+      final channel = Channel(
+        id: 'edited',
+        number: 7,
+        name: 'Edited channel',
+        source: ManualSource([_itemForHealth(1)]),
+        playbackMode: PlaybackMode.sequential,
+        anchor: DateTime.utc(2026),
+        shuffleSeed: 7,
+      );
+      final controller = FixtureController(
+        scenario: LineupScenario(channels: [channel]),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(
+          controller,
+          ChannelStudioMode.editCustom,
+          channel: channel,
+          profile: profile,
+        ),
+      );
+      await _settleAirCheck(tester);
+      final back = find.text('‹ Manage channels');
+      expect(Focus.of(tester.element(back)).hasPrimaryFocus, isTrue);
+      final inset =
+          tester.getRect(back).left -
+          tester.getRect(find.text('Edited channel').first).left;
+      expect(inset, profile.isTv ? greaterThan(5) : closeTo(0, .1));
+    });
+  }
+
   testWidgets('200 percent text keeps Studio fields and actions unclipped', (
     tester,
   ) async {
@@ -6756,6 +7717,14 @@ void main() {
       );
       for (final title in ['missing-artwork', 'invalid-artwork']) {
         final program = find.descendant(of: rows, matching: find.text(title));
+        await tester.scrollUntilVisible(
+          program,
+          60,
+          scrollable: find.descendant(
+            of: find.byKey(const Key('air-check-schedule-list')),
+            matching: find.byType(Scrollable),
+          ),
+        );
         expect(program, findsWidgets);
         await tester.ensureVisible(program.first);
         await tester.pumpAndSettle();
@@ -7866,20 +8835,29 @@ void main() {
       await tester.tap(find.widgetWithText(CheckboxListTile, 'Drama'));
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.text('3 matching · 0 added'), findsOneWidget);
+      expect(
+        find.text('Browse library · 3', findRichText: true),
+        findsOneWidget,
+      );
       expect(find.text('Genre: Comedy, Drama'), findsOneWidget);
       expect(find.text(rule), findsOneWidget);
       await _openStudioFilter(tester, 'studio', browse: true);
       await tester.tap(find.widgetWithText(CheckboxListTile, 'Studio A'));
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.text('2 matching · 0 added'), findsOneWidget);
+      expect(
+        find.text('Browse library · 2', findRichText: true),
+        findsOneWidget,
+      );
       final dirty = key.currentState!.dirty;
       tester
           .widget<InputChip>(find.byKey(const Key('studio-browse-genre')))
           .onDeleted!();
       await tester.pump();
-      expect(find.text('3 matching · 0 added'), findsOneWidget);
+      expect(
+        find.text('Browse library · 3', findRichText: true),
+        findsOneWidget,
+      );
       expect(key.currentState!.dirty, dirty);
 
       await _openStudioFilter(tester, 'studio', browse: true);
@@ -8807,6 +9785,43 @@ class _RealSaveController extends FixtureController {
   @override
   Future<ScheduleIndex> loadScheduleFor(Channel channel) async =>
       _testSchedule(channel, this);
+}
+
+class _ProgramRequestsController extends _RecordingSaveController {
+  _ProgramRequestsController({super.scenario});
+
+  int loads = 0;
+  int scans = 0;
+  int inventoryReads = 0;
+  final artwork = <({Uri path, int width})>[];
+
+  @override
+  get playableInventory {
+    inventoryReads++;
+    return super.playableInventory;
+  }
+
+  @override
+  Future<ScheduleIndex> loadScheduleFor(Channel channel) {
+    loads++;
+    return super.loadScheduleFor(channel);
+  }
+
+  @override
+  Future<bool> scanLibraries(Set<String> ids, {bool retryFailedOnly = false}) {
+    scans++;
+    return super.scanLibraries(ids, retryFailedOnly: retryFailedOnly);
+  }
+
+  @override
+  Future<Uint8List?> programArtworkForPath(
+    Uri path, {
+    required int width,
+    required int height,
+  }) async {
+    artwork.add((path: path, width: width));
+    return null;
+  }
 }
 
 class _CountingInventoryController extends _RecordingSaveController {

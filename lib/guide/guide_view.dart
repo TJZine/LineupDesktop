@@ -22,8 +22,10 @@ import '../ui/channel_facts.dart' show handheldChannelFacts;
 import '../ui/channel_identity.dart';
 import '../ui/handheld_management.dart';
 import '../ui/handheld_list_room.dart';
+import '../ui/handheld_sheet.dart' show HandheldSheetHandle;
 import '../ui/lineup_canvas.dart';
 import '../ui/program_text.dart';
+import '../ui/resolved_text_style.dart';
 import '../ui/text_measure.dart';
 import 'artwork_band_color.dart';
 import 'focused_ticker.dart';
@@ -31,7 +33,6 @@ import 'guide_controller.dart';
 import 'guide_playback_placeholder.dart';
 import 'guide_program_facts.dart';
 import 'handheld_program.dart';
-import 'resolved_text_style.dart';
 
 part 'handheld_guide.dart';
 part 'handheld_guide_empty.dart';
@@ -286,6 +287,13 @@ class GuideLayoutPolicy {
     if (rowHeight <= 0) return 0;
     final lastRow = ((maxOffset + 0.000001) / rowHeight).floor();
     return (offset / rowHeight).round().clamp(0, lastRow) * rowHeight;
+  }
+
+  /// Room below the last row that lets a list of whole rows end with it in
+  /// full view. None where the rows fit exactly or not even one fits.
+  static double endSpace(double viewport, double rowHeight) {
+    final whole = ((viewport + 0.000001) / rowHeight).floor();
+    return whole == 0 ? 0 : math.max(0, viewport - whole * rowHeight);
   }
 
   final bool compact;
@@ -1698,19 +1706,28 @@ class _GuideViewState extends State<GuideView>
                   focusNode: _clearResultsSearchFocus,
                 ),
               );
+              Widget rows([double end = 0]) => ListView.builder(
+                key: const Key('guide-schedule-list'),
+                controller: scroll,
+                physics: _GuideRowScrollPhysics(rowHeight: policy.rowHeight),
+                padding: EdgeInsets.only(bottom: end),
+                itemExtent: policy.rowHeight,
+                itemCount: channels.length,
+                itemBuilder: row,
+              );
               final roster = channels.isEmpty
                   ? empty
-                  : ListView.builder(
-                      key: const Key('guide-schedule-list'),
-                      controller: scroll,
-                      physics: _GuideRowScrollPhysics(
-                        rowHeight: policy.rowHeight,
+                  : DeviceProfile.of(context).isHandheld
+                  // Rows stop whole. This lets the last one, too.
+                  ? LayoutBuilder(
+                      builder: (context, viewport) => rows(
+                        GuideLayoutPolicy.endSpace(
+                          viewport.maxHeight,
+                          policy.rowHeight,
+                        ),
                       ),
-                      padding: EdgeInsets.zero,
-                      itemExtent: policy.rowHeight,
-                      itemCount: channels.length,
-                      itemBuilder: row,
-                    );
+                    )
+                  : rows();
               return Stack(
                 children: [
                   ListenableBuilder(

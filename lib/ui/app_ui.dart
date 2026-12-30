@@ -256,7 +256,6 @@ class LineupPage extends StatelessWidget {
     this.traversalPolicy,
     this.topBar,
     this.showTitle = true,
-    this.handheldContent = false,
     super.key,
   });
 
@@ -267,9 +266,6 @@ class LineupPage extends StatelessWidget {
   final FocusTraversalPolicy? traversalPolicy;
   final Widget? topBar;
   final bool showTitle;
-
-  /// Opts this page into the UI-B stacked-surface content geometry.
-  final bool handheldContent;
 
   @override
   Widget build(BuildContext context) => FocusTraversalGroup(
@@ -287,7 +283,6 @@ class LineupPage extends StatelessWidget {
                 Expanded(
                   child: LineupContentWidth(
                     vertical: 24,
-                    handheldContent: handheldContent,
                     child: Column(
                       key: const ValueKey('lineup-page-content'),
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -463,6 +458,7 @@ Future<bool> confirmDestructiveAction(
               LineupTheme.of(context),
               LineupButtonTier.destructive,
               focusVisible: LineupFocusScope.visible(context),
+              handheld: DeviceProfile.of(context).isHandheld,
             ),
             onPressed: () => Navigator.pop(context, true),
             child: Text(confirmLabel),

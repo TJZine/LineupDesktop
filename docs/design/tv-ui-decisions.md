@@ -41,7 +41,9 @@ Configure and Review keep their footer label sizes because larger text
 disrupts remote focus in their tight 1.3 layouts.
 The residual trials also retain the original scan progress text, copy feedback,
 long Menu account and tuned details, Subtitle values and options, and Studio
-schedule and draft comparison roles where larger type wraps or moves controls.
+schedule roles where larger type wraps or moves controls. Studio's saved and
+draft comparison left this list on 2026-12-29: its labels use the page's
+supporting text size and may wrap (UI review item 13).
 The settled Studio column also retains the unavailable-program notice size
 because the raised text adds a line.
 
@@ -405,6 +407,18 @@ lists retain the side panel. The selected choice takes focus in either form,
 and closing returns focus to the invoking OSD action. The Sleep popover
 measures its choices, heading and Close button, up to 720 canvas pixels.
 
+Player polish, approved 2026-12-29 (shared with desktop):
+
+- The episode line reads "S3 E3 — Rota". Expanded details speak the season and
+  episode once, in full.
+- The Sleep menu shows "42m left", left-aligned with its title.
+- The Mini Guide's "On now" heading starts where its column's text starts.
+- When Subtitles is unavailable, its "Off" takes the disabled color with the
+  label. An available Off, selected values and focused ink are unchanged.
+- Long track side panels open, and end, with the first visible row starting on a
+  measured row edge and the selected or focused row whole. Blank space after the
+  last row makes the end land there. Scrolling between them stays free.
+
 ### Option M1 (recommended): one meaning per key
 
 | Key | Hidden Player | Compact OSD visible | Expanded details | No current program |
@@ -420,6 +434,8 @@ measures its choices, heading and Close button, up to 720 canvas pixels.
 - Info and return from More info expand directly. The tuned channel/program
   row in the Lineup menu returns to the Player (UX assessment decision,
   2026-11-13/14).
+- More info is offered when the synopsis is cut, measured in the style it is
+  drawn with, bold text included, as on desktop (December 30).
 - **Track-drawer return** (clarified November 5, 2026, maintainer decision, replacing "track-drawer return" in the list above): closing a drawer returns to the presentation it was opened from, with its invoking action focused. A drawer opened from the compact OSD returns compact, which keeps an explicit minimize; one opened from expanded details returns expanded.
 - **Discoverability:** an optional quiet "▾ Details" chevron on the compact OSD's bottom edge remains unapproved.
   - The chevron is a **change to the protected OSD layout**, so it would need its own render and approval. It is not in M1 by default.
@@ -496,6 +512,11 @@ later program the user selects. Its list scrolls inside a bounded panel whose
 footer stays visible; when too little height remains below the fields, the panel
 takes one viewport height and the page scrolls to it. Program rows show small
 artwork with a neutral placeholder.
+
+UI review decision, 2026-12-29 (item 14). Matching programs, in the Library editor
+and on a generated channel's page, take focus one row at a time. Down from the
+last shown program reaches Show more; Select reveals 25 more and moves focus to
+the first of them. Right reaches the schedule preview from any row.
 
 ## 5. Review Channels: getting between the roster and the footer
 
@@ -604,3 +625,9 @@ The reconciliation §5 (local evidence, not tracked) is the revised acceptance m
 - Add custom observes actual Studio `createCustom` state.
 
 **Standing.** A1/B2 deferred; B3, O1–O5 and the O5 Studio exclusion keep their dispositions.
+
+**December 22 review leftovers (approved December 29, 2026).** The TV changes to
+Manage channels, Review, sign-in, Libraries, Diagnostics and Subtitles are recorded with
+their desktop versions in [the desktop second pass](../desktop-ui-second-pass.md),
+[the desktop spec](../desktop-ui-design-spec.md) and
+[the subtitle record](subtitle-ui-decisions.md).

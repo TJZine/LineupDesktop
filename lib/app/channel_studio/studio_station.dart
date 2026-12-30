@@ -65,9 +65,9 @@ class _StudioStationState extends State<_StudioStation> {
 
   @override
   Widget build(BuildContext context) {
-    final hasShowGrouping = widget.hasShowGrouping;
     final confirmedMovieOnly = widget.confirmedMovieOnly;
     final roles = LineupTheme.of(context);
+    final handheld = DeviceProfile.of(context).isHandheld;
     return Container(
       key: const Key('studio-station'),
       padding: EdgeInsets.only(top: 8, bottom: 16),
@@ -161,7 +161,12 @@ class _StudioStationState extends State<_StudioStation> {
                 children: [
                   if (_session.generated) ...[
                     Text(
-                      'Playback order · Read-only',
+                      handheld
+                          ? 'Playback order · Read\u2011only'
+                          : 'Playback order',
+                      semanticsLabel: handheld
+                          ? 'Playback order · Read-only'
+                          : null,
                       style: _studioSupportStyle(context),
                     ),
                     SizedBox(height: 12),
@@ -201,43 +206,42 @@ class _StudioStationState extends State<_StudioStation> {
                 child: const Text('Use next available'),
               ),
             ),
-          if (!_session.generated &&
-              confirmedMovieOnly &&
-              _session.playbackMode != PlaybackMode.block)
-            Focus(
-              child: Semantics(
-                key: const Key('studio-mini-marathon-explanation'),
-                focusable: true,
-                child: Text(
-                  'Mini-marathons are available when this source includes episodes with series information.',
-                  style: _studioSupportStyle(context),
-                ),
-              ),
-            ),
-          if (_session.generated) ...[
+          if (handheld)
+            if (_playbackNote case final note?) ...[
+              if (_session.playbackMode == PlaybackMode.block)
+                SizedBox(height: 12),
+              _playbackNoteText(note),
+            ],
+          if (handheld && _session.generated) ...[
             SizedBox(height: 12),
             Text(
               'Generator recipe: ${widget.sourceSummary}. Schedule timing stays the same.',
               style: _studioSupportStyle(context),
             ),
-          ] else if (_session.playbackMode == PlaybackMode.block) ...[
-            if (!hasShowGrouping) SizedBox(height: 12),
-            if (!hasShowGrouping)
-              Focus(
-                child: Semantics(
-                  key: const Key('studio-mini-marathon-explanation'),
-                  focusable: true,
-                  child: Text(
-                    'Mini-marathons needs episodes grouped by show title or show artwork. Choose another rhythm or add grouped episodes.',
-                    style: _studioSupportStyle(context),
-                  ),
-                ),
-              ),
           ],
         ],
       ),
     );
   }
+
+  /// Why Mini-marathons can't be chosen, or can't play this source.
+  String? get _playbackNote => _session.generated
+      ? null
+      : _session.playbackMode == PlaybackMode.block
+      ? widget.hasShowGrouping
+            ? null
+            : 'Mini-marathons needs episodes grouped by show title or show artwork. Choose another rhythm or add grouped episodes.'
+      : widget.confirmedMovieOnly
+      ? 'Mini-marathons are available when this source includes episodes with series information.'
+      : null;
+
+  Widget _playbackNoteText(String note) => Focus(
+    child: Semantics(
+      key: const Key('studio-mini-marathon-explanation'),
+      focusable: true,
+      child: Text(note, style: _studioSupportStyle(context)),
+    ),
+  );
 
   Widget _playbackEditor(bool confirmedMovieOnly) => LayoutBuilder(
     builder: (context, constraints) {
@@ -247,6 +251,40 @@ class _StudioStationState extends State<_StudioStation> {
           block &&
           constraints.maxWidth >= 740 &&
           MediaQuery.textScalerOf(context).scale(14) <= 21;
+      final note = handheld ? null : _playbackNote;
+      final order = _studioSelect<PlaybackMode>(
+        context,
+        label: 'Playback order',
+        key: const Key('studio-playback-order'),
+        value: _session.playbackMode,
+        choices: [
+          const HandheldChoice(value: PlaybackMode.shuffle, label: 'Shuffle'),
+          const HandheldChoice(
+            value: PlaybackMode.sequential,
+            label: 'In order',
+          ),
+          HandheldChoice(
+            value: PlaybackMode.block,
+            enabled:
+                !confirmedMovieOnly ||
+                _session.playbackMode == PlaybackMode.block,
+            label: 'Mini-marathons',
+          ),
+        ],
+        onChanged: _busy
+            ? null
+            : (value) {
+                if (value == null) return;
+                if (handheld && value == _session.playbackMode) return;
+                _changed(() {
+                  _session.playbackMode = value;
+                  // Duplicate recipes retain even an inactive block size.
+                  if (!handheld || value == PlaybackMode.block) {
+                    _session.blockSize ??= 3;
+                  }
+                });
+              },
+      );
       return Wrap(
         spacing: 12,
         runSpacing: 16,
@@ -254,41 +292,15 @@ class _StudioStationState extends State<_StudioStation> {
         children: [
           SizedBox(
             width: inline ? constraints.maxWidth - 474 : constraints.maxWidth,
-            child: _studioSelect<PlaybackMode>(
-              context,
-              label: 'Playback order',
-              key: const Key('studio-playback-order'),
-              value: _session.playbackMode,
-              choices: [
-                const HandheldChoice(
-                  value: PlaybackMode.shuffle,
-                  label: 'Shuffle',
-                ),
-                const HandheldChoice(
-                  value: PlaybackMode.sequential,
-                  label: 'In order',
-                ),
-                HandheldChoice(
-                  value: PlaybackMode.block,
-                  enabled:
-                      !confirmedMovieOnly ||
-                      _session.playbackMode == PlaybackMode.block,
-                  label: 'Mini-marathons',
-                ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                order,
+                if (note != null && !inline) ...[
+                  const SizedBox(height: 8),
+                  _playbackNoteText(note),
+                ],
               ],
-              onChanged: _busy
-                  ? null
-                  : (value) {
-                      if (value == null) return;
-                      if (handheld && value == _session.playbackMode) return;
-                      _changed(() {
-                        _session.playbackMode = value;
-                        // Duplicate recipes retain even an inactive block size.
-                        if (!handheld || value == PlaybackMode.block) {
-                          _session.blockSize ??= 3;
-                        }
-                      });
-                    },
             ),
           ),
           if (block) ...[
@@ -325,6 +337,11 @@ class _StudioStationState extends State<_StudioStation> {
                           _changed(() => _session.includeSpecials = value),
               ),
             ),
+            if (note != null && inline)
+              SizedBox(
+                width: constraints.maxWidth,
+                child: _playbackNoteText(note),
+              ),
             if (_session.includeSpecials)
               Text(
                 'Season 0 specials play after regular seasons.',

@@ -213,55 +213,65 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
         ? _visibleRundownEntries(entries, inventoryById, rundownQuery)
         : const <({ManualOccurrence entry, int index})>[];
     final countLabel = _formatCountLabel(visible.length, entries.length);
-    final rundownCount = rundownEntries.length == entries.length
-        ? '${entries.length} ${entries.length == 1 ? 'program' : 'programs'}'
-        : '${rundownEntries.length} of ${entries.length} shown';
     final rundownControls = DeviceProfile.of(context).isTv
         ? 'Use Move to… or the arrows on each program to reorder'
         : 'Alt+Up/Down reorders · Delete removes${rundownQuery.isEmpty ? '' : ' · Clear search to drag reorder'}';
+    final handheld = DeviceProfile.of(context).isHandheld;
+    final stages = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        LineupTab(
+          key: const Key('studio-manual-browse-stage'),
+          selected: !_manualRundown,
+          label: 'Browse library',
+          count: visible.length,
+          onPressed: _saving
+              ? null
+              : () => setState(() => _manualRundown = false),
+        ),
+        LineupTab(
+          key: const Key('studio-manual-rundown-stage'),
+          selected: _manualRundown,
+          label: 'Channel programs',
+          count: entries.length,
+          onPressed: _saving
+              ? null
+              : () => setState(() => _manualRundown = true),
+        ),
+      ],
+    );
+    final select = _manualRundown || _browseSelecting
+        ? null
+        : OutlinedButton(
+            onPressed: _saving ? null : () => _setSelecting(true),
+            child: const Text('Select'),
+          );
     return LineupCompactControls(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           widget.inventoryStatus,
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              LineupTab(
-                key: const Key('studio-manual-browse-stage'),
-                selected: !_manualRundown,
-                label: 'Browse library',
-                count: visible.length,
-                onPressed: _saving
-                    ? null
-                    : () => setState(() => _manualRundown = false),
-              ),
-              LineupTab(
-                key: const Key('studio-manual-rundown-stage'),
-                selected: _manualRundown,
-                label: 'Channel programs',
-                count: entries.length,
-                onPressed: _saving
-                    ? null
-                    : () => setState(() => _manualRundown = true),
-              ),
-            ],
-          ),
-          SizedBox(height: 6),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            children: [
-              Text(countLabel, style: _studioSupportStyle(context)),
-              if (!_manualRundown && !_browseSelecting)
-                OutlinedButton(
-                  onPressed: _saving ? null : () => _setSelecting(true),
-                  child: const Text('Select'),
-                ),
-            ],
-          ),
+          if (handheld) ...[
+            stages,
+            SizedBox(height: 6),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              children: [
+                Text(countLabel, style: _studioSupportStyle(context)),
+                ?select,
+              ],
+            ),
+          ] else
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [stages, ?select],
+            ),
           if (_settledCountLabel.isNotEmpty)
             Semantics(
               liveRegion: true,
@@ -548,9 +558,13 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
             Text(
               entries.isEmpty
                   ? 'No programs selected. Return to Browse library to add programming.'
-                  : DeviceProfile.of(context).isHandheld
+                  : handheld
                   ? '${rundownEntries.length} of ${entries.length} shown${rundownQuery.isEmpty ? '' : ' · Clear search to drag reorder'}'
-                  : '$rundownCount · $rundownControls',
+                  : [
+                      if (rundownQuery.isNotEmpty)
+                        '${rundownEntries.length} of ${entries.length} shown',
+                      rundownControls,
+                    ].join(' · '),
               style: _studioSupportStyle(context),
             ),
             SizedBox(height: 8),

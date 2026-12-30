@@ -15,15 +15,16 @@ import '../channels/channel_artwork.dart';
 import '../ui/media_badges.dart';
 import '../guide/guide_controller.dart';
 import '../guide/handheld_program.dart';
-import '../guide/resolved_text_style.dart';
 import '../guide/focused_ticker.dart';
 import '../settings/lineup_settings.dart';
 import '../ui/app_theme.dart';
+import '../ui/handheld_sheet.dart';
 import '../ui/schedule_wall_time.dart';
 import '../ui/app_ui.dart';
 import '../ui/channel_identity.dart';
 import '../ui/lineup_canvas.dart';
 import '../ui/program_text.dart';
+import '../ui/resolved_text_style.dart';
 import '../ui/text_measure.dart';
 import 'native_player.dart';
 import 'native_video_surface.dart';
@@ -151,6 +152,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
 
   bool get _isTv => DeviceProfile.of(context).isTv;
   bool get _isHandheld => DeviceProfile.of(context).isHandheld;
+  bool get _isDesktop => !_isTv && !_isHandheld;
 
   bool get _portrait =>
       PlayerView.usesPortraitComposition(context, widget.controller);
@@ -380,22 +382,24 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         widget.controller.showNowPlaying();
         return;
       }
-      final leavingInfo =
-          _renderedOverlay == PlayerOverlay.programInfo &&
-          nextOverlay != PlayerOverlay.programInfo;
-      if (leavingInfo && _canOwnFocus && _rootFocus.hasFocus) {
-        _rootFocus.requestFocus();
-      }
-      if (leavingInfo && nextOverlay == PlayerOverlay.nowPlaying) {
-        _restoreMoreInfoFocus();
-      } else if ((_renderedOverlay != nextOverlay &&
-              nextOverlay == PlayerOverlay.nowPlaying) ||
-          ((_renderedOverlay == PlayerOverlay.nowPlaying || leavingTracks) &&
-              nextOverlay == PlayerOverlay.osd)) {
-        _focusTvAction(
-          first: nextOverlay == PlayerOverlay.nowPlaying && !leavingTracks,
-        );
-      }
+    }
+    final leavingInfo =
+        !_isHandheld &&
+        _renderedOverlay == PlayerOverlay.programInfo &&
+        nextOverlay != PlayerOverlay.programInfo;
+    if (leavingInfo && _canOwnFocus && _rootFocus.hasFocus) {
+      _rootFocus.requestFocus();
+    }
+    if (leavingInfo && nextOverlay == PlayerOverlay.nowPlaying) {
+      _restoreMoreInfoFocus();
+    } else if (_isTv &&
+        ((_renderedOverlay != nextOverlay &&
+                nextOverlay == PlayerOverlay.nowPlaying) ||
+            ((_renderedOverlay == PlayerOverlay.nowPlaying || leavingTracks) &&
+                nextOverlay == PlayerOverlay.osd))) {
+      _focusTvAction(
+        first: nextOverlay == PlayerOverlay.nowPlaying && !leavingTracks,
+      );
     }
     if (_portrait && widget.controller.sleepPickerOpen) {
       _portraitPicker = _PlayerControl.sleep;
@@ -450,7 +454,14 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         final invoker = _controls[action]!;
         final generation = widget.controller.overlayPresentationGeneration;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!_canOwnFocus || !_isLiveControl(invoker)) return;
+          if (!_canOwnFocus) return;
+          if (_portrait) {
+            // Opened in landscape and folded since. The tile may be out of
+            // sight now.
+            _restorePortraitFocus(action);
+            return;
+          }
+          if (!_isLiveControl(invoker)) return;
           if (handheld) {
             if (_keyboardInput &&
                 widget.controller.overlay == PlayerOverlay.osd &&
@@ -638,6 +649,19 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         event.logicalKey == LogicalKeyboardKey.goBack) {
       if (event is KeyDownEvent) controller.showOsd();
       return KeyEventResult.handled;
+    }
+    // More info opens its reader here. Elsewhere in Now playing Enter still
+    // collapses the shelf and Space still toggles playback.
+    if (_isDesktop &&
+        controller.overlay == PlayerOverlay.nowPlaying &&
+        !controller.sleepPickerOpen &&
+        _controls[_PlayerControl.moreInfo]!.hasPrimaryFocus &&
+        {
+          LogicalKeyboardKey.enter,
+          LogicalKeyboardKey.numpadEnter,
+          LogicalKeyboardKey.space,
+        }.contains(event.logicalKey)) {
+      return KeyEventResult.ignored;
     }
     var tvOsdAtBottom = false;
     if (_isTv &&
@@ -969,8 +993,20 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
         return;
       }
       final invoker = _controls[_PlayerControl.moreInfo]!;
+      final close = _controls[_PlayerControl.close]!;
       if (_isLiveControl(invoker)) {
         invoker.requestFocus();
+        if (!_isTv) {
+          // The shelf is new and starts at its top.
+          unawaited(
+            Scrollable.ensureVisible(
+              invoker.context!,
+              alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+            ),
+          );
+        }
+      } else if (!_isTv) {
+        (_isLiveControl(close) ? close : _rootFocus).requestFocus();
       } else {
         final actions = _availableTvActions;
         (actions.isEmpty ? _rootFocus : _controls[actions.first]!)
@@ -1003,7 +1039,11 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
       if (_portraitPicker == control) _portraitPicker = null;
       if (!_canOwnFocus) return;
       final node = _controls[control]!;
-      (_portrait && _isLiveControl(node) ? node : _rootFocus).requestFocus();
+      // A fold can scroll the invoking tile away while its sheet is open.
+      final target = _portrait && _isLiveControl(node)
+          ? _portraitSession.channels.currentState?.focusFor(node) ?? node
+          : _rootFocus;
+      target.requestFocus();
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
@@ -1157,6 +1197,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
                 controls: _controls,
                 onMore: _openPortraitProgram,
                 session: _portraitSession,
+                fallbackFocus: _rootFocus,
                 onMinimize: _openFullGuide,
               ),
             ),
@@ -1190,7 +1231,9 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
               onTap: () {
                 if (controller.overlay == PlayerOverlay.miniGuide) {
                   controller.closeOverlay();
-                } else if (_trackOverlayType(controller.overlay) != null) {
+                } else if (_trackOverlayType(controller.overlay) != null ||
+                    (_isDesktop &&
+                        controller.overlay == PlayerOverlay.programInfo)) {
                   controller.closeOverlay();
                 } else if (controller.sleepPickerOpen) {
                   controller.closeOverlay();
@@ -2250,51 +2293,52 @@ class _Osd extends StatelessWidget {
     final iconActionWidth = math
         .max(minimumWidth, 20 + padding.horizontal)
         .ceilToDouble();
+    final optionPadding = optionStyle.padding!
+        .resolve({})!
+        .resolve(Directionality.of(context));
+    final optionMinimum = optionStyle.minimumSize!.resolve({})!.width;
+    // The width an action is drawn at, in the weights it is drawn with.
+    double labelled(String label, [String? value]) {
+      final text = TextPainter.computeWidth(
+        text: TextSpan(
+          style: labelStyle,
+          children: _osdActionText(label, value),
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        locale: Localizations.maybeLocaleOf(context),
+        maxLines: 1,
+      );
+      return math.max(optionMinimum, text + 26 + 8 + optionPadding.horizontal);
+    }
+
+    final fixedActionsWidth =
+        (guideAction == null ? 0 : labelled('Guide')) +
+        labelled(
+          'Sleep',
+          remainingMinutes == null ? null : '${remainingMinutes}m',
+        ) +
+        (openMenu == null ? 0 : labelled('More')) +
+        (fullscreenAction ? iconActionWidth : 0);
     final bool wrapActions;
     final double controlsWidth;
     final double standardWidth;
     var optionActions = options(showValues: true);
+    final standardGaps =
+        spacing *
+        ((guideAction == null ? 0 : 1) +
+            optionActions.length +
+            windowActions.length -
+            1);
     if (handheld) {
-      final optionPadding = optionStyle.padding!
-          .resolve({})!
-          .resolve(Directionality.of(context));
-      final optionMinimum = optionStyle.minimumSize!.resolve({})!.width;
-      double labelled(String label, [String? value]) {
-        final text = TextPainter.computeWidth(
-          text: TextSpan(
-            style: labelStyle,
-            children: _osdActionText(label, value),
-          ),
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-          locale: Localizations.maybeLocaleOf(context),
-          maxLines: 1,
-        );
-        return math.max(
-          optionMinimum,
-          text + 26 + 8 + optionPadding.horizontal,
-        );
-      }
-
       final transport =
           math.max(minimumWidth, 28 + padding.horizontal) +
           labelled('Channels');
-      final gaps =
-          transportActions.length +
-          (guideAction == null ? 0 : 1) +
-          optionActions.length +
-          windowActions.length -
-          1;
       final fixed =
           transport +
-          spacing * gaps +
-          (guideAction == null ? 0 : labelled('Guide')) +
-          labelled(
-            'Sleep',
-            remainingMinutes == null ? null : '${remainingMinutes}m',
-          ) +
-          (openMenu == null ? 0 : labelled('More')) +
-          (fullscreenAction ? iconActionWidth : 0);
+          spacing * transportActions.length +
+          standardGaps +
+          fixedActionsWidth;
       final full =
           fixed +
           labelled('Subtitles', subtitlesValue) +
@@ -2323,14 +2367,43 @@ class _Osd extends StatelessWidget {
           (desktop ? iconActionWidth : 0) +
           spacing * (optionActions.length + windowActions.length);
       final transportWidth = dvrControlsEnabled ? 168 : 0;
+      final besideTitleWidth = availableWidth * .65;
+      final drawnWidth =
+          fixedActionsWidth +
+          standardGaps +
+          labelled('Subtitles', subtitlesValue) +
+          labelled('Audio', audioDisplay?.compactText);
+      // The threshold without Guide keeps today's layouts in place. A desktop
+      // row that cannot be drawn on one line beside the title stacks as well.
       wrapActions =
-          baselineStandardWidth + transportWidth > availableWidth * .65;
-      // Preserve the desktop beside-title threshold without the Guide action.
+          baselineStandardWidth + transportWidth > besideTitleWidth ||
+          (desktop && drawnWidth > besideTitleWidth);
+      if (desktop && drawnWidth > availableWidth) {
+        optionActions = options(showValues: false);
+      }
       standardWidth =
           baselineStandardWidth + (desktop ? labelledActionWidth('Guide') : 0);
       controlsWidth = math.min(
         standardWidth + transportWidth,
-        wrapActions ? availableWidth : availableWidth * .65,
+        wrapActions ? availableWidth : besideTitleWidth,
+      );
+    }
+    final standardActions = [
+      if (handheld) ...transportActions,
+      ?guideAction,
+      ...optionActions,
+      ...windowActions,
+    ];
+    if (desktop && !handheld && fullscreenAction) {
+      // Even where the row still has to break, Full screen never sits alone.
+      final fullscreen = standardActions.removeLast();
+      final previous = standardActions.removeLast();
+      standardActions.add(
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: spacing,
+          children: [previous, fullscreen],
+        ),
       );
     }
     final groupedActions = avoidSteps(
@@ -2358,12 +2431,7 @@ class _Osd extends StatelessWidget {
                       runSpacing: 6,
                       alignment: WrapAlignment.end,
                       crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (handheld) ...transportActions,
-                        ?guideAction,
-                        ...optionActions,
-                        ...windowActions,
-                      ],
+                      children: standardActions,
                     ),
                   ),
                 ],
@@ -3152,7 +3220,13 @@ class _NowPlaying extends StatelessWidget {
     final posterPath = _artworkPath(item, GuideArtworkKind.poster);
     final logoPath = _artworkPath(item, GuideArtworkKind.clearLogo);
     final episode = _episodeLabel(item);
-    final (:editorial, :badges) = _nowPlayingFacts(controller, program);
+    final (:editorial, :spokenEditorial, :badges) = _nowPlayingFacts(
+      controller,
+      program,
+    );
+    final spokenFacts = DeviceProfile.of(context).isHandheld
+        ? editorial
+        : spokenEditorial;
     final castFacts = cast
         .map(
           (member) => member.role == null
@@ -3165,7 +3239,7 @@ class _NowPlaying extends StatelessWidget {
       ?item.showTitle,
       item.title,
       ?episode,
-      if (editorial.isNotEmpty) editorial,
+      if (spokenFacts.isNotEmpty) spokenFacts,
       ...badges,
       ?item.summary,
       if (castFacts.isNotEmpty) 'Cast: $castFacts',
@@ -3262,12 +3336,13 @@ class _NowPlaying extends StatelessWidget {
                                   height: 1.45,
                                 );
                             final summary = item.summary;
+                            final offersMoreInfo = !DeviceProfile.of(context)
+                                .isHandheld;
                             var summaryClamped = false;
-                            if (DeviceProfile.of(context).isTv &&
-                                summary != null) {
+                            if (offersMoreInfo && summary != null) {
                               summaryClamped = TextMeasure.exceedsMaxLines(
                                 text: summary,
-                                style: summaryStyle,
+                                style: resolvedTextStyle(context, summaryStyle),
                                 textDirection: Directionality.of(context),
                                 textScaler: MediaQuery.textScalerOf(context),
                                 locale: Localizations.maybeLocaleOf(context),
@@ -3350,19 +3425,12 @@ class _NowPlaying extends StatelessWidget {
                                         key: const Key(
                                           'player-now-playing-summary',
                                         ),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodyLarge
-                                            ?.copyWith(
-                                              color: roles.primaryText,
-                                              fontSize: 21,
-                                              height: 1.45,
-                                            ),
+                                        style: summaryStyle,
                                       ),
                                     ),
                                   ),
                                 ],
-                                if (DeviceProfile.of(context).isTv &&
+                                if (offersMoreInfo &&
                                     (summaryClamped || cast.length > 4)) ...[
                                   const SizedBox(height: 8),
                                   TextButton(
@@ -3405,10 +3473,10 @@ class _NowPlaying extends StatelessWidget {
   }
 }
 
-({String editorial, List<String> badges}) _nowPlayingFacts(
-  PlayerCoordinator controller,
-  GuideProgram program,
-) {
+/// Speech names the season and episode in full, so [spokenEditorial] leaves
+/// their abbreviation out.
+({String editorial, String spokenEditorial, List<String> badges})
+_nowPlayingFacts(PlayerCoordinator controller, GuideProgram program) {
   final item = program.scheduled.item;
   final duration = controller.duration > Duration.zero
       ? controller.duration
@@ -3417,11 +3485,14 @@ class _NowPlaying extends StatelessWidget {
     if (item.seasonNumber != null) 'S${item.seasonNumber}',
     if (item.episodeNumber != null) 'E${item.episodeNumber}',
   ].join(' ');
-  final editorial = [
-    if (numberedEpisode.isNotEmpty) numberedEpisode,
+  final spokenEditorial = [
     if (duration > Duration.zero) durationLabel(duration),
     if (item.year != null) '${item.year}',
     ...item.genres.where((genre) => genre.trim().isNotEmpty).take(3),
+  ].join(' · ');
+  final editorial = [
+    if (numberedEpisode.isNotEmpty) numberedEpisode,
+    if (spokenEditorial.isNotEmpty) spokenEditorial,
   ].join(' · ');
   final videoCodec =
       formatPlayerVideoCodec(controller.telemetry.videoFormat) ??
@@ -3433,7 +3504,11 @@ class _NowPlaying extends StatelessWidget {
     runtimeHdr: controller.telemetry.isHdr,
     effectiveVideoCodec: videoCodec,
   );
-  return (editorial: editorial, badges: badges);
+  return (
+    editorial: editorial,
+    spokenEditorial: spokenEditorial,
+    badges: badges,
+  );
 }
 
 TextStyle? _nowPlayingSecondaryStyle(
@@ -4229,12 +4304,17 @@ class _MiniGuideState extends State<_MiniGuide> {
                                     SizedBox(width: columnGap),
                                     Expanded(
                                       flex: 115,
-                                      child: Text(
-                                        'On now',
-                                        style: TextStyle(
-                                          color: roles.secondaryText,
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.w500,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                          left: _MiniGuideRow.contentShift,
+                                        ),
+                                        child: Text(
+                                          'On now',
+                                          style: TextStyle(
+                                            color: roles.secondaryText,
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w500,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -4351,12 +4431,19 @@ class _MiniGuideRow extends StatelessWidget {
   final double rowInset;
   final bool isLast;
 
+  static const _outerInset = 6.0;
+
+  /// How far the row's own edge and selection bar move its columns right of
+  /// the headings above them.
+  static const contentShift =
+      _outerInset + LineupRowSurface.selectionBorderWidth;
+
   @override
   Widget build(BuildContext context) {
     final focused = channel.id == controller.miniGuideChannelId;
     final tuned = channel.id == controller.watchingChannelId;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
+      padding: const EdgeInsets.symmetric(horizontal: _outerInset),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(6),
         child: LineupRowSurface(
@@ -5263,6 +5350,7 @@ class _SleepTimerPicker extends StatelessWidget {
     final theme = Theme.of(context);
     final selected = controller.sleepDuration;
     final remaining = controller.sleepRemaining;
+    final handheld = DeviceProfile.of(context).isHandheld;
     return _pickerFocus(
       child: SingleChildScrollView(
         child: Padding(
@@ -5285,11 +5373,18 @@ class _SleepTimerPicker extends StatelessWidget {
                 ],
               ),
               if (remaining != null)
-                Text(
-                  'Sleep · ${(remaining.inSeconds / 60).ceil()}m',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: supportingText,
-                    fontSize: 19,
+                Align(
+                  alignment: handheld
+                      ? Alignment.center
+                      : AlignmentDirectional.centerStart,
+                  child: Text(
+                    handheld
+                        ? 'Sleep · ${(remaining.inSeconds / 60).ceil()}m'
+                        : remainingLabel(remaining),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: supportingText,
+                      fontSize: 19,
+                    ),
                   ),
                 ),
               for (final choice in _sleepChoices)
@@ -5356,7 +5451,7 @@ class _TracksState extends State<_Tracks> {
   late final int? _initialSelectedTrackId;
   bool _hasFocusedTrack = false;
   bool _hasMovedTrackFocus = false;
-  double _initialTrailingSpace = 0;
+  double _trailingSpace = 0;
 
   @override
   void initState() {
@@ -5370,14 +5465,44 @@ class _TracksState extends State<_Tracks> {
       if (!mounted) return;
       final selectedContext = _selectedRowKey.currentContext;
       if (selectedContext == null) return;
-      if (!DeviceProfile.of(context).isTv ||
-          !_alignInitialTvTrack(selectedContext)) {
+      if (!_opensOnRowEdge || !_alignInitialTrack(selectedContext)) {
         Scrollable.ensureVisible(selectedContext, alignment: 0.5);
       }
     });
   }
 
-  bool _alignInitialTvTrack(BuildContext selectedContext) {
+  bool get _isSidePanel =>
+      !widget.inPopover && !DeviceProfile.of(context).isHandheld;
+
+  bool get _opensOnRowEdge => _isSidePanel || DeviceProfile.of(context).isTv;
+
+  /// Ends a side panel's scrolling on a row edge, so the first visible row is
+  /// whole there too. Rows wrap to different heights, so measure them.
+  bool _fitTrailingSpace(ScrollMetricsNotification notification) {
+    final list = _trackListKey.currentContext?.findRenderObject();
+    if (notification.depth != 0 || !_isSidePanel || list is! RenderFlex) {
+      return false;
+    }
+    final rows = <({double top, double bottom})>[];
+    for (var row = list.firstChild; row != null;) {
+      final top = (row.parentData! as FlexParentData).offset.dy;
+      rows.add((top: top, bottom: top + row.size.height));
+      final divider = list.childAfter(row);
+      row = divider == null ? null : list.childAfter(divider);
+    }
+    if (rows.isEmpty) return false;
+    final end = rows.last.bottom - notification.metrics.viewportDimension;
+    final edge = end <= 0
+        ? null
+        : rows.where((row) => row.top >= end - .01).firstOrNull;
+    final space = edge == null ? 0.0 : math.max(0.0, edge.top - end);
+    if ((space - _trailingSpace).abs() > .01) {
+      setState(() => _trailingSpace = space);
+    }
+    return false;
+  }
+
+  bool _alignInitialTrack(BuildContext selectedContext) {
     final selected = selectedContext.findRenderObject();
     final list = _trackListKey.currentContext?.findRenderObject();
     if (selected is! RenderBox ||
@@ -5432,7 +5557,7 @@ class _TracksState extends State<_Tracks> {
     // The final selection may need a little more extent to keep both the
     // first visible row whole and the focused row fully visible.
     final target = nearestRowStart;
-    setState(() => _initialTrailingSpace = target - position.maxScrollExtent);
+    setState(() => _trailingSpace = target - position.maxScrollExtent);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&
           selectedContext.mounted &&
@@ -5490,7 +5615,10 @@ class _TracksState extends State<_Tracks> {
       return _PlaybackDrawer(
         controller: widget.controller,
         focusScope: _focusScope,
-        child: child,
+        child: NotificationListener<ScrollMetricsNotification>(
+          onNotification: _fitTrailingSpace,
+          child: child,
+        ),
       );
     }
 
@@ -5688,9 +5816,9 @@ class _TracksState extends State<_Tracks> {
                                     if (!initiallySelected) {
                                       _hasMovedTrackFocus = true;
                                     }
-                                    // The opening TV reveal already aligned the
+                                    // The opening reveal already aligned the
                                     // initial selection. Leave that offset in place.
-                                    if (isTv &&
+                                    if (_opensOnRowEdge &&
                                         firstFocus &&
                                         initiallySelected) {
                                       return;
@@ -5734,8 +5862,8 @@ class _TracksState extends State<_Tracks> {
                               },
                             ),
                           ],
-                          if (_initialTrailingSpace > 0)
-                            SizedBox(height: _initialTrailingSpace),
+                          if (_trailingSpace > 0)
+                            SizedBox(height: _trailingSpace),
                         ],
                       ),
                     ),
@@ -5761,8 +5889,9 @@ class _TracksState extends State<_Tracks> {
   }
 }
 
-/// TV's explicit readonly focus owner keeps arrows reading long content rather
-/// than moving between individual cast rows. Close is the only action.
+/// The explicit readonly focus owner keeps arrows reading long content rather
+/// than moving between individual cast rows. Close is the only action. Desktop
+/// also reads with the wheel, trackpad and scrollbar, so it has no remote hint.
 class _NowPlayingInfo extends StatefulWidget {
   const _NowPlayingInfo({required this.controller, required this.program});
   final PlayerCoordinator controller;
@@ -5843,7 +5972,7 @@ class _NowPlayingInfoState extends State<_NowPlayingInfo> {
   Widget build(BuildContext context) {
     final item = widget.program.scheduled.item;
     final cast = widget.controller.guide.castFor(widget.program).cast;
-    final (:editorial, :badges) = _nowPlayingFacts(
+    final (:editorial, spokenEditorial: _, :badges) = _nowPlayingFacts(
       widget.controller,
       widget.program,
     );
@@ -5854,12 +5983,16 @@ class _NowPlayingInfoState extends State<_NowPlayingInfo> {
           ? LineupTypography.tvTextFloor
           : null,
     );
+    final profile = DeviceProfile.of(context);
+    final desktop = !profile.isTv && !profile.isHandheld;
     final view = Material(
       type: MaterialType.transparency,
       child: FocusScope(
         onKeyEvent: _key,
         child: _PlaybackDrawer(
           controller: widget.controller,
+          // A click on the reader is not a click on the picture behind it.
+          onRailTap: desktop ? () {} : null,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -5926,8 +6059,9 @@ class _NowPlayingInfoState extends State<_NowPlayingInfo> {
                                 thumbColor: focused
                                     ? roles.focusedSurface
                                     : roles.secondaryText.withValues(alpha: .5),
-                                thickness: 4,
-                                radius: const Radius.circular(2),
+                                // Wide enough to grab with a mouse.
+                                thickness: desktop ? 8 : 4,
+                                radius: Radius.circular(desktop ? 4 : 2),
                                 child: Builder(
                                   builder: (context) {
                                     final ink = LineupTheme.of(context);
@@ -6066,25 +6200,26 @@ class _NowPlayingInfoState extends State<_NowPlayingInfo> {
                   ),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.only(top: 20),
-                child: Stack(
-                  children: [
-                    // Keep the same footer height even when the full hint
-                    // would wrap at the current width and text scale.
-                    if (!_hasOverflow)
-                      Opacity(
-                        opacity: 0,
-                        child: Text(scrollHint, style: hintStyle),
+              if (!desktop)
+                Padding(
+                  padding: const EdgeInsets.only(top: 20),
+                  child: Stack(
+                    children: [
+                      // Keep the same footer height even when the full hint
+                      // would wrap at the current width and text scale.
+                      if (!_hasOverflow)
+                        Opacity(
+                          opacity: 0,
+                          child: Text(scrollHint, style: hintStyle),
+                        ),
+                      Text(
+                        _hasOverflow ? scrollHint : 'Back Close',
+                        key: const Key('player-more-info-hint'),
+                        style: hintStyle,
                       ),
-                    Text(
-                      _hasOverflow ? scrollHint : 'Back Close',
-                      key: const Key('player-more-info-hint'),
-                      style: hintStyle,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
             ],
           ),
         ),
@@ -6092,7 +6227,11 @@ class _NowPlayingInfoState extends State<_NowPlayingInfo> {
     );
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: _updateOverflow,
-      child: view,
+      // The reader draws the only scrollbar.
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: view,
+      ),
     );
   }
 }
@@ -6102,9 +6241,11 @@ class _PlaybackDrawer extends StatelessWidget {
     required this.controller,
     required this.child,
     this.focusScope,
+    this.onRailTap,
   });
   final PlayerCoordinator controller;
   final FocusScopeNode? focusScope;
+  final VoidCallback? onRailTap;
   final Widget child;
 
   @override
@@ -6153,9 +6294,16 @@ class _PlaybackDrawer extends StatelessWidget {
                 child: SizedBox(
                   key: const Key('playback-options-rail'),
                   width: railWidth,
-                  child: Padding(
-                    padding: padding,
-                    child: _consumeOverlayPadding(context, child),
+                  child: GestureDetector(
+                    behavior: onRailTap == null
+                        ? HitTestBehavior.deferToChild
+                        : HitTestBehavior.opaque,
+                    onTap: onRailTap,
+                    excludeFromSemantics: true,
+                    child: Padding(
+                      padding: padding,
+                      child: _consumeOverlayPadding(context, child),
+                    ),
                   ),
                 ),
               ),
@@ -6601,7 +6749,9 @@ Widget _osdAction(
                     children: _osdActionText(
                       label,
                       value,
-                      style.color == roles.onFocus
+                      onPressed == null && !DeviceProfile.of(context).isHandheld
+                          ? style.color
+                          : style.color == roles.onFocus
                           ? roles.onFocus
                           : roles.secondaryText,
                     ),
@@ -6697,7 +6847,7 @@ String? _osdEpisodeFacts(ChannelItem item, {required bool handheld}) {
   final numbered = [
     if (item.seasonNumber != null) 'S${item.seasonNumber}',
     if (item.episodeNumber != null) 'E${item.episodeNumber}',
-  ].join(handheld ? ' ' : ' · ');
+  ].join(' ');
   final showTitle = item.showTitle?.trim();
   if (showTitle?.isNotEmpty != true) return numbered.isEmpty ? null : numbered;
 

@@ -47,6 +47,131 @@ final _apply = _key('apply-reviewed-lineup');
 final _consent = _key('channel-setup-replace-confirmation');
 
 void main() {
+  _handheldTest('Libraries counts only usable selections on a phone', (
+    tester,
+  ) async {
+    _window(tester, const Size(360, 800), 3);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _MixedLibraries();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(1, UpstreamChannelSetupView(controller: controller)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1 usable library selected'), findsOneWidget);
+    expect(find.text('Only Movies will be used.'), findsOneWidget);
+  });
+
+  for (final scale in [1.0, 2.0]) {
+    _handheldTest(
+      'Configure names stay whole beside or above counts at $scale',
+      (tester) async {
+        _window(tester, const Size(360, 800), 3);
+        await tester.runAsync(loadPinnedTestFonts);
+        final controller = _SetupController();
+        addTearDown(controller.dispose);
+        await _pumpSetup(tester, controller, scale: scale);
+        await _tap(tester, _key('scan-selected-libraries'));
+        await _tap(tester, _key('continue-ready-libraries'));
+        final name = find.text('Collections', findRichText: true).first;
+        await _scrollConfig(tester, name);
+        expectHandheldWords([
+          tester.renderObject<RenderParagraph>(
+            find
+                .descendant(
+                  of: name,
+                  matching: find.byType(RichText),
+                  matchRoot: true,
+                )
+                .first,
+          ),
+        ]);
+        final count = find
+            .descendant(
+              of: find
+                  .ancestor(of: name, matching: find.byType(ListTile))
+                  .first,
+              matching: find.text('None in your libraries'),
+            )
+            .first;
+        if (scale == 1) {
+          expect(
+            tester.getTopLeft(count).dx,
+            greaterThan(tester.getTopRight(name).dx),
+          );
+        } else {
+          expect(
+            tester.getTopLeft(count).dy,
+            greaterThanOrEqualTo(tester.getBottomLeft(name).dy - .5),
+          );
+          expect(
+            tester.getTopLeft(count).dx,
+            closeTo(tester.getTopLeft(name).dx, .5),
+          );
+        }
+        final summary = find.byKey(
+          const ValueKey('configuration-allocation-summary'),
+        );
+        expect(
+          tester.widget<Text>(summary).textSpan!.toPlainText(),
+          matches(RegExp(r'^\d+ generated channels?$')),
+        );
+        expect(
+          tester.getTopLeft(_key('review-channels')).dy -
+              tester.getBottomLeft(summary).dy,
+          greaterThanOrEqualTo(8 * .9 - .01),
+        );
+      },
+    );
+  }
+
+  _handheldTest('Configure puts the count below a name that bold text widens', (
+    tester,
+  ) async {
+    _window(tester, const Size(700, 1100), 2);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _SetupController();
+    addTearDown(controller.dispose);
+    await _pumpSetup(tester, controller, scale: 3);
+    await _tap(tester, _key('scan-selected-libraries'));
+    await _tap(tester, _key('continue-ready-libraries'));
+    final name = find.text('Collections', findRichText: true).first;
+    RenderParagraph paragraph() => tester.renderObject<RenderParagraph>(
+      find
+          .descendant(
+            of: name,
+            matching: find.byType(RichText),
+            matchRoot: true,
+          )
+          .first,
+    );
+    final count = find
+        .descendant(
+          of: find.ancestor(of: name, matching: find.byType(ListTile)).first,
+          matching: find.text('None in your libraries'),
+        )
+        .first;
+    bool beside() =>
+        tester.getTopLeft(count).dx > tester.getTopLeft(name).dx + 10;
+    await _scrollConfig(tester, name);
+    final column = widthOnlyRegularFits(paragraph(), 'Collections');
+    // Name and count share the row's title in two equal columns.
+    final title = find
+        .ancestor(of: count, matching: find.byType(LayoutBuilder))
+        .first;
+    final chrome = 700 - tester.getSize(title).width * .9;
+    _window(tester, Size((2 * column + 12) * .9 + chrome, 1100), 2);
+    await tester.pumpAndSettle();
+    await _scrollConfig(tester, name);
+    expect(beside(), isTrue);
+    expectHandheldWords([paragraph()]);
+    setBoldText(tester);
+    await tester.pumpAndSettle();
+    await _scrollConfig(tester, name);
+    expect(beside(), isFalse);
+    expectHandheldWords([paragraph()]);
+  });
+
   for (final (size, dpr) in _windows) {
     for (final scale in [1.0, 1.3, 2.0]) {
       _handheldTest('Setup ${size.width}×${size.height} @$dpr text $scale', (
@@ -882,11 +1007,18 @@ void main() {
 
       await changeMode('Replace generated channels');
       final label = find.descendant(of: _apply, matching: find.byType(Text));
-      expect(tester.widget<Text>(label).textAlign, TextAlign.center);
+      expect(
+        tester
+            .renderObject<RenderParagraph>(
+              find.descendant(of: label, matching: find.byType(RichText)),
+            )
+            .textAlign,
+        TextAlign.center,
+      );
       final buttonBox = tester.getRect(_apply);
       final labelBox = tester.getRect(label);
-      expect(labelBox.top - buttonBox.top, greaterThanOrEqualTo(5.3));
-      expect(buttonBox.bottom - labelBox.bottom, greaterThanOrEqualTo(5.3));
+      expect(labelBox.top - buttonBox.top, greaterThanOrEqualTo(7.1));
+      expect(buttonBox.bottom - labelBox.bottom, greaterThanOrEqualTo(7.1));
       await _tap(tester, _consent);
       await _tap(tester, _openSearch);
       await tester.enterText(_search, 'not here');
@@ -1408,4 +1540,34 @@ class _SetupController extends FixtureController {
     if (failApply) throw StateError('Synthetic failure');
     return ChannelPlanApplyResult.applied;
   }
+}
+
+class _MixedLibraries extends FixtureController {
+  _MixedLibraries()
+    : super(
+        scenario: const LineupScenario(
+          stage: SetupStage.channelSetup,
+          libraryScanStatus: LibraryScanStatus.complete,
+          selectedLibraryIds: {'movies', 'archive'},
+          libraries: [
+            PlexLibrary(
+              id: 'movies',
+              title: 'Movies',
+              type: PlexLibraryType.movie,
+            ),
+            PlexLibrary(
+              id: 'archive',
+              title: 'Archive',
+              type: PlexLibraryType.show,
+            ),
+          ],
+          scanFacts: {
+            'movies': LibraryScanFact(status: LibraryScanStatus.complete),
+            'archive': LibraryScanFact(status: LibraryScanStatus.empty),
+          },
+        ),
+      );
+
+  @override
+  Set<String> get libraryScanReadyIds => {'movies'};
 }
