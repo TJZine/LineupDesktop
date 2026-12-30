@@ -14955,21 +14955,29 @@ void main() {
     });
   }
 
-  for (final tv in [false, true]) {
-    testWidgets('disabled Subtitles dims its Off value tv=$tv', (tester) async {
+  for (final profile in [
+    profileFor(false),
+    profileFor(true),
+    _handheldPlayerProfile,
+  ]) {
+    testWidgets('disabled Subtitles dims its Off value, '
+        '${profile.formFactor.name}', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1280, 720));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final fixture = _Fixture(PlayerState.playing, profile: profileFor(tv));
+      final fixture = _Fixture(PlayerState.playing, profile: profile);
       await fixture.player.tune('channel');
       fixture.player.showOsd();
       final theme = LineupTheme.forName(
         LineupThemeName.emberSteel,
-        formFactor: profileFor(tv).formFactor,
+        formFactor: profile.formFactor,
       );
       await tester.pumpWidget(
         MaterialApp(
           theme: theme,
-          builder: _playerCanvasBuilderFor(tv),
+          builder: (_, child) => DeviceProfileScope(
+            profile: profile,
+            child: LineupCanvas(child: child!),
+          ),
           home: PlayerView(controller: fixture.player, openGuide: () {}),
         ),
       );
