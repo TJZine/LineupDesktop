@@ -283,7 +283,22 @@ void main() {
     );
     final content = _paragraph(tester).text.toPlainText();
     expect(content, isNot(contains('…')));
-    expect(content.replaceAll('\u2060', ''), 'MMMMM M');
+    expect(content.replaceAll('\u2060', ''), 'MMMMM\nM');
+  });
+
+  testWidgets('a dot never shrinks the text', (tester) async {
+    // The word is 108 wide at its full size and 162 with its dot. That pair
+    // would only fit 130 at a size of 21.
+    await _pump(tester, 130, const HandheldWordText('MMMM · M'));
+    final paragraph = _paragraph(tester);
+    expect(paragraph.text.toPlainText(), 'MMMM\nM');
+    expect(_glyphs(paragraph, 0, 1).single.width, closeTo(27, .01));
+
+    // A longer word shrinks everything, and the first dot fits again.
+    await _pump(tester, 130, const HandheldWordText('MMM · MMMMMM'));
+    final shrunk = _paragraph(tester);
+    expect(shrunk.text.toPlainText(), 'MMM\u00a0· MMMMMM');
+    expect(_glyphs(shrunk, 0, 1).single.width, lessThan(22));
   });
 
   testWidgets('last resort breaks an unfit word at its unscaled size', (

@@ -48,13 +48,15 @@ class FactsText extends StatelessWidget {
 enum HandheldUnfitWord { ellipsis, lastResortBreak }
 
 /// A word, or a part of one between separators, with the gap before it.
-/// [display] is the word joined so that it can't break inside.
+/// [display] is the word joined so that it can't break inside. [dot] is whether
+/// a "·" follows it, which never counts toward the size.
 typedef _Piece = ({
   String gap,
   String word,
   String display,
   double room,
   bool fits,
+  bool dot,
 });
 
 /// Keeps every word on one line using the inherited scaler. The whole text takes
@@ -204,24 +206,26 @@ class HandheldWordText extends StatelessWidget {
       return hidden;
     }
 
+    // A dot that doesn't fit beside its word gives way to the line break.
+    bool keepsDot(String display, double room) =>
+        measure('$display$_tiedDot', size) <= room;
+
     var hidden = false;
     void addPiece(String gap, String word, double room) {
+      final dot = word.endsWith(_tiedDot);
+      if (dot) word = word.substring(0, word.length - _tiedDot.length);
       var display = word;
       double? fitted;
       if (!hidden) {
         display = keepTogether(word);
-        hidden = startsHidden(gap, display);
+        final lead = before.endsWith('\n') ? '' : gap;
+        hidden = startsHidden(lead, display);
       }
       if (!hidden) {
         fitted = fittingSize(display, room);
-        // Where the word fits but not with its dot, the line break is enough.
-        if (fitted == null && word.endsWith(_tiedDot)) {
-          word = word.substring(0, word.length - _tiedDot.length);
-          display = keepTogether(word);
-          fitted = fittingSize(display, room);
-        }
         size = math.min(size, fitted ?? smallest);
-        before = '$before$gap$display';
+        before = '$before${before.endsWith('\n') ? '' : gap}$display';
+        if (dot) before += keepsDot(display, room) ? _tiedDot : '\n';
       }
       pieces.add((
         gap: gap,
@@ -229,6 +233,7 @@ class HandheldWordText extends StatelessWidget {
         display: display,
         room: room,
         fits: hidden || fitted != null,
+        dot: dot,
       ));
     }
 
@@ -312,12 +317,19 @@ class HandheldWordText extends StatelessWidget {
     }
 
     try {
+      var broken = false;
       for (final (index, piece) in pieces.indexed) {
-        if (piece.gap.isNotEmpty) spans.add(TextSpan(text: piece.gap));
+        if (piece.gap.isNotEmpty && !broken) {
+          spans.add(TextSpan(text: piece.gap));
+        }
         if (trailing case final marker? when index == pieces.length - 1) {
           appendMarked(piece, marker);
         } else {
           spans.add(TextSpan(text: visible(piece)));
+          // Only the final size tells whether the dot fits.
+          broken =
+              piece.dot && !(piece.fits && keepsDot(piece.display, piece.room));
+          if (piece.dot) spans.add(TextSpan(text: broken ? '\n' : _tiedDot));
         }
       }
       if (end < content.length) {
