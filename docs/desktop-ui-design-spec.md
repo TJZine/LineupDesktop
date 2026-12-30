@@ -618,6 +618,12 @@ confirmation always stays whole above the footer. Going back to a roomier layout
 little more height than leaving it, so small changes don't switch the layout. A switch keeps
 focus, search, tab and confirmation.
 
+In a window too short for that (all of them are smaller than 800 × 600), more of the page
+scrolls, one part at a time: first the confirmation, then the page header, and last the two
+actions, which then follow the confirmation, before the table. The confirmation's sentence and
+checkbox fit in view together, checked down to 640 × 360 at text 2.0. When a part changes
+place, what is being read stays, and the control that has the focus is brought into view.
+
 Synthetic reference: `review-edge-cases.html`. These checks are not Flutter or
 physical Windows validation.
 

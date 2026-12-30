@@ -257,6 +257,10 @@ class SetupReviewStepState extends State<SetupReviewStep> {
   late bool _searchOpen = widget.initialSearch.isNotEmpty;
   final _panelsKey = GlobalKey();
   final _consentKey = GlobalKey();
+  final _consentTextKey = GlobalKey();
+
+  /// The panels' height where their many sources aren't measured beforehand.
+  double _tallPanels = 0;
   final _actionsKey = GlobalKey();
   _DesktopReviewLayout? _desktopLayout;
   final _filtersKey = GlobalKey();
@@ -780,8 +784,24 @@ class SetupReviewStepState extends State<SetupReviewStep> {
           key: _panelsKey,
           child: panels(compact: layout.compact),
         );
+        if (tooMany) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _tallPanels =
+                _panelsKey.currentContext?.size?.height ?? _tallPanels;
+          });
+        }
         final consent = removed > 0
-            ? KeyedSubtree(key: _consentKey, child: _removalNotice(removed))
+            ? Focus(
+                key: _consentKey,
+                canRequestFocus: false,
+                skipTraversal: true,
+                includeSemantics: false,
+                onFocusChange: (focused) {
+                  // Traversal shows the checkbox without its sentence.
+                  if (focused) _revealFocusAfterLayout();
+                },
+                child: _removalNotice(removed, contentKey: _consentTextKey),
+              )
             : null;
         final actions = Padding(
           key: _actionsKey,
@@ -818,6 +838,100 @@ class SetupReviewStepState extends State<SetupReviewStep> {
         );
       },
     );
+  }
+
+  /// The heights of what scrolls above the table, without the page header.
+  Map<_ReviewPart, double> _scrolledAbove(
+    _ReviewScroll scroll,
+    Map<Object, double> heights, {
+    required bool fixed,
+    required bool compact,
+  }) => {
+    if (!fixed)
+      _ReviewPart.panels:
+          heights[compact ? _ReviewPart.compactPanels : _ReviewPart.panels] ??
+          _tallPanels,
+    if (scroll != _ReviewScroll.table && widget.review.counts.removed > 0)
+      _ReviewPart.consent: heights[_ReviewPart.consent]! + _consentGap,
+    if (scroll == _ReviewScroll.page)
+      _ReviewPart.footer:
+          _footerGap + heights[_ReviewPart.footer]! + _consentGap,
+  };
+
+  /// Where the list has to stand after [after] took the place of [before] for
+  /// its first visible content to stay. The page header needs no correction: it
+  /// leaves as much height above the list as it adds to it.
+  double _keptOffset(
+    double offset, {
+    required double headerBefore,
+    required Map<_ReviewPart, double> before,
+    required Map<_ReviewPart, double> after,
+  }) {
+    double sum(Iterable<double> heights) => heights.fold(0, (a, b) => a + b);
+    // A focused row stays: the list drops rows that move far away.
+    if (_focusInRows) {
+      return math.max(0, offset + sum(after.values) - sum(before.values));
+    }
+    final top = offset - headerBefore;
+    if (top <= 0) return offset;
+    var start = 0.0;
+    var newStart = 0.0;
+    for (final part in _ReviewPart.values) {
+      final height = before[part];
+      if (height != null && top < start + height) {
+        final kept = math.min(top - start, after[part] ?? 0);
+        return math.max(0, offset + newStart + kept - top);
+      }
+      start += height ?? 0;
+      newStart += after[part] ?? 0;
+    }
+    return math.max(0, offset + newStart - start);
+  }
+
+  BuildContext? get _focusInRoster {
+    final context = FocusManager.instance.primaryFocus?.context;
+    if (context == null || !context.mounted) return null;
+    final list = context.findAncestorWidgetOfExactType<CustomScrollView>();
+    return list?.key == const ValueKey('channel-setup-review-roster')
+        ? context
+        : null;
+  }
+
+  bool get _focusInRows =>
+      _focusInRoster
+          ?.findAncestorRenderObjectOfType<RenderSliverMultiBoxAdaptor>() !=
+      null;
+
+  void _revealFocusAfterLayout() {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (mounted) _revealFocus();
+      })
+      ..ensureVisualUpdate();
+  }
+
+  /// Brings the focused control into view with as little scrolling as it takes,
+  /// and the consent's checkbox together with its sentence.
+  void _revealFocus() {
+    final focus = _focusInRoster;
+    if (focus == null) return;
+    final consent = _consentKey.currentContext;
+    var inConsent = false;
+    focus.visitAncestorElements((element) {
+      inConsent = identical(element, consent);
+      return !inConsent;
+    });
+    for (final target in [
+      // The space around the sentence and the checkbox may not fit.
+      if (inConsent) ...[consent!, _consentTextKey.currentContext!] else focus,
+    ]) {
+      for (final policy in [
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ]) {
+        Scrollable.ensureVisible(target, alignmentPolicy: policy);
+      }
+    }
   }
 
   /// How much of the page scrolls in [height]. The quarter row that
@@ -915,52 +1029,38 @@ class SetupReviewStepState extends State<SetupReviewStep> {
           // Rows have no greatest height, and the list has to stay usable.
           : math.min(rows / 8, _leastRosterHeight / 4),
     );
+    final fixed =
+        fullFits ||
+        fits(
+          compactPanels ?? full,
+          roomier: previous != null && !previous.fixed,
+        );
     final layout = (
-      fixed:
-          fullFits ||
-          fits(
-            compactPanels ?? full,
-            roomier: previous != null && !previous.fixed,
-          ),
+      fixed: fixed,
       compact: compact,
       scroll: scroll,
+      above: _scrolledAbove(scroll, heights, fixed: fixed, compact: compact),
+      header: scroll.index >= _ReviewScroll.header.index
+          ? heights[_ReviewPart.header] ?? 0.0
+          : 0.0,
       mode: updating && previous != null ? previous.mode : review.mode,
       size: size,
     );
     if (previous != null &&
-        previous.fixed != layout.fixed &&
+        (previous.fixed != fixed || previous.scroll != scroll) &&
         _rosterScroll.hasClients) {
-      // The panels join or leave the scrolled content. A new window size keeps
-      // the rows in place, a choice in the panels keeps the panels in view.
-      final panels = layout.compact ? compactPanels ?? 0 : full;
-      final offset = _rosterScroll.offset;
+      // A choice in the panels that makes them scroll keeps them in view.
       _rosterScroll.position.correctPixels(
-        layout.fixed
-            ? math.max(0, offset - panels)
-            : offset > 0 && previous.size != size
-            ? offset + panels
-            : 0,
+        previous.fixed && !fixed && previous.size == size
+            ? 0
+            : _keptOffset(
+                _rosterScroll.offset,
+                headerBefore: previous.header,
+                before: previous.above,
+                after: layout.above,
+              ),
       );
-    }
-    if (previous != null &&
-        previous.scroll != scroll &&
-        _rosterScroll.hasClients &&
-        _rosterScroll.offset > 0) {
-      // The same for the parts below the header, which itself leaves as much
-      // height above the scrolled content as it adds to it.
-      double above(_ReviewScroll scroll) =>
-          (scroll != _ReviewScroll.table && review.counts.removed > 0
-              ? consent + _consentGap
-              : 0) +
-          (scroll == _ReviewScroll.page
-              ? _footerGap + heights[_ReviewPart.footer]! + _consentGap
-              : 0);
-      _rosterScroll.position.correctPixels(
-        math.max(
-          0,
-          _rosterScroll.offset + above(scroll) - above(previous.scroll),
-        ),
-      );
+      _revealFocusAfterLayout();
     }
     return _desktopLayout = layout;
   }
@@ -1066,7 +1166,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     );
   }
 
-  Widget _removalNotice(int count) {
+  Widget _removalNotice(int count, {Key? contentKey}) {
     final roles = LineupTheme.of(context);
     final profile = DeviceProfile.of(context);
     final understood = LineupToggleSurface(
@@ -1094,6 +1194,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
         child: Padding(
           padding: const EdgeInsets.all(_consentPadding),
           child: Wrap(
+            key: contentKey,
             spacing: 16,
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -2372,6 +2473,10 @@ typedef _DesktopReviewLayout = ({
   bool fixed,
   bool compact,
   _ReviewScroll scroll,
+  Map<_ReviewPart, double> above,
+
+  /// The height of the page header where it scrolls.
+  double header,
   ChannelBuildMode mode,
   Size size,
 });
@@ -2391,14 +2496,15 @@ const _consentGap = 12.0;
 /// The parts of desktop Review that scroll, each with those before it.
 enum _ReviewScroll { table, consent, header, page }
 
+/// In the order of the page where all of it scrolls.
 enum _ReviewPart {
   header,
-  footer,
   panels,
   compactPanels,
+  consent,
+  footer,
   tableTop,
   rows,
-  consent,
 }
 
 /// Lays out [probes] unseen at the full width, then builds with their heights
