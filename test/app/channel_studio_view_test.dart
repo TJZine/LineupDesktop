@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
@@ -2192,6 +2192,59 @@ void main() {
       expect(controller.channels, isEmpty);
     },
   );
+
+  // Text large enough to put the action below the first third.
+  for (final (profile, scale) in [(desktopProfile, 2.0), (tvProfile, 3.0)]) {
+    testWidgets('a deleted channel keeps its save action a third down on '
+        '${profile.formFactor.name}', (tester) async {
+      tester.view
+        ..physicalSize = const Size(1280, 720)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final original = _channel(
+        id: 'c',
+        number: 3,
+        name: 'Original',
+        source: const PlaylistSource('playlist'),
+      );
+      final controller = _ExpectedBaseController(
+        scenario: LineupScenario(
+          channels: [original],
+          availablePlaylists: [_playlist('playlist')],
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(
+          controller,
+          ChannelStudioMode.editCustom,
+          channel: original,
+          profile: profile,
+          textScaler: TextScaler.linear(scale),
+        ),
+      );
+      await _settleAirCheck(tester);
+      await tester.enterText(find.byKey(const Key('studio-name')), 'Mine');
+      await _settleAirCheck(tester);
+      controller.fixtureActor.replaceChannels(const []);
+      await tester.ensureVisible(find.text('Save changes'));
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+      expect(find.text('This channel was deleted'), findsOneWidget);
+      final save = find.widgetWithText(
+        OutlinedButton,
+        'Save as new custom channel',
+      );
+      final focus = tester.widget<OutlinedButton>(save).focusNode!;
+      expect(focus.hasPrimaryFocus, isTrue);
+      final position = Scrollable.of(focus.context!).position;
+      final target = RenderAbstractViewport.of(
+        focus.context!.findRenderObject(),
+      ).getOffsetToReveal(focus.context!.findRenderObject()!, .35).offset;
+      expect(target, inExclusiveRange(0, position.maxScrollExtent));
+      expect(position.pixels, closeTo(target, .1));
+    });
+  }
 
   group('a conflict lists what differs from the saved version', () {
     final savedLabel = find.text('SAVED NOW');

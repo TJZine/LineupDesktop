@@ -48,7 +48,7 @@ class _StudioRecoveryState extends State<_StudioRecovery> {
   final _saveFocus = FocusNode(debugLabel: 'Save channel');
   void focusPrimary() {
     final node = widget.baseDeleted ? _saveFocus : _recoveryFocus;
-    if (DeviceProfile.of(context).isHandheld) {
+    if (widget.baseDeleted || DeviceProfile.of(context).isHandheld) {
       _focusStudioNode(context, node);
       return;
     }
