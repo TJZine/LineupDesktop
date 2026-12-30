@@ -281,6 +281,46 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('an emoji, a joined count and a trailing dot keep their lines', (
+    tester,
+  ) async {
+    await tester.runAsync(loadPinnedTestFonts);
+    final semantics = tester.ensureSemantics();
+    const facts = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467} Collections 100 · ';
+    final style = LineupTypography.body.copyWith(fontSize: 24);
+    var wrapped = 0;
+    for (var width = 200.0; width <= 420; width += 6) {
+      for (final maxLines in [null, 3]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: DeviceProfileScope(
+              profile: _handheld,
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: width,
+                  child: HandheldWordText(
+                    facts,
+                    style: style,
+                    maxLines: maxLines,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final paragraph = _paragraph(tester);
+        expectOneLine(paragraph, ['Collections 100']);
+        expectTiedDots(paragraph);
+        expect(paragraph.didExceedMaxLines, isFalse);
+        if (paragraph.size.height > 50) wrapped++;
+        expect(find.bySemanticsLabel(facts), findsOneWidget);
+      }
+    }
+    expect(wrapped, greaterThan(0));
+    semantics.dispose();
+  });
+
   testWidgets('a count never shrinks the text', (tester) async {
     // The word is 108 wide at its full size and 162 with its count.
     await _pump(tester, 130, const HandheldWordText('MMMM 3 · M'));
