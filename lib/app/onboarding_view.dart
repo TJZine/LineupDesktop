@@ -1318,22 +1318,39 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
           ),
         ),
         const SizedBox(height: 12),
-        SizedBox(
-          height: hideQr ? null : instructionsHeight,
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: slot(valid: instructions, shown: null),
-          ),
-        ),
-        const SizedBox(height: 20),
-        SizedBox(
-          key: const ValueKey('linking-code-slot'),
-          height: hideQr ? null : codeHeight,
-          child: Align(
+        if (hideQr)
+          // The problem stands in the middle of the space the instructions and
+          // the code leave, so the space doesn't look like a missing line.
+          Align(
+            key: const ValueKey('linking-code-slot'),
             alignment: Alignment.centerLeft,
-            child: slot(valid: code, shown: problem),
+            child: slot(
+              valid: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [instructions, const SizedBox(height: 20), code],
+              ),
+              shown: problem,
+            ),
+          )
+        else ...[
+          SizedBox(
+            height: instructionsHeight,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: usable ? instructions : null,
+            ),
           ),
-        ),
+          const SizedBox(height: 20),
+          SizedBox(
+            key: const ValueKey('linking-code-slot'),
+            height: codeHeight,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: usable ? code : problem,
+            ),
+          ),
+        ],
         SizedBox(height: hideQr ? 12 : 8),
         ConstrainedBox(
           key: const ValueKey('linking-action-slot'),
