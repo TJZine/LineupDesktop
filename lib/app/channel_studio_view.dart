@@ -662,7 +662,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
         : error ?? _sourceExplanationMessage(draftResolution);
     // Retained programs look current here unless the last refresh is named.
     final inventoryStatus = readOnly
-        ? widget.controller.libraryRefreshStatus
+        ? widget.controller.sourceRefreshStatus(previewChannel.source)
         : widget.controller.libraryScanStatus;
     // A read-only source needs only the states that explain its programs.
     final showInventoryStatus =
@@ -1057,7 +1057,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     if (_sourceExplanationMessage(resolution) case final message?) {
       return message;
     }
-    return switch (widget.controller.libraryRefreshStatus) {
+    return switch (widget.controller.sourceRefreshStatus(source)) {
       LibraryScanStatus.scanning ||
       LibraryScanStatus.cancelled ||
       LibraryScanStatus.transientFailure => null,
@@ -1073,19 +1073,20 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   }
 
   String? _unavailableSource(ContentSource source) {
+    final status = widget.controller.sourceRefreshStatus(source);
     switch (source) {
       case LibrarySource(:final libraryId):
         if (!_selectedLibraries.any((library) => library.id == libraryId)) {
           return 'The saved library is unavailable.';
         }
-        final missing = _missingFilterValues(
-          source,
-          widget.controller.libraryRefreshStatus,
-        );
+        final missing = _missingFilterValues(source, status);
         return missing == 0 ? null : _missingFilterMessage(missing);
       case PlaylistSource(:final playlistId):
-        return widget.controller.libraryScanStatus ==
-                    LibraryScanStatus.scanning ||
+        return const {
+                  LibraryScanStatus.scanning,
+                  LibraryScanStatus.cancelled,
+                  LibraryScanStatus.transientFailure,
+                }.contains(status) ||
                 _playableInventory.playlists.any(
                   (playlist) => playlist.id == playlistId,
                 )

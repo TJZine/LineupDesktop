@@ -367,6 +367,39 @@ class LineupController extends ChangeNotifier {
   /// previous inventory and its [libraryScanStatus] in place.
   LibraryScanStatus get libraryRefreshStatus =>
       _scan.refreshStatus(selectedLibraryIds);
+
+  /// How the last refresh went for [source]. Libraries can be read completely
+  /// while a playlist or collection the source needs could not be.
+  LibraryScanStatus sourceRefreshStatus(ContentSource source) =>
+      switch (libraryRefreshStatus) {
+        final status &&
+            (LibraryScanStatus.scanning ||
+                LibraryScanStatus.cancelled ||
+                LibraryScanStatus.transientFailure) =>
+          status,
+        _ when _sourceDiscoveryFailed(source) =>
+          LibraryScanStatus.transientFailure,
+        final status => status,
+      };
+
+  bool _sourceDiscoveryFailed(ContentSource source) => switch (source) {
+    LibrarySource() => _collectionDiscoveryFailed(source),
+    PlaylistSource(:final playlistId) => failedPlaylistIds.contains(playlistId),
+    MixedSource(:final sources) => sources.any(_sourceDiscoveryFailed),
+    ManualSource() => false,
+  };
+
+  bool _collectionDiscoveryFailed(LibrarySource source) {
+    final titles = source.filters[LibraryFilter.collection] ?? const [];
+    return titles.isNotEmpty &&
+        (unavailableCollectionLibraryIds.contains(source.libraryId) ||
+            titles.any(
+              (title) =>
+                  failedCollectionTitles[source.libraryId]?.contains(title) ??
+                  false,
+            ));
+  }
+
   int get libraryScanCompletedPages => _scan.completedPages;
   int get libraryScanCompletedItems => _scan.completedItems;
   int? get libraryScanTotalItems => _scan.totalItems;
@@ -426,20 +459,14 @@ class LineupController extends ChangeNotifier {
   }
 
   bool _sourceDiscoveryComplete(ContentSource source) => switch (source) {
-    LibrarySource(:final libraryId, :final filters) =>
+    LibrarySource(:final libraryId) =>
       selectedLibraryIds.contains(libraryId) &&
           const {
             LibraryScanStatus.complete,
             LibraryScanStatus.empty,
             LibraryScanStatus.unsupported,
           }.contains(libraryScanFacts[libraryId]?.status) &&
-          !(filters[LibraryFilter.collection]?.isNotEmpty == true &&
-              (unavailableCollectionLibraryIds.contains(libraryId) ||
-                  filters[LibraryFilter.collection]!.any(
-                    (title) =>
-                        failedCollectionTitles[libraryId]?.contains(title) ??
-                        false,
-                  ))),
+          !_collectionDiscoveryFailed(source),
     PlaylistSource(:final playlistId) =>
       !playlistCatalogUnavailable &&
           !failedPlaylistIds.contains(playlistId) &&
