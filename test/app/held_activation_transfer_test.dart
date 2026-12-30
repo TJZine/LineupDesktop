@@ -107,6 +107,26 @@ void main() {
         await page.hold(state, actsAfter: false, fresh: false);
       });
 
+      held('Record redacted diagnostics', (page) async {
+        final controller = await page.openChannels(1);
+        await openDestination(page.tester, 'Settings');
+        await page.settle();
+        await page.tester.tap(find.text('Support').first);
+        await page.settle();
+        final row = find.text('Record redacted diagnostics');
+        await page.tester.ensureVisible(row);
+        await page.settle();
+        final control = find.descendant(
+          of: find.byType(Switch),
+          matching: find.byType(CustomPaint),
+        );
+        await page.focus(control.first);
+        await page.hold(
+          () => '${controller.settings.diagnosticsEnabled}',
+          actsAfter: true,
+        );
+      });
+
       held('+ Filter', (page) async {
         await page.openStudio(_library());
         await page.focus(find.text('+ Filter'));

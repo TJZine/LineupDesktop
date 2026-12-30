@@ -895,6 +895,53 @@ void main() {
     );
   }, semanticsEnabled: true);
 
+  for (final profile in [
+    tvProfile,
+    desktopProfile,
+    const DeviceProfile(
+      host: TargetPlatform.android,
+      formFactor: FormFactor.handheld,
+    ),
+  ]) {
+    testWidgets('a held Enter opens the synopsis and leaves it open, '
+        '${profile.formFactor.name}', (tester) async {
+      final controller = _AirController();
+      addTearDown(controller.dispose);
+      final channel = _channel(
+        items: [
+          _item('current'),
+          ChannelItem(
+            id: 'upcoming',
+            title: 'Upcoming with synopsis',
+            duration: const Duration(minutes: 30),
+            summary: List.filled(24, 'A scene from the program.').join(' '),
+          ),
+        ],
+      );
+      await tester.pumpWidget(_airCheck(controller, channel, profile: profile));
+      await tester.pumpAndSettle();
+      final upcoming = find
+          .widgetWithText(LineupNavigationRow, 'Upcoming with synopsis')
+          .first;
+      await _revealAirProgram(tester, upcoming);
+      await tester.tap(upcoming);
+      await tester.pumpAndSettle();
+      Focus.of(tester.element(find.text('Read more'))).requestFocus();
+      await tester.pumpAndSettle();
+      for (final label in ['Show less', 'Read more']) {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        for (var i = 0; i < 3; i++) {
+          expect(find.text(label), findsOneWidget);
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+        }
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+        expect(find.text(label), findsOneWidget);
+      }
+    });
+  }
+
   testWidgets('the focused synopsis control clears the fade after toggling', (
     tester,
   ) async {

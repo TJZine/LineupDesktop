@@ -1208,6 +1208,9 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
         horizontalPadding: _edgePadding,
         focusNode: _synopsisFocus,
         onPressed: () {
+          // The same button now does the opposite, which a key still held down
+          // would do next.
+          LineupFocusScope.endHeldPress(context);
           setState(() => _synopsisExpanded = !_synopsisExpanded);
           if (_synopsisFocus.context case final context?) {
             LineupFocusReveal.revealFocusedRowAfterLayout(context);

@@ -934,7 +934,14 @@ class SettingsViewState extends State<SettingsView> {
                   title: 'Record redacted diagnostics',
                   subtitle: 'Tokens, URLs, paths, headers and credentials are excluded. Turning this off clears recorded events.',
                   value: value.diagnosticsEnabled,
-                  onChanged: onChanged,
+                  onChanged: onChanged == null
+                      ? null
+                      : (enabled) {
+                          // A key still held down would turn recording off
+                          // again, which clears the events.
+                          LineupFocusScope.endHeldPress(context);
+                          onChanged(enabled);
+                        },
                   first: true,
                 ),
               ),
