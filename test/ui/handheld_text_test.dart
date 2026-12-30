@@ -277,6 +277,9 @@ void main() {
       'Internationalization 12\u00a0· AAC',
     );
     expect(tieFacts('2 · Drama'), '2\u00a0· Drama');
+    // Only joined facts have counts to tie.
+    expect(tieFacts('Blade Runner 2049'), 'Blade Runner 2049');
+    expect(tieFacts('1 selected'), '1 selected');
   });
 
   testWidgets('facts shared with TV and desktop keep their string there', (

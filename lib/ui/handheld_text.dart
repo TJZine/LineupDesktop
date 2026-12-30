@@ -33,10 +33,12 @@ String tieCounts(String text, {required bool Function(String unit) fits}) {
       .replaceAllMapped(_trailingCount, tie);
 }
 
-/// [tieCounts] and [tieFactDots] where the room isn't known. A unit this short
-/// fits the narrowest phone at the largest text, so no word breaks inside.
-String tieFacts(String text) =>
-    tieFactDots(tieCounts(text, fits: (unit) => unit.length <= 14));
+/// [tieCounts] and [tieFactDots] for facts joined by "·" where the room isn't
+/// known. A unit this short fits the narrowest phone at the largest text, so no
+/// word breaks inside. Other text, such as a title, stays as it is.
+String tieFacts(String text) => text.contains(' ·')
+    ? tieFactDots(tieCounts(text, fits: (unit) => unit.length <= 14))
+    : text;
 
 /// Facts joined by " · " in a [Text] shared with TV and desktop, which draw
 /// them unchanged. Handheld-only text uses [HandheldWordText] instead.
@@ -202,7 +204,7 @@ class HandheldWordText extends StatelessWidget {
 
     final trimmed = trailing == null ? text : text.trimRight();
     final room = width - (trailing?.width ?? 0);
-    final content = maxLines == 1
+    final content = maxLines == 1 || !trimmed.contains(' ·')
         ? trimmed
         : tieFactDots(
             tieCounts(
