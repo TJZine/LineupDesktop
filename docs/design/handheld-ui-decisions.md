@@ -1109,20 +1109,20 @@ where they differ.
 
 ## December 29, 2026 final review
 
-- **Full-screen controls, "Up next · time · title":** when the line doesn't fit, the time
+The maintainer approved fixing what the final review found. These amend the items named and
+win where they differ.
+
+- **Full-screen controls, "Up next · time · title" (R4):** when the line doesn't fit, the time
   goes first, then the title gets an ellipsis. A time never stands without a title. If not
   even the first letters of the title fit, the part goes and the progress line takes its
   room. What is spoken keeps the time and both names.
-- **Item 4, Player tiles:** while Subtitles or Audio is disabled, its value takes the
+- **Item 4, Player tiles (R10):** while Subtitles or Audio is disabled, its value takes the
   disabled color with its label. Enabled values are unchanged.
-- **B5, sheet rows with a detail line:** above text size 1.0 they get 8 cu above and below,
+- **B5, sheet rows with a detail line (R13):** above text size 1.0 they get 8 cu above and below,
   so a detail reads as part of its own label. At 1.0 the rows keep their size.
-- **Joined facts** (final review, December 29, 2026): a line never begins with "·". The dot
+- **Joined facts (R14):** a line never begins with "·". The dot
   ends the line before it, or is dropped where that line has no room for it.
   Spoken text and search keep the plain string, as do TV and desktop.
-Approved by the maintainer on December 29, 2026. These amend the items named and win where
-they differ.
-
 - **Welcome (R5):** a phone in landscape leaves out the large logo, so the title, the
   sentence and Sign in to Plex are visible without scrolling. The top bar keeps the small
   one. Portrait and tablets keep both.
