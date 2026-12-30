@@ -3697,6 +3697,22 @@ class _DirectoryRowState extends State<_DirectoryRow> {
     }
   }
 
+  /// The app's button style is made for the page and is too light on the row's
+  /// TV focus fill. The button's own focus keeps that style.
+  ButtonStyle? _onFilledRow(BuildContext context) {
+    if (!LineupFocusInk.isActive(context)) return null;
+    final ink = LineupTheme.of(context).secondaryText;
+    return ButtonStyle(
+      foregroundColor: WidgetStateProperty.resolveWith(
+        (states) =>
+            states.contains(WidgetState.focused) ||
+                states.contains(WidgetState.disabled)
+            ? null
+            : ink,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Focus(
     canRequestFocus: false,
@@ -3724,6 +3740,7 @@ class _DirectoryRowState extends State<_DirectoryRow> {
                     : null,
                 tooltip: 'Actions for ${widget.channel.name}',
                 onPressed: widget.enabled ? _openMenu : null,
+                style: _onFilledRow(context),
                 padding: const EdgeInsets.all(8),
                 icon: Icon(
                   Icons.more_vert,

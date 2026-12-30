@@ -394,6 +394,96 @@ void main() {
     });
   }
 
+  for (final theme in LineupThemeName.values) {
+    testWidgets('the menu icon stays readable on a focused TV row $theme', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        UiFixture(
+          profile: tvProfile,
+          scenario: LineupScenario(
+            stage: SetupStage.ready,
+            settings: LineupSettings(theme: theme),
+            channels: [
+              for (final (index, name) in ['One', 'Two'].indexed)
+                _channel(
+                  name,
+                  index + 1,
+                  name,
+                  sourceLibraries: const {'one': 'Library One'},
+                ),
+            ],
+          ),
+        ).build(),
+      );
+      await tester.pumpAndSettle();
+      await openDestination(tester, 'Channels');
+      Finder row(String id) => find.byKey(ValueKey('channel-row-$id'));
+      final roles = LineupTheme.of(tester.element(row('Two')));
+      Finder icon(String id) =>
+          find.descendant(of: row(id), matching: find.byIcon(Icons.more_vert));
+      // What is painted, after the button's own style.
+      Color ink(Finder text) => tester
+          .widget<RichText>(
+            find.descendant(
+              of: text,
+              matching: find.byType(RichText),
+              matchRoot: true,
+            ),
+          )
+          .text
+          .style!
+          .color!;
+      double contrast(Color a, Color b) {
+        final x = a.computeLuminance() + .05;
+        final y = b.computeLuminance() + .05;
+        return x > y ? x / y : y / x;
+      }
+
+      Future<void> check() async {
+        // The remote shows the focus, which a tap had hidden.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        Focus.of(
+          tester.element(
+            find.descendant(of: row('One'), matching: find.text('One')).first,
+          ),
+        ).requestFocus();
+        await tester.pumpAndSettle();
+        // The number is supporting text.
+        final support = ink(
+          find.descendant(of: row('One'), matching: find.text('1')).first,
+        );
+        expect(ink(icon('One')), support);
+        expect(
+          contrast(
+            Color.alphaBlend(ink(icon('One')), roles.focusedSurface),
+            roles.focusedSurface,
+          ),
+          greaterThanOrEqualTo(3),
+        );
+        expect(ink(icon('Two')), roles.secondaryText);
+
+        // With the focus on it, the button keeps its own ink.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        expect(Focus.of(tester.element(icon('One'))).hasPrimaryFocus, isTrue);
+        expect(ink(icon('One')), roles.onFocus);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.pumpAndSettle();
+        expect(ink(icon('One')), support);
+      }
+
+      await check();
+      await _chooseDirectoryView(tester, 'Grouped by source');
+      await check();
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'grouped selection leaves room for a colliding channel name at 2×',
     (tester) async {
