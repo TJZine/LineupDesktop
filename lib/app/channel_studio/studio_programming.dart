@@ -370,6 +370,9 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
     ),
     const SizedBox(height: 12),
     Align(
+      // The lines above come and go. A rebuilt button wouldn't show the focus
+      // its node already has.
+      key: const Key('studio-mix-action-row'),
       alignment: Alignment.centerLeft,
       child: LineupFocusReveal(
         child: LineupTouchTarget.button(

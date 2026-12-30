@@ -3311,6 +3311,97 @@ void main() {
       expect(find.text('Replace source'), findsOneWidget);
     });
 
+    for (final count in [3, 20]) {
+      for (final chosen in [false, true]) {
+        _studioTvTest(
+          'Select shows the focus after Replace source and Keep the mix '
+          '($count sources, replacement chosen: $chosen)',
+          (tester) async {
+            tester.view
+              ..physicalSize = const Size(1920, 1080)
+              ..devicePixelRatio = 2;
+            addTearDown(tester.view.reset);
+            final original = channel(
+              source: MixedSource(
+                sources: [
+                  for (var index = 0; index < count; index++)
+                    PlaylistSource(index.isEven ? 'one' : 'two'),
+                ],
+              ),
+            );
+            final controller = _RecordingSaveController(
+              scenario: scenario(original),
+            );
+            addTearDown(controller.dispose);
+            await tester.pumpWidget(
+              _studio(
+                controller,
+                ChannelStudioMode.editCustom,
+                channel: original,
+                profile: tvProfile,
+                theme: LineupTheme.forName(
+                  LineupThemeName.emberSteel,
+                  formFactor: FormFactor.tv,
+                ),
+              ),
+            );
+            await _settleAirCheck(tester);
+            Future<void> key(LogicalKeyboardKey key) async {
+              await tester.sendKeyEvent(key);
+              await _settleAirCheck(tester);
+            }
+
+            void expectFocusShown(String label) {
+              final text = label == 'Library'
+                  ? choice(label)
+                  : find.text(label);
+              final node = Focus.of(tester.element(text));
+              expect(node.hasPrimaryFocus, isTrue, reason: label);
+              final fill = tester.widget<Material>(
+                find.ancestor(of: text, matching: find.byType(Material)).first,
+              );
+              expect(
+                fill.color,
+                LineupTheme.of(
+                  tester.element(find.byKey(const Key('studio-programming'))),
+                ).focusedSurface,
+                reason: label,
+              );
+              final view = tester.getRect(
+                find.byKey(const Key('studio-scroll')),
+              );
+              final button = node.context!.findRenderObject()! as RenderBox;
+              final top = button.localToGlobal(Offset.zero).dy;
+              final bottom = button
+                  .localToGlobal(Offset(0, button.size.height))
+                  .dy;
+              expect(top, greaterThanOrEqualTo(view.top), reason: label);
+              expect(bottom, lessThanOrEqualTo(view.bottom), reason: label);
+            }
+
+            Focus.of(tester.element(find.text('Replace source')))
+                .requestFocus();
+            await tester.pumpAndSettle();
+            expectFocusShown('Replace source');
+            await key(LogicalKeyboardKey.select);
+            expectFocusShown('Library');
+            if (chosen) {
+              await key(LogicalKeyboardKey.select);
+              expect(find.textContaining('Being replaced'), findsOneWidget);
+              expect(
+                Focus.of(tester.element(choice('Library'))).hasPrimaryFocus,
+                isTrue,
+              );
+            }
+            await key(LogicalKeyboardKey.arrowUp);
+            expectFocusShown('Keep the mix');
+            await key(LogicalKeyboardKey.select);
+            expectFocusShown('Replace source');
+          },
+        );
+      }
+    }
+
     _studioTvTest('the remote reaches every source of a long mix', (
       tester,
     ) async {
