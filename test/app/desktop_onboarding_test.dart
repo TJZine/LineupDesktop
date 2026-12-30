@@ -2326,7 +2326,7 @@ void main() {
           await show(tester, controller, isTv: tv);
           await tester.pump();
 
-          // The shared message still carries the advice for handheld.
+          // The shared message carries the advice; the page leaves it out.
           expect(controller.error, contains('equest a new code'));
           expect(
             find.descendant(
