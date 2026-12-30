@@ -223,6 +223,12 @@ void main() {
             ? 'That code expired before sign-in finished.'
             : failures[error]!;
         expect(find.text(problem), findsOneWidget);
+        if (size.shortestSide < 600 && scale == 1) {
+          // On phones it stands in the middle of the space the code leaves.
+          final text = tester.getRect(find.text(problem));
+          expect(text.center.dy, closeTo(slots['code']!.center.dy, 1));
+          expect(slots['code']!.height, greaterThan(text.height + 20));
+        }
         expect(find.text('Get a new code'), findsOneWidget);
         expect(find.textContaining('Request a'), findsNothing);
         expect(find.textContaining('request a'), findsNothing);

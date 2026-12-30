@@ -1130,6 +1130,7 @@ win where they differ.
   failed code shows one problem line, and only Get a new code asks for a new one: no sentence
   in the instruction, the message or the QR caption repeats it. The instruction, code, button
   and status keep the room a working code gives them, so nothing moves when it stops working.
+  On phones the problem line stands in the middle of the room the instruction and code leave.
 - **QR placeholder (R15):** "Unavailable" and "Code expired" never break inside a word. At
   large text the whole label takes the size its longest word needs.
 - **Setup, Libraries (R12):** the library's type stands beside its name where every row has
