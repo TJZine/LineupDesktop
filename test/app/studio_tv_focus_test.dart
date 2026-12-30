@@ -352,6 +352,55 @@ void main() {
     },
   );
 
+  for (final (use, dialog, keep) in [
+    (true, 'Use the saved version?', 'Keep my draft'),
+    (false, 'Replace the saved version?', 'Keep my draft open'),
+  ]) {
+    _tv('“$dialog” starts on $keep', LineupThemeName.emberSteel, (page) async {
+      final controller = _library();
+      await page.open(controller);
+      await page.tester.enterText(_key('studio-name'), 'Mine');
+      await page.settle();
+      controller.fixtureActor.replaceChannels([
+        _channel(1, 'Theirs', controller.channels.first.source, id: 'one'),
+      ]);
+      page.tester
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Save changes'),
+          )
+          .onPressed!();
+      await page.settle();
+      expect(page.focused(find.text('Use saved version…')), isTrue);
+      if (!use) {
+        await page.press(LogicalKeyboardKey.arrowRight);
+        expect(
+          page.focused(find.text('Replace saved version with my draft…')),
+          isTrue,
+        );
+      }
+      await page.press(LogicalKeyboardKey.select);
+      expect(find.text(dialog), findsOneWidget);
+      expect(page.focused(find.text(keep)), isTrue);
+      await page.expectFilled(find.widgetWithText(TextButton, keep));
+      // Select changes nothing, and the draft is still there.
+      await page.press(LogicalKeyboardKey.select);
+      expect(find.text(dialog), findsNothing);
+      expect(controller.channels.single.name, 'Theirs');
+      expect(
+        page.tester
+            .widget<EditableText>(
+              find.descendant(
+                of: _key('studio-name'),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .controller
+            .text,
+        'Mine',
+      );
+    });
+  }
+
   for (final (scale, large, motion) in [
     (1.0, false, false),
     (1.0, false, true),

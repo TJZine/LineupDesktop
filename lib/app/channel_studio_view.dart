@@ -1454,6 +1454,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
             ),
             actions: [
               TextButton(
+                autofocus: DeviceProfile.of(context).isTv,
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('Keep my draft'),
               ),
@@ -1506,6 +1507,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
             ),
             actions: [
               TextButton(
+                autofocus: DeviceProfile.of(context).isTv,
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('Keep my draft open'),
               ),

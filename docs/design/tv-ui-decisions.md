@@ -712,3 +712,5 @@ event's line and reaches 12 units past its text on both sides; the details stay 
     view. One action in `LineupFocusScope` does this for every page and dialog. Rows that reveal
     themselves go first. The Guide's grid, the Mini Guide and the Player place their own cursor.
   - *A filter's search field* in Studio is whole in view when the filter opens.
+  - *Studio's two dialogs about a newer saved version* start on the choice that changes nothing,
+    Keep my draft or Keep my draft open.
