@@ -14400,16 +14400,29 @@ void main() {
               if (sleep) {
                 fixture.player.setSleepTimer(const Duration(minutes: 90));
               }
-              for (final expanded in [false, true]) {
+              for (final (expanded, fullscreen) in const [
+                (false, false),
+                (false, true),
+                (true, false),
+                (true, true),
+              ]) {
                 expanded
                     ? fixture.player.showNowPlaying()
                     : fixture.player.showOsd();
-                fixture.native.emitFullscreen(expanded);
+                fixture.native.emitFullscreen(fullscreen);
                 await tester.pumpAndSettle();
                 final reason =
                     '$scale dvr=$dvr long=$longTracks sleep=$sleep '
-                    'expanded=$expanded';
+                    '${expanded ? 'expanded' : 'compact'} '
+                    '${fullscreen ? 'full screen' : 'windowed'}';
                 expect(tester.takeException(), isNull, reason: reason);
+                expect(
+                  find.byTooltip(
+                    fullscreen ? 'Exit full screen' : 'Full screen',
+                  ),
+                  findsOneWidget,
+                  reason: reason,
+                );
                 final actions = [
                   for (final element
                       in find
