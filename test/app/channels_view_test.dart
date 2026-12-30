@@ -3687,6 +3687,91 @@ void main() {
     },
   );
 
+  Future<UiFixture> openTvChannels(WidgetTester tester, int count) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final fixture = UiFixture(
+      profile: tvProfile,
+      scenario: LineupScenario(
+        stage: SetupStage.ready,
+        channels: [
+          for (var i = 1; i <= count; i++) _channel('c$i', i, 'Channel $i'),
+        ],
+      ),
+    );
+    addTearDown(fixture.controller.dispose);
+    await tester.pumpWidget(fixture.build());
+    await tester.pumpAndSettle();
+    await openDestination(tester, 'Channels');
+    return fixture;
+  }
+
+  /// The controls the remote stands on, by the text or tooltip they show.
+  bool focusOn(WidgetTester tester, Finder at) {
+    FocusNode? node = Focus.of(tester.element(at));
+    while (node != null && !node.canRequestFocus) {
+      node = node.parent;
+    }
+    return node!.hasPrimaryFocus;
+  }
+
+  Finder mark(String tooltip) =>
+      find.descendant(of: find.byTooltip(tooltip), matching: find.byType(Icon));
+
+  Future<void> pressTv(WidgetTester tester, LogicalKeyboardKey key) async {
+    await tester.sendKeyEvent(key);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> walkTo(
+    WidgetTester tester,
+    LogicalKeyboardKey key,
+    Finder at,
+  ) async {
+    for (var i = 0; i < 12 && !focusOn(tester, at); i++) {
+      await pressTv(tester, key);
+    }
+    expect(focusOn(tester, at), isTrue, reason: '$at');
+  }
+
+  Future<void> selectReorder(WidgetTester tester) async {
+    await pressTv(tester, LogicalKeyboardKey.arrowDown);
+    await walkTo(
+      tester,
+      LogicalKeyboardKey.arrowRight,
+      find.text('Reorder channels'),
+    );
+    await pressTv(tester, LogicalKeyboardKey.select);
+  }
+
+  testWidgets('Reorder on TV starts on the first row’s first move control', (
+    tester,
+  ) async {
+    await openTvChannels(tester, 4);
+    await selectReorder(tester);
+    expect(focusOn(tester, mark('Move Channel 1 down')), isTrue);
+    // The focus goes along with the channel, and on to the next row.
+    await pressTv(tester, LogicalKeyboardKey.select);
+    expect(focusOn(tester, mark('Move Channel 1 down')), isTrue);
+    expect(find.text('2 channel numbers will change'), findsOneWidget);
+    await pressTv(tester, LogicalKeyboardKey.arrowDown);
+    expect(focusOn(tester, mark('Move Channel 3 down')), isTrue);
+    await pressTv(tester, LogicalKeyboardKey.escape);
+    expect(focusOn(tester, find.text('Keep editing')), isTrue);
+  });
+
+  testWidgets('Reorder on TV with one channel starts on Cancel', (
+    tester,
+  ) async {
+    await openTvChannels(tester, 1);
+    await selectReorder(tester);
+    expect(focusOn(tester, find.text('Cancel')), isTrue);
+    await pressTv(tester, LogicalKeyboardKey.select);
+    expect(focusOn(tester, find.text('Reorder channels')), isTrue);
+  });
+
   for (final isTv in [false, true]) {
     final device = isTv ? 'TV' : 'desktop';
     Future<void> open(WidgetTester tester, List<Channel> channels) async {

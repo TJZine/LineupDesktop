@@ -167,6 +167,10 @@ class ChannelsViewState extends State<ChannelsView> {
   final _viewFocus = FocusNode(debugLabel: 'Channel view');
   final _selectionFocus = FocusNode(debugLabel: 'Select channels');
   final _reorderFocus = FocusNode(debugLabel: 'Reorder channels');
+  // On TV reordering starts on this channel's move down, or on Cancel where
+  // nothing can move. The node stays with the channel, so the focus follows it.
+  final _reorderEntryFocus = FocusNode(debugLabel: 'Reorder entry');
+  String? _reorderEntryId;
   Future<bool>? _leaveRequest;
   bool _focusPruneScheduled = false;
   bool _focusPruneNeedsRestore = false;
@@ -452,6 +456,7 @@ class ChannelsViewState extends State<ChannelsView> {
     _viewFocus.dispose();
     _selectionFocus.dispose();
     _reorderFocus.dispose();
+    _reorderEntryFocus.dispose();
     for (final node in [..._openFocus.values, ..._stackedActionsFocus.values]) {
       node.dispose();
     }
@@ -2493,6 +2498,9 @@ class ChannelsViewState extends State<ChannelsView> {
                       style: _channelBodyStyle(context),
                     ),
                   TextButton(
+                    focusNode: _reorderIds.length > 1
+                        ? null
+                        : _reorderEntryFocus,
                     onPressed: _saving ? null : _cancelReorder,
                     child: const Text('Cancel'),
                   ),
@@ -2704,7 +2712,11 @@ class ChannelsViewState extends State<ChannelsView> {
       _reorderBase = [...widget.controller.channels]
         ..sort((a, b) => a.number.compareTo(b.number));
       _reorderIds = _reorderBase.map((channel) => channel.id).toList();
+      _reorderEntryId = _reorderIds.firstOrNull;
     });
+    if (DeviceProfile.of(context).isTv) {
+      _restoreNavigationFocus(preferredNode: _reorderEntryFocus);
+    }
   }
 
   void _cancelReorder() {
@@ -2769,6 +2781,9 @@ class ChannelsViewState extends State<ChannelsView> {
             ),
             lineupArrowButton(
               tooltip: 'Move ${channel.name} down',
+              focusNode: channel.id == _reorderEntryId && _reorderIds.length > 1
+                  ? _reorderEntryFocus
+                  : null,
               onPressed: _saving || index == _reorderIds.length - 1
                   ? null
                   : () => _moveReorder(index, index + 1),

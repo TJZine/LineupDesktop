@@ -704,3 +704,5 @@ event's line and reaches 12 units past its text on both sides; the details stay 
   - *Opening the Guide.* It keeps the remembered position if the cursor's row is whole in view
     there. Otherwise it moves by as few whole rows as that takes. Rows scrolled later are never
     pulled back to the cursor.
+  - *Reorder channels* starts on the first row's first usable move control, or on Cancel with
+    fewer than two channels.
