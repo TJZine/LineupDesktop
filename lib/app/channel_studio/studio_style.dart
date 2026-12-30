@@ -74,7 +74,6 @@ Widget _studioSelect<T>(
           value: value,
           choices: choices,
           onChanged: choices.isEmpty ? null : onChanged,
-          iconDisabledColor: LineupTheme.of(context).mutedText,
         )
       : lineupDropdownField<T>(
           context: context,

@@ -1357,7 +1357,6 @@ class HandheldSelectField<T> extends StatefulWidget {
     this.focusNode,
     this.fallbackText = '',
     this.saving = false,
-    this.iconDisabledColor,
     super.key,
   });
 
@@ -1365,7 +1364,6 @@ class HandheldSelectField<T> extends StatefulWidget {
   final T? value;
   final FocusNode? focusNode;
   final String fallbackText;
-  final Color? iconDisabledColor;
 
   /// Temporary Settings lock. Keep keyboard focus until the user navigates.
   final bool saving;
@@ -1453,9 +1451,7 @@ class _HandheldSelectFieldState<T> extends State<HandheldSelectField<T>> {
                   const SizedBox(width: 8),
                   Icon(
                     Icons.expand_more,
-                    color:
-                        (open == null ? widget.iconDisabledColor : null) ??
-                        roles.secondaryText,
+                    color: open == null ? roles.mutedText : roles.secondaryText,
                   ),
                 ],
               ),

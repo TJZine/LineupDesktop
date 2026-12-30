@@ -982,6 +982,8 @@ class _SetupConfigureStepState extends State<SetupConfigureStep> {
                         : null,
                     iconDisabledColor: DeviceProfile.of(context).isTv
                         ? LineupTheme.of(context).mutedText
+                        : DeviceProfile.of(context).isHandheld
+                        ? Theme.of(context).disabledColor
                         : null,
                     items: lineupMenuItems(
                       [

@@ -1017,7 +1017,17 @@ class _LineupDropdownFieldState<T> extends State<_LineupDropdownField<T>> {
         isDense: widget.isDense,
         iconSize: widget.iconSize,
         itemHeight: widget.itemHeight,
-        icon: widget.icon ?? const Icon(Icons.keyboard_arrow_down),
+        icon:
+            widget.icon ??
+            Icon(
+              Icons.keyboard_arrow_down,
+              // On tablets a disabled arrow takes the color of its text.
+              color:
+                  widget.onChanged == null &&
+                      DeviceProfile.of(context).isHandheld
+                  ? Theme.of(context).disabledColor
+                  : null,
+            ),
         style: tv
             ? (widget.style ?? LineupTypography.control).copyWith(
                 color: widget.onChanged == null
