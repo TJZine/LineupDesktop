@@ -114,6 +114,30 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
   late bool _linkingStopped;
   late bool _wasLinking;
   late bool _busy;
+
+  /// The code last shown, for the space it takes once the controller drops it.
+  /// It is never shown, spoken or copied again.
+  String? _sizingCode;
+
+  /// The problem last shown, which a retried cancellation clears at its start.
+  String? _lastLinkProblem;
+
+  void _rememberLink() {
+    final controller = widget.controller;
+    if (controller.stage != SetupStage.linking) {
+      _sizingCode = null;
+      _lastLinkProblem = null;
+      return;
+    }
+    _sizingCode = controller.activePin?.code ?? _sizingCode;
+    _lastLinkProblem =
+        controller.linkProblem ??
+        (_retryingCancellation ? _lastLinkProblem : null);
+  }
+
+  bool get _retryingCancellation =>
+      widget.controller.busy && widget.controller.secureCancellationRequired;
+
   PlexPin? _browserPin;
   bool get _openingBrowser =>
       _browserPin != null &&
@@ -190,6 +214,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     _linkingStopped = _isLinkingStopped(widget.controller);
     _wasLinking = widget.controller.stage == SetupStage.linking;
     _busy = widget.controller.busy;
+    _rememberLink();
     widget.controller.addListener(_controllerChanged);
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && widget.controller.stage == SetupStage.linking) {
@@ -208,6 +233,9 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     _linkingStopped = _isLinkingStopped(widget.controller);
     _wasLinking = widget.controller.stage == SetupStage.linking;
     _busy = widget.controller.busy;
+    _sizingCode = null;
+    _lastLinkProblem = null;
+    _rememberLink();
     widget.controller.addListener(_controllerChanged);
   }
 
@@ -230,6 +258,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         controller.stage == SetupStage.profiles &&
         _pinContentGeneration != controller.contentGeneration;
     setState(() {
+      _rememberLink();
       _linkingStopped = nextLinkingStopped;
       _wasLinking = controller.stage == SetupStage.linking;
       _busy = nextBusy;
@@ -831,7 +860,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         hideQr: isPhone,
         usable: usable,
         expired: expired,
-        message: message,
+        message: message ?? (_retryingCancellation ? _lastLinkProblem : null),
         time: time,
       );
     }
@@ -1201,18 +1230,21 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     // longer works leaves the page where the working one had it, also after the
     // controller has dropped it.
     final hadCode = pin != null || message != null;
-    Widget slot({required Widget? valid, required Widget? shown}) =>
-        usable || !hideQr
+    Widget slot({
+      required Widget? valid,
+      required Widget? shown,
+      AlignmentDirectional alignment = AlignmentDirectional.centerStart,
+    }) => usable || !hideQr
         ? (usable ? valid : shown) ?? const SizedBox.shrink()
         : Stack(
-            alignment: AlignmentDirectional.centerStart,
+            alignment: alignment,
             children: [
               if (valid != null && hadCode) LineupUnseen(child: valid),
               ?shown,
             ],
           );
-    // Plex codes have four characters. This one only sizes the slot.
-    final codeText = pin?.code ?? 'ABCD';
+    // Without a PIN this only sizes the slot. Plex codes have four characters.
+    final codeText = pin?.code ?? _sizingCode ?? 'ABCD';
     final code = Wrap(
       spacing: 16,
       runSpacing: 12,
@@ -1251,7 +1283,8 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         ? null
         : Semantics(
             key: const ValueKey('linking-message-slot'),
-            liveRegion: true,
+            // Off during a retry, so that the same problem is announced again.
+            liveRegion: !_retryingCancellation,
             child: Text(
               message,
               style: bodyStyle?.copyWith(color: roles.secondaryText),
@@ -1402,7 +1435,12 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
           child: Align(
             alignment: Alignment.centerLeft,
             heightFactor: 1,
-            child: slot(valid: openLink, shown: action),
+            // A shorter button begins where a wrapped one did.
+            child: slot(
+              valid: openLink,
+              shown: action,
+              alignment: AlignmentDirectional.topStart,
+            ),
           ),
         ),
       ],

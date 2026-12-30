@@ -2190,26 +2190,37 @@ void main() {
     }
   }
 
-  for (final size in const [Size(360, 800), Size(412, 915), Size(800, 360)]) {
-    for (final expires in [true, false]) {
-      testWidgets(
-        'a phone page stays put when polling ${expires ? 'expires' : 'fails'} '
-        'the code at $size',
-        (tester) async {
-          await tester.runAsync(loadPinnedTestFonts);
-          tester.view
-            ..devicePixelRatio = 1
-            ..physicalSize = size;
-          tester.view.display
-            ..devicePixelRatio = 1
-            ..size = size;
-          addTearDown(tester.view.reset);
-          addTearDown(tester.view.display.reset);
+  for (final size in const [
+    Size(360, 640),
+    Size(360, 800),
+    Size(412, 915),
+    Size(800, 360),
+    Size(800, 1280),
+  ]) {
+    for (final textScale in [1.0, 1.3, 2.0]) {
+      testWidgets('the sign-in page stays put when polling drops the code at '
+          '$size, text $textScale', (tester) async {
+        final phone = size.shortestSide < 600;
+        await tester.runAsync(loadPinnedTestFonts);
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = size;
+        tester.view.display
+          ..devicePixelRatio = 1
+          ..size = size;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.view.display.reset);
+        for (final (code, expires) in [
+          // Narrow letters leave room for Copy code beside them where wide
+          // ones don't.
+          for (final code in ['IIII', 'MWQ8', 'WWWW'])
+            for (final expires in [true, false]) (code, expires),
+        ]) {
           var now = DateTime.utc(2026, 10, 15, 12);
           final plex = _SwitchedPollPlex(
             PlexPin(
               id: 10,
-              code: 'POLL',
+              code: code,
               expiresAt: now.add(const Duration(minutes: 4)),
             ),
           );
@@ -2228,6 +2239,7 @@ void main() {
               host: TargetPlatform.android,
               formFactor: FormFactor.handheld,
             ),
+            textScale: textScale,
           );
           await tester.pump();
           Map<String, Offset> places() => {
@@ -2245,13 +2257,16 @@ void main() {
               expect(
                 (value - before[key]!).distance,
                 lessThan(.01),
-                reason: key,
+                reason: '$code $key',
               );
             }
           }
 
           final working = places();
-          expect(find.textContaining('Copy code'), findsNWidgets(2));
+          expect(
+            find.textContaining('Copy code'),
+            findsNWidgets(phone ? 2 : 1),
+          );
           if (expires) {
             now = now.add(const Duration(minutes: 5));
           } else {
@@ -2269,17 +2284,117 @@ void main() {
           expect(problem, findsOneWidget);
           expect(find.text('Get a new code'), findsOneWidget);
           expect(find.textContaining('Copy code'), findsNothing);
-          expect(find.text('ABCD'), findsNothing);
+          // The code that keeps the space is neither seen nor spoken.
+          expect(find.text(code), findsNothing);
+          expect(find.bySemanticsLabel(RegExp('Plex link code')), findsNothing);
           expectPlaces(working);
-          expect(
-            tester.getCenter(problem).dy,
-            closeTo(working['slot']!.dy, .01),
-          );
+          if (phone) {
+            expect(
+              tester.getCenter(problem).dy,
+              closeTo(working['slot']!.dy, .01),
+            );
+          }
           await tester.pumpWidget(const SizedBox.shrink());
           controller.dispose();
-        },
-      );
+        }
+      });
     }
+  }
+
+  for (final phone in [true, false]) {
+    testWidgets(
+      '${phone ? 'a phone keeps' : 'desktop clears'} the problem while secure '
+      'cancellation is retried',
+      (tester) async {
+        final now = DateTime.utc(2026, 10, 15, 12);
+        final plex = _SwitchedPollPlex(
+          PlexPin(
+            id: 10,
+            code: 'POLL',
+            expiresAt: now.add(const Duration(minutes: 4)),
+          ),
+        );
+        final controller = LineupController(
+          store: MemoryAppStore(),
+          credentials: MemoryCredentialStore(),
+          plex: plex,
+          clock: () => now,
+          pinPollInterval: const Duration(seconds: 1),
+        );
+        addTearDown(controller.dispose);
+        final semantics = tester.ensureSemantics();
+        if (phone) {
+          tester.view
+            ..devicePixelRatio = 1
+            ..physicalSize = const Size(412, 915);
+          tester.view.display
+            ..devicePixelRatio = 1
+            ..size = const Size(412, 915);
+          addTearDown(tester.view.reset);
+          addTearDown(tester.view.display.reset);
+        }
+        await controller.startLinking();
+        await show(
+          tester,
+          controller,
+          profile: phone
+              ? const DeviceProfile(
+                  host: TargetPlatform.android,
+                  formFactor: FormFactor.handheld,
+                )
+              : null,
+        );
+        const failure = PlexException('offline', 'Synthetic cancel failure');
+        const problem = 'Lineup could not cancel sign-in with Plex. Try again.';
+        Future<Completer<void>> tap(String label) async {
+          final result = plex.cancellation = Completer();
+          await tester.ensureVisible(find.text(label));
+          await tester.tap(find.text(label));
+          await tester.pump();
+          await tester.pump();
+          expect(controller.busy, isTrue);
+          return result;
+        }
+
+        bool announced() => tester
+            .widget<Semantics>(
+              find.byKey(const ValueKey('linking-message-slot')),
+            )
+            .properties
+            .liveRegion!;
+
+        (await tap('Cancel')).completeError(failure);
+        await tester.pump();
+        expect(find.text(problem), findsOneWidget);
+        expect(announced(), isTrue);
+        for (final succeeds in [false, true]) {
+          final button = tester.getTopLeft(
+            find.text('Retry secure cancellation'),
+          );
+          final result = await tap('Retry secure cancellation');
+          expect(find.text(problem), phone ? findsOneWidget : findsNothing);
+          if (phone) {
+            expect(announced(), isFalse);
+            expect(
+              tester.getTopLeft(find.text('Retry secure cancellation')),
+              button,
+            );
+          }
+          if (succeeds) break;
+          result.completeError(failure);
+          await tester.pump();
+          expect(find.text(problem), findsOneWidget);
+          // The same words count as new, so they are spoken once more.
+          expect(announced(), isTrue);
+        }
+        plex.cancellation!.complete();
+        await tester.pump();
+        await tester.pump();
+        expect(controller.stage, SetupStage.welcome);
+        expect(find.text(problem), findsNothing);
+        semantics.dispose();
+      },
+    );
   }
 
   for (final tv in [false, true]) {
@@ -3481,6 +3596,11 @@ class _SwitchedPollPlex extends _PinPollingPlex {
   _SwitchedPollPlex(super.pin);
 
   String? failure;
+  Completer<void>? cancellation;
+
+  @override
+  Future<void> cancelPin(PlexPin pin) =>
+      cancellation?.future ?? super.cancelPin(pin);
 
   @override
   Future<String?> pollPin(PlexPin pin) async => failure == null
