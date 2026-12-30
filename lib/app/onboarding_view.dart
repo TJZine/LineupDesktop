@@ -715,6 +715,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     final pin = controller.activePin;
     final isPhone = _phoneDisplay;
     final isTv = DeviceProfile.of(context).isTv;
+    final handheld = DeviceProfile.of(context).isHandheld;
     final usable = _usableLink && controller.error == null;
     final expired =
         controller.pinExpired && !controller.secureCancellationRequired;
@@ -722,8 +723,17 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     final time =
         '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
     final roles = LineupTheme.of(context);
-    const expiredMessage = 'Get a new code to continue signing in.';
-    final message = expired ? expiredMessage : controller.error;
+    final expiredMessage = handheld
+        ? 'Get a new code to continue signing in.'
+        : 'That code expired before sign-in finished.';
+    final message = expired
+        ? expiredMessage
+        : handheld
+        ? controller.error
+        : controller.linkProblem;
+    // Elsewhere the button alone asks for a new code. The slots below keep
+    // the room these sentences take.
+    final asksForCode = handheld && !expired;
     final action = usable
         ? Semantics(
             label: isTv
@@ -897,7 +907,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
               textHeight('Scan with your camera', bodyStyle),
               textHeight('Request a new code', bodyStyle),
             ),
-            child: expired
+            child: !usable && !asksForCode
                 ? null
                 : Text(
                     usable ? 'Scan with your camera' : 'Request a new code',
@@ -916,7 +926,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         children: [
           SizedBox(
             height: instructionHeight,
-            child: expired
+            child: !usable && !asksForCode
                 ? null
                 : RichText(
                     textScaler: scaler,
@@ -1947,7 +1957,7 @@ class _ProfileCardState extends State<_ProfileCard> {
   FocusNode? _ownedFocusNode;
   bool _focused = false;
   final _nameOverlay = OverlayPortalController();
-  final _nameAnchor = LayerLink();
+  final _nameAnchor = GlobalKey();
 
   FocusNode get _focusNode =>
       widget.focusNode ?? (_ownedFocusNode ??= FocusNode());
@@ -1990,7 +2000,7 @@ class _ProfileCardState extends State<_ProfileCard> {
       maxLines: 2,
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
-      maxWidth: _nameAnchor.leaderSize?.width ?? 200,
+      maxWidth: _nameAnchor.currentContext?.size?.width ?? 200,
     );
     if (next && clipped) {
       _nameOverlay.show();
@@ -2092,60 +2102,32 @@ class _ProfileCardState extends State<_ProfileCard> {
                       textAlign: TextAlign.center,
                     );
                   }
-                  return OverlayPortal(
+                  return OverlayPortal.overlayChildLayoutBuilder(
                     controller: _nameOverlay,
-                    overlayChildBuilder: (_) => DeviceProfile.of(context).isTv
+                    overlayChildBuilder: (context, info) =>
+                        DeviceProfile.of(context).isTv
                         ? const SizedBox.shrink()
-                        : Positioned(
-                            left: 0,
-                            top: 0,
-                            width: (_nameAnchor.leaderSize?.width ?? 200) + 16,
-                            child: CompositedTransformFollower(
-                              link: _nameAnchor,
-                              showWhenUnlinked: false,
-                              offset: const Offset(-8, -4),
-                              child: IgnorePointer(
-                                child: ExcludeSemantics(
-                                  child: DecoratedBox(
-                                    key: ValueKey(
-                                      'profile-name-full-${user.id}',
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: roles.elevatedSurface,
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                        color: roles.subtleBorder,
-                                      ),
-                                    ),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 4,
-                                      ),
-                                      child: Text(
-                                        user.name,
-                                        textAlign: TextAlign.center,
-                                        style: nameStyle,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                    child: CompositedTransformTarget(
-                      link: _nameAnchor,
-                      child: Tooltip(
-                        message: user.name,
-                        child: Semantics(
-                          label: user.name,
-                          child: Text(
-                            user.name,
-                            textAlign: TextAlign.center,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+                        : _FocusedProfileName(
+                            nameKey: ValueKey('profile-name-full-${user.id}'),
+                            name: user.name,
                             style: nameStyle,
+                            anchor: MatrixUtils.transformRect(
+                              info.childPaintTransform,
+                              Offset.zero & info.childSize,
+                            ),
+                            window: info.overlaySize,
                           ),
+                    child: Tooltip(
+                      key: _nameAnchor,
+                      message: user.name,
+                      child: Semantics(
+                        label: user.name,
+                        child: Text(
+                          user.name,
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: nameStyle,
                         ),
                       ),
                     ),
@@ -2184,6 +2166,87 @@ class _ProfileCardState extends State<_ProfileCard> {
                   scaleOnFocus: true,
                   child: button,
                 ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The whole of a clipped name, drawn over its two resting lines. It grows
+/// upward, so the badges below the name stay readable.
+class _FocusedProfileName extends StatelessWidget {
+  const _FocusedProfileName({
+    required this.nameKey,
+    required this.name,
+    required this.style,
+    required this.anchor,
+    required this.window,
+  });
+
+  static const _margin = 8.0;
+  static const _padding = EdgeInsets.fromLTRB(8, 4, 8, 1);
+  static const _belowName = 2.0;
+  static const _border = 1.0;
+
+  final Key nameKey;
+  final String name;
+  final TextStyle style;
+  final Rect anchor;
+  final Size window;
+
+  @override
+  Widget build(BuildContext context) {
+    final roles = LineupTheme.of(context);
+    final below = anchor.bottom + _belowName;
+    // A tile scrolled out of the window takes its name along.
+    final bottom = anchor.top >= window.height
+        ? below
+        : math.min(below, window.height - _margin);
+    final widest = math.max(0.0, window.width - 2 * _margin);
+    final inset = _padding.horizontal + 2 * _border;
+    double height(double width) =>
+        TextMeasure.size(
+          text: name,
+          style: style,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxWidth: math.max(1, width - inset),
+        ).height +
+        _padding.vertical +
+        2 * _border;
+    // Widen only a name too long to fit above its badges at the tile's width,
+    // and not once the tile itself leaves at the top.
+    final room = bottom - _margin;
+    var width = math.min(anchor.width + inset, widest);
+    while (room > anchor.height && width < widest && height(width) > room) {
+      width = math.min(width * 1.25, widest);
+    }
+    final left = math.max(
+      _margin,
+      math.min(anchor.center.dx - width / 2, window.width - _margin - width),
+    );
+    return IgnorePointer(
+      child: ExcludeSemantics(
+        child: Stack(
+          children: [
+            Positioned(
+              left: left,
+              width: width,
+              bottom: window.height - bottom,
+              child: DecoratedBox(
+                key: nameKey,
+                decoration: BoxDecoration(
+                  color: roles.elevatedSurface,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: roles.subtleBorder),
+                ),
+                child: Padding(
+                  padding: _padding + const EdgeInsets.all(_border),
+                  child: Text(name, textAlign: TextAlign.center, style: style),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -2673,7 +2736,7 @@ class _ProfilePinStepState extends State<_ProfilePinStep> {
                 children: [
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: LineupInlineLink(
+                    child: LineupBackLink(
                       onPressed: _submitting ? null : handleBack,
                       child: Text(
                         !isTv &&

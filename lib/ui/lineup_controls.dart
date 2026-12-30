@@ -1253,6 +1253,67 @@ class LineupInlineLink extends StatelessWidget {
   );
 }
 
+/// The named link above a page title. On desktop its text starts at the page
+/// edge, and the hover and focus shape extends past that edge.
+class LineupBackLink extends StatelessWidget {
+  const LineupBackLink({
+    required this.onPressed,
+    required this.child,
+    this.focusNode,
+    this.autofocus = false,
+    super.key,
+  });
+  final VoidCallback? onPressed;
+  final Widget child;
+  final FocusNode? focusNode;
+  final bool autofocus;
+
+  static bool _aligns(BuildContext context) =>
+      DeviceProfile.of(context).formFactor == FormFactor.desktop;
+
+  static double _inset(BuildContext context) => LineupTheme.buttonStyle(
+    LineupTheme.of(context),
+    LineupButtonTier.link,
+    compact: true,
+  ).padding!.resolve(const {})!.resolve(Directionality.of(context)).left;
+
+  /// The clip for a scroll view that holds a back link. Pair it with
+  /// [clipSides], which still clips the scroll view's top and bottom.
+  static Clip scrollClip(BuildContext context) =>
+      _aligns(context) ? Clip.none : Clip.hardEdge;
+
+  static Widget clipSides(BuildContext context, {required Widget child}) =>
+      _aligns(context)
+      ? ClipRect(clipper: _SideOutsetClipper(_inset(context)), child: child)
+      : child;
+
+  @override
+  Widget build(BuildContext context) {
+    final link = LineupInlineLink(
+      onPressed: onPressed,
+      focusNode: focusNode,
+      autofocus: autofocus,
+      child: child,
+    );
+    return _aligns(context)
+        ? Transform.translate(offset: Offset(-_inset(context), 0), child: link)
+        : link;
+  }
+}
+
+class _SideOutsetClipper extends CustomClipper<Rect> {
+  const _SideOutsetClipper(this.outset);
+  final double outset;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(-outset, 0, size.width + outset, size.height);
+
+  @override
+  bool shouldReclip(_SideOutsetClipper oldClipper) =>
+      oldClipper.outset != outset;
+}
+
 class LineupDestructiveButton extends StatelessWidget {
   const LineupDestructiveButton({
     required this.onPressed,

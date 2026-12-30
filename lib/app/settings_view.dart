@@ -17,6 +17,7 @@ import '../settings/lineup_settings.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
 import '../ui/lineup_canvas.dart';
+import '../ui/text_measure.dart';
 import '../ui/lineup_scroll_edge_fade.dart';
 import '../ui/handheld_management.dart';
 import '../ui/handheld_list_room.dart';
@@ -101,6 +102,7 @@ class SettingsViewState extends State<SettingsView> {
   final _desktopSubtitleRailFocus = FocusNode(debugLabel: 'Subtitles category');
   Timer? _railDwell;
   final _subtitleFocus = <_SettingKey, FocusNode>{};
+  final _subtitleScroll = ScrollController();
   bool _subtitleCustomising = false;
 
   _SettingKey get _firstSubtitleCustomiseSetting =>
@@ -113,6 +115,8 @@ class SettingsViewState extends State<SettingsView> {
     setState(() => _subtitleCustomising = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
+        // Both pages share one scroll view. Customize opens at its preview.
+        if (_subtitleScroll.hasClients) _subtitleScroll.jumpTo(0);
         _subtitleFocus[_firstSubtitleCustomiseSetting]?.requestFocus();
       }
     });
@@ -197,6 +201,7 @@ class SettingsViewState extends State<SettingsView> {
     }
     _detailFocus.dispose();
     _desktopSubtitleRailFocus.dispose();
+    _subtitleScroll.dispose();
     for (final node in _subtitleFocus.values) {
       node.dispose();
     }
@@ -392,7 +397,7 @@ class SettingsViewState extends State<SettingsView> {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       if (widget.onBack != null)
-        LineupInlineLink(
+        LineupBackLink(
           onPressed: widget.onBack,
           child: Text(
             widget.backLabel,

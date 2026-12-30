@@ -30,6 +30,7 @@ part 'channel_studio/studio_inventory.dart';
 part 'channel_studio/studio_inventory_queries.dart';
 part 'channel_studio/studio_manual_editor.dart';
 part 'channel_studio/studio_playlist.dart';
+part 'channel_studio/studio_program_list.dart';
 part 'channel_studio/studio_programming.dart';
 part 'channel_studio/studio_recovery.dart';
 part 'channel_studio/studio_station.dart';
@@ -477,6 +478,120 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     null => _baseChanged(current),
   };
 
+  /// Compares the saved channel with the retained draft by source identity and
+  /// effective playback settings. Labels only describe a difference.
+  _StudioComparison? _compareWithSaved(_DraftResolution resolution) {
+    final saved = _currentBase;
+    final base = _session.expectedBase;
+    if (saved == null || base == null) return null;
+    final draft = resolution.preview;
+    // A source without a selection falls back to the loaded one in a preview.
+    final incomplete =
+        resolution.sourceError != null &&
+        _session.sourceChanged(_draftSignature);
+    final playbackDiffers =
+        saved.compareProgramming(
+          source: saved.source,
+          mode: draft.playbackMode,
+          blockSize: draft.blockSize,
+          includeSpecials: draft.includeSpecials,
+        ) !=
+        ChannelProgrammingMatch.schedule;
+    final sourceDiffers =
+        incomplete ||
+        !scheduleProgrammingSourceEquals(
+          saved.source,
+          playbackDiffers
+              ? _withOrderFrom(draft.source, saved.source)
+              : draft.source,
+        );
+    final savedSource = _describeSource(saved.source);
+    final draftSource = incomplete
+        ? resolution.sourceError!
+        : _describeSource(draft.source);
+    final name = _name.text.trim();
+    final number = _number.text.trim();
+    final fields = [
+      if ('${saved.number}' != '${int.tryParse(number) ?? number}')
+        (
+          label: 'Number',
+          saved: '${saved.number}',
+          draft: number.isEmpty ? 'No channel number' : number,
+        ),
+      if (saved.name != name)
+        (
+          label: 'Name',
+          saved: saved.name,
+          draft: name.isEmpty ? 'Unnamed channel' : name,
+        ),
+      if (sourceDiffers && savedSource != draftSource)
+        (label: 'Source', saved: savedSource, draft: draftSource),
+      if (playbackDiffers)
+        (
+          label: 'Playback order',
+          saved: _describePlayback(saved),
+          draft: _describePlayback(draft),
+        ),
+    ];
+    return (
+      fields: fields,
+      note: sourceDiffers && savedSource == draftSource
+          ? 'Programming is different'
+          : fields.isNotEmpty
+          ? null
+          : _otherDetailsChanged(saved, base, draft)
+          ? 'Other channel details changed'
+          : 'The saved version matches your draft.',
+    );
+  }
+
+  /// Studio derives a library's order from the playback order, so that order
+  /// alone is not a second difference.
+  ContentSource _withOrderFrom(ContentSource source, ContentSource saved) =>
+      source is LibrarySource &&
+          saved is LibrarySource &&
+          source.order != LibraryOrder.addedDescending &&
+          saved.order != LibraryOrder.addedDescending
+      ? LibrarySource(
+          libraryId: source.libraryId,
+          libraryType: source.libraryType,
+          includeWatched: source.includeWatched,
+          filters: source.filters,
+          order: saved.order,
+        )
+      : source;
+
+  String _describePlayback(Channel channel) => [
+    channelRhythmLabel(channel.playbackMode, channel.blockSize),
+    if (channel.includeSpecials) 'Include specials',
+  ].join(' · ');
+
+  /// Whether the newer saved version changed something Studio doesn't show.
+  bool _otherDetailsChanged(Channel saved, Channel base, Channel draft) {
+    final before = base.toJson();
+    final after = saved.toJson();
+    final programmingUnchanged =
+        base.compareProgramming(
+          source: saved.source,
+          mode: saved.playbackMode,
+          blockSize: saved.blockSize,
+          includeSpecials: saved.includeSpecials,
+        ) ==
+        ChannelProgrammingMatch.schedule;
+    return {...before.keys, ...after.keys}.any((key) {
+      final shown = switch (key) {
+        'number' || 'name' || 'playbackMode' || 'includeSpecials' => true,
+        // Saving new programming refreshes what is derived from it.
+        'favorite' || 'anchor' || 'shuffleSeed' || 'builderKey' => false,
+        'source' =>
+          !programmingUnchanged ||
+              canonicalSourceEquals(saved.source, draft.source),
+        _ => !programmingUnchanged,
+      };
+      return !shown && !canonicalChannelValueEquals(before[key], after[key]);
+    });
+  }
+
   void _checkScheduleBase() {
     if (_saving) return;
     final open = _scheduleOpen.value;
@@ -534,14 +649,29 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     final validNumber = _validateNumber(_number.text) == null;
     final draftResolution = _resolveDraftContent();
     final previewChannel = draftResolution.preview;
-    final error = _programmingError(draftResolution);
+    final readOnly =
+        _session.generated && !DeviceProfile.of(context).isHandheld;
+    final error = readOnly ? null : _programmingError(draftResolution);
     final programmingError = _session.generated ? null : error;
     final canSave =
         !_conflict &&
         !_baseDeleted &&
         _canSave(programmingError == null ? previewChannel : null);
-    final sourceExplanation =
-        error ?? _sourceExplanationMessage(draftResolution);
+    final sourceExplanation = readOnly
+        ? _readOnlyExplanation(draftResolution)
+        : error ?? _sourceExplanationMessage(draftResolution);
+    // Retained programs look current here unless the last refresh is named.
+    final inventoryStatus = readOnly
+        ? widget.controller.sourceRefreshStatus(previewChannel.source)
+        : widget.controller.libraryScanStatus;
+    // A read-only source needs only the states that explain its programs.
+    final showInventoryStatus =
+        !readOnly ||
+        const {
+          LibraryScanStatus.scanning,
+          LibraryScanStatus.cancelled,
+          LibraryScanStatus.transientFailure,
+        }.contains(inventoryStatus);
     final hasShowGrouping =
         draftResolution.canRetainOffAir || draftResolution.hasShowGrouping;
     final confirmedMovieOnly = _confirmedMovieOnly(draftResolution);
@@ -571,7 +701,8 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
       compact: compact,
       inclusionReason: _describeSource(previewChannel.source),
       sourceIssue: programmingError,
-      sourceIssueExplained: sourceExplanation != null,
+      sourceIssueExplained:
+          sourceExplanation != null || (readOnly && showInventoryStatus),
       playableById: _playableInventory.byId,
       verification: _verification,
     );
@@ -638,6 +769,9 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
                     name: _name.text,
                     number: _number.text,
                     currentName: _currentBase?.name,
+                    comparison: DeviceProfile.of(context).isHandheld
+                        ? null
+                        : _compareWithSaved(draftResolution),
                     headingStyle: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
@@ -669,17 +803,21 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
                       sourceLabel: _describeSource(previewChannel.source),
                       sourceExplanation: sourceExplanation,
                       programmingError: programmingError,
-                      inventoryStatus: _StudioInventoryStatus(
-                        status: widget.controller.libraryScanStatus,
-                        totalItems: widget.controller.libraryScanTotalItems,
-                        completedItems:
-                            widget.controller.libraryScanCompletedItems,
-                        hasInventory: _playableInventory.byId.isNotEmpty,
-                        saving: _saving,
-                        onGenerate: widget.onOpenGenerateLineup,
-                      ),
+                      inventoryStatus: !showInventoryStatus
+                          ? const SizedBox.shrink()
+                          : _StudioInventoryStatus(
+                              status: inventoryStatus,
+                              totalItems:
+                                  widget.controller.libraryScanTotalItems,
+                              completedItems:
+                                  widget.controller.libraryScanCompletedItems,
+                              hasInventory: _playableInventory.byId.isNotEmpty,
+                              saving: _saving,
+                              onGenerate: widget.onOpenGenerateLineup,
+                            ),
                       saving: _saving,
                       sourceRevision: _sourceRevision,
+                      resolvedPrograms: draftResolution.content,
                       onChanged: _programmingChanged,
                       onPendingChanged: (choice) {
                         if (_pendingProgrammingChoice != choice) {
@@ -902,6 +1040,86 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
         : null;
   }
 
+  /// Explains a generated channel's programs without offering edits it
+  /// doesn't have. The inventory status covers loading and failed scans.
+  String? _readOnlyExplanation(_DraftResolution resolution) {
+    final source = resolution.preview.source;
+    if (_unavailableSource(source) case final issue?) return issue;
+    final content = resolution.content;
+    if (content == null) return 'This source contains an unsupported filter.';
+    if (content.isNotEmpty) {
+      if (resolution.onlyExcludedSpecials) return _specialsMessage;
+      return _session.playbackMode == PlaybackMode.block &&
+              !resolution.hasShowGrouping
+          ? 'Mini-marathons needs episodes grouped by show title or show artwork.'
+          : null;
+    }
+    if (_sourceExplanationMessage(resolution) case final message?) {
+      return message;
+    }
+    return switch (widget.controller.sourceRefreshStatus(source)) {
+      LibraryScanStatus.scanning ||
+      LibraryScanStatus.cancelled ||
+      LibraryScanStatus.transientFailure => null,
+      _
+          when !widget.controller.isGeneratedSourceConfirmedGone(
+            resolution.preview,
+          ) =>
+        'No usable programming is loaded for this source.',
+      _ when source is PlaylistSource =>
+        'This playlist has no playable programs.',
+      _ => 'No programs match.',
+    };
+  }
+
+  String? _unavailableSource(ContentSource source) {
+    final status = widget.controller.sourceRefreshStatus(source);
+    switch (source) {
+      case LibrarySource(:final libraryId):
+        if (!_selectedLibraries.any((library) => library.id == libraryId)) {
+          return 'The saved library is unavailable.';
+        }
+        final missing = _missingFilterValues(source, status);
+        return missing == 0 ? null : _missingFilterMessage(missing);
+      case PlaylistSource(:final playlistId):
+        return const {
+                  LibraryScanStatus.scanning,
+                  LibraryScanStatus.cancelled,
+                  LibraryScanStatus.transientFailure,
+                }.contains(status) ||
+                _playableInventory.playlists.any(
+                  (playlist) => playlist.id == playlistId,
+                )
+            ? null
+            : 'The saved playlist is unavailable.';
+      case MixedSource(:final sources):
+        return sources.map(_unavailableSource).nonNulls.firstOrNull;
+      case ManualSource():
+        return null;
+    }
+  }
+
+  /// Filter values the complete library no longer has.
+  int _missingFilterValues(LibrarySource source, LibraryScanStatus status) {
+    if (source.filters.isEmpty || status != LibraryScanStatus.complete) {
+      return 0;
+    }
+    final available = _studioFacetOptions(
+      source.libraryId,
+      inventory: _playableInventory.byId.values,
+    ).values;
+    return source.filters.entries
+        .expand(
+          (entry) => entry.value.where(
+            (value) => !(available[entry.key.name] ?? const []).contains(value),
+          ),
+        )
+        .length;
+  }
+
+  String _missingFilterMessage(int count) =>
+      '$count selected filter ${count == 1 ? 'value is' : 'values are'} unavailable.';
+
   Channel? get _conflictingChannel {
     final number = int.tryParse(_number.text);
     if (number == null) return null;
@@ -1047,22 +1265,12 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
               ? 'Checking filters while library programming loads.'
               : 'Checking library programming while the selected Plex library finishes loading.';
         }
-        if (filters.isNotEmpty &&
-            widget.controller.libraryScanStatus == LibraryScanStatus.complete) {
-          final available = _studioFacetOptions(
-            libraryId,
-            inventory: _playableInventory.byId.values,
-          ).values;
-          final missing = [
-            for (final entry in filters.entries)
-              ...entry.value.where(
-                (value) =>
-                    !(available[entry.key.name] ?? const []).contains(value),
-              ),
-          ];
-          if (missing.isNotEmpty) {
-            return '${missing.length} selected filter ${missing.length == 1 ? 'value is' : 'values are'} unavailable. Replace or remove them before saving.';
-          }
+        final missing = _missingFilterValues(
+          source,
+          widget.controller.libraryScanStatus,
+        );
+        if (missing > 0) {
+          return '${_missingFilterMessage(missing)} Replace or remove them before saving.';
         }
         if (resolved == null) {
           return 'This source contains an unsupported filter. Choose a supported replacement.';

@@ -35,6 +35,7 @@ class _StudioFilterEditor extends StatefulWidget {
 class _StudioFilterEditorState extends State<_StudioFilterEditor>
     with _StudioFilterControls<_StudioFilterEditor> {
   final _librarySearch = TextEditingController();
+  final _reveal = _StudioProgramReveal();
   ChannelStudioDraft get _session => widget.draft;
   @override
   _FilterPickerController get _picker => widget.picker;
@@ -159,24 +160,26 @@ class _StudioFilterEditorState extends State<_StudioFilterEditor>
             );
           },
         ),
-        SizedBox(height: 12),
-        _studioFilterFieldInk(
-          context,
-          LineupFieldButton(
-            label: 'Media type',
-            value:
-                _selectedLibraries
-                        .where(
-                          (library) => library.id == _session.filterLibraryId,
-                        )
-                        .firstOrNull
-                        ?.type ==
-                    PlexLibraryType.show
-                ? 'TV episodes'
-                : 'Movies',
-            onPressed: null,
+        if (DeviceProfile.of(context).isHandheld) ...[
+          SizedBox(height: 12),
+          _studioFilterFieldInk(
+            context,
+            LineupFieldButton(
+              label: 'Media type',
+              value:
+                  _selectedLibraries
+                          .where(
+                            (library) => library.id == _session.filterLibraryId,
+                          )
+                          .firstOrNull
+                          ?.type ==
+                      PlexLibraryType.show
+                  ? 'TV episodes'
+                  : 'Movies',
+              onPressed: null,
+            ),
           ),
-        ),
+        ],
         SizedBox(height: 12),
         _filterChips(facets, browse: false),
         SizedBox(height: 12),
@@ -210,91 +213,64 @@ class _StudioFilterEditorState extends State<_StudioFilterEditor>
         SizedBox(height: 16),
         Divider(height: 1, color: roles.subtleBorder),
         SizedBox(height: 16),
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 16,
-          runSpacing: 4,
-          children: [
-            Text(
-              'Matching programs',
-              style: _studioSectionHeadingStyle(context),
+        _StudioProgramList(
+          controller: widget.controller,
+          reveal: _reveal,
+          rule: _listRule(search),
+          count: matches.length,
+          countLabel: searching
+              ? '${matches.length} of ${ruleMatches.length} found'
+              : _studioProgramCount(matches.length, 'matching'),
+          programAt: (index) {
+            final item = matches[index];
+            return (
+              title: item.title,
+              facts: _studioMediaFacts(item),
+              artwork: item.thumbPath == null
+                  ? null
+                  : Uri.tryParse(item.thumbPath!),
+            );
+          },
+          beforePrograms: [
+            LineupField(
+              label: 'Search matching programs',
+              child: LineupTextFieldActivation(
+                builder: (fieldContext, fieldFocus, finishEditing) => TextField(
+                  key: const Key('studio-library-search'),
+                  controller: _librarySearch,
+                  focusNode: fieldFocus,
+                  onEditingComplete: finishEditing,
+                  decoration: const InputDecoration(
+                    hintText: 'Title or show title',
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
             ),
-            Text(
-              searching
-                  ? '${matches.length} of ${ruleMatches.length} found'
-                  : _studioProgramCount(matches.length, 'matching'),
-              style: _studioSupportStyle(context),
-            ),
+            SizedBox(height: 12),
+            _studioSourceExplanation(context, widget.sourceExplanation),
+            if (matches.isEmpty &&
+                (widget.programmingError == null || searching))
+              Text(
+                _studioNoMatchMessage(
+                  search: search,
+                  hasFilters: hasFilters,
+                  includeWatched: _session.filterIncludeWatched,
+                ),
+                style: _studioSupportStyle(context),
+              ),
           ],
         ),
-        SizedBox(height: 12),
-        LineupField(
-          label: 'Search matching programs',
-          child: LineupTextFieldActivation(
-            builder: (fieldContext, fieldFocus, finishEditing) => TextField(
-              key: const Key('studio-library-search'),
-              controller: _librarySearch,
-              focusNode: fieldFocus,
-              onEditingComplete: finishEditing,
-              decoration: const InputDecoration(
-                hintText: 'Title or show title',
-              ),
-              onChanged: (_) => setState(() {}),
-            ),
-          ),
-        ),
-        SizedBox(height: 12),
-        _studioSourceExplanation(context, widget.sourceExplanation),
-        if (matches.isEmpty && (widget.programmingError == null || searching))
-          Text(
-            _studioNoMatchMessage(
-              search: search,
-              hasFilters: hasFilters,
-              includeWatched: _session.filterIncludeWatched,
-            ),
-            style: _studioSupportStyle(context),
-          ),
-        for (final item in matches.take(5))
-          DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: roles.subtleBorder)),
-            ),
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                children: [
-                  StudioProgramArtwork(
-                    controller: widget.controller,
-                    path: item.thumbPath == null
-                        ? null
-                        : Uri.tryParse(item.thumbPath!),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(item.title, style: _studioBodyStyle(context)),
-                        if (_studioMediaFacts(item) case final facts
-                            when facts.isNotEmpty)
-                          Text(
-                            facts.join(' · '),
-                            style: _studioSupportStyle(context),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        if (matches.length > 5)
-          Text(
-            'Showing 5 of ${matches.length} matching programs.',
-            style: _studioSupportStyle(context),
-          ),
       ],
     );
   }
+
+  String _listRule(String search) => [
+    _session.filterLibraryId,
+    _session.filterIncludeWatched,
+    for (final filter in LibraryFilter.values)
+      if (_session.filters[filter] case final values?)
+        '${filter.name}: ${([...values]..sort()).join('\n')}',
+    search.trim().toLowerCase(),
+  ].join('\n\n');
 }

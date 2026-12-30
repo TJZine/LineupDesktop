@@ -11,9 +11,11 @@ import '../channels/channel.dart';
 import '../channels/channel_builder.dart';
 import '../channels/channel_filter.dart';
 import '../playback/player_coordinator.dart';
+import '../plex/plex_models.dart' show PlexLibrary;
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
-import '../ui/channel_facts.dart' show handheldChannelFacts;
+import '../ui/channel_facts.dart'
+    show channelLibraryNames, channelSourceColumnLabel, handheldChannelFacts;
 import '../ui/channel_identity.dart';
 import '../ui/program_text.dart';
 import '../ui/text_measure.dart';
@@ -344,10 +346,16 @@ class ChannelsViewState extends State<ChannelsView> {
               onPressed: () => Navigator.pop(context, false),
               child: const Text('Keep editing'),
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Discard changes'),
-            ),
+            if (DeviceProfile.of(context).isHandheld)
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Discard changes'),
+              )
+            else
+              LineupDestructiveButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Discard changes'),
+              ),
           ],
         ),
       ) ??
@@ -666,7 +674,7 @@ class ChannelsViewState extends State<ChannelsView> {
               child: _mode == _DirectoryMode.reorder
                   ? _reorderColumns(
                       drag: const SizedBox.shrink(),
-                      number: const Text('No.'),
+                      number: Text('No.', textAlign: _numberAlignment),
                       name: const Text('Channel'),
                       source: const Text('Source'),
                       playback: const Text('Playback'),
@@ -677,7 +685,7 @@ class ChannelsViewState extends State<ChannelsView> {
                       leading: _mode == _DirectoryMode.selection
                           ? const SizedBox.shrink()
                           : null,
-                      number: const Text('No.'),
+                      number: Text('No.', textAlign: _numberAlignment),
                       name: const Text('Channel'),
                       source: Text(
                         _view == _DirectoryView.groupedBySource
@@ -1062,6 +1070,7 @@ class ChannelsViewState extends State<ChannelsView> {
                       widget.controller.channels,
                     ),
                     numberWidth: 52 * MediaQuery.textScalerOf(context).scale(1),
+                    numberAlignment: _numberAlignment,
                     numberStyle: rowSupportStyle,
                     nameStyle: rowNameStyle,
                     supportStyle: rowSupportStyle,
@@ -1833,34 +1842,14 @@ class ChannelsViewState extends State<ChannelsView> {
   }
 
   Widget _directorySource(Channel channel, TextStyle? style) {
-    final source = channel.source;
-    final type = switch (channelSourceType(channel)) {
-      BuilderStrategy.collections => 'Collection',
-      BuilderStrategy.recentlyAdded => 'Recently added',
-      BuilderStrategy.genres => 'Genre',
-      BuilderStrategy.studios => 'Studio',
-      BuilderStrategy.actors => 'Actor',
-      BuilderStrategy.decades => 'Decade',
-      BuilderStrategy.directors => 'Director',
-      BuilderStrategy.playlists => 'Playlist',
-      null => _directorySourceType(source),
-    };
-    final savedLibraries = channel.sourceLibraries.values;
-    final sourceLibraryIds = channelSourceLibraryIds(source);
-    final libraryTitles = savedLibraries.isNotEmpty
-        ? savedLibraries
-        : widget.controller.libraries
-              .where((library) => sourceLibraryIds.contains(library.id))
-              .map((library) => library.title);
-    final libraries = libraryTitles.toSet().join(', ');
     final text = Text(
-      libraries.isEmpty ? type : '$type · $libraries',
+      channelSourceColumnLabel(channel, widget.controller.libraries),
       maxLines: 1,
       softWrap: false,
       overflow: TextOverflow.ellipsis,
       style: style,
     );
-    final people = _directorySourcePeople(source).toSet();
+    final people = _directorySourcePeople(channel.source).toSet();
     return people.isEmpty
         ? text
         : Tooltip(message: people.join(', '), child: text);
@@ -1884,24 +1873,6 @@ class ChannelsViewState extends State<ChannelsView> {
       }
     }
   }
-
-  String _directorySourceType(ContentSource source) => switch (source) {
-    LibrarySource(:final filters, :final order) =>
-      order == LibraryOrder.addedDescending && filters.isEmpty
-          ? 'Recently added'
-          : switch (filters.keys.singleOrNull) {
-              LibraryFilter.collection => 'Collection',
-              LibraryFilter.genre => 'Genre',
-              LibraryFilter.studio => 'Studio',
-              LibraryFilter.actor => 'Actor',
-              LibraryFilter.director => 'Director',
-              LibraryFilter.decade => 'Decade',
-              null => filters.isEmpty ? 'Library' : 'Filtered library',
-            },
-    PlaylistSource() => 'Playlist',
-    ManualSource() => 'Hand-picked',
-    MixedSource() => 'Mixed sources',
-  };
 
   bool get _usesFlatDirectory =>
       handheldStacked(context) ||
@@ -2063,6 +2034,9 @@ class ChannelsViewState extends State<ChannelsView> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final lead = leading == null ? 0 : (36 + 16);
+            final border = DeviceProfile.of(context).isHandheld
+                ? 0.0
+                : LineupRowSurface.selectionBorderWidth;
             final actionWidth = DeviceProfile.of(context).isHandheld
                 ? _channelTouchExtent(context)
                 : 44.0;
@@ -2084,8 +2058,9 @@ class ChannelsViewState extends State<ChannelsView> {
                   SizedBox(width: 16),
                 ],
                 if (identity == null) ...[
-                  SizedBox(width: numberWidth, child: number),
-                  SizedBox(width: 16),
+                  // Rows start inside their surface's leading border.
+                  SizedBox(width: numberWidth + border, child: number),
+                  SizedBox(width: 16 - border),
                   SizedBox(
                     width: identityWidth - numberWidth - 16,
                     child: name,
@@ -2197,6 +2172,9 @@ class ChannelsViewState extends State<ChannelsView> {
       ),
     );
   }
+
+  TextAlign get _numberAlignment =>
+      DeviceProfile.of(context).isHandheld ? TextAlign.start : TextAlign.end;
 
   double _directorySize(double expanded, double compact) =>
       LineupLayout.isCompactWidth(MediaQuery.sizeOf(context).width)
@@ -2447,12 +2425,9 @@ class ChannelsViewState extends State<ChannelsView> {
               SizedBox(width: 8),
               if (_mode == _DirectoryMode.normal) ...[
                 const SizedBox(height: 28, child: VerticalDivider(width: 16)),
-                if (handheld) ...[
-                  actions.first,
-                  const SizedBox(width: 8),
-                  actions.last,
-                ] else
-                  ...actions,
+                actions.first,
+                const SizedBox(width: 8),
+                actions.last,
               ],
             ],
           );
@@ -2641,6 +2616,8 @@ class ChannelsViewState extends State<ChannelsView> {
           context: context,
           builder: (context) => _ChannelDeletionDialog(
             channels: channels,
+            lineup: widget.controller.channels,
+            libraries: widget.controller.libraries,
             confirmLabel: confirmLabel,
             expandActions: expandActions,
           ),
@@ -2795,6 +2772,7 @@ class ChannelsViewState extends State<ChannelsView> {
               channel.number == nextNumber
                   ? '${channel.number}'
                   : '${channel.number} → $nextNumber',
+              textAlign: _numberAlignment,
               style: rowSupportStyle?.copyWith(
                 fontFamilyFallback: const ['Arial'],
               ),
@@ -3418,6 +3396,7 @@ class _DirectoryChannelIdentity extends StatelessWidget {
                 child: ChannelIdentity(
                   channel: identity.channel,
                   numberWidth: identity.numberWidth,
+                  numberAlignment: identity.numberAlignment,
                   nameStyle: identity.nameStyle,
                   numberStyle: identity.numberStyle,
                   supportStyle: support,
@@ -3824,11 +3803,15 @@ class _DirectoryMenuItemState
 class _ChannelDeletionDialog extends StatefulWidget {
   const _ChannelDeletionDialog({
     required this.channels,
+    required this.lineup,
+    required this.libraries,
     required this.confirmLabel,
     required this.expandActions,
   });
 
   final List<Channel> channels;
+  final List<Channel> lineup;
+  final List<PlexLibrary> libraries;
   final String confirmLabel;
   final bool expandActions;
 
@@ -3845,6 +3828,18 @@ class _ChannelDeletionDialogState extends State<_ChannelDeletionDialog> {
     _readerFocus.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  /// Tells apart channels that share a name, in the list or outside it.
+  String? _libraryBeside(Channel channel) {
+    if (DeviceProfile.of(context).isHandheld ||
+        !widget.lineup.any(
+          (other) => other.id != channel.id && other.name == channel.name,
+        )) {
+      return null;
+    }
+    final names = channelLibraryNames(channel, widget.libraries);
+    return names.isEmpty ? null : names;
   }
 
   KeyEventResult _readSelectedNames(FocusNode _, KeyEvent event) {
@@ -4042,8 +4037,27 @@ class _ChannelDeletionDialogState extends State<_ChannelDeletionDialog> {
                                               ),
                                               SizedBox(width: 16),
                                               Expanded(
-                                                child: Text(
-                                                  channel.name,
+                                                child: Text.rich(
+                                                  TextSpan(
+                                                    text: channel.name,
+                                                    children: [
+                                                      if (_libraryBeside(
+                                                            channel,
+                                                          )
+                                                          case final library?)
+                                                        TextSpan(
+                                                          text: ' · $library',
+                                                          semanticsLabel:
+                                                              ', $library library',
+                                                          style: numberStyle
+                                                              ?.copyWith(
+                                                                color: LineupTheme.of(
+                                                                  context,
+                                                                ).secondaryText,
+                                                              ),
+                                                        ),
+                                                    ],
+                                                  ),
                                                   softWrap: true,
                                                   style: fill
                                                       ? nameStyle?.copyWith(

@@ -16,6 +16,7 @@ class _StudioProgramming extends StatefulWidget {
     required this.inventoryStatus,
     required this.saving,
     required this.sourceRevision,
+    required this.resolvedPrograms,
     required this.onChanged,
     required this.onPendingChanged,
     required this.onOpenChannel,
@@ -35,6 +36,9 @@ class _StudioProgramming extends StatefulWidget {
   final Widget inventoryStatus;
   final bool saving;
   final int sourceRevision;
+
+  /// What the source resolves to, in order, or null when it can't.
+  final List<ChannelItem>? resolvedPrograms;
   final VoidCallback onChanged;
   final ValueChanged<_StudioPendingChoice?> onPendingChanged;
   final Future<void> Function(Channel)? onOpenChannel;
@@ -49,6 +53,7 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
   final _filterKey = GlobalKey<_StudioFilterEditorState>();
   final _manualKey = GlobalKey<_StudioManualEditorState>();
   BuildContext? _programmingContext;
+  final _reveal = _StudioProgramReveal();
   double _pickerMinimumHeight = 0;
   bool _selectionPending = false;
   ChannelStudioDraft get _session => widget.draft;
@@ -197,6 +202,44 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
         ),
       );
 
+  List<Widget> _readOnlyPrograms() {
+    final programs = widget.resolvedPrograms ?? const <ChannelItem>[];
+    return [
+      Text(
+        'Programming and playback order are read-only and will be preserved exactly.',
+        style: _studioSupportStyle(context),
+      ),
+      if (widget.inventoryStatus is _StudioInventoryStatus ||
+          widget.sourceExplanation != null)
+        const SizedBox(height: 8),
+      widget.inventoryStatus,
+      _studioSourceExplanation(context, widget.sourceExplanation),
+      if (programs.isNotEmpty) ...[
+        const SizedBox(height: 16),
+        _StudioProgramList(
+          controller: widget.controller,
+          reveal: _reveal,
+          rule: canonicalSourceIdentity(_session.source),
+          count: programs.length,
+          countLabel: _studioProgramCount(programs.length, 'matching'),
+          programAt: (index) {
+            final item = programs[index];
+            return (
+              title: item.title,
+              facts: _studioProgramFacts(
+                series: item.showTitle,
+                season: item.seasonNumber,
+                episode: item.episodeNumber,
+                duration: item.duration,
+              ),
+              artwork: item.poster,
+            );
+          },
+        ),
+      ],
+    ];
+  }
+
   Widget _programmingCard() {
     final roles = LineupTheme.of(context);
     final libraryActive =
@@ -216,14 +259,23 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
             runSpacing: 4,
             children: [
               Text('Programming', style: _studioSectionHeadingStyle(context)),
-              Text(
-                widget.sourceLabel,
-                style: _studioSupportStyle(context, color: roles.secondaryText),
-              ),
+              // The Channel programs tab carries a hand-picked count.
+              if (!manualActive ||
+                  _session.sourceReadOnly ||
+                  DeviceProfile.of(context).isHandheld)
+                Text(
+                  widget.sourceLabel,
+                  style: _studioSupportStyle(
+                    context,
+                    color: roles.secondaryText,
+                  ),
+                ),
             ],
           ),
           SizedBox(height: 16),
-          if (_session.sourceReadOnly) ...[
+          if (_session.sourceReadOnly && !DeviceProfile.of(context).isHandheld)
+            ..._readOnlyPrograms()
+          else if (_session.sourceReadOnly) ...[
             Text(
               'Programming is read-only and will be preserved exactly.',
               style: _studioSupportStyle(context),

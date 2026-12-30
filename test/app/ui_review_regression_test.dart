@@ -127,18 +127,7 @@ void main() {
       ),
     );
 
-    final mediaType = find.widgetWithText(LineupFieldButton, 'Media type');
-    await tester.ensureVisible(mediaType);
-    await tester.pumpAndSettle();
-    expect(
-      tester.getSemantics(mediaType),
-      matchesSemantics(
-        label: 'Media type',
-        value: 'Movies',
-        isButton: true,
-        hasEnabledState: true,
-      ),
-    );
+    expect(find.text('Media type'), findsNothing);
   });
 
   testWidgets('disabled navigation rows retain selection semantics', (
@@ -635,7 +624,9 @@ void main() {
       await _openChannelEditor(tester, controller, original);
 
       expect(
-        find.text('Programming is read-only and will be preserved exactly.'),
+        find.text(
+          'Programming and playback order are read-only and will be preserved exactly.',
+        ),
         findsOneWidget,
       );
       expect(find.text('Entire library'), findsNothing);
@@ -717,7 +708,9 @@ void main() {
       );
       await _openChannelEditor(tester, controller, channel);
       expect(
-        find.text('Programming is read-only and will be preserved exactly.'),
+        find.text(
+          'Programming and playback order are read-only and will be preserved exactly.',
+        ),
         findsNothing,
       );
       final sourceChoices = find.byKey(const Key('studio-source-choices'));

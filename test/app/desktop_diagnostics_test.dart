@@ -888,4 +888,38 @@ void main() {
       );
     },
   );
+
+  for (final isTv in [false, true]) {
+    for (final (width, scale) in [(1280.0, 1.0), (1280.0, 1.5), (620.0, 1.3)]) {
+      testWidgets(
+        '${isTv ? 'TV' : 'desktop'} event details line up with their message at $width text $scale',
+        (tester) async {
+          tester.view.physicalSize = Size(width, 1000);
+          tester.view.devicePixelRatio = 1;
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.view.reset);
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final controller = FixtureController();
+          addTearDown(controller.dispose);
+          controller.diagnostics.enabled = true;
+          controller.diagnostics.add(DiagnosticEvent.operationFailed, {
+            'code': 'unexpected',
+          });
+          await show(tester, controller, isTv: isTv);
+          expect(find.text('1 event · newest first'), findsOneWidget);
+          final message = find.text('Operation failed');
+          await tester.ensureVisible(message);
+          await tester.pumpAndSettle();
+          await tester.tap(message);
+          await tester.pumpAndSettle();
+          expect(
+            tester
+                .getTopLeft(find.text('Code: unexpected', findRichText: true))
+                .dx,
+            closeTo(tester.getTopLeft(message).dx, .1),
+          );
+        },
+      );
+    }
+  }
 }

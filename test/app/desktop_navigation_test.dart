@@ -215,6 +215,14 @@ void main() {
         await tester.enterText(name, 'Retained draft');
         await _routeChord(tester, key);
         expect(find.text('Discard changes?'), findsOneWidget);
+        expect(
+          find.widgetWithText(LineupDestructiveButton, 'Discard changes'),
+          findsOneWidget,
+        );
+        expect(
+          Focus.of(tester.element(find.text('Keep editing'))).hasPrimaryFocus,
+          isTrue,
+        );
         await tester.tap(find.text('Keep editing'));
         await tester.pumpAndSettle();
         expect(

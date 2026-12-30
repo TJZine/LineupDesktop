@@ -194,60 +194,72 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                   child: LineupContentWidth(
                     vertical: stacked ? 0 : 24,
                     handheldContent: stacked,
-                    child: ListView(
-                      controller: _scroll,
-                      padding: stacked
-                          ? const EdgeInsets.symmetric(vertical: 24)
-                          : null,
-                      children: [
-                        _diagnosticsIntro(context, stacked: stacked),
-                        SizedBox(height: 28),
-                        _summary(context, snapshot, telemetry),
-                        SizedBox(height: 32),
-                        _eventsHeader(context, snapshot, currentEvents, unseen),
-                        if (!snapshot.recordingEnabled)
-                          ConstrainedBox(
-                            key: const Key('diagnostics-recording-off'),
-                            constraints: const BoxConstraints(minHeight: 180),
-                            child: LineupEmptyState(
-                              title: 'Diagnostic recording is off',
-                              message: 'Turn on recording, then reproduce the issue.',
-                              action: TextButton(
-                                key: const Key(
-                                  'diagnostics-recording-settings-message',
-                                ),
-                                onPressed: widget.onRecordingSettings,
-                                child: Text(
-                                  'Recording settings',
-                                  style: LineupTypography.tvLabelStyle(context),
+                    child: LineupBackLink.clipSides(
+                      context,
+                      child: ListView(
+                        controller: _scroll,
+                        clipBehavior: LineupBackLink.scrollClip(context),
+                        padding: stacked
+                            ? const EdgeInsets.symmetric(vertical: 24)
+                            : null,
+                        children: [
+                          _diagnosticsIntro(context, stacked: stacked),
+                          SizedBox(height: 28),
+                          _summary(context, snapshot, telemetry),
+                          SizedBox(height: 32),
+                          _eventsHeader(
+                            context,
+                            snapshot,
+                            currentEvents,
+                            unseen,
+                          ),
+                          if (!snapshot.recordingEnabled)
+                            ConstrainedBox(
+                              key: const Key('diagnostics-recording-off'),
+                              constraints: const BoxConstraints(minHeight: 180),
+                              child: LineupEmptyState(
+                                title: 'Diagnostic recording is off',
+                                message: 'Turn on recording, then reproduce the issue.',
+                                action: TextButton(
+                                  key: const Key(
+                                    'diagnostics-recording-settings-message',
+                                  ),
+                                  onPressed: widget.onRecordingSettings,
+                                  child: Text(
+                                    'Recording settings',
+                                    style: LineupTypography.tvLabelStyle(
+                                      context,
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          )
-                        else if (_visibleEvents.isEmpty)
-                          ConstrainedBox(
-                            constraints: stacked
-                                ? const BoxConstraints(minHeight: 180)
-                                : const BoxConstraints.tightFor(height: 180),
-                            child: LineupEmptyState(
-                              title: 'No events recorded yet',
-                              message: 'Reproduce the issue to collect support events.',
-                            ),
-                          )
-                        else
-                          for (final event in _visibleEvents) _eventTile(event),
-                        SizedBox(height: 12),
-                        Text(
-                          'This session only · Up to 250 recent events retained',
-                          style: noticeStyle,
-                        ),
-                        SizedBox(height: 8),
-                        Text(
-                          'Reports exclude credentials, URLs and private paths. Review before sharing.',
-                          style: noticeStyle,
-                        ),
-                        SizedBox(height: 16),
-                      ],
+                            )
+                          else if (_visibleEvents.isEmpty)
+                            ConstrainedBox(
+                              constraints: stacked
+                                  ? const BoxConstraints(minHeight: 180)
+                                  : const BoxConstraints.tightFor(height: 180),
+                              child: LineupEmptyState(
+                                title: 'No events recorded yet',
+                                message: 'Reproduce the issue to collect support events.',
+                              ),
+                            )
+                          else
+                            for (final event in _visibleEvents)
+                              _eventTile(event),
+                          SizedBox(height: 12),
+                          Text(
+                            'This session only · Up to 250 recent events retained',
+                            style: noticeStyle,
+                          ),
+                          SizedBox(height: 8),
+                          Text(
+                            'Reports exclude credentials, URLs and private paths. Review before sharing.',
+                            style: noticeStyle,
+                          ),
+                          SizedBox(height: 16),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -331,7 +343,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (widget.onBack != null)
-          LineupInlineLink(
+          LineupBackLink(
             onPressed: widget.onBack,
             child: Text(widget.backLabel),
           ),
@@ -721,7 +733,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
         ),
         SizedBox(height: 4),
         Text(
-          '${_visibleEvents.length} events · newest first',
+          '${_visibleEvents.length} ${_visibleEvents.length == 1 ? 'event' : 'events'} · newest first',
           style: TextStyle(color: roles.secondaryText, fontSize: 14),
         ),
       ],
@@ -909,12 +921,17 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
   Widget _eventDetails(DiagnosticEntry event) => LayoutBuilder(
     builder: (context, constraints) {
       final eventScale = 1.0 * _effectiveTextScale(context);
-      final compact = constraints.maxWidth < 720 * eventScale;
+      final handheld = DeviceProfile.of(context).isHandheld;
+      // Match the tile's title, which gives up room for the arrow and its gap.
+      final compact = handheld
+          ? constraints.maxWidth < 720 * eventScale
+          : constraints.maxWidth - 40 < 520 * eventScale;
+      final inset = handheld ? 16.0 : 0.0;
       return SizedBox(
         width: constraints.maxWidth,
         child: Padding(
           padding: EdgeInsets.fromLTRB(
-            compact ? 16 : 16 + 256 * eventScale,
+            compact ? inset : inset + 256 * eventScale,
             0,
             16,
             16,
