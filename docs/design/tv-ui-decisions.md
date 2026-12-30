@@ -567,12 +567,12 @@ An applied filter's chip and its remove icon are each filled alone, in their rou
   2. Search, if the filtered list is empty.
 
 **Leaves keep their own keys.**
-- Search/IME editing, segmented build-method and radio controls, removal controls, and footer Left/Right all keep their existing semantics. Right is only a region key on read rows and disclosure headers.
+- Search/IME editing, segmented build-method and radio controls, and removal controls all keep their existing semantics. Right is only a region key on read rows and disclosure headers.
 
 **Return-state rules (normative).**
 - Right and Up act on KeyDown only. Consume KeyRepeat without remembering again, changing focus again or re-revealing a row.
 - Up from the footer with no remembered row keeps normal traversal toward the last row. It must not jump to the first visible entry.
-- Clear remembered row identity/order after a return, when focus leaves the footer by any other path, and when Review is rebuilt for a new review. Left/Right between the footer buttons keep their existing behavior.
+- Clear remembered row identity/order after a return, when focus leaves the footer by any other path, and when Review is rebuilt for a new review. Left/Right move between the footer's enabled buttons. A sideways press outward does nothing, held or during recalculation: the page's neighbor can be out of view (joint review J16).
 - On every entries change, prune and dispose per-row focus state (`_rowScopes`) for IDs absent from the current `review.entries`.
 - Right targets the enabled primary only if it is attached and focusable; otherwise try Back to configure. Skip detached or non-focusable targets.
 

@@ -478,6 +478,23 @@ class SetupReviewStepState extends State<SetupReviewStep> {
   }
 
   KeyEventResult _footerKey(FocusNode node, KeyEvent event) {
+    final sideways = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowLeft => -1,
+      LogicalKeyboardKey.arrowRight => 1,
+      _ => null,
+    };
+    if (sideways != null && event is! KeyUpEvent) {
+      // The buttons' neighbor in the page can be out of view, so a sideways
+      // press never leaves the footer. A key held since a row came here stops.
+      if (event is KeyRepeatEvent && event.logicalKey == _heldRegionKey) {
+        return KeyEventResult.handled;
+      }
+      final buttons = [_backFocus, _primaryFocus].where(_canFocus).toList();
+      final next =
+          buttons.indexWhere((button) => button.hasPrimaryFocus) + sideways;
+      if (next >= 0 && next < buttons.length) buttons[next].requestFocus();
+      return KeyEventResult.handled;
+    }
     if (event.logicalKey != LogicalKeyboardKey.arrowUp || event is KeyUpEvent) {
       return KeyEventResult.ignored;
     }

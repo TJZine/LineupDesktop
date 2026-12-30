@@ -629,6 +629,67 @@ void main() {
     });
   }
 
+  for (final recalculating in [false, true]) {
+    testWidgets('a sideways press never leaves the footer, recalculating '
+        '$recalculating', (tester) async {
+      final panels = _PanelFixture(missing: 3, removing: true)
+        ..notice = recalculating ? 'Updating review…' : null;
+      await panels.pump(tester);
+      Future<void> press(LogicalKeyboardKey key, [int repeats = 0]) async {
+        await tester.sendKeyDownEvent(key);
+        for (var i = 0; i < repeats; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.sendKeyRepeatEvent(key);
+        }
+        await tester.sendKeyUpEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> expectStays(String place) async {
+        final offset = _scroll(tester).pixels;
+        for (final repeats in [0, 5]) {
+          await press(
+            place == 'back'
+                ? LogicalKeyboardKey.arrowLeft
+                : LogicalKeyboardKey.arrowRight,
+            repeats,
+          );
+          expect(_place(), place);
+        }
+        expect(_scroll(tester).pixels, offset);
+      }
+
+      // Apply is off: the page's neighbor, Keep, is far above the view.
+      await _walk(tester, LogicalKeyboardKey.arrowDown, 'back');
+      await expectStays('back');
+      await press(LogicalKeyboardKey.arrowRight, 5);
+      expect(_place(), 'back');
+      expect(panels.review.removeSourceIds, hasLength(3));
+      await _walk(tester, LogicalKeyboardKey.arrowUp, 'row 9');
+      await press(LogicalKeyboardKey.arrowRight, 5);
+      expect(_place(), 'back');
+      await press(LogicalKeyboardKey.arrowRight);
+      await press(LogicalKeyboardKey.arrowLeft);
+      await press(LogicalKeyboardKey.arrowUp);
+      expect(_place(), 'row 9');
+      if (recalculating) return;
+      // With both buttons on, the arrows move between them.
+      await _walk(tester, LogicalKeyboardKey.arrowUp, 'consent');
+      await press(LogicalKeyboardKey.select);
+      await _walk(tester, LogicalKeyboardKey.arrowDown, 'row 1');
+      await press(LogicalKeyboardKey.arrowRight, 5);
+      expect(_place(), 'primary');
+      await expectStays('primary');
+      await press(LogicalKeyboardKey.arrowLeft);
+      await expectStays('back');
+      await press(LogicalKeyboardKey.arrowRight);
+      expect(_place(), 'primary');
+      await press(LogicalKeyboardKey.arrowUp);
+      expect(_place(), 'row 1');
+      expect(panels.applied, 0);
+    });
+  }
+
   testWidgets('Remove brings the consent and Keep takes it away', (
     tester,
   ) async {
