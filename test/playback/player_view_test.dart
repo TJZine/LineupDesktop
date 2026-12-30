@@ -14777,11 +14777,9 @@ void main() {
               title: 'Original',
             ),
         ];
-        fixture.native.emitTracks(
-          tracksWith(
-            'Commentary with the director, the writers and several members of the original cast and crew',
-          ),
-        );
+        const longSubtitle =
+            'Commentary with the director, the writers and several members of the original cast and crew';
+        fixture.native.emitTracks(tracksWith(longSubtitle));
         fixture.player.showOsd();
         await tester.pumpWidget(
           MaterialApp(
@@ -14829,14 +14827,35 @@ void main() {
 
         expect(rect(subtitles).bottom, lessThan(rect(button).top));
         expect(anchor(), isNot(paintsNothing));
-        await open();
-        if (room) {
-          expect(rect(popup).bottom, closeTo(rect(subtitles).top - 8, .1));
-          expect(anchor(), isNot(paintsNothing));
-        } else {
-          expect(rect(popup).bottom, closeTo(rect(button).top - 8, .1));
-          expect(anchor(), paintsNothing);
+        void expectTwoRows() {
+          expect(rect(subtitles).bottom, lessThan(rect(button).top));
+          if (room) {
+            expect(rect(popup).bottom, closeTo(rect(subtitles).top - 8, .1));
+            expect(anchor(), isNot(paintsNothing));
+          } else {
+            expect(rect(popup).bottom, closeTo(rect(button).top - 8, .1));
+            expect(anchor(), paintsNothing);
+          }
         }
+
+        void expectOneRow() {
+          expect(rect(subtitles).top, closeTo(rect(button).top, .1));
+          expect(rect(popup).bottom, closeTo(rect(button).top - 8, .1));
+          expect(anchor(), isNot(paintsNothing));
+        }
+
+        await open();
+        expectTwoRows();
+
+        // The rows can change under an open picker. One frame is enough.
+        fixture.native.emitTracks(tracksWith(null));
+        await tester.idle();
+        await tester.pump();
+        expectOneRow();
+        fixture.native.emitTracks(tracksWith(longSubtitle));
+        await tester.idle();
+        await tester.pump();
+        expectTwoRows();
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
         expect(popup, findsNothing);
@@ -14849,10 +14868,8 @@ void main() {
         // With one row the picker stays right above its action.
         fixture.native.emitTracks(tracksWith(null));
         await tester.pumpAndSettle();
-        expect(rect(subtitles).top, closeTo(rect(button).top, .1));
         await open();
-        expect(rect(popup).bottom, closeTo(rect(button).top - 8, .1));
-        expect(anchor(), isNot(paintsNothing));
+        expectOneRow();
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );

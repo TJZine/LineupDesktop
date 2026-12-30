@@ -5166,11 +5166,13 @@ class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
 
   @override
   void performLayout(Size size) {
-    // The handheld panel’s Align still fills the viewport,
-    // but tight constraints would isolate title changes from this layout.
+    // The panel's Align still fills the viewport, but tight constraints would
+    // isolate title changes, and actions that wrap anew, from this layout.
     layoutChild(
       _PickerSlot.panel,
-      handheld ? BoxConstraints.loose(size) : BoxConstraints.tight(size),
+      handheld || actionAnchors.isNotEmpty
+          ? BoxConstraints.loose(size)
+          : BoxConstraints.tight(size),
     );
     positionChild(_PickerSlot.panel, Offset.zero);
     if (steps case final pair?) {
