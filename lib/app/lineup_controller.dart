@@ -362,6 +362,11 @@ class LineupController extends ChangeNotifier {
   bool get secureCancellationRequired => _secureCancellationRequired;
   final _LibraryScanState _scan = _LibraryScanState();
   LibraryScanStatus get libraryScanStatus => _scan.currentStatus;
+
+  /// How the last refresh went, also when a failed or cancelled one left the
+  /// previous inventory and its [libraryScanStatus] in place.
+  LibraryScanStatus get libraryRefreshStatus =>
+      _scan.refreshStatus(selectedLibraryIds);
   int get libraryScanCompletedPages => _scan.completedPages;
   int get libraryScanCompletedItems => _scan.completedItems;
   int? get libraryScanTotalItems => _scan.totalItems;

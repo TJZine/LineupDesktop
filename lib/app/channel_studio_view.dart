@@ -660,6 +660,10 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     final sourceExplanation = readOnly
         ? _readOnlyExplanation(draftResolution)
         : error ?? _sourceExplanationMessage(draftResolution);
+    // Retained programs look current here unless the last refresh is named.
+    final inventoryStatus = readOnly
+        ? widget.controller.libraryRefreshStatus
+        : widget.controller.libraryScanStatus;
     // A read-only source needs only the states that explain its programs.
     final showInventoryStatus =
         !readOnly ||
@@ -667,7 +671,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
           LibraryScanStatus.scanning,
           LibraryScanStatus.cancelled,
           LibraryScanStatus.transientFailure,
-        }.contains(widget.controller.libraryScanStatus);
+        }.contains(inventoryStatus);
     final hasShowGrouping =
         draftResolution.canRetainOffAir || draftResolution.hasShowGrouping;
     final confirmedMovieOnly = _confirmedMovieOnly(draftResolution);
@@ -802,7 +806,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
                       inventoryStatus: !showInventoryStatus
                           ? const SizedBox.shrink()
                           : _StudioInventoryStatus(
-                              status: widget.controller.libraryScanStatus,
+                              status: inventoryStatus,
                               totalItems:
                                   widget.controller.libraryScanTotalItems,
                               completedItems:
@@ -1053,7 +1057,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     if (_sourceExplanationMessage(resolution) case final message?) {
       return message;
     }
-    return switch (widget.controller.libraryScanStatus) {
+    return switch (widget.controller.libraryRefreshStatus) {
       LibraryScanStatus.scanning ||
       LibraryScanStatus.cancelled ||
       LibraryScanStatus.transientFailure => null,
@@ -1074,7 +1078,10 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
         if (!_selectedLibraries.any((library) => library.id == libraryId)) {
           return 'The saved library is unavailable.';
         }
-        final missing = _missingFilterValues(source);
+        final missing = _missingFilterValues(
+          source,
+          widget.controller.libraryRefreshStatus,
+        );
         return missing == 0 ? null : _missingFilterMessage(missing);
       case PlaylistSource(:final playlistId):
         return widget.controller.libraryScanStatus ==
@@ -1092,9 +1099,8 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   }
 
   /// Filter values the complete library no longer has.
-  int _missingFilterValues(LibrarySource source) {
-    if (source.filters.isEmpty ||
-        widget.controller.libraryScanStatus != LibraryScanStatus.complete) {
+  int _missingFilterValues(LibrarySource source, LibraryScanStatus status) {
+    if (source.filters.isEmpty || status != LibraryScanStatus.complete) {
       return 0;
     }
     final available = _studioFacetOptions(
@@ -1258,7 +1264,10 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
               ? 'Checking filters while library programming loads.'
               : 'Checking library programming while the selected Plex library finishes loading.';
         }
-        final missing = _missingFilterValues(source);
+        final missing = _missingFilterValues(
+          source,
+          widget.controller.libraryScanStatus,
+        );
         if (missing > 0) {
           return '${_missingFilterMessage(missing)} Replace or remove them before saving.';
         }
