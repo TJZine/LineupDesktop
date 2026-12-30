@@ -150,7 +150,7 @@ never overwrite stock caches or relabel an older native observation.
 
 Lineup requires Flutter's ANGLE surface to use a premultiplied-alpha
 DirectComposition swapchain so native mpv video can remain beneath Flutter in
-the same application window. Stock Flutter 3.50.1 does not request that
+the same application window. Stock Flutter 3.50.4 does not request that
 surface mode.
 
 The owned patch targets only the framework and engine revisions recorded in
@@ -180,7 +180,7 @@ The patch was adapted from the BSD-3-Clause `flutter-plezy` Windows patch at
 commit `e721699fd4857afcd5a3414dccc55edc24c6680f`:
 https://github.com/edde746/flutter-plezy/tree/e721699fd4857afcd5a3414dccc55edc24c6680f
 
-The unchanged patch logic was contextually checked against Flutter 3.50.1
-framework `ae9b586f34a8443573f82ef57c3bf914a908cbf7` and engine
-`4d35714800b9266b6693a58e1225ecd7e9e45ed7`. The identity marker retains that
+The unchanged patch logic was contextually checked against Flutter 3.50.4
+framework `fd84ba6db81a704a5cc59ea539c3ecc244c930b3` and engine
+`9cd60c2018612c4602571f959abc20236181c996`. The identity marker retains that
 engine revision; integrity metadata covers the comment-pruned patch and source.

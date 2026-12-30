@@ -23,7 +23,7 @@ using lineup::player::ValueMap;
 
 constexpr char kChannelName[] = "lineup/native_player";
 constexpr wchar_t kCompositionMarker[] =
-    L"4d35714800b9266b6693a58e1225ecd7e9e45ed7";
+    L"9cd60c2018612c4602571f959abc20236181c996";
 
 void SendResult(flutter::MethodResult<flutter::EncodableValue>& result,
                 const CallResult& outcome) {

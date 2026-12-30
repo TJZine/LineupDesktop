@@ -142,7 +142,7 @@ class BundleTests(unittest.TestCase):
                          'config': {'extensions': {'code_assets': {'target_os': 'macos', 'target_architecture': 'arm64'}}}}
 
         receipt = {'architecture': 'arm64', 'packageRoot': str(repository / n.VENDOR), 'assetId': n.ASSET,
-                   'compileFlags': ['-mmacos-version-min=12'], 'linkFlags': ['-mmacos-version-min=12'],
+                   'compileFlags': ['-mmacos-version-min=12'], 'linkFlags': ['-mmacos-version-min=12', '-framework', 'Foundation'],
                    'asset': str(raw), 'compiler': str(compiler), 'sdk': str(sdk),
                    'schemaVersion': 2, 'rawAssetSha256': n.sha(raw),
                    'producingInputs': {**inputs['toolchain'], 'sources': source_hashes, 'configuration': configuration, 'workspacePubspecSha256': n.sha(workspace)}}
@@ -229,11 +229,10 @@ class InputTests(unittest.TestCase):
                 write(name, 'fixture')
             foreign = write(n.VENDOR + '/src/immutable.c', 'native baseline')
             hook = write(n.VENDOR + '/hook/build.dart', 'owned hook')
-            manifest = write(n.VENDOR + '/pubspec.yaml', 'version: 9.6.2\n  code_assets: ^2.0.0\n')
+            manifest = write(n.VENDOR + '/pubspec.yaml', 'version: 9.6.4\n  code_assets: ^2.2.0\n')
             write(n.VENDOR + '/UPSTREAM.json', json.dumps({'files': {
                 'src/immutable.c': n.sha(foreign), 'pubspec.yaml': n.sha(manifest)}}))
-            local_manifest = manifest.read_text().replace('^2.0.0', '^2.2.0')
-            manifest.write_text(local_manifest)
+            upstream_manifest = manifest.read_text()
             with patch.object(n, 'native_toolchain_identity', return_value={}):
                 before = n.project_inputs(root)
                 hook.write_text('changed owned hook')
@@ -245,11 +244,10 @@ class InputTests(unittest.TestCase):
                 xcode.write_text('MACOSX_DEPLOYMENT_TARGET = 13.0;')
                 with self.assertRaisesRegex(ValueError, 'target mismatch'): n.project_inputs(root)
                 xcode.write_text('MACOSX_DEPLOYMENT_TARGET = 12.0;')
-                manifest.write_text(local_manifest.replace('^2.2.0', '^2.0.0'))
-                with self.assertRaisesRegex(ValueError, 'code_assets constraint'): n.project_inputs(root)
-                manifest.write_text(local_manifest.replace('9.6.2', '9.6.4'))
-                with self.assertRaisesRegex(ValueError, 'Foreign baseline changed'): n.project_inputs(root)
-                manifest.write_text(local_manifest)
+                for changed in (('^2.2.0', '^2.0.0'), ('9.6.4', '9.6.2')):
+                    manifest.write_text(upstream_manifest.replace(*changed))
+                    with self.assertRaisesRegex(ValueError, 'Foreign baseline changed'): n.project_inputs(root)
+                manifest.write_text(upstream_manifest)
                 foreign.write_text('changed runtime')
                 with self.assertRaisesRegex(ValueError, 'Foreign baseline changed'): n.project_inputs(root)
 

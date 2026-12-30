@@ -71,7 +71,7 @@ App Store, patent, trademark or signed-distribution approval.
 
 Objective-C native asset
 
-Lineup uses the complete published objective_c 9.6.2 source under
+Lineup uses the complete published objective_c 9.6.4 source under
 third_party/objective_c with a local build-hook correction, selected by the root
 path override. VENDOR.md, UPSTREAM.json and LOCAL.patch identify the exact
 baseline and local delta. Generated/native runtime sources and license bytes

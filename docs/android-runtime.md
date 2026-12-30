@@ -131,7 +131,7 @@ D8 does not establish its one-display-frame transition bound.
 ## Toolchain and builds
 
 Use the Flutter identity in [tool/flutter_version.json](../tool/flutter_version.json)
-(currently 3.50.1). Android uses the stock Flutter engine; desktop engine patches
+(currently 3.50.4). Android uses the stock Flutter engine; desktop engine patches
 are unrelated. The host uses Gradle 9.5.0, Android Gradle Plugin 9.3.1,
 application KGP 2.4.21 and JDK 17. Compile/target SDK and NDK follow the pinned Flutter
 SDK defaults (currently API 36 and NDK 28.2.13676358); minimum SDK is 28.
@@ -143,7 +143,7 @@ Back path; it cannot establish physical HDR, Dolby Vision or audio passthrough.
 On the maintainer's Mac:
 
 ```sh
-export PATH="$HOME/.cache/lineup-flutter/3.50.1/flutter/bin:$HOME/Library/Android/sdk/platform-tools:$PATH"
+export PATH="$HOME/.cache/lineup-flutter/3.50.4/flutter/bin:$HOME/Library/Android/sdk/platform-tools:$PATH"
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
 flutter pub get
 # Disposable Android development key:
@@ -284,7 +284,7 @@ Supply the full 40-character reviewed commit and the applicable GitHub CI run UR
 The release verifier independently checks that run and its artifact digest.
 
 ```sh
-export PATH="$HOME/.cache/lineup-flutter/3.50.1/flutter/bin:$HOME/Library/Android/sdk/platform-tools:$PATH"
+export PATH="$HOME/.cache/lineup-flutter/3.50.4/flutter/bin:$HOME/Library/Android/sdk/platform-tools:$PATH"
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
 export GRADLE_OPTS=-Dorg.gradle.project.android.builder.sdkDownload=false
 tool/android/build-release.sh "$REVIEWED_COMMIT" "$CI_RUN_URL"
@@ -300,8 +300,8 @@ notices before building:
 ```sh
 python3 tool/android/generate-licenses.py --gradle-project android \
   --output android/app/src/main/assets \
-  --flutter-root "$HOME/.cache/lineup-flutter/3.50.1/flutter" \
-  --flutter-version 3.50.1 --license-cache build/android-license-cache
+  --flutter-root "$HOME/.cache/lineup-flutter/3.50.4/flutter" \
+  --flutter-version 3.50.4 --license-cache build/android-license-cache
 ```
 
 Add `--check` to verify the same graph without changing the asset tree; the
@@ -379,7 +379,7 @@ Debug/profile APKs use the `.dev` application ID and may use
 default, and `flutter run` can uninstall after an install failure, losing
 sign-in and lineups. Use those tools only on disposable emulators.
 
-For development media, Flutter 3.50.1 requires a **String ArrayList** extra
+For development media, Flutter 3.50.4 requires a **String ArrayList** extra
 (`--esal`); `--esa` produces a `String[]` and crashes the embedding. Stop the
 existing process first so the entrypoint runs again:
 

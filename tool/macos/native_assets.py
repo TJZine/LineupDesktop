@@ -127,15 +127,7 @@ def project_inputs(repository):
     for name, digest in baseline['files'].items():
         if name in ('hook/build.dart', 'analysis_options.yaml'):
             continue
-        if name == 'pubspec.yaml':
-            contents = (vendor / name).read_bytes()
-            # Only the local hook's minimum code_assets version may differ.
-            constraint = b'  code_assets: ^2.2.0\n'
-            require(contents.count(constraint) == 1, 'Incorrect code_assets constraint for the local hook.')
-            upstream = contents.replace(constraint, b'  code_assets: ^2.0.0\n')
-            actual = hashlib.sha256(upstream).hexdigest()
-        else:
-            actual = sha(vendor / name)
+        actual = sha(vendor / name)
         require(actual == digest, 'Foreign baseline changed: ' + name)
     names = [str(p.relative_to(repository)) for p in vendor.rglob('*') if p.is_file()]
     names += ['pubspec.yaml', 'pubspec.lock', 'analysis_options.yaml', 'macos/Runner.xcodeproj/project.pbxproj',
@@ -233,7 +225,7 @@ def verify(repository, app, before):
                 receipt = json.loads(path.read_text())
                 if receipt['architecture'] != architecture or receipt['packageRoot'].rstrip('/') != str((repository / VENDOR).resolve()):
                     continue
-                require(receipt['assetId'] == ASSET and receipt['compileFlags'] == receipt['linkFlags'] and
+                require(receipt['assetId'] == ASSET and receipt['linkFlags'] == [*receipt['compileFlags'], '-framework', 'Foundation'] and
                         '-mmacos-version-min=12' in receipt['compileFlags'], 'Incorrect hook target flags')
                 raw = Path(receipt['asset'])
                 require(raw.resolve().is_relative_to((repository / '.dart_tool/hooks_runner').resolve()) and raw.is_file(), 'Invalid hook asset path')
@@ -271,7 +263,7 @@ def verify(repository, app, before):
                 continue
         require(candidates and len({json.dumps(c, sort_keys=True) for c in candidates}) == 1, 'Missing or ambiguous current hook proof; cached source/toolchain identities must match: ' + architecture)
         source_records[architecture] = candidates[0]
-    return {**current, 'package': 'objective_c', 'version': '9.6.2', 'assetId': ASSET,
+    return {**current, 'package': 'objective_c', 'version': '9.6.4', 'assetId': ASSET,
             'finalAssetSha256': sha(asset), 'hookBuilds': source_records, 'closure': closure}
 
 

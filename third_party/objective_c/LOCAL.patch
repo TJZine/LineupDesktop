@@ -32,9 +32,9 @@
  
      final cFlags = <String>[
        '-isysroot',
-@@ -75,7 +82,36 @@
+@@ -75,14 +82,70 @@
      final mFlags = [...cFlags, ...objCFlags];
-     final linkFlags = cFlags;
+     final linkFlags = [...cFlags, '-framework', 'Foundation'];
  
 -    final builder = await Builder.create(input, input.packageRoot.toFilePath());
 +    final builder = await Builder.create(
@@ -42,7 +42,7 @@
 +      input.packageRoot.toFilePath(),
 +      outputDirectory,
 +    );
-+
+ 
 +    // Hash selected inputs before compiling, and require them to stay unchanged.
 +    // The receipt retains these producing-time identities across hook cache hits.
 +    final sources = <Uri>[
@@ -67,10 +67,10 @@
 +      workspacePubspec,
 +    );
 +    final producing = os == OS.macOS ? await snapshot() : null;
- 
++
      final objectFiles = await Future.wait(<Future<String>>[
        for (final src in cFiles) builder.buildObject(src, cFlags),
-@@ -83,6 +119,33 @@
+       for (final src in mFiles) builder.buildObject(src, mFlags),
      ]);
      await builder.linkLib(objectFiles, assetPath.toFilePath(), linkFlags);
  
@@ -171,19 +171,22 @@
      );
    }
  
-@@ -194,13 +304,22 @@
+@@ -194,7 +304,7 @@
        .first;
  }
  
 -String minOSVersion(CodeConfig codeConfig) {
 +String minOSVersion(CodeConfig codeConfig, {Object? macosTargetVersion}) {
    if (codeConfig.targetOS == OS.iOS) {
--    final targetVersion = codeConfig.iOS.targetVersion;
-+    final targetVersion = codeConfig.iOS.deploymentVersion.major;
+     final targetVersion = _appleDeploymentTarget(
+       codeConfig.iOS.deploymentVersion,
+@@ -202,9 +312,17 @@
      return '-mios-version-min=$targetVersion';
    }
    assert(codeConfig.targetOS == OS.macOS);
--  final targetVersion = codeConfig.macOS.targetVersion;
+-  final targetVersion = _appleDeploymentTarget(
+-    codeConfig.macOS.deploymentVersion,
+-  );
 +  if (macosTargetVersion != null &&
 +      (macosTargetVersion is! int ||
 +          macosTargetVersion < 10 ||
@@ -193,7 +196,8 @@
 +    );
 +  }
 +  final targetVersion =
-+      macosTargetVersion ?? codeConfig.macOS.deploymentVersion.major;
++      macosTargetVersion ??
++      _appleDeploymentTarget(codeConfig.macOS.deploymentVersion);
    return '-mmacos-version-min=$targetVersion';
  }
  
@@ -229,10 +233,3 @@
 -    discarded_futures: true
 +    avoid_print: false
 +    only_throw_errors: false
---- a/pubspec.yaml
-+++ b/pubspec.yaml
-@@ -19,3 +19,3 @@
- dependencies:
--  code_assets: ^2.0.0
-+  code_assets: ^2.2.0
-   collection: ^1.19.1
