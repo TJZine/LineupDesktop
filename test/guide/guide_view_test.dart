@@ -4576,14 +4576,16 @@ void main() {
         await press(LogicalKeyboardKey.arrowDown);
         expect(guide.focusedProgramId, isNull);
         expect(fill(rail('channel-1')), roles.focusedSurface);
-        await expectFill(false, rail('channel-1'), () async {
+        Future<void> enterToolbar() async {
           tester
               .widgetList<Focus>(find.byType(Focus))
               .firstWhere((focus) => focus.focusNode?.debugLabel == 'Guide now')
               .focusNode!
               .requestFocus();
           await tester.pumpAndSettle();
-        });
+        }
+
+        await expectFill(false, rail('channel-1'), enterToolbar);
         expect(fill(rail('channel-0')), roles.primarySurface);
         for (final text in tester.widgetList<RichText>(
           find.descendant(
@@ -4613,6 +4615,17 @@ void main() {
           await tester.pumpAndSettle();
           expect(retry.hasPrimaryFocus, isTrue);
         }, changes: false);
+
+        // A program whose schedule failed to load again leaves its id behind.
+        guide.focusProgram(
+          GuideProgram(channelId: 'channel-1', scheduled: program.scheduled),
+        );
+        await enterGrid();
+        expect(guide.focusedProgramId, isNotNull);
+        expect(guide.focusedProgram, isNull);
+        expect(fill(rail('channel-1')), roles.focusedSurface);
+        await expectFill(false, rail('channel-1'), enterToolbar);
+        await expectFill(true, rail('channel-1'), enterGrid);
         expect(tester.takeException(), isNull);
       },
     );

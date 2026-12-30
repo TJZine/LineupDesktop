@@ -4005,10 +4005,11 @@ class _GuideRow extends StatelessWidget {
     gridFocused: gridFocused,
     select: () => (
       channel.id == controller.focusedChannelId,
+      // As _build asks: a program that failed to load leaves its id behind.
       channel.id == controller.focusedChannelId &&
-          controller.focusedProgramId == null,
+          controller.focusedProgram == null,
       channel.id == controller.focusedChannelId &&
-          controller.focusedProgramId == null &&
+          controller.focusedProgram == null &&
           gridFocused.value,
       channel.id == controller.selectedChannelId,
     ),
