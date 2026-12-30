@@ -878,7 +878,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
       ),
       child: Padding(
         padding: compact
-            ? const EdgeInsets.symmetric(horizontal: 28, vertical: 8)
+            ? const EdgeInsets.symmetric(horizontal: 28, vertical: 6)
             : const EdgeInsets.all(28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2248,7 +2248,7 @@ typedef _DesktopReviewLayout = ({
   Size size,
 });
 
-const _compactSourceGap = 6.0;
+const _compactSourceGap = 4.0;
 
 enum _ReviewPart { panels, compactPanels, tableTop, rows, consent }
 
