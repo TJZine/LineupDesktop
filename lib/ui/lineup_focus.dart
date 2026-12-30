@@ -60,6 +60,16 @@ class LineupFocusScope extends StatefulWidget {
     }
   }
 
+  /// Ends the held press: until its key is released, its repeats do nothing.
+  ///
+  /// For a button that gets a new meaning in place, such as one that opens and
+  /// closes something. It is still the control the key was pressed on, so the
+  /// scope can't tell its repeats from those of a stepper.
+  static void endHeldPress(BuildContext context) => context
+      .findAncestorStateOfType<_LineupFocusScopeState>()
+      ?._heldActivations
+      .updateAll((_, _) => null);
+
   @override
   State<LineupFocusScope> createState() => _LineupFocusScopeState();
 }
@@ -87,10 +97,24 @@ class _LineupFocusScopeState extends State<LineupFocusScope> {
     LogicalKeyboardKey.select,
   };
 
+  /// The keys of the app's default activation shortcuts, which repeat.
+  static final _activationKeys = {
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.space,
+    LogicalKeyboardKey.select,
+    LogicalKeyboardKey.gameButtonA,
+  };
+
+  /// The control that each held activation key was pressed on, or null once its
+  /// press has ended.
+  final _heldActivations = <PhysicalKeyboardKey, FocusNode?>{};
+
   @override
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    FocusManager.instance.addEarlyKeyEventHandler(_onEarlyKey);
   }
 
   @override
@@ -115,6 +139,30 @@ class _LineupFocusScopeState extends State<LineupFocusScope> {
     return false;
   }
 
+  /// A held activation key belongs to the control it was pressed on until it is
+  /// released. Its repeats never act on a control that the focus moved to.
+  ///
+  /// Runs before any control sees the key, so the focus is still where it was
+  /// at the press.
+  KeyEventResult _onEarlyKey(KeyEvent event) {
+    final key = event.physicalKey;
+    final focus = FocusManager.instance.primaryFocus;
+    if (event is KeyRepeatEvent) {
+      // A press from before the app had the focus has no owner to protect.
+      return !_heldActivations.containsKey(key) ||
+              identical(_heldActivations[key], focus)
+          ? KeyEventResult.ignored
+          : KeyEventResult.handled;
+    }
+    _heldActivations.remove(key);
+    if (event is KeyDownEvent &&
+        focus != null &&
+        _activationKeys.contains(event.logicalKey)) {
+      _heldActivations[key] = focus;
+    }
+    return KeyEventResult.ignored;
+  }
+
   void _setVisible(bool value) {
     if (mounted && _visible != value) setState(() => _visible = value);
   }
@@ -122,6 +170,7 @@ class _LineupFocusScopeState extends State<LineupFocusScope> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    FocusManager.instance.removeEarlyKeyEventHandler(_onEarlyKey);
     _reveal.stop();
     super.dispose();
   }

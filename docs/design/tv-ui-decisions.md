@@ -711,6 +711,11 @@ event's line and reaches 12 units past its text on both sides; the details stay 
     as little scrolling as needed, none if it already is, from its top if it is taller than the
     view. One action in `LineupFocusScope` does this for every page and dialog. Rows that reveal
     themselves go first. The Guide's grid, the Mini Guide and the Player place their own cursor.
+  - *A held Select or Enter* acts only on the control it was pressed on, until it is released.
+    When the press moves the focus, in the page or into a dialog, the repeats do nothing there.
+    The same holds for Space, numpad Enter and a gamepad's A, on every platform. Repeats on the
+    same control go on working, such as moving a channel with an arrow in Reorder channels. A
+    button that means the opposite after its press, such as Keep the mix, acts once.
   - *A filter's search field* in Studio is whole in view when the filter opens.
   - *Studio's two dialogs about a newer saved version* start on the choice that changes nothing,
     Keep my draft or Keep my draft open.

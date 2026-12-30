@@ -1156,6 +1156,11 @@ row, the first one. When Back to now had visible focus and is used or goes away,
 focus goes to the first row, or to Retry when no row is left. Wherever the focus
 goes, it is scrolled into view, also below notices. Mouse and touch move neither.
 
+A held Enter or Space acts only on the control it was pressed on, until it is
+released, on every page and in every dialog (2026-12-30). Repeats on the same control
+go on working; see section J16 of
+[the TV decisions](design/tv-ui-decisions.md).
+
 Schedule reach approved: six-hour extensions up to 24 future hours. User approved
 current-and-upcoming only: omit completed occurrences and do not add a past-program
 toggle in Studio. Keep the current occurrence's real start time even before now.
