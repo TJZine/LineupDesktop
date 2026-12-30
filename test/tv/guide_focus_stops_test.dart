@@ -1,0 +1,303 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lineup_desktop/app/lineup_controller.dart';
+import 'package:lineup_desktop/channels/channel.dart';
+import 'package:lineup_desktop/channels/scheduler.dart';
+import 'package:lineup_desktop/guide/guide_controller.dart';
+import 'package:lineup_desktop/guide/guide_playback_placeholder.dart';
+import 'package:lineup_desktop/guide/guide_view.dart';
+import 'package:lineup_desktop/settings/lineup_settings.dart';
+import 'package:lineup_desktop/ui/app_theme.dart';
+import 'package:lineup_desktop/ui/lineup_canvas.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../support/ui_fixture.dart';
+
+const _up = LogicalKeyboardKey.arrowUp;
+const _down = LogicalKeyboardKey.arrowDown;
+const _left = LogicalKeyboardKey.arrowLeft;
+const _right = LogicalKeyboardKey.arrowRight;
+
+/// Where the TV remote stands in the Guide is always something visible.
+void main() {
+  testWidgets('a search without a match has no stop on picture or grid', (
+    tester,
+  ) async {
+    final page = _Guide(tester);
+    var opened = 0;
+    await page.open(onOpenPlayer: () => opened++);
+    await page.press(_down);
+    expect(page.guide.focusedChannelIndex, 1);
+    await page.search('no such channel');
+    await page.press(_down);
+    expect(page.clear.hasPrimaryFocus, isTrue);
+    for (final path in [
+      [_left, _down, _left, _down],
+      [_down, _down, _right, _down],
+      [_left, _left, _up, _down],
+      [_up, _left, _up, _down],
+    ]) {
+      for (final key in path) {
+        await page.press(key);
+        page.expectVisibleFocus('$path');
+      }
+    }
+    // The shell and the picture's recovery ask for the grid itself.
+    page.grid.requestFocus();
+    await tester.pumpAndSettle();
+    expect(page.clear.hasPrimaryFocus, isTrue);
+    expect(opened, 0);
+    // The picture still opens the Player for a pointer.
+    await tester.tap(find.byKey(const Key('picture')));
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+    await page.focusClear();
+    await page.press(LogicalKeyboardKey.select);
+    expect(page.guide.searchQuery, isEmpty);
+    expect(page.grid.hasPrimaryFocus, isTrue);
+    expect(page.guide.focusedChannelIndex, 0);
+    await page.press(_down);
+    expect(page.guide.focusedChannelIndex, 1);
+    expect(page.grid.hasPrimaryFocus, isTrue);
+  });
+
+  testWidgets('Retry and Next channel stay in reach without a match', (
+    tester,
+  ) async {
+    final page = _Guide(tester);
+    var retries = 0;
+    await page.open(
+      picture: GuidePlaybackPlaceholder(
+        unavailable: true,
+        reduceMotion: true,
+        onRetry: () => retries++,
+        onNextChannel: () {},
+      ),
+    );
+    await page.search('no such channel');
+    FocusNode action(String label) =>
+        Focus.of(tester.element(find.text(label)));
+    Future<void> reach() async {
+      await page.focusClear();
+      await page.press(_up);
+      for (var i = 0; i < 8 && _focused != 'Guide channel filter'; i++) {
+        await page.press(_left);
+      }
+      await page.press(_up);
+      expect(action('Retry').hasPrimaryFocus, isTrue);
+    }
+
+    await reach();
+    await page.press(_right);
+    expect(action('Next channel').hasPrimaryFocus, isTrue);
+    await page.press(_down);
+    expect(page.clear.hasPrimaryFocus, isTrue);
+    await reach();
+    await page.press(LogicalKeyboardKey.select);
+    expect(retries, 1);
+  });
+
+  testWidgets('coming back to a Guide without a match shows the focus', (
+    tester,
+  ) async {
+    _tvView(tester);
+    final fixture = UiFixture(
+      profile: tvProfile,
+      controller: _Lineup(3),
+      guideClock: () => _now,
+    );
+    addTearDown(fixture.controller.dispose);
+    await tester.pumpWidget(fixture.build());
+    await tester.pumpAndSettle();
+    final guide = tester.widget<GuideView>(find.byType(GuideView)).controller;
+    guide.setSearchQuery('no such channel');
+    await tester.pumpAndSettle();
+    await openDestination(tester, 'Settings');
+    expect(find.byType(GuideView), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(GuideView), findsOneWidget);
+    expect(guide.channels, isEmpty);
+    expect(
+      tester.widget<TextButton>(_clearResults).focusNode!.hasPrimaryFocus,
+      isTrue,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+}
+
+String? get _focused => FocusManager.instance.primaryFocus?.debugLabel;
+final _now = DateTime.utc(2026, 1, 15, 3, 17);
+final _clearResults = find.byKey(const Key('guide-clear-search-results'));
+
+void _tvView(WidgetTester tester) {
+  tester.view
+    ..physicalSize = const Size(1920, 1080)
+    ..devicePixelRatio = 2;
+  addTearDown(tester.view.reset);
+}
+
+class _Lineup extends FixtureController {
+  _Lineup(int count)
+    : super(
+        scenario: LineupScenario(
+          stage: SetupStage.ready,
+          settings: const LineupSettings(reduceMotion: true),
+          channels: [
+            for (var i = 0; i < count; i++)
+              Channel(
+                id: 'channel-$i',
+                number: i + 1,
+                name: 'Channel $i',
+                source: const ManualSource([
+                  ChannelItem(
+                    id: 'long',
+                    title: 'Long program',
+                    duration: Duration(minutes: 67),
+                  ),
+                  ChannelItem(
+                    id: 'short',
+                    title: 'Short program',
+                    duration: Duration(minutes: 23),
+                  ),
+                ]),
+                playbackMode: PlaybackMode.sequential,
+                anchor: DateTime.utc(2026),
+                shuffleSeed: 1,
+              ),
+          ],
+        ),
+      );
+
+  @override
+  Future<ScheduleIndex> loadScheduleFor(Channel channel) async =>
+      buildChannelSchedule(channel, (channel.source as ManualSource).items);
+}
+
+class _RecordingGuide extends GuideController {
+  _RecordingGuide(this.demands, LineupController lineup)
+    : super(
+        lineup: lineup,
+        loadSchedule: lineup.loadScheduleFor,
+        clock: () => _now,
+      );
+  final List<int> demands;
+
+  @override
+  void requestViewport(int first, int count) {
+    demands.add(first);
+    super.requestViewport(first, count);
+  }
+}
+
+class _Guide {
+  _Guide(this.tester) {
+    _tvView(tester);
+    final lineup = _Lineup(40);
+    guide = _RecordingGuide(demands, lineup);
+    addTearDown(lineup.dispose);
+    addTearDown(guide.dispose);
+    addTearDown(grid.dispose);
+  }
+
+  final WidgetTester tester;
+  final demands = <int>[];
+  final grid = FocusNode(debugLabel: 'grid');
+  late final GuideController guide;
+
+  FocusNode get clear => tester.widget<TextButton>(_clearResults).focusNode!;
+  ScrollController get scroll => tester
+      .widget<ListView>(find.byKey(const Key('guide-schedule-list')))
+      .controller!;
+  double get rowHeight => tester
+      .widget<ListView>(find.byKey(const Key('guide-schedule-list')))
+      .itemExtent!;
+  double get firstRow => scroll.offset / rowHeight;
+  int get wholeRows =>
+      ((scroll.position.viewportDimension + .001) / rowHeight).floor();
+
+  Future<void> open({Widget? picture, VoidCallback? onOpenPlayer}) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: LineupTheme.forName(
+          LineupThemeName.emberSteel,
+          formFactor: FormFactor.tv,
+        ),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: DeviceProfileScope(
+            profile: tvProfile,
+            child: LineupCanvas(child: child!),
+          ),
+        ),
+        home: GuideView(
+          controller: guide,
+          focusNode: grid,
+          pictureInPicture:
+              picture ??
+              const ColoredBox(key: Key('picture'), color: Colors.black),
+          onOpenPlayer: onOpenPlayer,
+          onOpenMenu: (_, _) {},
+          onClose: (_, _) {},
+          onTune: (_) async {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(grid.hasPrimaryFocus, isTrue);
+  }
+
+  Future<void> close() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> press(LogicalKeyboardKey key) async {
+    await tester.sendKeyEvent(key);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> search(String text) async {
+    final button = find.byKey(const Key('guide-search-button'));
+    if (button.evaluate().isNotEmpty) {
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+    await tester.enterText(find.byKey(const Key('guide-channel-search')), text);
+    await tester.pumpAndSettle();
+    expect(guide.channels, isEmpty);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> focusClear() async {
+    clear.requestFocus();
+    await tester.pumpAndSettle();
+  }
+
+  /// The top bar, the search field or Clear search, never picture or grid.
+  void expectVisibleFocus(String reason) {
+    final focus = FocusManager.instance.primaryFocus!;
+    expect(focus, isNot(same(grid)), reason: reason);
+    expect(focus, isNot(isA<FocusScopeNode>()), reason: reason);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('guide-information-area')),
+        matching: find.byElementPredicate(
+          (element) => identical(element, focus.context),
+        ),
+      ),
+      findsNothing,
+      reason: reason,
+    );
+  }
+
+  void expectCursorWhole(String reason) {
+    final view = tester.getRect(find.byKey(const Key('guide-schedule-list')));
+    final row = tester.getRect(
+      find.byKey(ValueKey('guide-timeline-${guide.focusedChannelId}')),
+    );
+    expect(row.top, greaterThanOrEqualTo(view.top - .5), reason: reason);
+    expect(row.bottom, lessThanOrEqualTo(view.bottom + .5), reason: reason);
+  }
+}

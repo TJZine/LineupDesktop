@@ -484,6 +484,19 @@ class _GuideViewState extends State<GuideView>
         !DeviceProfile.of(context).isTv ||
         (widget.focusNode ?? _guideFocus).hasPrimaryFocus ||
         _rowsFocus.hasFocus;
+    _leaveEmptyGrid();
+  }
+
+  /// A search without a match leaves nothing in the grid to stand on, and the
+  /// small picture has no focus look. On TV neither is a stop then.
+  bool get _onlyClearSearch =>
+      DeviceProfile.of(context).isTv && _canClearSearchFromResults;
+
+  // The shell and the picture's recovery hand the focus to the grid.
+  void _leaveEmptyGrid() {
+    if ((widget.focusNode ?? _guideFocus).hasPrimaryFocus && _onlyClearSearch) {
+      _clearResultsSearchFocus.requestFocus();
+    }
   }
 
   final _channelFilterFocus = FocusNode(debugLabel: 'Guide channel filter');
@@ -911,6 +924,7 @@ class _GuideViewState extends State<GuideView>
     _syncActivityPulse();
     setState(() {});
     _focusChanged();
+    _leaveEmptyGrid();
   }
 
   void _focusChanged() {
@@ -1447,6 +1461,7 @@ class _GuideViewState extends State<GuideView>
         minimumIdentityWidth: policy.minimumIdentityWidth,
         playbackMessage: widget.playbackMessage,
         onOpenPlayer: widget.onOpenPlayer,
+        pictureTakesFocus: !_onlyClearSearch,
       ),
     ),
   );
@@ -1857,6 +1872,7 @@ class _GuideViewState extends State<GuideView>
         body: Focus(
           focusNode: widget.focusNode ?? _guideFocus,
           autofocus: !_empty || !DeviceProfile.of(context).isTv,
+          skipTraversal: _onlyClearSearch,
           onKeyEvent: _key,
           child: Material(
             key: const Key('classic-guide'),
@@ -3236,6 +3252,7 @@ class _GuideShowcase extends StatefulWidget {
     required this.minimumIdentityWidth,
     required this.playbackMessage,
     required this.onOpenPlayer,
+    required this.pictureTakesFocus,
   });
 
   final GuideController controller;
@@ -3246,6 +3263,7 @@ class _GuideShowcase extends StatefulWidget {
   final double minimumIdentityWidth;
   final String? playbackMessage;
   final VoidCallback? onOpenPlayer;
+  final bool pictureTakesFocus;
 
   @override
   State<_GuideShowcase> createState() => _GuideShowcaseState();
@@ -3529,6 +3547,7 @@ class _GuideShowcaseState extends State<_GuideShowcase> {
             onTap: widget.onOpenPlayer,
             child: InkWell(
               excludeFromSemantics: true,
+              canRequestFocus: widget.pictureTakesFocus,
               onTap: widget.onOpenPlayer,
               borderRadius: pictureRadius,
               child: pictureFrame,

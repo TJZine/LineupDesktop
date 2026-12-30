@@ -696,3 +696,8 @@ event's line and reaches 12 units past its text on both sides; the details stay 
   fill, open and closed.
 - **Sign-in (J12).** On every platform the footer has no dot and no status while the code is
   expired or sign-in has failed; see [the desktop second pass](../desktop-ui-second-pass.md).
+- **Something visible always has the focus (J16).**
+  - *Guide search without a match.* The small picture and the empty grid are no stops. The
+    search field, Clear search, the top bar and a visible Retry or Next channel are. Whatever
+    asks for the grid then, such as coming back to the Guide, gets Clear search. A pointer
+    still opens the Player from the picture.
