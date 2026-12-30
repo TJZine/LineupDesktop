@@ -1126,3 +1126,7 @@ they differ.
 - **Welcome (R5):** a phone in landscape leaves out the large logo, so the title, the
   sentence and Sign in to Plex are visible without scrolling. The top bar keeps the small
   one. Portrait and tablets keep both.
+- **Sign-in code (R6):** phones and tablets follow the desktop and TV rule. An expired or
+  failed code shows one problem line, and only Get a new code asks for a new one: no sentence
+  in the instruction, the message or the QR caption repeats it. The instruction, code, button
+  and status keep the room a working code gives them, so nothing moves when it stops working.

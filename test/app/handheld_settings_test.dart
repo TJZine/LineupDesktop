@@ -155,6 +155,91 @@ void main() {
     });
   }
 
+  for (final (size, scale) in const [
+    (Size(360, 800), 1.0),
+    (Size(360, 800), 2.0),
+    (Size(800, 360), 1.0),
+    (Size(800, 1280), 1.0),
+    (Size(1280, 800), 1.0),
+  ]) {
+    _h4Test('a code that no longer works is one problem and one button at $size, '
+        'text $scale', (tester) async {
+      _window(tester, size, 1, scale);
+      final now = DateTime.utc(2026);
+      final slots = <String, Rect>{};
+      const failures = {
+        'Plex did not respond in time. Check your connection and request a new code.':
+            'Plex did not respond in time. Check your connection.',
+        'Lineup could not complete Plex sign-in. Request a new code and try again.':
+            'Lineup could not complete Plex sign-in.',
+      };
+      for (final (state, error) in [
+        ('ready', null),
+        ('expired', 'The Plex link code expired. Request a new code.'),
+        for (final error in failures.keys) ('failed', error),
+      ]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await _pump(
+          tester,
+          UiFixture(
+            profile: _handheld,
+            controller: FixtureController(
+              clock: () => now,
+              scenario: LineupScenario(
+                stage: SetupStage.linking,
+                activePin: PlexPin(
+                  id: 1,
+                  code: 'ABCD',
+                  expiresAt: now.add(
+                    Duration(minutes: state == 'expired' ? -1 : 4),
+                  ),
+                ),
+                error: error,
+              ),
+            ),
+          ),
+        );
+        for (final name in ['code', 'action']) {
+          final slot = tester.getRect(
+            find.byKey(ValueKey('linking-$name-slot')),
+          );
+          // Large text may need more lines for a problem than for a code.
+          if (state == 'ready' || scale > 1) {
+            slots[name] = slot;
+            continue;
+          }
+          expect(slot.top, closeTo(slots[name]!.top, .01), reason: name);
+          expect(slot.height, closeTo(slots[name]!.height, .01), reason: name);
+        }
+        if (state == 'ready') {
+          expect(find.text('Get a new code'), findsNothing);
+          continue;
+        }
+        final problem = state == 'expired'
+            ? 'That code expired before sign-in finished.'
+            : failures[error]!;
+        expect(find.text(problem), findsOneWidget);
+        expect(find.text('Get a new code'), findsOneWidget);
+        expect(find.textContaining('Request a'), findsNothing);
+        expect(find.textContaining('request a'), findsNothing);
+        expect(find.textContaining('to continue signing in'), findsNothing);
+        expect(find.textContaining('Copy code'), findsNothing);
+        expect(
+          find.text('Sign-in unavailable'),
+          state == 'failed' ? findsOneWidget : findsNothing,
+        );
+        expect(find.text('Cancel'), findsOneWidget);
+        final spoken = find.semantics
+            .byPredicate(
+              (node) => node.getSemanticsData().flagsCollection.isLiveRegion,
+            )
+            .evaluate();
+        expect(spoken, hasLength(1));
+        expect(spoken.single.label, problem);
+      }
+    });
+  }
+
   for (final scale in [1.0, 2.0]) {
     _h4Test('the tablet link button has room for its label at $scale', (
       tester,

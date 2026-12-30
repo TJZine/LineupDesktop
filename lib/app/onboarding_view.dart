@@ -11,6 +11,7 @@ import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
 import '../ui/text_measure.dart';
 import '../ui/lineup_canvas.dart';
+import '../ui/lineup_unseen.dart';
 import 'lineup_controller.dart';
 import 'navigation_shortcuts.dart';
 import 'plex_link_launcher.dart';
@@ -722,7 +723,6 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     final pin = controller.activePin;
     final isPhone = _phoneDisplay;
     final isTv = DeviceProfile.of(context).isTv;
-    final handheld = DeviceProfile.of(context).isHandheld;
     final usable = _usableLink && controller.error == null;
     final expired =
         controller.pinExpired && !controller.secureCancellationRequired;
@@ -730,48 +730,39 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     final time =
         '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
     final roles = LineupTheme.of(context);
-    final expiredMessage = handheld
-        ? 'Get a new code to continue signing in.'
-        : 'That code expired before sign-in finished.';
-    final message = expired
-        ? expiredMessage
-        : handheld
-        ? controller.error
-        : controller.linkProblem;
-    // Elsewhere the button alone asks for a new code. The slots below keep
-    // the room these sentences take.
-    final asksForCode = handheld && !expired;
+    const expiredMessage = 'That code expired before sign-in finished.';
+    // The button alone asks for a new code. The slots below keep their size.
+    final message = expired ? expiredMessage : controller.linkProblem;
+    final openLink = Semantics(
+      label: isTv
+          ? 'Open plex.tv/link in a browser on this TV, if available.'
+          : null,
+      button: true,
+      child: FilledButton.icon(
+        style: isPhone
+            ? FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+              )
+            : null,
+        focusNode: isTv ? _linkActionFocus : null,
+        onPressed: _openingBrowser || _cancellingLink ? null : _openBrowser,
+        icon: const Icon(Icons.open_in_browser),
+        label: Text(
+          isTv
+              ? 'Open on this TV'
+              : isPhone
+              ? 'Copy code and open Plex'
+              : 'Open browser',
+          textAlign: isPhone ? TextAlign.center : null,
+          style: LineupTypography.tvLabelStyle(context),
+        ),
+      ),
+    );
     final action = usable
-        ? Semantics(
-            label: isTv
-                ? 'Open plex.tv/link in a browser on this TV, if available.'
-                : null,
-            button: true,
-            child: FilledButton.icon(
-              style: isPhone
-                  ? FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                    )
-                  : null,
-              focusNode: isTv ? _linkActionFocus : null,
-              onPressed: _openingBrowser || _cancellingLink
-                  ? null
-                  : _openBrowser,
-              icon: const Icon(Icons.open_in_browser),
-              label: Text(
-                isTv
-                    ? 'Open on this TV'
-                    : isPhone
-                    ? 'Copy code and open Plex'
-                    : 'Open browser',
-                textAlign: isPhone ? TextAlign.center : null,
-                style: LineupTypography.tvLabelStyle(context),
-              ),
-            ),
-          )
+        ? openLink
         : FilledButton(
             focusNode: _linkActionFocus,
             autofocus: !controller.busy && controller.canRenewPin,
@@ -792,6 +783,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         context,
         contentWidth,
         action: action,
+        openLink: openLink,
         hideQr: isPhone,
         usable: usable,
         expired: expired,
@@ -914,13 +906,13 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
               textHeight('Scan with your camera', bodyStyle),
               textHeight('Request a new code', bodyStyle),
             ),
-            child: !usable && !asksForCode
-                ? null
-                : Text(
-                    usable ? 'Scan with your camera' : 'Request a new code',
+            child: usable
+                ? Text(
+                    'Scan with your camera',
                     textAlign: TextAlign.center,
                     style: bodyStyle,
-                  ),
+                  )
+                : null,
           ),
         ],
       ),
@@ -933,26 +925,25 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         children: [
           SizedBox(
             height: instructionHeight,
-            child: !usable && !asksForCode
-                ? null
-                : RichText(
+            child: usable
+                ? RichText(
                     textScaler: scaler,
                     text: TextSpan(
                       style: bodyStyle,
                       children: [
-                        TextSpan(text: usable ? 'Open ' : freshCodePrompt),
-                        if (usable)
-                          TextSpan(
-                            text: 'plex.tv/link',
-                            style: bodyStyle.copyWith(
-                              color: roles.progressFill,
-                              fontWeight: FontWeight.w600,
-                            ),
+                        const TextSpan(text: 'Open '),
+                        TextSpan(
+                          text: 'plex.tv/link',
+                          style: bodyStyle.copyWith(
+                            color: roles.progressFill,
+                            fontWeight: FontWeight.w600,
                           ),
-                        if (usable) const TextSpan(text: ' and enter'),
+                        ),
+                        const TextSpan(text: ' and enter'),
                       ],
                     ),
-                  ),
+                  )
+                : null,
           ),
           const SizedBox(height: 12),
           SizedBox(
@@ -1076,6 +1067,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     BuildContext context,
     double contentWidth, {
     required Widget action,
+    required Widget openLink,
     required bool hideQr,
     required bool usable,
     required bool expired,
@@ -1155,8 +1147,21 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         contentWidth - cancelWidth - 18,
       ),
     );
-    final codeRow = message == null && pin != null
-        ? Wrap(
+    // Without a QR code the slots take their contents' height. A code that no
+    // longer works leaves the page where the working one had it.
+    Widget slot({required Widget? valid, required Widget? shown}) =>
+        usable || !hideQr
+        ? (usable ? valid : shown) ?? const SizedBox.shrink()
+        : Stack(
+            alignment: AlignmentDirectional.centerStart,
+            children: [
+              if (valid != null && pin != null) LineupUnseen(child: valid),
+              ?shown,
+            ],
+          );
+    final code = pin == null
+        ? null
+        : Wrap(
             spacing: 16,
             runSpacing: 12,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -1190,9 +1195,9 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                 ),
               ),
             ],
-          )
-        : message == null
-        ? const SizedBox.shrink()
+          );
+    final problem = message == null
+        ? null
         : Semantics(
             key: const ValueKey('linking-message-slot'),
             liveRegion: true,
@@ -1260,7 +1265,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
             height: captionHeight,
             child: Center(
               child: Text(
-                usable ? 'Scan with your camera' : 'Request a new code',
+                usable ? 'Scan with your camera' : '',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: roles.secondaryText),
               ),
@@ -1269,12 +1274,30 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         ],
       ),
     );
+    final validStatus = 'Waiting for sign-in · the code expires in $time';
     final status = usable
-        ? 'Waiting for sign-in · the code expires in $time'
+        ? validStatus
         : expired && controller.canRenewPin
         ? 'Waiting for a new code'
         : 'Sign-in unavailable';
     final statusStyle = bodyStyle?.copyWith(color: roles.secondaryText);
+    final instructions = RichText(
+      textScaler: textScaler,
+      text: TextSpan(
+        style: bodyStyle,
+        children: [
+          const TextSpan(text: 'Open '),
+          TextSpan(
+            text: 'plex.tv/link',
+            style: bodyStyle?.copyWith(
+              color: roles.progressFill,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const TextSpan(text: ' and enter this code.'),
+        ],
+      ),
+    );
     final deviceColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -1292,35 +1315,17 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
           height: hideQr ? null : instructionsHeight,
           child: Align(
             alignment: Alignment.topLeft,
-            child: RichText(
-              textScaler: textScaler,
-              text: TextSpan(
-                style: bodyStyle,
-                children: [
-                  TextSpan(
-                    text: usable
-                        ? 'Open '
-                        : 'Request a fresh code to finish signing in. ',
-                  ),
-                  if (usable)
-                    TextSpan(
-                      text: 'plex.tv/link',
-                      style: bodyStyle?.copyWith(
-                        color: roles.progressFill,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  if (usable) const TextSpan(text: ' and enter this code.'),
-                ],
-              ),
-            ),
+            child: slot(valid: instructions, shown: null),
           ),
         ),
         const SizedBox(height: 20),
         SizedBox(
           key: const ValueKey('linking-code-slot'),
           height: hideQr ? null : codeHeight,
-          child: Align(alignment: Alignment.centerLeft, child: codeRow),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: slot(valid: code, shown: problem),
+          ),
         ),
         SizedBox(height: hideQr ? 12 : 8),
         ConstrainedBox(
@@ -1329,7 +1334,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
           child: Align(
             alignment: Alignment.centerLeft,
             heightFactor: 1,
-            child: action,
+            child: slot(valid: openLink, shown: action),
           ),
         ),
       ],
@@ -1371,7 +1376,13 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
                 const SizedBox(width: 10),
                 Expanded(
                   child: hideQr
-                      ? HandheldWordText(status, style: statusStyle)
+                      ? slot(
+                          valid: HandheldWordText(
+                            validStatus,
+                            style: statusStyle,
+                          ),
+                          shown: HandheldWordText(status, style: statusStyle),
+                        )
                       : FactsText(status, style: statusStyle),
                 ),
                 if (!controller.secureCancellationRequired)

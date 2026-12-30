@@ -15,6 +15,7 @@ import '../../ui/channel_identity.dart';
 import '../../ui/handheld_management.dart';
 import '../../ui/handheld_list_room.dart';
 import '../../ui/lineup_canvas.dart';
+import '../../ui/lineup_unseen.dart';
 import '../setup_review.dart';
 import 'step_scaffold.dart';
 
@@ -2243,11 +2244,7 @@ class _MeasuredLayoutBuilder extends StatelessWidget {
         for (final MapEntry(:key, :value) in probes.entries)
           LayoutId(
             id: key,
-            child: _Unseen(
-              child: ExcludeFocus(
-                child: TickerMode(enabled: false, child: value),
-              ),
-            ),
+            child: LineupUnseen(child: value),
           ),
         LayoutId(
           id: _MeasuredLayoutDelegate.body,
@@ -2280,36 +2277,4 @@ class _MeasuredLayoutDelegate extends MultiChildLayoutDelegate {
 
   @override
   bool shouldRelayout(_MeasuredLayoutDelegate oldDelegate) => true;
-}
-
-/// Unlike [Offstage], this tells its parent the child's size.
-class _Unseen extends SingleChildRenderObjectWidget {
-  const _Unseen({required super.child});
-
-  @override
-  RenderObject createRenderObject(BuildContext context) => _RenderUnseen();
-
-  @override
-  SingleChildRenderObjectElement createElement() => _UnseenElement(this);
-}
-
-class _UnseenElement extends SingleChildRenderObjectElement {
-  _UnseenElement(super.widget);
-
-  @override
-  void debugVisitOnstageChildren(ElementVisitor visitor) {}
-}
-
-class _RenderUnseen extends RenderProxyBox {
-  @override
-  void paint(PaintingContext context, Offset offset) {}
-
-  @override
-  bool paintsChild(RenderBox child) => false;
-
-  @override
-  bool hitTest(BoxHitTestResult result, {required Offset position}) => false;
-
-  @override
-  void visitChildrenForSemantics(RenderObjectVisitor visitor) {}
 }
