@@ -707,3 +707,7 @@ event's line and reaches 12 units past its text on both sides; the details stay 
   - *Reorder channels* starts on the first row's first usable move control, or on Cancel with
     fewer than two channels.
   - *Manage channels.* A row's fill belongs to its channel and leaves with it.
+  - *Arrow keys.* After an arrow has moved the focus, the control that has it is whole in view:
+    as little scrolling as needed, none if it already is, from its top if it is taller than the
+    view. One action in `LineupFocusScope` does this for every page and dialog. Rows that reveal
+    themselves go first. The Guide's grid, the Mini Guide and the Player place their own cursor.

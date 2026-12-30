@@ -1,7 +1,12 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'app_theme.dart';
+import 'focus_ink.dart';
+import 'lineup_scroll_edge_fade.dart';
 import '../platform/device_profile.dart';
 
 export 'focus_ink.dart';
@@ -40,6 +45,21 @@ class LineupFocusScope extends StatefulWidget {
   static bool visible(BuildContext context, [bool focused = true]) =>
       focused && (_FocusVisibility.maybeOf(context)?.visible ?? true);
 
+  /// Moves the focus from [node] as an arrow key does, for a control that
+  /// handles its arrows itself.
+  static void moveFocus(
+    BuildContext context,
+    FocusNode node,
+    TraversalDirection direction,
+  ) {
+    final scope = context.findAncestorStateOfType<_LineupFocusScopeState>();
+    if (scope != null && DeviceProfile.of(context).isTv) {
+      scope._reveal.move(node, direction);
+    } else {
+      node.focusInDirection(direction);
+    }
+  }
+
   @override
   State<LineupFocusScope> createState() => _LineupFocusScopeState();
 }
@@ -47,6 +67,10 @@ class LineupFocusScope extends StatefulWidget {
 class _LineupFocusScopeState extends State<LineupFocusScope> {
   bool _visible = false;
   bool _initialized = false;
+  late final _reveal = _ArrowReveal(() => mounted && _visible);
+  late final _arrowActions = <Type, Action<Intent>>{
+    DirectionalFocusIntent: _ArrowAction(_reveal),
+  };
   static final _navigationKeys = {
     LogicalKeyboardKey.tab,
     LogicalKeyboardKey.arrowUp,
@@ -98,6 +122,7 @@ class _LineupFocusScopeState extends State<LineupFocusScope> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    _reveal.stop();
     super.dispose();
   }
 
@@ -109,10 +134,148 @@ class _LineupFocusScopeState extends State<LineupFocusScope> {
       onHover: (_) => _setVisible(false),
       child: _FocusVisibility(
         visible: _visible,
-        child: LineupFocusTheme(data: Theme.of(context), child: widget.child),
+        child: LineupFocusTheme(
+          data: Theme.of(context),
+          child: DeviceProfile.of(context).isTv
+              ? Actions(actions: _arrowActions, child: widget.child)
+              : widget.child,
+        ),
       ),
     ),
   );
+}
+
+class _ArrowAction extends DirectionalFocusAction {
+  _ArrowAction(this._reveal);
+  final _ArrowReveal _reveal;
+
+  @override
+  void invoke(DirectionalFocusIntent intent) =>
+      _reveal.move(FocusManager.instance.primaryFocus!, intent.direction);
+}
+
+/// Keeps the control that an arrow key reached whole in view on TV.
+///
+/// Flutter scrolls only in the direction of the key: after Right or Down it
+/// leaves a control above the view where it is, after Left or Up one below it.
+class _ArrowReveal {
+  _ArrowReveal(this._active);
+  final bool Function() _active;
+  FocusNode? _node;
+  VoidCallback? _stopWaiting;
+
+  void stop() {
+    _stopWaiting?.call();
+    _stopWaiting = null;
+    _node = null;
+  }
+
+  void move(FocusNode from, TraversalDirection direction) {
+    final before = FocusManager.instance.primaryFocus;
+    if (!from.focusInDirection(direction)) return;
+    // The focus manager applies the move in a microtask queued before this.
+    scheduleMicrotask(() {
+      final node = FocusManager.instance.primaryFocus;
+      if (node == null || node is FocusScopeNode || node == before) return;
+      stop();
+      _node = node;
+      _afterLayout(node);
+    });
+  }
+
+  bool _pending(FocusNode node) =>
+      identical(_node, node) &&
+      _active() &&
+      node.hasPrimaryFocus &&
+      node.context?.mounted == true;
+
+  void _afterLayout(FocusNode node) => WidgetsBinding.instance
+    ..addPostFrameCallback((_) {
+      if (!_pending(node)) return;
+      final scrolls = _scrollsAround(node.context!);
+      if (scrolls.isEmpty) return stop();
+      final offsets = [for (final scroll in scrolls) scroll.pixels];
+      // A row that reveals itself starts in this same frame. It goes first.
+      scheduleMicrotask(() {
+        if (!_pending(node)) return;
+        for (final (index, scroll) in scrolls.indexed) {
+          if (scroll.isScrollingNotifier.value) return _wait(node, scroll);
+          if (scroll.pixels != offsets[index]) return _afterLayout(node);
+        }
+        stop();
+        _show(node.context!, scrolls);
+      });
+    })
+    ..ensureVisualUpdate();
+
+  void _wait(FocusNode node, ScrollPosition scroll) {
+    final scrolling = scroll.isScrollingNotifier;
+    void changed() {
+      if (scrolling.value) return;
+      _stopWaiting?.call();
+      _stopWaiting = null;
+      if (_pending(node)) _afterLayout(node);
+    }
+
+    scrolling.addListener(changed);
+    _stopWaiting = () => scrolling.removeListener(changed);
+  }
+
+  static List<ScrollPosition> _scrollsAround(BuildContext context) {
+    final scrolls = <ScrollPosition>[];
+    context.visitAncestorElements((element) {
+      if (element case StatefulElement(:final ScrollableState state)) {
+        if (state.position.hasViewportDimension) scrolls.add(state.position);
+      }
+      return true;
+    });
+    return scrolls;
+  }
+
+  static void _show(BuildContext context, List<ScrollPosition> scrolls) {
+    final control = context.findRenderObject();
+    if (control is! RenderBox || !control.attached || !control.hasSize) return;
+    var room = Size.infinite;
+    for (final scroll in scrolls) {
+      room = scroll.axis == Axis.vertical
+          ? Size(room.width, math.min(room.height, scroll.viewportDimension))
+          : Size(math.min(room.width, scroll.viewportDimension), room.height);
+    }
+    bool fits(Size size) =>
+        size.width <= room.width && size.height <= room.height;
+    // A control can be whole in view while the fill around it isn't.
+    var box = control;
+    context.visitAncestorElements((element) {
+      if (element.widget is Scrollable) return false;
+      if (element.widget case LineupFocusFrame(focused: true)) {
+        if (element.findRenderObject() case final RenderBox frame
+            when frame.hasSize && fits(frame.size)) {
+          box = frame;
+        }
+      }
+      return true;
+    });
+    final frame = LineupTheme.of(context).largeFocusIndicators
+        ? LineupFocusFrame.contentClearance
+        : 0.0;
+    var rect = (Offset.zero & box.size).inflate(frame);
+    rect = Rect.fromLTRB(
+      rect.left,
+      rect.top,
+      rect.right,
+      rect.bottom + LineupScrollEdgeFade.clearanceOf(context),
+    );
+    if (!fits(rect.size)) rect = Offset.zero & box.size;
+    // A control larger than the view shows from its start.
+    box.showOnScreen(
+      rect:
+          rect.topLeft &
+          Size(
+            math.min(rect.width, room.width),
+            math.min(rect.height, room.height),
+          ),
+    );
+  }
 }
 
 /// Applies the current modality to a palette without introducing another

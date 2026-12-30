@@ -352,6 +352,68 @@ void main() {
     },
   );
 
+  for (final (scale, large, motion) in [
+    (1.0, false, false),
+    (1.0, false, true),
+    (1.3, true, false),
+  ]) {
+    void whole(String what, Future<void> Function(_Page page) body) => _tv(
+      '$what is whole in view, text $scale, motion $motion',
+      LineupThemeName.emberSteel,
+      body,
+      scale: scale,
+      large: large,
+      motion: motion,
+    );
+
+    whole('playback order reached from Tune in', (page) async {
+      // It can lie above the view.
+      await page.open(_mix());
+      final scroll = page.tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: _key('studio-scroll'),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+      var reached = 0;
+      for (var offset = 120.0; offset >= 0; offset -= 15) {
+        Focus.of(page.tester.element(find.text('Tune in'))).requestFocus();
+        scroll.jumpTo(offset.clamp(0, scroll.maxScrollExtent));
+        await page.settle();
+        await page.press(_down);
+        page.expectFocusWhole();
+        if (FocusManager.instance.primaryFocus!.context!
+                .findAncestorWidgetOfExactType<
+                  DropdownButtonFormField<PlaybackMode>
+                >() !=
+            null) {
+          reached++;
+        }
+      }
+      expect(scroll.maxScrollExtent, greaterThan(120));
+      expect(reached, greaterThan(1));
+    });
+
+    whole('every program in the Move dialog', (page) async {
+      await page.open(_handPicked(count: 6));
+      final move = find.text('Move to…').first;
+      await page.tester.ensureVisible(move);
+      Focus.of(page.tester.element(move)).requestFocus();
+      await page.settle();
+      await page.press(LogicalKeyboardKey.select);
+      Focus.of(page.tester.element(find.text('Cancel').last)).requestFocus();
+      await page.settle();
+      for (var i = 0; i < 6; i++) {
+        await page.press(LogicalKeyboardKey.arrowUp);
+        page.expectFocusWhole();
+      }
+    });
+  }
+
   _tv(
     'a playlist’s other channel is not a stop, its button is',
     LineupThemeName.emberSteel,
@@ -384,6 +446,8 @@ void _tv(
   LineupThemeName theme,
   Future<void> Function(_Page page) body, {
   bool large = false,
+  bool motion = false,
+  double scale = 1,
 }) => testWidgets('$name, ${theme.label}', (tester) async {
   debugDefaultTargetPlatformOverride = TargetPlatform.android;
   tester.view
@@ -391,7 +455,7 @@ void _tv(
     ..physicalSize = const Size(1920, 1080);
   addTearDown(tester.view.reset);
   try {
-    await body(_Page(tester, theme, large));
+    await body(_Page(tester, theme, large, motion, scale));
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));
   } finally {
@@ -400,12 +464,14 @@ void _tv(
 });
 
 class _Page {
-  _Page(this.tester, this.theme, this.large);
+  _Page(this.tester, this.theme, this.large, this.motion, this.scale);
 
   static const _boundary = Key('painted-page');
   final WidgetTester tester;
   final LineupThemeName theme;
   final bool large;
+  final bool motion;
+  final double scale;
   late ByteData _pixels;
   late int _width;
 
@@ -423,7 +489,10 @@ class _Page {
           largeFocusIndicators: large,
         ),
         builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          data: MediaQuery.of(context).copyWith(
+            disableAnimations: !motion,
+            textScaler: TextScaler.linear(scale),
+          ),
           child: DeviceProfileScope(
             profile: tvProfile,
             child: RepaintBoundary(
@@ -486,6 +555,28 @@ class _Page {
   Future<void> toSpecials() async {
     await press(_down);
     await walk(LogicalKeyboardKey.arrowRight, find.text('Include specials'));
+  }
+
+  /// What has the focus, in every scroll view around it.
+  void expectFocusWhole() {
+    final focus = FocusManager.instance.primaryFocus!;
+    final box = focus.context!.findRenderObject()! as RenderBox;
+    final rect = MatrixUtils.transformRect(
+      box.getTransformTo(null),
+      Offset.zero & box.size,
+    );
+    focus.context!.visitAncestorElements((element) {
+      if (element.widget is Scrollable) {
+        final view = element.findRenderObject()! as RenderBox;
+        final bounds = MatrixUtils.transformRect(
+          view.getTransformTo(null),
+          Offset.zero & view.size,
+        );
+        expect(rect.top, greaterThanOrEqualTo(bounds.top - .01));
+        expect(rect.bottom, lessThanOrEqualTo(bounds.bottom + .01));
+      }
+      return true;
+    });
   }
 
   void expectWhole(int program) {
@@ -756,6 +847,23 @@ FixtureController _handPicked({int count = 5, int extra = 0}) => _controller([
     ManualSource([for (final item in _media.take(count)) channelItemFor(item)]),
   ),
 ], extra: extra);
+
+FixtureController _mix() => _controller([
+  _channel(
+    1,
+    'One',
+    MixedSource(
+      sources: [
+        for (var i = 0; i < 20; i++)
+          const LibrarySource(
+            libraryId: 'tv',
+            libraryType: PlexLibraryType.show,
+          ),
+      ],
+    ),
+    id: 'one',
+  ),
+]);
 
 FixtureController _playlist() => _controller([
   _channel(1, 'One', const PlaylistSource('p')),

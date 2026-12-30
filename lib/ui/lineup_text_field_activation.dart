@@ -189,7 +189,9 @@ class _LineupTextFieldActivationState extends State<LineupTextFieldActivation>
       // A shown TV IME owns its arrows. Once an arrow reaches this single-line
       // field, leave editing rather than trapping navigation in EditableText.
       _finishEditing();
-      _focus.focusInDirection(
+      LineupFocusScope.moveFocus(
+        context,
+        _focus,
         key == LogicalKeyboardKey.arrowUp
             ? TraversalDirection.up
             : TraversalDirection.down,

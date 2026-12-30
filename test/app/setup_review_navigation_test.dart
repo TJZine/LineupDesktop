@@ -690,6 +690,25 @@ void main() {
     });
   }
 
+  for (final scale in [1.0, 1.3]) {
+    testWidgets('a tab reached sideways from the consent is in view, '
+        'text $scale', (tester) async {
+      final panels = _PanelFixture(missing: 3, removing: true);
+      await panels.pump(tester, scale: scale);
+      await _walk(tester, LogicalKeyboardKey.arrowUp, 'consent');
+      // The consent at the lower edge leaves the tabs under it out of view.
+      final scroll = _scroll(tester);
+      final below =
+          tester.getRect(_consent).bottom - tester.getRect(_roster).bottom;
+      scroll.jumpTo(scroll.pixels + below);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(_place(), matches(r'^[A-Z][a-z]+ \d+$'));
+      _expectFocusInView(tester);
+    });
+  }
+
   testWidgets('Remove brings the consent and Keep takes it away', (
     tester,
   ) async {

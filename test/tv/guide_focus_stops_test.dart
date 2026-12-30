@@ -6,9 +6,12 @@ import 'package:lineup_desktop/channels/scheduler.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/guide/guide_playback_placeholder.dart';
 import 'package:lineup_desktop/guide/guide_view.dart';
+import 'package:lineup_desktop/playback/player_coordinator.dart';
+import 'package:lineup_desktop/playback/player_view.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
+import 'package:lineup_desktop/ui/lineup_focus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/ui_fixture.dart';
@@ -185,6 +188,85 @@ void main() {
     expect(page.firstRow, 12);
     expect(page.guide.focusedChannelIndex, 0);
   });
+
+  testWidgets('Guide, Mini Guide and Player arrows never reach the shared '
+      'reveal', (tester) async {
+    _tvView(tester);
+    final fixture = UiFixture(
+      profile: tvProfile,
+      controller: _Lineup(20),
+      guideClock: () => _now,
+    );
+    addTearDown(fixture.controller.dispose);
+    await tester.pumpWidget(fixture.build());
+    await tester.pumpAndSettle();
+    final shared = tester
+        .widgetList<Actions>(
+          find.descendant(
+            of: find.byType(LineupFocusScope),
+            matching: find.byType(Actions),
+          ),
+        )
+        .firstWhere((w) => w.actions.containsKey(DirectionalFocusIntent))
+        .actions;
+    final counting = _Counting();
+    shared[DirectionalFocusIntent] = counting;
+    Future<void> press(LogicalKeyboardKey key, [int times = 1]) async {
+      await tester.sendKeyDownEvent(key);
+      for (var i = 1; i < times; i++) {
+        await tester.sendKeyRepeatEvent(key);
+      }
+      await tester.sendKeyUpEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    final guide = tester.widget<GuideView>(find.byType(GuideView)).controller;
+    await press(_down, 12);
+    expect(guide.focusedChannelIndex, 12);
+    await press(_right, 3);
+    await press(_left, 3);
+    await press(_up, 13);
+    for (final key in [_left, _right, _right, _down]) {
+      await press(key);
+    }
+    expect(counting.count, 0);
+
+    // Back at the grid, Select tunes and opens the Player.
+    await press(_down);
+    await press(LogicalKeyboardKey.select);
+    if (find.byType(PlayerView).evaluate().isEmpty) {
+      await openDestination(tester, 'Player');
+    }
+    final player = tester
+        .widget<PlayerView>(find.byType(PlayerView))
+        .controller;
+    player.showMiniGuide();
+    await tester.pumpAndSettle();
+    expect(player.overlay, PlayerOverlay.miniGuide);
+    await press(_down, 6);
+    await press(_up, 3);
+    player.showSleepTimer();
+    await tester.pumpAndSettle();
+    await press(_down, 3);
+    await press(_up, 2);
+    player.closeOverlay();
+    player.showOsd();
+    await tester.pumpAndSettle();
+    for (final key in [_right, _right, _left, _up, _down]) {
+      await press(key);
+    }
+    expect(counting.count, 0);
+
+    // The same action does see an ordinary page's arrows.
+    await press(LogicalKeyboardKey.contextMenu);
+    await tester.tap(find.text('Settings').last);
+    await tester.pumpAndSettle();
+    await press(_down);
+    await press(_right);
+    await press(_down);
+    expect(counting.count, greaterThan(0));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }
 
 String? get _focused => FocusManager.instance.primaryFocus?.debugLabel;
@@ -196,6 +278,15 @@ void _tvView(WidgetTester tester) {
     ..physicalSize = const Size(1920, 1080)
     ..devicePixelRatio = 2;
   addTearDown(tester.view.reset);
+}
+
+class _Counting extends DirectionalFocusAction {
+  int count = 0;
+  @override
+  void invoke(DirectionalFocusIntent intent) {
+    count++;
+    super.invoke(intent);
+  }
 }
 
 class _Lineup extends FixtureController {
