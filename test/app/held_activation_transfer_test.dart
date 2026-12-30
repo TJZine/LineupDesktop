@@ -61,6 +61,19 @@ void main() {
             }
           });
 
+      held('Replace source and Keep the mix', (page) async {
+        await page.openStudio(_mix());
+        final replace = find.text('Replace source');
+        final keep = find.text('Keep the mix');
+        // Library has filters, a mix hasn't.
+        String state() => page.shown([replace, keep, find.text('+ Filter')]);
+        await page.focus(replace);
+        await page.hold(state, actsAfter: true);
+        await page.focus(keep);
+        await page.hold(state, actsAfter: true);
+        expect(keep, findsOneWidget);
+      });
+
       held('a program further down the schedule', (page) async {
         await page.openStudio(_library());
         final list = find.byKey(const Key('air-check-schedule-list'));
@@ -446,3 +459,12 @@ Channel _channel(int number, String name, ContentSource source, {String? id}) =>
 
 FixtureController _library() =>
     _controller([_channel(1, 'One', _tvSource, id: 'one')]);
+
+FixtureController _mix() => _controller([
+  _channel(
+    1,
+    'One',
+    const MixedSource(sources: [_tvSource, _tvSource]),
+    id: 'one',
+  ),
+]);

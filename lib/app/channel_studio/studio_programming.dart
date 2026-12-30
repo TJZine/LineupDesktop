@@ -183,6 +183,9 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
   }
 
   void _keepMix() {
+    // The same button now says Replace source. A key still held down would open
+    // the choices again.
+    LineupFocusScope.endHeldPress(context);
     setState(() => _replacingMixOf = null);
     // The other choices stay in the draft, as after any source switch.
     _selectSource(null);
