@@ -163,8 +163,11 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   bool _saving = false;
   bool _tuning = false;
   int _tuneEpoch = 0;
-  bool _conflict = false;
+
+  /// The newer saved version recovery is offering, or null without a conflict.
+  Channel? _conflictingSave;
   bool _baseDeleted = false;
+  bool get _conflict => _conflictingSave != null;
   String? _error;
   String? _success;
   late final AirCheckVerification _verification;
@@ -458,19 +461,28 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
 
   String _retainDraft(Channel? current) {
     _baseDeleted = current == null;
-    _conflict = !_baseDeleted;
+    _conflictingSave = current;
     return _baseDeleted
         ? 'This channel was deleted while you were editing. It will not be recreated.'
         : 'This channel changed while you were editing. Choose the saved version or deliberately replace it with your retained draft.';
   }
 
+  /// Whether [current] differs from what recovery shows, or without recovery
+  /// from the version being edited.
+  bool _savedVersionIsNew(Channel? current) => switch (_conflictingSave) {
+    _ when _baseDeleted => current != null,
+    final shown? =>
+      current == null ||
+          !canonicalChannelValueEquals(current.toJson(), shown.toJson()),
+    null => _baseChanged(current),
+  };
+
   void _checkScheduleBase() {
     if (!_scheduleOpen.value || _saving) return;
     final current = _currentBase;
-    if (!_baseChanged(current)) return;
-    // Recovery already covers this change. The draft's schedule can be read
-    // before choosing a version.
-    if (current == null ? _baseDeleted : _conflict) return;
+    // The draft's schedule can be read before choosing a version, until
+    // there is another one to choose from.
+    if (!_savedVersionIsNew(current)) return;
     _scheduleOpen.value = false;
     setState(() {
       _success = null;
@@ -482,6 +494,12 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
   }
 
   void _openSchedule() {
+    // Recovery follows changes saved while it was on screen, so they must not
+    // close the schedule later.
+    final current = _currentBase;
+    if ((_conflict || _baseDeleted) && _savedVersionIsNew(current)) {
+      setState(() => _error = _retainDraft(current));
+    }
     _scheduleOpen.value = true;
     // Autofocus loses to anything the scope focused before, such as a tab.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1137,7 +1155,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
       _saving = true;
       _error = null;
       _success = null;
-      _conflict = false;
+      _conflictingSave = null;
       _baseDeleted = false;
     });
     try {
@@ -1198,7 +1216,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
       _session.loadSaved(current);
       _configureSource();
       _session.acceptBaseline(_draftSignature);
-      _conflict = false;
+      _conflictingSave = null;
       _baseDeleted = false;
       _error = null;
       _success = null;
@@ -1243,7 +1261,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
       _session.prepareSaveAsNew(createChannelId());
       _number.text = '$number';
       _baseDeleted = false;
-      _conflict = false;
+      _conflictingSave = null;
       _error = 'Review the available channel number and schedule preview, then save this new custom channel.';
     });
     _updateVerification();
@@ -1253,7 +1271,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
     final current = _currentBase;
     if (current == null) {
       setState(() {
-        _conflict = false;
+        _conflictingSave = null;
         _baseDeleted = true;
         _error = 'This channel was deleted while you were editing. It will not be recreated.';
       });

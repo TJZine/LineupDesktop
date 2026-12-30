@@ -629,6 +629,97 @@ void main() {
     );
   }
 
+  for (final deleted in [true, false]) {
+    testWidgets(
+      'A second outside ${deleted ? 'change that deletes the channel' : 'edit'} returns to recovery again',
+      (tester) async {
+        _window(tester, const Size(412, 915), 2.625);
+        await tester.runAsync(loadPinnedTestFonts);
+        final controller = _StudioController(scenario: _studioScenario());
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(_studio(controller, 1));
+        await tester.pumpAndSettle();
+        final name = find.byKey(const Key('studio-name'));
+        await tester.enterText(name, 'My draft');
+        await tester.pumpAndSettle();
+        final row = find.byKey(const Key('studio-schedule-row'));
+        final page = find.byKey(const Key('studio-schedule-page'));
+        final original = controller.channels.single;
+        Future<void> save(String? name) async {
+          controller.replace([if (name != null) original.copyWith(name: name)]);
+          await tester.pumpAndSettle();
+        }
+
+        Future<void> open() async {
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          await tester.tap(row);
+          await tester.pumpAndSettle();
+          expect(page, findsOneWidget);
+        }
+
+        await open();
+        await save('Their edit');
+        expect(page, findsNothing);
+
+        // Changed again while recovery itself is on screen. Reading the
+        // schedule afterwards isn't interrupted for that change.
+        await save('Their next edit');
+        await open();
+        await save('Their next edit');
+        expect(page, findsOneWidget);
+
+        await save(deleted ? null : 'Their last edit');
+        expect(page, findsNothing);
+        expect(tester.widget<TextFormField>(name).controller!.text, 'My draft');
+        expect(
+          find.text(
+            deleted
+                ? 'This channel was deleted'
+                : 'Another edit was saved first',
+          ),
+          findsOneWidget,
+        );
+        await open();
+        await save(deleted ? null : 'Their last edit');
+        expect(page, findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        if (deleted) {
+          // Restored as it was: the page must not go on saying it is gone.
+          await open();
+          await save(original.name);
+          expect(page, findsNothing);
+          expect(find.text('This channel was deleted'), findsNothing);
+          expect(find.text('Another edit was saved first'), findsOneWidget);
+          return;
+        }
+        expect(
+          find.text('Their last edit', findRichText: true),
+          findsOneWidget,
+        );
+        final use = find.text('Use saved version…');
+        await tester.ensureVisible(use);
+        await tester.pumpAndSettle();
+        await tester.tap(use);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Use saved version'));
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TextFormField>(name).controller!.text,
+          'Their last edit',
+        );
+        expect(find.text('Another edit was saved first'), findsNothing);
+        // The next edit is compared with the version now loaded.
+        await open();
+        await save('Their last edit');
+        expect(page, findsOneWidget);
+        await save('Their edit');
+        expect(page, findsNothing);
+      },
+    );
+  }
+
   for (final cut in [true, false]) {
     testWidgets(
       'The schedule page works from the keyboard alone${cut ? '' : ' without Read more'}',
