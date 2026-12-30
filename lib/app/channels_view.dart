@@ -3423,7 +3423,9 @@ class _DirectoryChannelIdentity extends StatelessWidget {
                   Icons.star,
                   key: ValueKey('channel-favourite-${identity.channel.id}'),
                   size: starSize,
-                  color: roles.progressFill,
+                  color: LineupFocusInk.isActive(context)
+                      ? roles.onFocus
+                      : roles.progressFill,
                 ),
               ],
             ],

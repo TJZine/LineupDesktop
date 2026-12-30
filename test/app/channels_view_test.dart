@@ -320,6 +320,80 @@ void main() {
     );
   }
 
+  for (final theme in LineupThemeName.values) {
+    testWidgets('the favorite star stays readable on a focused TV row $theme', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        UiFixture(
+          profile: tvProfile,
+          scenario: LineupScenario(
+            stage: SetupStage.ready,
+            settings: LineupSettings(theme: theme),
+            channels: [
+              _channel(
+                'marked',
+                1,
+                'Marked',
+                sourceLibraries: const {'one': 'Library One'},
+              ).copyWith(favorite: true),
+              _channel(
+                'other',
+                2,
+                'Other',
+                sourceLibraries: const {'one': 'Library One'},
+              ).copyWith(favorite: true),
+            ],
+          ),
+        ).build(),
+      );
+      await tester.pumpAndSettle();
+      await openDestination(tester, 'Channels');
+      final roles = LineupTheme.of(
+        tester.element(find.byKey(const ValueKey('channel-row-other'))),
+      );
+      Color star(String id) => tester
+          .widget<Icon>(find.byKey(ValueKey('channel-favourite-$id')))
+          .color!;
+      double contrast(Color a, Color b) {
+        final x = a.computeLuminance() + .05;
+        final y = b.computeLuminance() + .05;
+        return x > y ? x / y : y / x;
+      }
+
+      Future<void> check() async {
+        // The remote shows the focus, which a tap had hidden.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        Focus.of(
+          tester.element(
+            find
+                .descendant(
+                  of: find.byKey(const ValueKey('channel-row-marked')),
+                  matching: find.text('Marked'),
+                )
+                .first,
+          ),
+        ).requestFocus();
+        await tester.pumpAndSettle();
+        expect(star('marked'), roles.onFocus);
+        expect(
+          contrast(star('marked'), roles.focusedSurface),
+          greaterThanOrEqualTo(3),
+        );
+        expect(star('other'), roles.progressFill);
+      }
+
+      await check();
+      await _chooseDirectoryView(tester, 'Grouped by source');
+      await check();
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'grouped selection leaves room for a colliding channel name at 2×',
     (tester) async {
