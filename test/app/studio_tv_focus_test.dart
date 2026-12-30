@@ -5,9 +5,9 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lineup_desktop/app/manual_rundown.dart';
 import 'package:lineup_desktop/app/channel_studio_view.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
+import 'package:lineup_desktop/app/manual_rundown.dart';
 import 'package:lineup_desktop/channels/channel.dart';
 import 'package:lineup_desktop/channels/content_resolver.dart';
 import 'package:lineup_desktop/channels/scheduler.dart';
@@ -15,6 +15,7 @@ import 'package:lineup_desktop/plex/plex_models.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
+import 'package:lineup_desktop/ui/lineup_controls.dart';
 import 'package:lineup_desktop/ui/lineup_focus.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -279,6 +280,29 @@ void main() {
           page.tester.getRect(find.text(text)).left,
           greaterThanOrEqualTo(row.left + 3),
         );
+      }
+      // The Mini-marathons note has no room of its own above and below either.
+      await page.open(_library(films: true));
+      final note = _key('studio-mini-marathon-explanation');
+      await page.press(_down);
+      await page.press(LogicalKeyboardKey.arrowRight);
+      await page.press(LogicalKeyboardKey.arrowRight);
+      await page.walk(
+        _down,
+        find.descendant(of: note, matching: find.byType(Text)),
+      );
+      final box = page.tester.getRect(
+        find.ancestor(of: note, matching: find.byType(LineupRowSurface)),
+      );
+      final words = page.tester.getRect(
+        find.descendant(of: note, matching: find.byType(RichText)),
+      );
+      for (final gap in [
+        words.left - box.left,
+        words.top - box.top,
+        box.bottom - words.bottom,
+      ]) {
+        expect(gap, greaterThanOrEqualTo(3));
       }
     },
     large: true,

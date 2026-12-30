@@ -110,14 +110,19 @@ class _StudioRowFocus extends StatelessWidget {
   /// See [LineupRowSurface.fillNode].
   final FocusNode? fillNode;
 
-  /// Keeps a row without gutters clear of the large focus frame.
-  static EdgeInsets clearance(BuildContext context) => EdgeInsets.symmetric(
-    horizontal:
+  /// Keeps a row without gutters clear of the large focus frame. [vertical] is
+  /// for one without room above and below either.
+  static EdgeInsets clearance(BuildContext context, {bool vertical = false}) {
+    final room =
         DeviceProfile.of(context).isTv &&
             LineupTheme.of(context).largeFocusIndicators
         ? LineupFocusFrame.contentClearance
-        : 0,
-  );
+        : 0.0;
+    return EdgeInsets.symmetric(
+      horizontal: room,
+      vertical: vertical ? room : 0,
+    );
+  }
 
   @override
   Widget build(BuildContext context) => DeviceProfile.of(context).isTv

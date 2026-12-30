@@ -241,7 +241,7 @@ class _StudioStationState extends State<_StudioStation> {
         key: const Key('studio-mini-marathon-explanation'),
         focusable: true,
         child: Padding(
-          padding: _StudioRowFocus.clearance(context),
+          padding: _StudioRowFocus.clearance(context, vertical: true),
           child: Builder(
             builder: (context) =>
                 Text(note, style: _studioSupportStyle(context)),
