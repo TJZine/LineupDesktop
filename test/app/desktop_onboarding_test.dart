@@ -2301,11 +2301,20 @@ void main() {
     }
   }
 
-  for (final phone in [true, false]) {
-    testWidgets(
-      '${phone ? 'a phone keeps' : 'desktop clears'} the problem while secure '
-      'cancellation is retried',
-      (tester) async {
+  for (final (device, size) in const [
+    ('phone', Size(412, 915)),
+    ('narrow tablet', Size(800, 1280)),
+    ('wide tablet', Size(1280, 800)),
+    ('desktop', Size(1280, 800)),
+    ('TV', Size(1920, 1080)),
+  ]) {
+    for (final dropped in [false, true]) {
+      final handheld = device != 'desktop' && device != 'TV';
+      testWidgets('$device ${handheld ? 'keeps' : 'clears'} the problem while '
+          'secure cancellation is retried, code dropped: $dropped', (
+        tester,
+      ) async {
+        await tester.runAsync(loadPinnedTestFonts);
         final now = DateTime.utc(2026, 10, 15, 12);
         final plex = _SwitchedPollPlex(
           PlexPin(
@@ -2314,40 +2323,46 @@ void main() {
             expiresAt: now.add(const Duration(minutes: 4)),
           ),
         );
+        final credentials = _HeldCredentialStore();
         final controller = LineupController(
           store: MemoryAppStore(),
-          credentials: MemoryCredentialStore(),
+          credentials: credentials,
           plex: plex,
           clock: () => now,
           pinPollInterval: const Duration(seconds: 1),
         );
         addTearDown(controller.dispose);
-        final semantics = tester.ensureSemantics();
-        if (phone) {
-          tester.view
-            ..devicePixelRatio = 1
-            ..physicalSize = const Size(412, 915);
-          tester.view.display
-            ..devicePixelRatio = 1
-            ..size = const Size(412, 915);
-          addTearDown(tester.view.reset);
-          addTearDown(tester.view.display.reset);
-        }
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = size;
+        tester.view.display
+          ..devicePixelRatio = 1
+          ..size = size;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.view.display.reset);
         await controller.startLinking();
         await show(
           tester,
           controller,
-          profile: phone
+          isTv: device == 'TV',
+          profile: handheld
               ? const DeviceProfile(
                   host: TargetPlatform.android,
                   formFactor: FormFactor.handheld,
                 )
               : null,
         );
-        const failure = PlexException('offline', 'Synthetic cancel failure');
-        const problem = 'Lineup could not cancel sign-in with Plex. Try again.';
+        if (dropped) {
+          plex.failure = 'offline';
+          await tester.pump(const Duration(seconds: 2));
+          await tester.pump();
+        }
+        expect(controller.activePin, dropped ? isNull : isNotNull);
+        const problem =
+            'Lineup could not securely cancel sign-in. Check system credential storage and try again.';
+        const retry = 'Retry secure cancellation';
         Future<Completer<void>> tap(String label) async {
-          final result = plex.cancellation = Completer();
+          final result = credentials.clearing = Completer();
           await tester.ensureVisible(find.text(label));
           await tester.tap(find.text(label));
           await tester.pump();
@@ -2363,38 +2378,60 @@ void main() {
             .properties
             .liveRegion!;
 
-        (await tap('Cancel')).completeError(failure);
+        void expectNoCode() {
+          expect(find.text('POLL'), findsNothing);
+          expect(find.bySemanticsLabel(RegExp('Plex link code')), findsNothing);
+        }
+
+        (await tap('Cancel')).completeError(StateError('Synthetic failure'));
+        await tester.pump();
         await tester.pump();
         expect(find.text(problem), findsOneWidget);
         expect(announced(), isTrue);
+        expectNoCode();
         for (final succeeds in [false, true]) {
-          final button = tester.getTopLeft(
-            find.text('Retry secure cancellation'),
-          );
-          final result = await tap('Retry secure cancellation');
-          expect(find.text(problem), phone ? findsOneWidget : findsNothing);
-          if (phone) {
+          await tester.ensureVisible(find.text(retry));
+          await tester.pump();
+          final button = tester.getTopLeft(find.text(retry));
+          final result = await tap(retry);
+          if (handheld) {
+            expect(find.text(problem), findsOneWidget);
             expect(announced(), isFalse);
+            expect(find.text('Connecting to Plex…'), findsNothing);
+            expect(tester.getTopLeft(find.text(retry)), button);
             expect(
-              tester.getTopLeft(find.text('Retry secure cancellation')),
-              button,
+              tester
+                  .widget<FilledButton>(
+                    find.widgetWithText(FilledButton, retry),
+                  )
+                  .onPressed,
+              isNull,
+            );
+            expect(find.text('Cancel'), findsNothing);
+            expectNoCode();
+          } else {
+            expect(find.text(problem), findsNothing);
+            expect(
+              find.text('Connecting to Plex…'),
+              dropped ? findsOneWidget : findsNothing,
             );
           }
           if (succeeds) break;
-          result.completeError(failure);
+          result.completeError(StateError('Synthetic failure'));
+          await tester.pump();
           await tester.pump();
           expect(find.text(problem), findsOneWidget);
           // The same words count as new, so they are spoken once more.
           expect(announced(), isTrue);
         }
-        plex.cancellation!.complete();
+        credentials.clearing!.complete();
         await tester.pump();
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
         expect(controller.stage, SetupStage.welcome);
         expect(find.text(problem), findsNothing);
-        semantics.dispose();
-      },
-    );
+      });
+    }
   }
 
   for (final tv in [false, true]) {
@@ -3596,16 +3633,18 @@ class _SwitchedPollPlex extends _PinPollingPlex {
   _SwitchedPollPlex(super.pin);
 
   String? failure;
-  Completer<void>? cancellation;
-
-  @override
-  Future<void> cancelPin(PlexPin pin) =>
-      cancellation?.future ?? super.cancelPin(pin);
 
   @override
   Future<String?> pollPin(PlexPin pin) async => failure == null
       ? null
       : throw PlexException(failure!, 'Synthetic poll failure');
+}
+
+class _HeldCredentialStore extends MemoryCredentialStore {
+  Completer<void>? clearing;
+
+  @override
+  Future<void> clear() => clearing?.future ?? super.clear();
 }
 
 class _FailedPollPlex extends _PinPollingPlex {

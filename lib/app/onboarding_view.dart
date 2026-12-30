@@ -124,7 +124,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
 
   void _rememberLink() {
     final controller = widget.controller;
-    if (controller.stage != SetupStage.linking) {
+    if (!_isHandheld || controller.stage != SetupStage.linking) {
       _sizingCode = null;
       _lastLinkProblem = null;
       return;
@@ -135,8 +135,12 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         (_retryingCancellation ? _lastLinkProblem : null);
   }
 
+  /// Phones and tablets keep the page and its problem until a retry has a
+  /// result.
   bool get _retryingCancellation =>
-      widget.controller.busy && widget.controller.secureCancellationRequired;
+      _isHandheld &&
+      widget.controller.busy &&
+      widget.controller.secureCancellationRequired;
 
   PlexPin? _browserPin;
   bool get _openingBrowser =>
@@ -163,6 +167,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     final profile = DeviceProfile.of(context);
     _isTv = profile.isTv;
     _isHandheld = profile.isHandheld;
+    _rememberLink();
   }
 
   void _recoverAndroidFocus() {
@@ -214,7 +219,6 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     _linkingStopped = _isLinkingStopped(widget.controller);
     _wasLinking = widget.controller.stage == SetupStage.linking;
     _busy = widget.controller.busy;
-    _rememberLink();
     widget.controller.addListener(_controllerChanged);
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && widget.controller.stage == SetupStage.linking) {
@@ -594,7 +598,9 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         : switch (controller.stage) {
             SetupStage.welcome => _welcome(room),
             SetupStage.linking
-                when widget.controller.activePin == null && _actionsBusy =>
+                when widget.controller.activePin == null &&
+                    _actionsBusy &&
+                    !_retryingCancellation =>
               Center(
                 child: Semantics(
                   liveRegion: true,
@@ -805,7 +811,10 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
     final roles = LineupTheme.of(context);
     const expiredMessage = 'That code expired before sign-in finished.';
     // The button alone asks for a new code. The slots below keep their size.
-    final message = expired ? expiredMessage : controller.linkProblem;
+    final message = expired
+        ? expiredMessage
+        : controller.linkProblem ??
+              (_retryingCancellation ? _lastLinkProblem : null);
     final openLink = Semantics(
       label: isTv
           ? 'Open plex.tv/link in a browser on this TV, if available.'
@@ -860,7 +869,7 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
         hideQr: isPhone,
         usable: usable,
         expired: expired,
-        message: message ?? (_retryingCancellation ? _lastLinkProblem : null),
+        message: message,
         time: time,
       );
     }
@@ -1033,10 +1042,10 @@ class UpstreamOnboardingViewState extends State<UpstreamOnboardingView>
               child: message != null
                   ? Semantics(
                       key: const ValueKey('linking-message-slot'),
-                      liveRegion: true,
+                      liveRegion: !_retryingCancellation,
                       child: Text(message, style: bodyStyle),
                     )
-                  : pin == null
+                  : pin == null || _retryingCancellation
                   ? const SizedBox.shrink()
                   : Semantics(
                       label: 'Plex link code ${pin.code.split('').join(' ')}',
