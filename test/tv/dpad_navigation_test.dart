@@ -489,20 +489,14 @@ void main() {
         await tester.testTextInput.receiveAction(TextInputAction.done);
         await tester.pumpAndSettle();
         expect(tester.testTextInput.isVisible, isFalse);
-        for (var i = existing ? 2 : 1; i <= channels.length; i++) {
-          await _keys(tester, [_down]);
-          final row = find.byKey(ValueKey('review-channel-review-$i'));
-          _focusedIn(tester, row);
-          final rect = tester.getRect(row);
-          expect(rect.top, greaterThanOrEqualTo(0));
-          expect(rect.bottom, lessThanOrEqualTo(540));
-        }
         if (existing) {
-          await _keys(tester, [_down]);
-          _focusedIn(
-            tester,
-            find.byKey(const ValueKey('channel-setup-replace-confirmation')),
+          final consentTile = find.byKey(
+            const ValueKey('channel-setup-replace-confirmation'),
           );
+          for (var i = 0; i < 5 && !_hasFocusIn(tester, consentTile); i++) {
+            await _keys(tester, [_up]);
+          }
+          _focusedIn(tester, consentTile);
           expect(
             tester
                 .widget<FilledButton>(
@@ -513,18 +507,25 @@ void main() {
           );
           await _keys(tester, [_select]);
           expect(consent, isTrue);
+          for (var i = 0; i < 5 && !_hasFocusIn(tester, search); i++) {
+            await _keys(tester, [_down]);
+          }
+          _focusedIn(tester, search);
+        }
+        for (var i = existing ? 2 : 1; i <= channels.length; i++) {
+          await _keys(tester, [_down]);
+          final row = find.byKey(ValueKey('review-channel-review-$i'));
+          _focusedIn(tester, row);
+          final rect = tester.getRect(row);
+          expect(rect.top, greaterThanOrEqualTo(0));
+          expect(rect.bottom, lessThanOrEqualTo(540));
         }
         await _keys(tester, [_down]);
         _focusedIn(tester, find.byKey(const ValueKey('back-to-configure')));
         expect(tester.getRect(footer), footerBounds);
         if (existing) {
-          // Without a Right shortcut, Up keeps ordinary traversal through the
-          // consent leaf before reaching the final read row.
-          await _keys(tester, [_up]);
-          _focusedIn(
-            tester,
-            find.byKey(const ValueKey('channel-setup-replace-confirmation')),
-          );
+          // Without a Right shortcut, Up keeps ordinary traversal to the final
+          // read row.
           await _keys(tester, [_up]);
           _focusedIn(
             tester,

@@ -337,11 +337,16 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     }).toList();
   }
 
-  bool get _primaryEnabled =>
+  bool get _primaryEnabled => _primaryReady && !_consentMissing;
+
+  /// Whether the primary action needs nothing but a consent that may be missing.
+  bool get _primaryReady =>
       !(_firstSetup && widget.review.finalChannels.isEmpty) &&
       ((!widget.review.counts.hasChanges && !widget.orderChanged) ||
-          (widget.notice != 'Updating review…' &&
-              (widget.review.counts.removed == 0 || widget.removalConfirmed)));
+          widget.notice != 'Updating review…');
+
+  bool get _consentMissing =>
+      widget.review.counts.removed > 0 && !widget.removalConfirmed;
 
   void _rememberRow(String id) {
     _returnId = id;
@@ -508,6 +513,9 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_entryFocusIsEligible && DeviceProfile.of(context).isTv) {
         _searchFocus.requestFocus();
+        // The panels can push it out of view. It comes in at the end, where
+        // the consent right above it shows too.
+        _revealFocusAfterLayout();
       }
     });
   }
@@ -571,6 +579,13 @@ class SetupReviewStepState extends State<SetupReviewStep> {
         for (final entry in _visibleEntries) entry.channel.id,
       ]);
     }
+    final footerLine = !profile.isTv
+        ? null
+        : _primaryReady && _consentMissing
+        ? 'Confirm the removals above to continue'
+        : _rosterFocused
+        ? 'Press right on any channel to jump here'
+        : null;
     Widget footerButton(ButtonStyleButton button) =>
         profile.isHandheld && !handheldStacked(context)
         ? LineupTouchTarget.button(button)
@@ -596,9 +611,9 @@ class SetupReviewStepState extends State<SetupReviewStep> {
             ),
           ),
         ],
-        summary: DeviceProfile.of(context).isTv && _rosterFocused
+        summary: footerLine != null
             ? Text(
-                'Press right on any channel to jump here',
+                footerLine,
                 key: const ValueKey('review-footer-hint'),
                 style: Theme.of(context).textTheme.bodyMedium!
                     .copyWith(color: LineupTheme.of(context).mutedText),
@@ -656,7 +671,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
           final intro = _introPanels(compact: compact, noChanges: noChanges);
           final orderedIntro = _beforeRoster(intro);
           if (isTv) {
-            return _roster(leading: orderedIntro, includeRemoval: true);
+            return _roster(leading: orderedIntro);
           }
           if (handheldStacked(context)) {
             return _stackedRoster(intro, constraints);
@@ -717,16 +732,23 @@ class SetupReviewStepState extends State<SetupReviewStep> {
           const SizedBox(height: 16),
           _stackedMethod(),
         ],
-        if (_missingSources.isNotEmpty && !DeviceProfile.of(context).isTv) ...[
+        if (_missingSources.isNotEmpty) ...[
           SizedBox(height: compact ? 8 : 16),
           _missingSourceReview(compact: compact),
         ],
+        if (DeviceProfile.of(context).isTv && widget.review.counts.removed > 0)
+          _scrollingConsent(widget.review.counts.removed),
         SizedBox(height: compact ? 12 : 24),
       ];
 
   List<Widget> _beforeRoster(List<Widget> children) => [
-    for (final child in children)
-      FocusTraversalOrder(order: const NumericFocusOrder(-1), child: child),
+    // In the order of the page. Controls in a LayoutBuilder come later in the
+    // focus tree than others below them.
+    for (final (index, child) in children.indexed)
+      FocusTraversalOrder(
+        order: NumericFocusOrder((index - children.length).toDouble()),
+        child: child,
+      ),
   ];
 
   /// Keeps the panels still above a scrolling table while the table has room
@@ -790,19 +812,7 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                 _panelsKey.currentContext?.size?.height ?? _tallPanels;
           });
         }
-        final consent = removed > 0
-            ? Focus(
-                key: _consentKey,
-                canRequestFocus: false,
-                skipTraversal: true,
-                includeSemantics: false,
-                onFocusChange: (focused) {
-                  // Traversal shows the checkbox without its sentence.
-                  if (focused) _revealFocusAfterLayout();
-                },
-                child: _removalNotice(removed, contentKey: _consentTextKey),
-              )
-            : null;
+        final consent = removed > 0 ? _scrollingConsent(removed) : null;
         final actions = Padding(
           key: _actionsKey,
           padding: const EdgeInsets.only(top: _footerGap),
@@ -839,6 +849,18 @@ class SetupReviewStepState extends State<SetupReviewStep> {
       },
     );
   }
+
+  Widget _scrollingConsent(int removed) => Focus(
+    key: _consentKey,
+    canRequestFocus: false,
+    skipTraversal: true,
+    includeSemantics: false,
+    onFocusChange: (focused) {
+      // Traversal shows the checkbox without its sentence.
+      if (focused) _revealFocusAfterLayout();
+    },
+    child: _removalNotice(removed, contentKey: _consentTextKey),
+  );
 
   /// The heights of what scrolls above the table, without the page header.
   Map<_ReviewPart, double> _scrolledAbove(
@@ -2060,16 +2082,11 @@ class SetupReviewStepState extends State<SetupReviewStep> {
     ];
   }
 
-  Widget _roster({
-    List<Widget> leading = const [],
-    bool includeRemoval = false,
-  }) {
-    final review = widget.review;
+  Widget _roster({List<Widget> leading = const []}) {
     final query = _search.text.trim().toLowerCase();
     final entries = _visibleEntries;
     final filtered = _selectedFilter != SetupReviewFilter.all;
     final pinned = DeviceProfile.of(context).isHandheld;
-    final desktop = !pinned && !DeviceProfile.of(context).isTv;
     final changeWidth = _rosterChangeWidth;
     final roster = LineupCompactControls(
       child: Focus(
@@ -2084,21 +2101,20 @@ class SetupReviewStepState extends State<SetupReviewStep> {
           controller: _rosterScroll,
           key: const ValueKey('channel-setup-review-roster'),
           slivers: [
-            if (leading.isNotEmpty)
-              pinned || desktop
-                  ? _reviewIntro(leading)
-                  : SliverList.list(children: leading),
+            if (leading.isNotEmpty) _reviewIntro(leading),
             // The overview gets shorter while the keyboard is open.
             if (pinned && leading.isNotEmpty)
               const HandheldRowsOrigin(pinnedExtent: 0, keepAligned: true),
-            if (desktop)
+            // Not lazy: the entry focus and the remote reach Search from any
+            // distance.
+            if (!pinned)
               SliverToBoxAdapter(
                 key: const ValueKey('review-table-top'),
                 child: _rosterTop(changeWidth),
               )
             else
               SliverList.list(
-                key: pinned ? _filtersKey : null,
+                key: _filtersKey,
                 children: _rosterTopChildren(changeWidth),
               ),
             if (entries.isEmpty)
@@ -2119,23 +2135,6 @@ class SetupReviewStepState extends State<SetupReviewStep> {
                 },
               ),
             if (pinned) _filterTail(hasResults: entries.isNotEmpty),
-            if (includeRemoval && _missingSources.isNotEmpty)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 16),
-                  child: FocusTraversalOrder(
-                    order: NumericFocusOrder(review.entries.length + .5),
-                    child: _missingSourceReview(),
-                  ),
-                ),
-              ),
-            if (includeRemoval && review.counts.removed > 0)
-              SliverToBoxAdapter(
-                child: FocusTraversalOrder(
-                  order: NumericFocusOrder(review.entries.length + 1),
-                  child: _removalNotice(review.counts.removed),
-                ),
-              ),
           ],
         ),
       ),

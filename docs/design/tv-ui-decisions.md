@@ -568,7 +568,7 @@ hand-picked program, keeps the focus fill after Select chooses it.
 - Region moves never apply, toggle consent, save, recalculate, or clear the query or filter.
 
 **Hint (TV only).**
-- One `bodyMedium` / `mutedText` line in the footer summary slot at its leading edge, visible only while focus is in the roster.
+- One `bodyMedium` / `mutedText` line in the footer summary slot at its leading edge, visible only while focus is in the roster. While only the removal confirmation is missing, another line takes its place (joint review, December 30).
 - Copy: "Press right on any channel to jump here" (superseded the ▶ wording on October 26).
 
 **Why not the alternatives.**
@@ -672,3 +672,14 @@ event's line and reaches 12 units past its text on both sides; the details stay 
 - **Diagnostics (J5).** One Recording settings button: in the message while recording is off,
   in the events header while it is on. If recording changes while that button has the focus,
   the focus moves to the other one.
+
+**Joint review, December 30, 2026 (J6).** Review's missing sources and the removal
+confirmation stand after the overview and before the tabs, search and rows, missing sources
+first, as on desktop. Everything stays one scrolling list, and the remote visits the controls
+in that order. Search keeps the entry focus and is brought into view with the confirmation
+right above it. From Search the confirmation is reached through the tabs. After the last row,
+Down goes to the footer.
+
+While only the confirmation is missing, the footer line reads "Confirm the removals above to
+continue", wherever the focus is. At all other times the "Press right" hint of section 5
+applies unchanged, and so do the rules for Right, Up, Down and consent.
