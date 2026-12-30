@@ -2780,6 +2780,16 @@ class _OsdProgress extends StatelessWidget {
       textAlign: align,
       style: osdSecondaryStyle,
     );
+    // Where [next] isn't drawn, a timing label speaks it.
+    Text speaking(Text label, GuideProgram? next) => next == null
+        ? label
+        : Text(
+            label.data!,
+            semanticsLabel:
+                '${label.data}\n${upNext(next, programSemanticTitle(next.scheduled.item))}',
+            key: label.key,
+            style: label.style,
+          );
     const block = Key('player-osd-progress-block');
     // On handheld the time gives way before the title, and a part too narrow
     // for the start of the title isn't offered at all.
@@ -2796,13 +2806,20 @@ class _OsdProgress extends StatelessWidget {
       return fits(short) || fits('Up next · $start…') ? short : null;
     }
 
-    Widget standard({GuideProgram? next, String? shown}) => Row(
+    Widget standard({
+      GuideProgram? next,
+      String? shown,
+      GuideProgram? undrawn,
+    }) => Row(
       key: block,
       children: [
-        timing,
+        left == null ? speaking(timing, undrawn) : timing,
         const SizedBox(width: 20),
         Expanded(flex: 3, child: lane),
-        if (left != null) ...[const SizedBox(width: 20), left],
+        if (left != null) ...[
+          const SizedBox(width: 20),
+          speaking(left, undrawn),
+        ],
         if (next != null) ...[
           const SizedBox(width: 24),
           Expanded(
@@ -2836,7 +2853,9 @@ class _OsdProgress extends StatelessWidget {
         final laneWidth = next == null ? space : (space - 24) * 3 / 5;
         if (laneWidth >= 120) {
           final beside = fittedUpNext(next, (space - 24) * 2 / 5);
-          return standard(next: beside == null ? null : next, shown: beside);
+          return beside == null
+              ? standard(undrawn: next)
+              : standard(next: next, shown: beside);
         }
 
         final separate = left != null && labelWidth + 24 > width;
@@ -2858,13 +2877,20 @@ class _OsdProgress extends StatelessWidget {
           48.0,
           LineupCanvas.minimumTouchExtentOf(context),
         );
+        final drawn =
+            below != null &&
+            (shareLabels ||
+                laneHeight + labelsHeight + timeSize.height <= availableHeight);
+        final undrawn = drawn ? null : next;
+        final time = left == null ? speaking(timing, undrawn) : timing;
+        final rest = left == null ? null : speaking(left, undrawn);
         return Column(
           key: block,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
             lane,
-            if (shareLabels && below != null)
+            if (shareLabels && drawn)
               Row(
                 children: [
                   timing,
@@ -2873,18 +2899,15 @@ class _OsdProgress extends StatelessWidget {
                   Expanded(child: upcoming(next, TextAlign.end, below)),
                 ],
               )
-            else if (left == null || separate) ...[
-              timing,
-              ?left,
+            else if (rest == null || separate) ...[
+              time,
+              ?rest,
             ] else
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [timing, left],
+                children: [time, rest],
               ),
-            if (!shareLabels &&
-                next != null &&
-                below != null &&
-                laneHeight + labelsHeight + timeSize.height <= availableHeight)
+            if (!shareLabels && drawn && next != null)
               upcoming(next, TextAlign.start, below),
           ],
         );

@@ -421,12 +421,17 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
         f.player.showOsd();
         await t.pumpAndSettle();
         expect(f.player.nextProgram, isNotNull, reason: reason);
+        const sentence = 'Up next · 8:30 PM · $title';
+        final spoken = t.semantics.simulatedAccessibilityTraversal().map(
+          (node) => sentence.allMatches(node.label).length,
+        );
+        expect(spoken.fold(0, (a, b) => a + b), 1, reason: reason);
         if (next.evaluate().isEmpty) {
           seen.add('nothing');
           continue;
         }
         final text = t.widget<Text>(next);
-        expect(text.semanticsLabel, 'Up next · 8:30 PM · $title');
+        expect(text.semanticsLabel, sentence);
         final paragraph = t.renderObject<RenderParagraph>(
           find.descendant(of: next, matching: find.byType(RichText)),
         );
