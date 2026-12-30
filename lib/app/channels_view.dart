@@ -30,6 +30,20 @@ import 'navigation_shortcuts.dart';
 
 enum _DirectoryMode { normal, selection, reorder }
 
+/// How many channels get another number when [base] is saved in the order of
+/// [orderedIds]. The lineup keeps its numbers and its gaps: the first channel
+/// takes the lowest number.
+@visibleForTesting
+int changedChannelNumbers(List<Channel> base, List<String> orderedIds) {
+  final numbers = [for (final channel in base) channel.number]..sort();
+  final current = {for (final channel in base) channel.id: channel.number};
+  var changed = 0;
+  for (final (index, id) in orderedIds.indexed) {
+    if (current[id] != numbers[index]) changed++;
+  }
+  return changed;
+}
+
 enum _DirectoryView { channelOrder, groupedBySource }
 
 typedef _DirectoryGroupHeader = ({String key, String label, int count});
@@ -2460,6 +2474,7 @@ class ChannelsViewState extends State<ChannelsView> {
 
   Widget _directoryControls(List<Channel> matching, ChannelFilter filter) {
     if (_mode == _DirectoryMode.reorder) {
+      final changed = changedChannelNumbers(_reorderBase, _reorderIds);
       return LineupCompactControls(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2467,10 +2482,16 @@ class ChannelsViewState extends State<ChannelsView> {
             Align(
               alignment: Alignment.centerRight,
               child: Wrap(
+                alignment: WrapAlignment.end,
                 spacing: 8,
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  if (changed > 0)
+                    Text(
+                      '$changed channel ${changed == 1 ? 'number' : 'numbers'} will change',
+                      style: _channelBodyStyle(context),
+                    ),
                   TextButton(
                     onPressed: _saving ? null : _cancelReorder,
                     child: const Text('Cancel'),

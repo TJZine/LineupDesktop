@@ -2285,6 +2285,118 @@ void main() {
     expect(controller.orderedIds, ['second', 'first', 'third']);
   });
 
+  test('counts the channels that get another number, gaps kept', () {
+    final base = [
+      for (final (index, number) in [2, 7, 20, 21].indexed)
+        _channel('c$index', number, 'Channel $index'),
+    ];
+    int changed(List<String> ids) => changedChannelNumbers(base, ids);
+    expect(changed(['c0', 'c1', 'c2', 'c3']), 0);
+    expect(changed(['c1', 'c0', 'c2', 'c3']), 2);
+    expect(changed(['c1', 'c2', 'c0', 'c3']), 3);
+    expect(changed(['c3', 'c0', 'c1', 'c2']), 4);
+    // The base can come in any order. Its numbers decide.
+    expect(
+      changedChannelNumbers(base.reversed.toList(), ['c0', 'c1', 'c2', 'c3']),
+      0,
+    );
+    expect(changedChannelNumbers(const [], const []), 0);
+  });
+
+  for (final (profile, size, scale) in [
+    (desktopProfile, const Size(1280, 720), 1.0),
+    (desktopProfile, const Size(800, 1400), 2.0),
+    (tvProfile, const Size(1920, 1080), 1.3),
+    (
+      const DeviceProfile(
+        host: TargetPlatform.android,
+        formFactor: FormFactor.handheld,
+      ),
+      // Larger text gives a tablet the stacked page.
+      const Size(1280, 800),
+      1.3,
+    ),
+  ]) {
+    testWidgets(
+      'reorder says how many numbers change, ${profile.formFactor.name} $size text $scale',
+      (tester) async {
+        tester.view
+          ..physicalSize = const Size(1920, 1080)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpWidget(
+          UiFixture(
+            profile: profile,
+            controller: _RecordingDirectoryController(
+              scenario: LineupScenario(
+                stage: SetupStage.ready,
+                channels: [
+                  _channel('first', 2, 'First'),
+                  _channel('second', 7, 'Second'),
+                  _channel('third', 20, 'Third'),
+                ],
+              ),
+            ),
+          ).build(),
+        );
+        await tester.pumpAndSettle();
+        await openDestination(tester, 'Channels');
+        await tester.tap(find.text('Reorder channels'));
+        await tester.pumpAndSettle();
+        tester.view.physicalSize = size;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        await tester.pumpAndSettle();
+        final summary = find.textContaining('will change');
+        final cancel = find.widgetWithText(TextButton, 'Cancel');
+        final save = find.widgetWithText(FilledButton, 'Save order');
+        expect(summary, findsNothing);
+        final cancelSize = tester.getSize(cancel);
+        final saveSize = tester.getSize(save);
+        final right = tester.getTopRight(save).dx;
+
+        Future<void> move(String tooltip) async {
+          final button = find.byTooltip(tooltip);
+          await tester.ensureVisible(button);
+          await tester.pumpAndSettle();
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+        }
+
+        await move('Move First down');
+        expect(find.text('2 channel numbers will change'), findsOneWidget);
+        await move('Move First down');
+        expect(find.text('3 channel numbers will change'), findsOneWidget);
+        // Both buttons keep their size and their edge; the sentence gives way.
+        expect(tester.getSize(cancel), cancelSize);
+        expect(tester.getSize(save), saveSize);
+        expect(tester.getTopRight(save).dx, closeTo(right, .01));
+        expect(
+          tester.getRect(summary).overlaps(tester.getRect(cancel)),
+          isFalse,
+        );
+        for (final label in ['Cancel', 'Save order']) {
+          expect(
+            tester
+                .renderObject<RenderParagraph>(
+                  find.descendant(
+                    of: label == 'Cancel' ? cancel : save,
+                    matching: find.byType(RichText),
+                  ),
+                )
+                .didExceedMaxLines,
+            isFalse,
+          );
+        }
+        await move('Move First up');
+        await move('Move First up');
+        expect(summary, findsNothing);
+        expect(tester.widget<FilledButton>(save).onPressed, isNull);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'reorder uses the directory number label and compact move action',
     (tester) async {
