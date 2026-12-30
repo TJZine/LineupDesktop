@@ -16,6 +16,7 @@ import '../ui/media_badges.dart';
 import '../guide/guide_controller.dart';
 import '../guide/handheld_program.dart';
 import '../guide/focused_ticker.dart';
+import '../guide/video_icon_shade.dart';
 import '../settings/lineup_settings.dart';
 import '../ui/app_theme.dart';
 import '../ui/handheld_sheet.dart';

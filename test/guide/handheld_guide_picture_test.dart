@@ -16,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../support/golden_test_support.dart';
 import '../support/handheld_probe.dart';
+import '../support/icon_shade.dart';
 import '../support/material_tooltip.dart';
 import '../support/ui_fixture.dart';
 
@@ -251,6 +252,48 @@ void main() {
     },
   );
 
+  for (final theme in LineupThemeName.values) {
+    testWidgets('Shrink picture stays visible over a bright scene, $theme', (
+      tester,
+    ) async {
+      tester.view
+        ..devicePixelRatio = 2
+        ..physicalSize = const Size(412, 915) * 2;
+      addTearDown(tester.view.reset);
+      var opens = 0;
+      final shell = _Shell(tester, onOpen: () => opens++);
+      await shell.showGuide(theme: theme);
+      final button = materialTooltip(shrink);
+      expect(
+        await iconContrastOverWhite(tester, button),
+        greaterThanOrEqualTo(3),
+      );
+      for (final header in ['Channel filter', 'Search channels']) {
+        expect(iconShade(tester, materialTooltip(header)), isNull);
+      }
+      final center = tester.getCenter(button);
+      final shade = await iconShadeBounds(tester, button);
+      final bounds = tester.getRect(picture).inflate(.01);
+      expect(shade.width, greaterThan(tester.getSize(button).width * .9));
+      expect(bounds.expandToInclude(shade), bounds);
+
+      // Beside the button, inside the shade: the picture still gets the tap.
+      await tester.tapAt(center + const Offset(0, 27));
+      await tester.pump();
+      expect(opens, 1);
+      final focus = Focus.of(
+        tester.element(
+          find.descendant(of: button, matching: find.byType(Icon)),
+        ),
+      )..requestFocus();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(iconShade(tester, materialTooltip(enlarge)), isNull);
+      expect(focus.hasPrimaryFocus, isTrue);
+      await shell.leaveGuide();
+    });
+  }
+
   for (final banner in [true, false]) {
     testWidgets(
       'measured picture controls and strip in one frame, banner=$banner',
@@ -378,6 +421,7 @@ class _Shell {
   late GuideController guide;
 
   Future<void> showGuide({
+    LineupThemeName theme = LineupThemeName.emberSteel,
     bool banner = true,
     Channel? channel,
     double tabBarHeight = 0,
@@ -412,6 +456,7 @@ class _Shell {
           onTune: (_) async {},
         ),
       ),
+      theme,
     );
   }
 
@@ -421,10 +466,13 @@ class _Shell {
     lineup.dispose();
   }
 
-  Future<void> _mount(Widget home) async {
+  Future<void> _mount(
+    Widget home, [
+    LineupThemeName theme = LineupThemeName.emberSteel,
+  ]) async {
     await tester.pumpWidget(
       MaterialApp(
-        theme: LineupTheme.forName(LineupThemeName.emberSteel),
+        theme: LineupTheme.forName(theme),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context)
               .copyWith(textScaler: const AndroidFontScale(2)),

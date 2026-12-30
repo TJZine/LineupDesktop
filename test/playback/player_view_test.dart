@@ -42,6 +42,7 @@ import 'package:lineup_desktop/ui/handheld_sheet.dart';
 
 import '../support/golden_test_support.dart';
 import '../support/handheld_probe.dart';
+import '../support/icon_shade.dart';
 import '../support/test_doubles.dart';
 
 part 'portrait_player_cases.dart';
@@ -3526,6 +3527,65 @@ void main() {
         f.dispose();
       },
     );
+
+    for (final theme in LineupThemeName.values) {
+      handheldTest('the portrait video icons stay visible in $theme', (
+        tester,
+      ) async {
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+        );
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(412, 915);
+        addTearDown(tester.view.reset);
+        f.native.capabilities = const PlayerCapabilities(
+          displayMatching: false,
+          fullscreen: PlayerFullscreenMode.systemBars,
+        );
+        await _pumpHandheldPlayer(
+          tester,
+          f,
+          theme: LineupTheme.forName(theme, formFactor: FormFactor.handheld),
+        );
+        final video = tester
+            .getRect(find.byKey(const Key('handheld-player-video')))
+            .inflate(.01);
+        for (final label in ['Minimize to Guide', 'Full screen']) {
+          final button = find.byTooltip(label);
+          expect(
+            await iconContrastOverWhite(
+              tester,
+              find.ancestor(of: button, matching: find.byType(IconButton)),
+            ),
+            greaterThanOrEqualTo(3),
+            reason: label,
+          );
+          final shade = await iconShadeBounds(
+            tester,
+            find.ancestor(of: button, matching: find.byType(IconButton)),
+          );
+          expect(video.expandToInclude(shade), video, reason: label);
+        }
+        // Without a picture there is nothing to shade.
+        await f.player.stop();
+        await tester.pumpAndSettle();
+        expect(f.player.showStoppedVideo, isTrue);
+        expect(
+          iconShade(
+            tester,
+            find.ancestor(
+              of: find.byTooltip('Minimize to Guide'),
+              matching: find.byType(IconButton),
+            ),
+          ),
+          isNull,
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        f.dispose();
+      });
+    }
 
     handheldTest(
       'system-bars capability enables the portrait fullscreen action',
