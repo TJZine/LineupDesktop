@@ -534,6 +534,9 @@ focus one row at a time, as Matching programs do. Down from the last reaches Rep
 source. Select opens the source choices and moves focus to Library; Keep the mix is
 one press up and returns focus to Replace source.
 
+UI review decision, 2026-12-30 (J14). A source choice, or Before and After for a
+hand-picked program, keeps the focus fill after Select chooses it.
+
 ## 5. Review Channels: getting between the roster and the footer
 
 ### Recommendation R1

@@ -2855,6 +2855,204 @@ void main() {
     expect(controller.saved!.builderKey, isNull);
   });
 
+  group('a chosen segment keeps its focus', () {
+    /// The fill of the segment on TV, the ring of the whole control with a
+    /// desktop keyboard.
+    void expectFocusShown(
+      WidgetTester tester,
+      Finder label,
+      DeviceProfile profile,
+    ) {
+      expect(Focus.of(tester.element(label)).hasPrimaryFocus, isTrue);
+      final roles = LineupTheme.of(tester.element(find.byType(Scaffold)));
+      if (profile.isTv) {
+        final segment = tester.widget<Material>(
+          find.ancestor(of: label, matching: find.byType(Material)).first,
+        );
+        expect(segment.color, roles.focusedSurface);
+        return;
+      }
+      final control = tester.renderObject(
+        find
+            .ancestor(
+              of: label,
+              matching: find.byWidgetPredicate(
+                (widget) => widget is SegmentedButton,
+              ),
+            )
+            .first,
+      );
+      expect(
+        control,
+        paints..something((method, arguments) {
+          if (method != #drawPath &&
+              method != #drawRRect &&
+              method != #drawRect &&
+              method != #drawDRRect) {
+            return false;
+          }
+          final paint = arguments.last as Paint;
+          return paint.color.toARGB32() == roles.focusBorder.toARGB32();
+        }),
+      );
+    }
+
+    Widget studio(
+      FixtureController controller,
+      ChannelStudioMode mode,
+      DeviceProfile profile, {
+      Channel? channel,
+    }) => _studio(
+      controller,
+      mode,
+      channel: channel,
+      profile: profile,
+      theme: LineupTheme.forName(
+        LineupThemeName.emberSteel,
+        formFactor: profile.formFactor,
+      ),
+    );
+
+    LineupScenario scenario(List<Channel> channels, {bool library = true}) =>
+        LineupScenario(
+          channels: channels,
+          libraries: const [
+            PlexLibrary(
+              id: 'movies',
+              title: 'Movies',
+              type: PlexLibraryType.movie,
+            ),
+          ],
+          selectedLibraryIds: {if (library) 'movies'},
+          availableMedia: [
+            for (final id in ['a', 'b', 'c']) _media(id, libraryId: 'movies'),
+          ],
+          availablePlaylists: [_playlist('one')],
+        );
+
+    Finder source(String label) => find.descendant(
+      of: find.byKey(const Key('studio-source-choices')),
+      matching: find.text(label),
+    );
+
+    for (final profile in [desktopProfile, tvProfile]) {
+      final register = profile.isTv ? _studioTvTest : testWidgets;
+      final choose = profile.isTv
+          ? LogicalKeyboardKey.select
+          : LogicalKeyboardKey.enter;
+
+      void window(WidgetTester tester) {
+        tester.view
+          ..physicalSize = const Size(1920, 1080)
+          ..devicePixelRatio = profile.isTv ? 2 : 1;
+        addTearDown(tester.view.reset);
+      }
+
+      register('source choice (TV: ${profile.isTv})', (tester) async {
+        window(tester);
+        final original = _channel(id: 'movies', number: 4, name: 'Movies');
+        final controller = _RecordingSaveController(
+          scenario: scenario([original]),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          studio(
+            controller,
+            ChannelStudioMode.editCustom,
+            profile,
+            channel: original,
+          ),
+        );
+        await _settleAirCheck(tester);
+        Focus.of(tester.element(source('Library'))).requestFocus();
+        await tester.pumpAndSettle();
+        for (final label in ['Plex playlist', 'Hand-picked']) {
+          await _studioKey(tester, LogicalKeyboardKey.arrowRight);
+          expectFocusShown(tester, source(label), profile);
+          await _studioKey(tester, choose);
+          await _settleAirCheck(tester);
+          expect(
+            tester
+                .widget<LineupSegmentedControl<StudioSourceChoice>>(
+                  find.byKey(const Key('studio-source-choices')),
+                )
+                .selected,
+            {
+              label == 'Hand-picked'
+                  ? StudioSourceChoice.handPicked
+                  : StudioSourceChoice.playlist,
+            },
+          );
+          expectFocusShown(tester, source(label), profile);
+        }
+      });
+
+      register('Before and After (TV: ${profile.isTv})', (tester) async {
+        window(tester);
+        final original = _channel(
+          id: 'picked',
+          number: 5,
+          name: 'Picked',
+          source: ManualSource([
+            for (final id in ['a', 'b', 'c']) channelItemFor(_media(id)),
+          ]),
+        );
+        final controller = _RecordingSaveController(
+          scenario: scenario([original]),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          studio(
+            controller,
+            ChannelStudioMode.editCustom,
+            profile,
+            channel: original,
+          ),
+        );
+        await _settleAirCheck(tester);
+        tester
+            .widget<TextButton>(
+              find.widgetWithText(TextButton, 'Move to…').first,
+            )
+            .onPressed!();
+        await tester.pumpAndSettle();
+        Focus.of(tester.element(find.text('Before'))).requestFocus();
+        await tester.pumpAndSettle();
+        await _studioKey(tester, LogicalKeyboardKey.arrowRight);
+        expectFocusShown(tester, find.text('After'), profile);
+        await _studioKey(tester, choose);
+        expect(
+          tester
+              .widget<LineupSegmentedControl<bool>>(
+                find.byType(LineupSegmentedControl<bool>),
+              )
+              .selected,
+          {true},
+        );
+        expectFocusShown(tester, find.text('After'), profile);
+      });
+    }
+
+    for (final library in [true, false]) {
+      final label = library ? 'Library' : 'Hand-picked';
+      _studioTvTest('a new channel starts on $label, in sight', (tester) async {
+        tester.view
+          ..physicalSize = const Size(1920, 1080)
+          ..devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
+        final controller = _RecordingSaveController(
+          scenario: scenario(const [], library: library),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          studio(controller, ChannelStudioMode.createCustom, tvProfile),
+        );
+        await _settleAirCheck(tester);
+        expectFocusShown(tester, source(label), tvProfile);
+      });
+    }
+  });
+
   group('mixed source summary', () {
     const mix = MixedSource(
       interleave: true,
@@ -3388,10 +3586,7 @@ void main() {
             if (chosen) {
               await key(LogicalKeyboardKey.select);
               expect(find.textContaining('Being replaced'), findsOneWidget);
-              expect(
-                Focus.of(tester.element(choice('Library'))).hasPrimaryFocus,
-                isTrue,
-              );
+              expectFocusShown('Library');
             }
             await key(LogicalKeyboardKey.arrowUp);
             expectFocusShown('Keep the mix');

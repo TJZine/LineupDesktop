@@ -49,9 +49,26 @@ class _StudioProgramming extends StatefulWidget {
 }
 
 class _StudioProgrammingState extends State<_StudioProgramming> {
+  static const _sourceLabels = {
+    StudioSourceChoice.library: 'Library',
+    StudioSourceChoice.playlist: 'Plex playlist',
+    StudioSourceChoice.handPicked: 'Hand-picked',
+  };
   late final _FilterPickerController _picker;
   final _radioFocus = <StudioSourceChoice, FocusNode>{};
-  final _sourceFocusKey = GlobalKey();
+  final _sourceLabelKeys = <StudioSourceChoice, GlobalKey>{
+    for (final choice in _sourceLabels.keys) choice: GlobalKey(),
+  };
+
+  /// Kept between builds: the control remembers each segment's focus by its
+  /// segment object.
+  late final _sourceSegments = [
+    for (final MapEntry(key: choice, value: label) in _sourceLabels.entries)
+      ButtonSegment(
+        value: choice,
+        label: Text(label, key: _sourceLabelKeys[choice]),
+      ),
+  ];
   final _choicesKey = GlobalKey();
   final _filterKey = GlobalKey<_StudioFilterEditorState>();
   final _manualKey = GlobalKey<_StudioManualEditorState>();
@@ -78,16 +95,16 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
   }
 
   void focusSourceChoice() {
-    final selected = _session.sourceChoice;
-    final radio =
-        _radioFocus[selected == StudioSourceChoice.filter
-            ? StudioSourceChoice.library
-            : selected ?? StudioSourceChoice.library];
+    final selected = switch (_session.sourceChoice) {
+      StudioSourceChoice.filter || null => StudioSourceChoice.library,
+      final choice => choice,
+    };
+    final radio = _radioFocus[selected];
     if (radio?.context != null) {
       radio!.requestFocus();
       return;
     }
-    final sourceContext = _sourceFocusKey.currentContext;
+    final sourceContext = _sourceLabelKeys[selected]?.currentContext;
     if (sourceContext != null &&
         ModalRoute.of(sourceContext)?.isCurrent != false) {
       Focus.of(sourceContext).requestFocus();
@@ -151,13 +168,6 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
     return false;
   }
 
-  Widget _sourceChoiceLabel(StudioSourceChoice choice, String label) => Text(
-    label,
-    key: choice == (_session.sourceChoice ?? StudioSourceChoice.library)
-        ? _sourceFocusKey
-        : null,
-  );
-
   void _replaceMix() {
     setState(() => _replacingMixOf = _version);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -167,7 +177,7 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
       _showInView([
         _choicesKey.currentContext,
         _radioFocus[StudioSourceChoice.library]?.context ??
-            _sourceFocusKey.currentContext,
+            _sourceLabelKeys[StudioSourceChoice.library]?.currentContext,
       ]);
     });
   }
@@ -284,11 +294,8 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 8,
           children: [
-            for (final (choice, label) in const [
-              (StudioSourceChoice.library, 'Library'),
-              (StudioSourceChoice.playlist, 'Plex playlist'),
-              (StudioSourceChoice.handPicked, 'Hand-picked'),
-            ])
+            for (final MapEntry(key: choice, value: label)
+                in _sourceLabels.entries)
               HandheldRadioRow(
                 value: choice,
                 title: label,
@@ -468,29 +475,7 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
                           : Axis.horizontal,
                       multiSelectionEnabled: false,
                       emptySelectionAllowed: _session.source is MixedSource,
-                      segments: [
-                        ButtonSegment(
-                          value: StudioSourceChoice.library,
-                          label: _sourceChoiceLabel(
-                            StudioSourceChoice.library,
-                            'Library',
-                          ),
-                        ),
-                        ButtonSegment(
-                          value: StudioSourceChoice.playlist,
-                          label: _sourceChoiceLabel(
-                            StudioSourceChoice.playlist,
-                            'Plex playlist',
-                          ),
-                        ),
-                        ButtonSegment(
-                          value: StudioSourceChoice.handPicked,
-                          label: _sourceChoiceLabel(
-                            StudioSourceChoice.handPicked,
-                            'Hand-picked',
-                          ),
-                        ),
-                      ],
+                      segments: _sourceSegments,
                       selected: {?_session.sourceChoice},
                       showSelectedIcon: false,
                       onSelectionChanged: _saving

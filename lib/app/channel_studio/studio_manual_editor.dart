@@ -998,6 +998,19 @@ class _MoveProgramDialog extends StatefulWidget {
 }
 
 class _MoveProgramDialogState extends State<_MoveProgramDialog> {
+  /// Kept between builds: the control remembers each segment's focus by its
+  /// segment object.
+  static final _placeSegments = [
+    for (final (after, label) in const [(false, 'Before'), (true, 'After')])
+      ButtonSegment(
+        value: after,
+        label: Builder(
+          builder: (context) =>
+              Text(label, style: LineupTypography.tvLabelStyle(context)),
+        ),
+      ),
+  ];
+
   ManualOccurrence? _target;
   bool _after = false;
   final _search = TextEditingController();
@@ -1070,22 +1083,7 @@ class _MoveProgramDialogState extends State<_MoveProgramDialog> {
               ),
             ),
             LineupSegmentedControl<bool>(
-              segments: [
-                ButtonSegment(
-                  value: false,
-                  label: Text(
-                    'Before',
-                    style: LineupTypography.tvLabelStyle(context),
-                  ),
-                ),
-                ButtonSegment(
-                  value: true,
-                  label: Text(
-                    'After',
-                    style: LineupTypography.tvLabelStyle(context),
-                  ),
-                ),
-              ],
+              segments: _placeSegments,
               selected: {_after},
               onSelectionChanged: (value) =>
                   setState(() => _after = value.single),
