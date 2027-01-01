@@ -100,3 +100,50 @@ Widget _studioSelect<T>(
           onChanged: onChanged,
         ),
 );
+
+/// Shows the TV focus of a row in Studio without moving anything in it. Other
+/// platforms keep the row as it is.
+class _StudioRowFocus extends StatelessWidget {
+  const _StudioRowFocus({required this.child, this.fillNode});
+  final Widget child;
+
+  /// See [LineupRowSurface.fillNode].
+  final FocusNode? fillNode;
+
+  /// Keeps a row without gutters clear of the large focus frame. [vertical] is
+  /// for one without room above and below either.
+  static EdgeInsets clearance(BuildContext context, {bool vertical = false}) {
+    final room =
+        DeviceProfile.of(context).isTv &&
+            LineupTheme.of(context).largeFocusIndicators
+        ? LineupFocusFrame.contentClearance
+        : 0.0;
+    return EdgeInsets.symmetric(
+      horizontal: room,
+      vertical: vertical ? room : 0,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => DeviceProfile.of(context).isTv
+      ? LineupRowSurface(
+          selected: false,
+          inset: false,
+          fillNode: fillNode,
+          child: child,
+        )
+      : child;
+}
+
+/// Gives the buttons of a filled TV row the ink of the fill. The app's button
+/// styles are made for the page and are too light there. The list tile around
+/// them does the same for icon buttons.
+class _StudioRowActions extends StatelessWidget {
+  const _StudioRowActions({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DeviceProfile.of(context).isTv
+      ? LineupCompactControls(child: child)
+      : child;
+}

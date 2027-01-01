@@ -324,6 +324,11 @@ Resulting rail widths at 1920:
   - Selected uses `elevatedSurface` tint. Watched uses the "▸ Watching" label. Focused uses the fill.
   - Selected is subtle in Ember and Mint Noir. That is acceptable, because on TV focus and selection only diverge while focus is in the toolbar or rail. Flagged for the couch check, not as a defect.
 - **No change** for disabled controls (the alpha .22/.45 branch) or the O1 dark More info reader.
+- **Unchecked checkboxes and off switches (2026-12-30).** The outline has at least 3:1 against its
+  surface and the off thumb at least 3:1 against its track, in all four themes. At rest both take the
+  muted text color. On a focus fill both take the fill's ink and the off track takes the inset color,
+  also where the row owns the focus and not the control. Checked, indeterminate and disabled controls are
+  unchanged.
 - **Still unverified, and owned by N1–N4 audits rather than settled here:**
   - live theme apply in Settings while a control stays focused, including preview, cancel and restart;
   - disabled rows;
@@ -529,6 +534,21 @@ and on a generated channel's page, take focus one row at a time. Down from the
 last shown program reaches Show more; Select reveals 25 more and moves focus to
 the first of them. Right reaches the schedule preview from any row.
 
+UI review decision, 2026-12-30 (J7). A mixed channel lists its sources, and each takes
+focus one row at a time, as Matching programs do. Down from the last reaches Replace
+source. Select opens the source choices and moves focus to Library; Keep the mix is
+one press up and returns focus to Replace source.
+
+UI review decision, 2026-12-30 (J14). A source choice, or Before and After for a
+hand-picked program, keeps the focus fill after Select chooses it.
+
+UI review decision, 2026-12-30 (J15). Every row of Studio that takes the focus has the
+focus fill, its ink and the large focus frame, without moving at rest. A switch, checkbox
+or radio stands for its row. Add, and the buttons of a channel program, are filled alone
+while they have the focus. The Mini-marathons explanation shows the focus too. Choose a
+filter starts on its first filter. A playlist's other channels are no stops; Open channel is.
+An applied filter's chip and its remove icon are each filled alone, in their round shape.
+
 ## 5. Review Channels: getting between the roster and the footer
 
 ### Recommendation R1
@@ -547,12 +567,12 @@ the first of them. Right reaches the schedule preview from any row.
   2. Search, if the filtered list is empty.
 
 **Leaves keep their own keys.**
-- Search/IME editing, segmented build-method and radio controls, removal controls, and footer Left/Right all keep their existing semantics. Right is only a region key on read rows and disclosure headers.
+- Search/IME editing, segmented build-method and radio controls, and removal controls all keep their existing semantics. Right is only a region key on read rows and disclosure headers.
 
 **Return-state rules (normative).**
 - Right and Up act on KeyDown only. Consume KeyRepeat without remembering again, changing focus again or re-revealing a row.
 - Up from the footer with no remembered row keeps normal traversal toward the last row. It must not jump to the first visible entry.
-- Clear remembered row identity/order after a return, when focus leaves the footer by any other path, and when Review is rebuilt for a new review. Left/Right between the footer buttons keep their existing behavior.
+- Clear remembered row identity/order after a return, when focus leaves the footer by any other path, and when Review is rebuilt for a new review. Left/Right move between the footer's enabled buttons. A sideways press outward does nothing, held or during recalculation: the page's neighbor can be out of view (joint review J16).
 - On every entries change, prune and dispose per-row focus state (`_rowScopes`) for IDs absent from the current `review.entries`.
 - Right targets the enabled primary only if it is attached and focusable; otherwise try Back to configure. Skip detached or non-focusable targets.
 
@@ -560,7 +580,7 @@ the first of them. Right reaches the schedule preview from any row.
 - Region moves never apply, toggle consent, save, recalculate, or clear the query or filter.
 
 **Hint (TV only).**
-- One `bodyMedium` / `mutedText` line in the footer summary slot at its leading edge, visible only while focus is in the roster.
+- One `bodyMedium` / `mutedText` line in the footer summary slot at its leading edge, visible only while focus is in the roster. While only the removal confirmation is missing, another line takes its place (joint review, December 30).
 - Copy: "Press right on any channel to jump here" (superseded the ▶ wording on October 26).
 
 **Why not the alternatives.**
@@ -646,3 +666,64 @@ their desktop versions in [the desktop second pass](../desktop-ui-second-pass.md
 **Final review, December 29, 2026 (R7).** A focused event in Diagnostics has the
 normal focus fill, ink and large-focus frame, collapsed and expanded. The fill covers the
 event's line and reaches 12 units past its text on both sides; the details stay on the page.
+
+**Joint review, December 30, 2026.** Agreed by Claude and both Astra reviewers.
+
+- **One focus in the Guide (J8).** The inspected program, or the channel rail cell when it
+  stands for the grid's cursor, has the focus fill only while the grid or a control in its rows
+  has the focus. While the top bar, a menu or the search field has it, the cell has the selected
+  treatment (`elevatedSurface`, normal ink). The inspected program, the selection, Watching and
+  the band above don't change.
+- **Manage channels (J10).** A channel's row has the focus fill only while the row itself has
+  the focus. While its menu button has it, only the button is filled and the row takes the
+  selected treatment (`elevatedSurface`, normal ink). On the fill the favorite star takes the
+  fill's ink and the menu icon the ink of the row's supporting text. Without it both keep their
+  normal colors. Back from the row's menu returns to the row, which has its fill again. This
+  holds in channel order and grouped by source.
+- **Reorder (J11).** The toolbar says how many channel numbers will change, as on desktop.
+- **Diagnostics (J5).** One Recording settings button: in the message while recording is off,
+  in the events header while it is on. If recording changes while that button has the focus,
+  the focus moves to the other one.
+- **Review (J6).** Missing sources and the removal confirmation stand after the overview and
+  before the tabs, search and rows, missing sources first, as on desktop. Everything stays one
+  scrolling list, and the remote visits the controls in that order. Search keeps the entry
+  focus and is brought into view with the confirmation right above it. From Search the
+  confirmation is reached through the tabs. After the last row, Down goes to the footer.
+  While only the confirmation is missing, the footer line reads "Confirm the removals above to
+  continue", wherever the focus is. At all other times the "Press right" hint of section 5
+  applies unchanged, and so do the rules for Right, Up, Down and consent.
+- **Review's arrows (J9).** The arrow of a focused row that opens has the ink of the focus
+  fill, open and closed.
+- **Sign-in (J12).** On every platform the footer has no dot and no status while the code is
+  expired or sign-in has failed; see [the desktop second pass](../desktop-ui-second-pass.md).
+- **Something visible always has the focus (J16).**
+  - *Guide search without a match.* The small picture and the empty grid are no stops. The
+    search field, Clear search, the top bar and a visible Retry or Next channel are. Whatever
+    asks for the grid then, such as coming back to the Guide, gets Clear search. A pointer
+    still opens the Player from the picture.
+  - *Opening the Guide.* It keeps the remembered position if the cursor's row is whole in view
+    there. Otherwise it moves by as few whole rows as that takes. Rows scrolled later are never
+    pulled back to the cursor.
+  - *Reorder channels* starts on the first row's first usable move control, or on Cancel with
+    fewer than two channels. The moved row stays whole in view. The pressed arrow keeps focus
+    until it becomes unavailable, then the other arrow takes focus and waits for a new press.
+    After *Move to…*, focus returns to that button on the moved row.
+  - *Select in Manage channels* starts on the first channel row that is whole in view, else on the
+    first group heading in view, else on Cancel. The list keeps its position.
+  - *Manage channels.* A row's fill belongs to its channel and leaves with it.
+  - *Arrow keys.* After an arrow has moved the focus, the control that has it is whole in view:
+    as little scrolling as needed, none if it already is, from its top if it is taller than the
+    view. One action in `LineupFocusScope` does this for every page and dialog. Rows that reveal
+    themselves go first. The Guide's grid, the Mini Guide and the Player place their own cursor.
+    The arrows of a Retry in the Guide's rows belong to the grid too: they go on from that row.
+  - *A held Select or Enter* acts only on the control it was pressed on, until it is released.
+    When the press moves the focus, in the page or into a dialog, the repeats do nothing there.
+    The same holds for Space, numpad Enter and a gamepad's A, on every platform. Repeats on the
+    same control go on working, such as moving a channel with an arrow in Reorder channels. A
+    button that means the opposite after its press, such as Keep the mix, acts once.
+  - *Review.* Remove and Keep keep the focus and the choice in view when "No changes needed." goes
+    or comes back above them.
+  - *A filter in Studio.* What gets the focus when it opens or closes is whole in view: its search
+    field, its first criterion, or the control that opened it.
+  - *Studio's two dialogs about a newer saved version* start on the choice that changes nothing,
+    Keep my draft or Keep my draft open.

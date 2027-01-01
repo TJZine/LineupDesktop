@@ -55,9 +55,9 @@ Choose how to apply an update. All three options keep your custom channels.
 | **Replace generated channels** | Replaces generated programming. Matching channels keep their favorite status but can start at a different point in the schedule. |
 | **Add as new channels** | Keeps all existing numbers and applies your chosen order only to new channels. |
 
-If the plan removes channels, confirm the removals before applying your changes. On desktop, the confirmation stays visible while you inspect the list. On TV, scroll to the end of the list to find it.
+If the plan removes channels, confirm the removals before applying your changes. On desktop, the confirmation stays visible while you inspect the list. On TV, it stands above the tabs and the search field.
 
-On TV, press Right on a channel or group heading to jump to the main button, or to **Back to channels** if the main button isn't available yet. The hint reads **Press right on any channel to jump here**. Press Up to go back to the channel you were on. Moving around leaves your search and confirmation intact and saves nothing.
+On TV, press Right on a channel or group heading to jump to the main button, or to **Back to channels** if the main button isn't available yet. The hint reads **Press right on any channel to jump here**. While only your confirmation is missing, it reads **Confirm the removals above to continue** instead. Press Up to go back to the channel you were on. Moving around leaves your search and confirmation intact and saves nothing.
 
 After an unchanged plan or a successful save, **View lineup** opens **Manage channels** on desktop. On TV, **Open guide** goes to the Guide. After a successful save, **Add a custom channel** opens Channel Studio.
 

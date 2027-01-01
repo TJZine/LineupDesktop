@@ -115,6 +115,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                         child: _PortraitVideoAction(
                           key: const Key('handheld-player-minimize'),
                           label: 'Minimize to Guide',
+                          overVideo: !stopped,
                           icon: Icons.keyboard_arrow_down,
                           onPressed: onMinimize,
                         ),
@@ -125,6 +126,7 @@ class _HandheldPortraitPlayer extends StatelessWidget {
                           bottom: 6,
                           child: _PortraitVideoAction(
                             label: 'Full screen',
+                            overVideo: !stopped,
                             icon: Icons.fullscreen,
                             onPressed: () =>
                                 unawaited(controller.toggleFullscreen()),
@@ -222,12 +224,14 @@ class _PortraitVideoAction extends StatelessWidget {
   const _PortraitVideoAction({
     required this.label,
     required this.icon,
+    required this.overVideo,
     required this.onPressed,
     super.key,
   });
 
   final String label;
   final IconData icon;
+  final bool overVideo;
   final VoidCallback onPressed;
 
   @override
@@ -238,7 +242,7 @@ class _PortraitVideoAction extends StatelessWidget {
       foregroundColor: LineupTheme.of(context).primaryText,
     ),
     onPressed: onPressed,
-    icon: Icon(icon, size: 32),
+    icon: VideoIcon(icon, size: 32, overVideo: overVideo),
   );
 }
 

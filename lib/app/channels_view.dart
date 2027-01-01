@@ -22,6 +22,7 @@ import '../ui/text_measure.dart';
 import '../ui/handheld_list_room.dart';
 import '../ui/handheld_management.dart';
 import '../ui/lineup_canvas.dart';
+import '../ui/lineup_list_reveal.dart';
 import 'channel_health_monitor.dart';
 import 'channel_setup/review_step.dart' show HandheldRosterAnchor;
 import 'channel_studio_view.dart';
@@ -29,6 +30,20 @@ import 'lineup_controller.dart';
 import 'navigation_shortcuts.dart';
 
 enum _DirectoryMode { normal, selection, reorder }
+
+/// How many channels get another number when [base] is saved in the order of
+/// [orderedIds]. The lineup keeps its numbers and its gaps: the first channel
+/// takes the lowest number.
+@visibleForTesting
+int changedChannelNumbers(List<Channel> base, List<String> orderedIds) {
+  final numbers = [for (final channel in base) channel.number]..sort();
+  final current = {for (final channel in base) channel.id: channel.number};
+  var changed = 0;
+  for (final (index, id) in orderedIds.indexed) {
+    if (current[id] != numbers[index]) changed++;
+  }
+  return changed;
+}
 
 enum _DirectoryView { channelOrder, groupedBySource }
 
@@ -152,7 +167,10 @@ class ChannelsViewState extends State<ChannelsView> {
   final _filterFocus = FocusNode(debugLabel: 'Channel filter');
   final _viewFocus = FocusNode(debugLabel: 'Channel view');
   final _selectionFocus = FocusNode(debugLabel: 'Select channels');
+  final _selectionCancelFocus = FocusNode(debugLabel: 'Cancel selection');
   final _reorderFocus = FocusNode(debugLabel: 'Reorder channels');
+  final _reorderCancelFocus = FocusNode(debugLabel: 'Cancel reorder');
+  final _moveFocus = <(String, _MoveAction), FocusNode>{};
   Future<bool>? _leaveRequest;
   bool _focusPruneScheduled = false;
   bool _focusPruneNeedsRestore = false;
@@ -437,7 +455,10 @@ class ChannelsViewState extends State<ChannelsView> {
     _filterFocus.dispose();
     _viewFocus.dispose();
     _selectionFocus.dispose();
+    _selectionCancelFocus.dispose();
     _reorderFocus.dispose();
+    _reorderCancelFocus.dispose();
+    _disposeMoveFocus();
     for (final node in [..._openFocus.values, ..._stackedActionsFocus.values]) {
       node.dispose();
     }
@@ -840,11 +861,23 @@ class ChannelsViewState extends State<ChannelsView> {
       : !_collapsedSearchGroups.contains(key);
 
   void _toggleGroup(String key) => setState(() {
+    LineupFocusScope.endHeldPress(context);
     final toggled = _searchQuery.isEmpty ? _openGroups : _collapsedSearchGroups;
     if (!toggled.remove(key)) toggled.add(key);
   });
 
+  /// A row's focus and hover stay with its channel when the list changes.
+  Key _directoryRowKey(Channel channel) =>
+      ValueKey('channel-entry-${channel.id}');
+
   Widget _directoryList(List<Channel> visible) {
+    int? indexOf(Key key, List<Object> rows) {
+      final index = rows.indexWhere(
+        (row) => row is Channel && _directoryRowKey(row) == key,
+      );
+      return index < 0 ? null : index;
+    }
+
     if (_usesFlatDirectory) {
       return ListView.separated(
         controller: _directoryScroll,
@@ -852,6 +885,7 @@ class ChannelsViewState extends State<ChannelsView> {
           _showSelected ? 'channels-directory-selected' : 'channels-directory',
         ),
         itemCount: visible.length,
+        findItemIndexCallback: (key) => indexOf(key, visible),
         separatorBuilder: (_, _) => const Divider(height: 1),
         itemBuilder: (context, index) => _channelRow(context, visible[index]),
       );
@@ -861,10 +895,12 @@ class ChannelsViewState extends State<ChannelsView> {
       controller: _directoryScroll,
       key: const PageStorageKey('channels-directory-grouped'),
       itemCount: entries.length,
+      findChildIndexCallback: (key) => indexOf(key, entries),
       itemBuilder: (context, index) {
         final entry = entries[index];
         if (entry is Channel) {
           return Column(
+            key: _directoryRowKey(entry),
             mainAxisSize: MainAxisSize.min,
             children: [_channelRow(context, entry), const Divider(height: 1)],
           );
@@ -1003,13 +1039,19 @@ class ChannelsViewState extends State<ChannelsView> {
     if (_view == _DirectoryView.groupedBySource) _requestSchedule(channel);
     // The selection-mode checkbox alone shows checked
     // state; the row surface carries focus and hover only.
+    final rowFocus = _openFocus.putIfAbsent(
+      channel.id,
+      () => FocusNode(debugLabel: 'Open ${channel.name}'),
+    );
+    rowFocus.debugLabel = 'Open ${channel.name}';
     return LineupRowSurface(
+      key: _directoryRowKey(channel),
       selected: false,
+      // In selection mode the checkbox stands for the row.
+      fillNode: _mode == _DirectoryMode.selection ? null : rowFocus,
       child: Builder(
         builder: (context) {
-          final focusedTv =
-              DeviceProfile.of(context).isTv &&
-              LineupFocusScope.visible(context, Focus.of(context).hasFocus);
+          final focusedTv = LineupFocusInk.isActive(context);
           final rowNameStyle = Theme.of(context).textTheme.titleMedium
               ?.copyWith(
                 fontSize: _directorySize(22, 16),
@@ -1020,11 +1062,6 @@ class ChannelsViewState extends State<ChannelsView> {
                 fontSize: 18,
                 color: LineupTheme.of(context).secondaryText,
               );
-          final rowFocus = _openFocus.putIfAbsent(
-            channel.id,
-            () => FocusNode(debugLabel: 'Open ${channel.name}'),
-          );
-          rowFocus.debugLabel = 'Open ${channel.name}';
           return Material(
             key: ValueKey('channel-row-${channel.id}'),
             color: Colors.transparent,
@@ -1487,6 +1524,47 @@ class ChannelsViewState extends State<ChannelsView> {
     if (id != null) _selectedIds.add(id);
   });
 
+  /// The toolbar's Select goes away with its focus. On TV the first row in
+  /// view gets it, so that the list stays where it is.
+  void _selectFromToolbar() {
+    _beginSelection();
+    if (!DeviceProfile.of(context).isTv) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _mode != _DirectoryMode.selection) return;
+      final entries = _directoryEntries(_matchingChannels(_sortedChannels()));
+      final target = [
+        for (final row in entries.whereType<Channel>()) _openFocus[row.id],
+        for (final group in entries.whereType<_DirectoryGroupHeader>())
+          _groupFocus[group.key],
+      ].where(_usableFocus).where((node) => _rowInView(node!)).firstOrNull;
+      (target ?? _selectionCancelFocus).requestFocus();
+    });
+  }
+
+  /// Whether the row of [node] can have the focus without scrolling the list.
+  bool _rowInView(FocusNode node) {
+    RenderObject? row;
+    node.context!.visitAncestorElements((element) {
+      if (element.widget is LineupRowSurface) row = element.findRenderObject();
+      return row == null;
+    });
+    final viewport = RenderAbstractViewport.maybeOf(row);
+    final box = row;
+    if (box is! RenderBox || viewport == null) return false;
+    final position = _directoryScroll.position;
+    final rect = (Offset.zero & box.size).inflate(
+      LineupTheme.of(context).largeFocusIndicators
+          ? LineupFocusFrame.contentClearance
+          : 0,
+    );
+    double offset(double alignment) => viewport
+        .getOffsetToReveal(box, alignment, rect: rect)
+        .offset
+        .clamp(position.minScrollExtent, position.maxScrollExtent);
+    return offset(1) <= position.pixels + .01 &&
+        offset(0) >= position.pixels - .01;
+  }
+
   Widget _stackedChannelRow(Channel channel, bool selecting) {
     _noteVisibleHealth(channel.id);
     final controller = widget.controller;
@@ -1685,25 +1763,7 @@ class ChannelsViewState extends State<ChannelsView> {
     }
   }
 
-  RenderSliverMultiBoxAdaptor? get _directoryRows {
-    if (!_directoryScroll.hasClients) return null;
-    // The directory and reorder scrollables both use a lazy sliver. Resolve
-    // it from the active position so the anchor works in either presentation.
-    RenderSliverMultiBoxAdaptor? rows;
-    void visit(RenderObject node) {
-      if (rows != null) return;
-      if (node is RenderSliverMultiBoxAdaptor) {
-        rows = node;
-      } else {
-        node.visitChildren(visit);
-      }
-    }
-
-    final root = _directoryScroll.position.context.notificationContext
-        ?.findRenderObject();
-    if (root != null) visit(root);
-    return rows;
-  }
+  RenderSliverMultiBoxAdaptor? get _directoryRows => listRows(_directoryScroll);
 
   List<Channel> _sortedChannels() =>
       [...widget.controller.channels]
@@ -2376,7 +2436,7 @@ class ChannelsViewState extends State<ChannelsView> {
       LineupTouchTarget.button(
         OutlinedButton(
           focusNode: _selectionFocus,
-          onPressed: _saving ? null : _beginSelection,
+          onPressed: _saving ? null : _selectFromToolbar,
           child: const Text('Select'),
         ),
       ),
@@ -2460,6 +2520,7 @@ class ChannelsViewState extends State<ChannelsView> {
 
   Widget _directoryControls(List<Channel> matching, ChannelFilter filter) {
     if (_mode == _DirectoryMode.reorder) {
+      final changed = changedChannelNumbers(_reorderBase, _reorderIds);
       return LineupCompactControls(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2467,11 +2528,18 @@ class ChannelsViewState extends State<ChannelsView> {
             Align(
               alignment: Alignment.centerRight,
               child: Wrap(
+                alignment: WrapAlignment.end,
                 spacing: 8,
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  if (changed > 0)
+                    Text(
+                      '$changed channel ${changed == 1 ? 'number' : 'numbers'} will change',
+                      style: _channelBodyStyle(context),
+                    ),
                   TextButton(
+                    focusNode: _reorderCancelFocus,
                     onPressed: _saving ? null : _cancelReorder,
                     child: const Text('Cancel'),
                   ),
@@ -2552,6 +2620,7 @@ class ChannelsViewState extends State<ChannelsView> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     TextButton(
+                      focusNode: _selectionCancelFocus,
                       onPressed: _saving ? null : _cancelSelection,
                       child: const Text('Cancel'),
                     ),
@@ -2684,9 +2753,32 @@ class ChannelsViewState extends State<ChannelsView> {
         ..sort((a, b) => a.number.compareTo(b.number));
       _reorderIds = _reorderBase.map((channel) => channel.id).toList();
     });
+    if (DeviceProfile.of(context).isTv) {
+      _restoreNavigationFocus(
+        preferredNode: _reorderIds.length > 1
+            ? _moveNode(_reorderIds.first, _MoveAction.down)
+            : _reorderCancelFocus,
+      );
+    }
+  }
+
+  // A held key belongs to one action on one channel, even as its index changes.
+  FocusNode _moveNode(String id, _MoveAction action) {
+    return _moveFocus.putIfAbsent((
+      id,
+      action,
+    ), () => FocusNode(debugLabel: 'Reorder ${action.name}'));
+  }
+
+  void _disposeMoveFocus() {
+    for (final node in _moveFocus.values) {
+      node.dispose();
+    }
+    _moveFocus.clear();
   }
 
   void _cancelReorder() {
+    _disposeMoveFocus();
     setState(() {
       _mode = _DirectoryMode.normal;
       _reorderBase = const [];
@@ -2702,9 +2794,7 @@ class ChannelsViewState extends State<ChannelsView> {
     return ReorderableListView.builder(
       key: const Key('channels-reorder-list'),
       buildDefaultDragHandles: false,
-      scrollController: DeviceProfile.of(context).isHandheld
-          ? _directoryScroll
-          : null,
+      scrollController: _directoryScroll,
       header: stacked
           ? Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -2741,20 +2831,23 @@ class ChannelsViewState extends State<ChannelsView> {
           children: [
             lineupArrowButton(
               tooltip: 'Move ${channel.name} up',
+              focusNode: _moveNode(channel.id, _MoveAction.up),
               onPressed: _saving || index == 0
                   ? null
-                  : () => _moveReorder(index, index - 1),
+                  : () => _stepReorder(channel.id, -1),
               icon: Icons.arrow_upward,
             ),
             lineupArrowButton(
               tooltip: 'Move ${channel.name} down',
+              focusNode: _moveNode(channel.id, _MoveAction.down),
               onPressed: _saving || index == _reorderIds.length - 1
                   ? null
-                  : () => _moveReorder(index, index + 1),
+                  : () => _stepReorder(channel.id, 1),
               icon: Icons.arrow_downward,
             ),
             TextButton(
               style: _channelMoveButtonStyle(context),
+              focusNode: _moveNode(channel.id, _MoveAction.to),
               onPressed: _saving ? null : () => _moveTo(index, byId),
               child: const Text('Move to…'),
             ),
@@ -2797,10 +2890,50 @@ class ChannelsViewState extends State<ChannelsView> {
     );
   }
 
-  void _moveReorder(int from, int to) => setState(() {
-    final id = _reorderIds.removeAt(from);
-    _reorderIds.insert(to, id);
-  });
+  void _stepReorder(String id, int delta) {
+    // Several repeats may arrive before the next layout updates the buttons.
+    final from = _reorderIds.indexOf(id);
+    final to = from + delta;
+    if (from < 0 || to < 0 || to >= _reorderIds.length) return;
+    _moveReorder(
+      from,
+      to,
+      action: delta < 0 ? _MoveAction.up : _MoveAction.down,
+    );
+  }
+
+  void _moveReorder(int from, int to, {_MoveAction? action}) {
+    final generation = ++_actionsGeneration;
+    final id = _reorderIds[from];
+    setState(() {
+      _reorderIds.removeAt(from);
+      _reorderIds.insert(to, id);
+    });
+    if (action == null) return; // Drag or stacked row menu.
+    final navigation = LineupFocusScope.navigationGenerationOf(context);
+    final target = switch (action) {
+      _MoveAction.up when to == 0 => _MoveAction.down,
+      _MoveAction.down when to == _reorderIds.length - 1 => _MoveAction.up,
+      _ => action,
+    };
+    unawaited(
+      revealListRow(
+        controller: _directoryScroll,
+        index: to,
+        itemCount: _reorderIds.length,
+        focusNode: _moveNode(id, target),
+        active: () =>
+            mounted &&
+            _mode == _DirectoryMode.reorder &&
+            generation == _actionsGeneration &&
+            navigation == LineupFocusScope.navigationGenerationOf(context) &&
+            !_saving &&
+            !handheldStacked(context) &&
+            LineupFocusScope.visible(context) &&
+            ModalRoute.isCurrentOf(context) == true,
+      ),
+    );
+  }
 
   Future<void> _moveTo(
     int from,
@@ -2834,12 +2967,10 @@ class ChannelsViewState extends State<ChannelsView> {
             builder: (context) => _MoveChannelDialog(channels: destinations),
           );
     if (target == null || !mounted) return;
-    setState(() {
-      final id = _reorderIds.removeAt(from);
-      var index = _reorderIds.indexOf(target.id);
-      if (target.after) index++;
-      _reorderIds.insert(index, id);
-    });
+    final destination = _reorderIds.indexOf(target.id);
+    final index =
+        destination - (from < destination ? 1 : 0) + (target.after ? 1 : 0);
+    _moveReorder(from, index, action: stacked ? null : _MoveAction.to);
   }
 
   Future<void> _saveOrder() async {
@@ -3423,7 +3554,9 @@ class _DirectoryChannelIdentity extends StatelessWidget {
                   Icons.star,
                   key: ValueKey('channel-favourite-${identity.channel.id}'),
                   size: starSize,
-                  color: roles.progressFill,
+                  color: LineupFocusInk.isActive(context)
+                      ? roles.onFocus
+                      : roles.progressFill,
                 ),
               ],
             ],
@@ -3674,6 +3807,22 @@ class _DirectoryRowState extends State<_DirectoryRow> {
     }
   }
 
+  /// The app's button style is made for the page and is too light on the row's
+  /// TV focus fill. The button's own focus keeps that style.
+  ButtonStyle? _onFilledRow(BuildContext context) {
+    if (!LineupFocusInk.isActive(context)) return null;
+    final ink = LineupTheme.of(context).secondaryText;
+    return ButtonStyle(
+      foregroundColor: WidgetStateProperty.resolveWith(
+        (states) =>
+            states.contains(WidgetState.focused) ||
+                states.contains(WidgetState.disabled)
+            ? null
+            : ink,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) => Focus(
     canRequestFocus: false,
@@ -3701,6 +3850,7 @@ class _DirectoryRowState extends State<_DirectoryRow> {
                     : null,
                 tooltip: 'Actions for ${widget.channel.name}',
                 onPressed: widget.enabled ? _openMenu : null,
+                style: _onFilledRow(context),
                 padding: const EdgeInsets.all(8),
                 icon: Icon(
                   Icons.more_vert,

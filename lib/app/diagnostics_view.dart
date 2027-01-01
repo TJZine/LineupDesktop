@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -42,6 +43,12 @@ class DiagnosticsView extends StatefulWidget {
 class _DiagnosticsViewState extends State<DiagnosticsView> {
   final _scroll = ScrollController();
   final _technicalExpansion = ExpansibleController();
+  // The header and the recording-off message take turns showing this button.
+  // It moves with its state, so it keeps the focus and its fill when recording
+  // changes elsewhere.
+  final _recordingButton = GlobalKey();
+  final _recordingFocus = FocusNode(debugLabel: 'Recording settings');
+  late bool _recording;
   List<DiagnosticEntry> _visibleEvents = const [];
   bool _copying = false;
   String? _copyFeedback;
@@ -49,6 +56,7 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
   @override
   void initState() {
     super.initState();
+    _recording = widget.controller.diagnostics.enabled;
     _visibleEvents = widget.controller.diagnostics.entries.reversed.toList();
     widget.controller.diagnostics.addListener(_eventsChanged);
   }
@@ -68,12 +76,37 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
     setState(() {
       if (!widget.controller.diagnostics.enabled) _visibleEvents = const [];
     });
+    final recording = widget.controller.diagnostics.enabled;
+    if (_recording == recording) return;
+    _recording = recording;
+    if (!_recordingFocus.hasFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final button = _recordingFocus.context;
+      if (!mounted || button == null || !_recordingFocus.hasFocus) return;
+      for (final policy in [
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ]) {
+        unawaited(Scrollable.ensureVisible(button, alignmentPolicy: policy));
+      }
+    });
   }
+
+  Widget _recordingSettings(Key place, [TextStyle? style]) => KeyedSubtree(
+    key: place,
+    child: TextButton(
+      key: _recordingButton,
+      focusNode: _recordingFocus,
+      onPressed: widget.onRecordingSettings,
+      child: Text('Recording settings', style: style),
+    ),
+  );
 
   @override
   void dispose() {
     widget.controller.diagnostics.removeListener(_eventsChanged);
     _technicalExpansion.dispose();
+    _recordingFocus.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -218,17 +251,11 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
                               child: LineupEmptyState(
                                 title: 'Diagnostic recording is off',
                                 message: 'Turn on recording, then reproduce the issue.',
-                                action: TextButton(
-                                  key: const Key(
+                                action: _recordingSettings(
+                                  const Key(
                                     'diagnostics-recording-settings-message',
                                   ),
-                                  onPressed: widget.onRecordingSettings,
-                                  child: Text(
-                                    'Recording settings',
-                                    style: LineupTypography.tvLabelStyle(
-                                      context,
-                                    ),
-                                  ),
+                                  LineupTypography.tvLabelStyle(context),
                                 ),
                               ),
                             )
@@ -307,7 +334,9 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
       children: [
         FilledButton(
           focusNode: widget.focusNode,
-          onPressed: _copying ? null : _copy,
+          // Disabling the entry action drops TV focus while the clipboard
+          // is busy. _copy already ignores concurrent requests.
+          onPressed: _copying && !DeviceProfile.of(context).isTv ? null : _copy,
           child: Text(
             'Copy redacted report',
             style: TextStyle(
@@ -780,11 +809,11 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
       children: [
         newEvents,
         recording,
-        TextButton(
-          key: const Key('diagnostics-recording-settings-header'),
-          onPressed: widget.onRecordingSettings,
-          child: const Text('Recording settings'),
-        ),
+        // With recording off, the message below holds this action.
+        if (snapshot.recordingEnabled)
+          _recordingSettings(
+            const Key('diagnostics-recording-settings-header'),
+          ),
       ],
     );
     final effectiveTextScale = _effectiveTextScale(context);

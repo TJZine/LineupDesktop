@@ -19,6 +19,7 @@ import 'package:lineup_desktop/plex/plex_models.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/handheld_management.dart';
+import 'package:lineup_desktop/ui/handheld_text.dart';
 import 'package:lineup_desktop/ui/lineup_controls.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
 import 'package:lineup_desktop/ui/lineup_focus.dart';
@@ -1161,7 +1162,109 @@ void main() {
     );
   }
 
-  testWidgets('Source radios can restore a preserved mix', (tester) async {
+  for (final width in [320.0, 360.0, 412.0]) {
+    for (final scale in [1.0, 1.3, 2.0]) {
+      testWidgets('The schedule summary keeps its facts whole at $width text '
+          '$scale', (tester) async {
+        _window(tester, Size(width, 915), 2);
+        await tester.runAsync(loadPinnedTestFonts);
+        PlexMediaItem episode(int index) => PlexMediaItem(
+          id: 'episode-$index',
+          title: 'Episode $index',
+          type: 'episode',
+          grandparentTitle: 'Show',
+          seasonNumber: 1,
+          episodeNumber: index,
+          libraryId: 'shows',
+          duration: const Duration(minutes: 47),
+          parts: [PlexMediaPart(path: '/episode-$index')],
+        );
+        final media = [for (var i = 1; i <= 12; i++) episode(i)];
+        final controller = _StudioController(
+          scenario: LineupScenario(
+            stage: SetupStage.ready,
+            channels: [
+              Channel(
+                id: 'studio-channel',
+                number: 107,
+                name: 'Marathons',
+                source: ManualSource([...media.map(channelItemFor)]),
+                playbackMode: PlaybackMode.block,
+                blockSize: 3,
+                anchor: DateTime.utc(2026),
+                shuffleSeed: 7,
+              ),
+            ],
+            availableMedia: media,
+          ),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(_studio(controller, scale));
+        await tester.pumpAndSettle();
+
+        final paragraph = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.byKey(const Key('studio-schedule-row')),
+            matching: find.byWidgetPredicate(
+              (w) => w is RichText && w.text.toPlainText().startsWith('Ch'),
+            ),
+          ),
+        );
+        expect(paragraph.didExceedMaxLines, isFalse);
+        final drawn = paragraph.text.toPlainText();
+        int lines(String words) {
+          final pattern = words
+              .split('')
+              .map((c) => c == ' ' ? '[ \u00a0]' : RegExp.escape(c))
+              .join('\u2060*');
+          final match = RegExp(pattern).firstMatch(drawn)!;
+          return paragraph
+              .getBoxesForSelection(
+                TextSelection(baseOffset: match.start, extentOffset: match.end),
+              )
+              .map((box) => box.top.round())
+              .toSet()
+              .length;
+        }
+
+        double wide(String text) {
+          final painter = TextPainter(
+            text: TextSpan(text: text, style: paragraph.text.style),
+            textDirection: TextDirection.ltr,
+            textScaler: paragraph.textScaler,
+          )..layout();
+          addTearDown(painter.dispose);
+          return painter.width;
+        }
+
+        const facts = [
+          'Ch 107',
+          '12 playable',
+          '9h 24m cycle',
+          'Mini-marathons of 3',
+        ];
+        final room = paragraph.constraints.maxWidth;
+        for (final fact in facts) {
+          // One that nearly fills the line may go either way.
+          if (wide(fact) < room * .98) expect(lines(fact), 1, reason: fact);
+        }
+        if (wide(facts.join(' · ')) < room * .98) {
+          expect(lines(facts.join(' · ')), 1);
+        }
+        for (final word in ['Mini-marathons', 'playable', 'cycle']) {
+          expect(lines(word), 1, reason: word);
+        }
+        expect(
+          find.bySemanticsLabel('Schedule preview, ${facts.join(' · ')}'),
+          findsOneWidget,
+        );
+      });
+    }
+  }
+
+  testWidgets('Source radios replace a mix and Keep the mix restores it', (
+    tester,
+  ) async {
     _window(tester, const Size(360, 800), 3);
     await tester.runAsync(loadPinnedTestFonts);
     final controller = _StudioController(
@@ -1171,29 +1274,105 @@ void main() {
     await tester.pumpWidget(_studio(controller, 1));
     await tester.pumpAndSettle();
     final rows = find.byWidgetPredicate((w) => w is HandheldRadioRow<Object?>);
-    expect(rows, findsNWidgets(3));
-    expect(tester.getSize(rows.first).height, greaterThanOrEqualTo(64));
     final studio = tester.state<ChannelStudioViewState>(
       find.byType(ChannelStudioView),
     );
-    for (final selected in [false, true, false]) {
-      expect(
-        tester
-            .widgetList<HandheldRadioRow<Object?>>(rows)
-            .where((w) => w.selected)
-            .length,
-        selected ? 1 : 0,
-      );
-      expect(studio.dirty, selected);
-      expect(
-        find.textContaining('mixed source is preserved'),
-        selected ? findsNothing : findsOneWidget,
-      );
-      await tester.ensureVisible(rows.last);
+    int selected() => tester
+        .widgetList<HandheldRadioRow<Object?>>(rows)
+        .where((w) => w.selected)
+        .length;
+    Future<void> press(Finder target) async {
+      await tester.ensureVisible(target);
       await tester.pumpAndSettle();
-      await tester.tap(rows.last);
+      await tester.tap(target);
       await tester.pumpAndSettle();
     }
+
+    for (var round = 0; round < 2; round++) {
+      expect(rows, findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('studio-mix-summary')),
+          matching: find.byType(FactsText),
+        ),
+        findsNWidgets(2),
+      );
+      expectHandheldTarget(
+        tester,
+        find
+            .ancestor(
+              of: find.text('Replace source'),
+              matching: find.byType(LineupTouchTarget),
+            )
+            .first,
+        touch: true,
+      );
+      await press(find.text('Replace source'));
+      expect(rows, findsNWidgets(3));
+      expect(tester.getSize(rows.first).height, greaterThanOrEqualTo(64));
+      expect((selected(), studio.dirty), (0, false));
+      await press(rows.last);
+      expect((selected(), studio.dirty), (1, true));
+      await press(find.text('Keep the mix'));
+      expect(studio.dirty, isFalse);
+    }
+  });
+
+  testWidgets('Replace source finds the choices a wider tablet shows', (
+    tester,
+  ) async {
+    const portrait = Size(800, 1280);
+    _window(tester, portrait, 2);
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _StudioController(
+      scenario: _studioScenario(mixed: true),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_studio(controller, 1));
+    await tester.pumpAndSettle();
+    final rows = find.byWidgetPredicate((w) => w is HandheldRadioRow<Object?>);
+    Future<void> press(String label) async {
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    void expectFocusOnLibrary() {
+      final choices = find.byKey(const Key('studio-source-choices'));
+      final focus = FocusManager.instance.primaryFocus!.context!;
+      expect(
+        find.descendant(
+          of: choices,
+          matching: find.byElementPredicate((e) => identical(e, focus)),
+        ),
+        findsOneWidget,
+      );
+    }
+
+    for (final stacked in [true, false, true]) {
+      tester.view.physicalSize = (stacked ? portrait : portrait.flipped) * 2;
+      await tester.pumpAndSettle();
+      await press('Replace source');
+      expect(rows, stacked ? findsNWidgets(3) : findsNothing);
+      expectFocusOnLibrary();
+      await press('Keep the mix');
+    }
+  });
+
+  testWidgets('a generated mix shows its sources read-only', (tester) async {
+    _window(tester, const Size(360, 800), 3);
+    final controller = _StudioController(
+      scenario: _studioScenario(mixed: true, generated: true),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _studio(controller, 1, mode: ChannelStudioMode.inspectGenerated),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('studio-mix-summary')), findsOneWidget);
+    expect(find.text('Replace source'), findsNothing);
   });
 
   for (final (size, dpr) in _windows) {
@@ -1560,7 +1739,7 @@ void main() {
   }
 
   for (final useArrow in [true, false]) {
-    for (final draft in ['clean', 'pending choice', 'dirty']) {
+    for (final draft in ['clean', 'open mix', 'pending choice', 'dirty']) {
       testWidgets('Studio ${useArrow ? 'arrow' : 'system'} Back with $draft', (
         tester,
       ) async {
@@ -1568,7 +1747,9 @@ void main() {
         try {
           _window(tester, const Size(412, 915), 2.625);
           await tester.runAsync(loadPinnedTestFonts);
-          final controller = _StudioController(scenario: _studioScenario());
+          final controller = _StudioController(
+            scenario: _studioScenario(mixed: draft == 'open mix'),
+          );
           addTearDown(controller.dispose);
           await tester.pumpWidget(
             UiFixture(controller: controller, profile: _handheld).build(),
@@ -1589,7 +1770,13 @@ void main() {
             tester.getBottomLeft(scroll).dy,
             closeTo(tester.getTopLeft(tabs).dy, .1),
           );
-          if (draft != 'clean') {
+          if (draft == 'open mix') {
+            await tester.ensureVisible(find.text('Replace source'));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Replace source'));
+            await tester.pumpAndSettle();
+            expect(find.text('Keep the mix'), findsOneWidget);
+          } else if (draft != 'clean') {
             await tester.enterText(
               find.byKey(const Key('studio-name')),
               'Edited',
@@ -1634,7 +1821,7 @@ void main() {
             await tester.binding.handlePopRoute();
           }
           await tester.pumpAndSettle();
-          if (draft == 'clean') {
+          if (draft == 'clean' || draft == 'open mix') {
             expect(find.byType(ChannelStudioView), findsNothing);
             expect(
               find.byKey(const ValueKey('channel-row-studio-channel')),

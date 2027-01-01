@@ -320,6 +320,247 @@ void main() {
     );
   }
 
+  for (final theme in LineupThemeName.values) {
+    testWidgets('the favorite star stays readable on a focused TV row $theme', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        UiFixture(
+          profile: tvProfile,
+          scenario: LineupScenario(
+            stage: SetupStage.ready,
+            settings: LineupSettings(theme: theme),
+            channels: [
+              _channel(
+                'marked',
+                1,
+                'Marked',
+                sourceLibraries: const {'one': 'Library One'},
+              ).copyWith(favorite: true),
+              _channel(
+                'other',
+                2,
+                'Other',
+                sourceLibraries: const {'one': 'Library One'},
+              ).copyWith(favorite: true),
+            ],
+          ),
+        ).build(),
+      );
+      await tester.pumpAndSettle();
+      await openDestination(tester, 'Channels');
+      final roles = LineupTheme.of(
+        tester.element(find.byKey(const ValueKey('channel-row-other'))),
+      );
+      Color star(String id) => tester
+          .widget<Icon>(find.byKey(ValueKey('channel-favourite-$id')))
+          .color!;
+      double contrast(Color a, Color b) {
+        final x = a.computeLuminance() + .05;
+        final y = b.computeLuminance() + .05;
+        return x > y ? x / y : y / x;
+      }
+
+      Future<void> check() async {
+        // The remote shows the focus, which a tap had hidden.
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        Focus.of(
+          tester.element(
+            find
+                .descendant(
+                  of: find.byKey(const ValueKey('channel-row-marked')),
+                  matching: find.text('Marked'),
+                )
+                .first,
+          ),
+        ).requestFocus();
+        await tester.pumpAndSettle();
+        expect(star('marked'), roles.onFocus);
+        expect(
+          contrast(star('marked'), roles.focusedSurface),
+          greaterThanOrEqualTo(3),
+        );
+        expect(star('other'), roles.progressFill);
+      }
+
+      await check();
+      await _chooseDirectoryView(tester, 'Grouped by source');
+      await check();
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final theme in LineupThemeName.values) {
+    testWidgets(
+      'one thing looks focused in a TV row, and its icons stay readable, $theme',
+      (tester) async {
+        tester.view
+          ..physicalSize = const Size(1920, 1080)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          UiFixture(
+            profile: tvProfile,
+            scenario: LineupScenario(
+              stage: SetupStage.ready,
+              settings: LineupSettings(theme: theme),
+              channels: [
+                for (final (index, name) in ['One', 'Two'].indexed)
+                  _channel(
+                    name,
+                    index + 1,
+                    name,
+                    sourceLibraries: const {'one': 'Library One'},
+                  ).copyWith(favorite: true),
+              ],
+            ),
+          ).build(),
+        );
+        await tester.pumpAndSettle();
+        await openDestination(tester, 'Channels');
+        Finder row(String id) => find.byKey(ValueKey('channel-row-$id'));
+        final roles = LineupTheme.of(tester.element(row('Two')));
+        Finder icon(String id) => find.descendant(
+          of: row(id),
+          matching: find.byIcon(Icons.more_vert),
+        );
+        // What is painted, after the button's own style.
+        Color ink(Finder text) => tester
+            .widget<RichText>(
+              find.descendant(
+                of: text,
+                matching: find.byType(RichText),
+                matchRoot: true,
+              ),
+            )
+            .text
+            .style!
+            .color!;
+        double contrast(Color a, Color b) {
+          final x = a.computeLuminance() + .05;
+          final y = b.computeLuminance() + .05;
+          return x > y ? x / y : y / x;
+        }
+
+        Future<void> press(LogicalKeyboardKey key) async {
+          await tester.sendKeyEvent(
+            key,
+            // The simulator has no physical mapping for the remote Back key.
+            physicalKey: key == LogicalKeyboardKey.goBack
+                ? PhysicalKeyboardKey.escape
+                : null,
+          );
+          await tester.pumpAndSettle();
+        }
+
+        Color? rowFill() =>
+            (tester
+                        .widget<Container>(
+                          find
+                              .ancestor(
+                                of: row('One'),
+                                matching: find.byType(Container),
+                              )
+                              .first,
+                        )
+                        .decoration!
+                    as BoxDecoration)
+                .color;
+
+        // One thing looks focused: the row, or the button in it.
+        void expectOn({required bool button}) {
+          final focus = Focus.of(tester.element(icon('One')));
+          expect(focus.hasPrimaryFocus, button);
+          final buttonFill = tester
+              .widget<Material>(
+                find
+                    .ancestor(of: icon('One'), matching: find.byType(Material))
+                    .first,
+              )
+              .color;
+          final star = tester
+              .widget<Icon>(find.byKey(const ValueKey('channel-favourite-One')))
+              .color;
+          final name = ink(
+            find.descendant(of: row('One'), matching: find.text('One')).first,
+          );
+          expect(
+            rowFill(),
+            button ? roles.elevatedSurface : roles.focusedSurface,
+          );
+          expect(
+            buttonFill,
+            button ? roles.focusedSurface : isNot(roles.focusedSurface),
+          );
+          expect(star, button ? roles.progressFill : roles.onFocus);
+          expect(name, button ? roles.primaryText : roles.onFocus);
+        }
+
+        Future<void> check() async {
+          // The remote shows the focus, which a tap had hidden.
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          Focus.of(
+            tester.element(
+              find.descendant(of: row('One'), matching: find.text('One')).first,
+            ),
+          ).requestFocus();
+          await tester.pumpAndSettle();
+          // The number is supporting text.
+          final support = ink(
+            find.descendant(of: row('One'), matching: find.text('1')).first,
+          );
+          expect(ink(icon('One')), support);
+          expect(
+            contrast(
+              Color.alphaBlend(ink(icon('One')), roles.focusedSurface),
+              roles.focusedSurface,
+            ),
+            greaterThanOrEqualTo(3),
+          );
+          expect(ink(icon('Two')), roles.secondaryText);
+          expectOn(button: false);
+
+          // With the focus on it, the button keeps its own ink.
+          await press(LogicalKeyboardKey.arrowRight);
+          expect(ink(icon('One')), roles.onFocus);
+          expectOn(button: true);
+          await press(LogicalKeyboardKey.arrowLeft);
+          expect(ink(icon('One')), support);
+          expectOn(button: false);
+
+          // Holding Select opens the menu from the row, and Back returns there.
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+          await tester.pump(const Duration(milliseconds: 600));
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+          await tester.pumpAndSettle();
+          expect(find.text('Watch'), findsOneWidget);
+          expect(rowFill(), Colors.transparent);
+          await press(LogicalKeyboardKey.goBack);
+          expect(find.text('Watch'), findsNothing);
+          expectOn(button: false);
+
+          // Opened from the button, Back returns to the row as well.
+          await press(LogicalKeyboardKey.arrowRight);
+          await press(LogicalKeyboardKey.select);
+          expect(find.text('Watch'), findsOneWidget);
+          expect(rowFill(), Colors.transparent);
+          await press(LogicalKeyboardKey.goBack);
+          expect(find.text('Watch'), findsNothing);
+          expectOn(button: false);
+        }
+
+        await check();
+        await _chooseDirectoryView(tester, 'Grouped by source');
+        await check();
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   testWidgets(
     'grouped selection leaves room for a colliding channel name at 2×',
     (tester) async {
@@ -1180,7 +1421,10 @@ void main() {
     tester.widget<TextButton>(header).focusNode!.requestFocus();
     await tester.pump();
     expectDisclosure(Tristate.isTrue);
-    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('channel-row-custom')), findsNothing);
     expectDisclosure(Tristate.isFalse);
@@ -1235,13 +1479,7 @@ void main() {
             tester
                     .widget<Container>(
                       find
-                          .descendant(
-                            of: find.ancestor(
-                              of: row,
-                              matching: find.byType(LineupRowSurface),
-                            ),
-                            matching: find.byType(Container),
-                          )
+                          .ancestor(of: row, matching: find.byType(Container))
                           .first,
                     )
                     .decoration!
@@ -2210,6 +2448,118 @@ void main() {
     ]);
     expect(controller.orderedIds, ['second', 'first', 'third']);
   });
+
+  test('counts the channels that get another number, gaps kept', () {
+    final base = [
+      for (final (index, number) in [2, 7, 20, 21].indexed)
+        _channel('c$index', number, 'Channel $index'),
+    ];
+    int changed(List<String> ids) => changedChannelNumbers(base, ids);
+    expect(changed(['c0', 'c1', 'c2', 'c3']), 0);
+    expect(changed(['c1', 'c0', 'c2', 'c3']), 2);
+    expect(changed(['c1', 'c2', 'c0', 'c3']), 3);
+    expect(changed(['c3', 'c0', 'c1', 'c2']), 4);
+    // The base can come in any order. Its numbers decide.
+    expect(
+      changedChannelNumbers(base.reversed.toList(), ['c0', 'c1', 'c2', 'c3']),
+      0,
+    );
+    expect(changedChannelNumbers(const [], const []), 0);
+  });
+
+  for (final (profile, size, scale) in [
+    (desktopProfile, const Size(1280, 720), 1.0),
+    (desktopProfile, const Size(800, 1400), 2.0),
+    (tvProfile, const Size(1920, 1080), 1.3),
+    (
+      const DeviceProfile(
+        host: TargetPlatform.android,
+        formFactor: FormFactor.handheld,
+      ),
+      // Larger text gives a tablet the stacked page.
+      const Size(1280, 800),
+      1.3,
+    ),
+  ]) {
+    testWidgets(
+      'reorder says how many numbers change, ${profile.formFactor.name} $size text $scale',
+      (tester) async {
+        tester.view
+          ..physicalSize = const Size(1920, 1080)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpWidget(
+          UiFixture(
+            profile: profile,
+            controller: _RecordingDirectoryController(
+              scenario: LineupScenario(
+                stage: SetupStage.ready,
+                channels: [
+                  _channel('first', 2, 'First'),
+                  _channel('second', 7, 'Second'),
+                  _channel('third', 20, 'Third'),
+                ],
+              ),
+            ),
+          ).build(),
+        );
+        await tester.pumpAndSettle();
+        await openDestination(tester, 'Channels');
+        await tester.tap(find.text('Reorder channels'));
+        await tester.pumpAndSettle();
+        tester.view.physicalSize = size;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        await tester.pumpAndSettle();
+        final summary = find.textContaining('will change');
+        final cancel = find.widgetWithText(TextButton, 'Cancel');
+        final save = find.widgetWithText(FilledButton, 'Save order');
+        expect(summary, findsNothing);
+        final cancelSize = tester.getSize(cancel);
+        final saveSize = tester.getSize(save);
+        final right = tester.getTopRight(save).dx;
+
+        Future<void> move(String tooltip) async {
+          final button = find.byTooltip(tooltip);
+          await tester.ensureVisible(button);
+          await tester.pumpAndSettle();
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+        }
+
+        await move('Move First down');
+        expect(find.text('2 channel numbers will change'), findsOneWidget);
+        await move('Move First down');
+        expect(find.text('3 channel numbers will change'), findsOneWidget);
+        // Both buttons keep their size and their edge; the sentence gives way.
+        expect(tester.getSize(cancel), cancelSize);
+        expect(tester.getSize(save), saveSize);
+        expect(tester.getTopRight(save).dx, closeTo(right, .01));
+        expect(
+          tester.getRect(summary).overlaps(tester.getRect(cancel)),
+          isFalse,
+        );
+        for (final label in ['Cancel', 'Save order']) {
+          expect(
+            tester
+                .renderObject<RenderParagraph>(
+                  find.descendant(
+                    of: label == 'Cancel' ? cancel : save,
+                    matching: find.byType(RichText),
+                  ),
+                )
+                .didExceedMaxLines,
+            isFalse,
+          );
+        }
+        await move('Move First up');
+        await move('Move First up');
+        expect(summary, findsNothing);
+        expect(tester.widget<FilledButton>(save).onPressed, isNull);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets(
     'reorder uses the directory number label and compact move action',
@@ -3339,6 +3689,334 @@ void main() {
       }
     },
   );
+
+  Future<UiFixture> openTvChannels(WidgetTester tester, int count) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final fixture = UiFixture(
+      profile: tvProfile,
+      scenario: LineupScenario(
+        stage: SetupStage.ready,
+        channels: [
+          for (var i = 1; i <= count; i++) _channel('c$i', i, 'Channel $i'),
+        ],
+      ),
+    );
+    addTearDown(fixture.controller.dispose);
+    await tester.pumpWidget(fixture.build());
+    await tester.pumpAndSettle();
+    await openDestination(tester, 'Channels');
+    return fixture;
+  }
+
+  /// The controls the remote stands on, by the text or tooltip they show.
+  bool focusOn(WidgetTester tester, Finder at) {
+    FocusNode? node = Focus.of(tester.element(at));
+    while (node != null && !node.canRequestFocus) {
+      node = node.parent;
+    }
+    return node!.hasPrimaryFocus;
+  }
+
+  Finder mark(String tooltip) =>
+      find.descendant(of: find.byTooltip(tooltip), matching: find.byType(Icon));
+
+  Future<void> pressTv(WidgetTester tester, LogicalKeyboardKey key) async {
+    await tester.sendKeyEvent(key);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> walkTo(
+    WidgetTester tester,
+    LogicalKeyboardKey key,
+    Finder at,
+  ) async {
+    for (var i = 0; i < 12 && !focusOn(tester, at); i++) {
+      await pressTv(tester, key);
+    }
+    expect(focusOn(tester, at), isTrue, reason: '$at');
+  }
+
+  Future<void> selectReorder(WidgetTester tester) async {
+    await pressTv(tester, LogicalKeyboardKey.arrowDown);
+    await walkTo(
+      tester,
+      LogicalKeyboardKey.arrowRight,
+      find.text('Reorder channels'),
+    );
+    await pressTv(tester, LogicalKeyboardKey.select);
+  }
+
+  testWidgets('Reorder on TV starts on the first row’s first move control', (
+    tester,
+  ) async {
+    await openTvChannels(tester, 4);
+    await selectReorder(tester);
+    expect(focusOn(tester, mark('Move Channel 1 down')), isTrue);
+    // The focus goes along with the channel, and on to the next row.
+    await pressTv(tester, LogicalKeyboardKey.select);
+    expect(focusOn(tester, mark('Move Channel 1 down')), isTrue);
+    expect(find.text('2 channel numbers will change'), findsOneWidget);
+    await pressTv(tester, LogicalKeyboardKey.arrowDown);
+    expect(focusOn(tester, mark('Move Channel 3 down')), isTrue);
+    await pressTv(tester, LogicalKeyboardKey.escape);
+    expect(focusOn(tester, find.text('Keep editing')), isTrue);
+  });
+
+  testWidgets('Reorder on TV with one channel starts on Cancel', (
+    tester,
+  ) async {
+    await openTvChannels(tester, 1);
+    await selectReorder(tester);
+    expect(focusOn(tester, find.text('Cancel')), isTrue);
+    await pressTv(tester, LogicalKeyboardKey.select);
+    expect(focusOn(tester, find.text('Reorder channels')), isTrue);
+  });
+
+  Future<void> pressSelect(WidgetTester tester) async {
+    await pressTv(tester, LogicalKeyboardKey.arrowDown);
+    await walkTo(tester, LogicalKeyboardKey.arrowRight, find.text('Select'));
+    await pressTv(tester, LogicalKeyboardKey.select);
+  }
+
+  bool onRow(WidgetTester tester, int channel) => focusOn(
+    tester,
+    find
+        .descendant(
+          of: find.byKey(ValueKey('channel-row-c$channel')),
+          matching: find.byType(ChannelIdentity),
+        )
+        .first,
+  );
+
+  ScrollPosition directory(WidgetTester tester) => tester
+      .widgetList<ListView>(
+        find.descendant(
+          of: find.byType(ChannelsView),
+          matching: find.byType(ListView),
+        ),
+      )
+      .first
+      .controller!
+      .position;
+
+  /// Leaves no earlier control for the focus to fall back to.
+  Future<void> pressSelectAfterReorder(WidgetTester tester) async {
+    await walkTo(
+      tester,
+      LogicalKeyboardKey.arrowRight,
+      find.text('Reorder channels'),
+    );
+    await pressTv(tester, LogicalKeyboardKey.select);
+    await pressTv(tester, LogicalKeyboardKey.arrowRight);
+    await pressTv(tester, LogicalKeyboardKey.arrowUp);
+    expect(focusOn(tester, find.text('Cancel')), isTrue);
+    await pressTv(tester, LogicalKeyboardKey.select);
+    expect(focusOn(tester, find.text('Reorder channels')), isTrue);
+    await pressTv(tester, LogicalKeyboardKey.arrowLeft);
+    expect(focusOn(tester, find.text('Select')), isTrue);
+    await pressTv(tester, LogicalKeyboardKey.select);
+  }
+
+  for (final afterReorder in [false, true]) {
+    testWidgets(
+      'Select on TV starts on the first channel, after Reorder $afterReorder',
+      (tester) async {
+        await openTvChannels(tester, 30);
+        if (afterReorder) {
+          await pressTv(tester, LogicalKeyboardKey.arrowDown);
+          await pressSelectAfterReorder(tester);
+        } else {
+          await pressSelect(tester);
+        }
+        expect(onRow(tester, 1), isTrue);
+        expect(directory(tester).pixels, 0);
+        expect(find.text('0 selected'), findsOneWidget);
+        await pressTv(tester, LogicalKeyboardKey.select);
+        expect(find.text('1 selected'), findsOneWidget);
+        expect(onRow(tester, 1), isTrue);
+        await pressTv(tester, LogicalKeyboardKey.arrowDown);
+        expect(onRow(tester, 2), isTrue);
+        await pressTv(tester, LogicalKeyboardKey.escape);
+        expect(focusOn(tester, find.text('Select')), isTrue);
+      },
+    );
+  }
+
+  for (final large in [false, true]) {
+    testWidgets('Select on TV leaves a scrolled list where it is, '
+        'large focus $large', (tester) async {
+      final fixture = await openTvChannels(tester, 30);
+      fixture.controller.fixtureActor.publishSettings(
+        fixture.controller.settings.copyWith(largeFocusIndicators: large),
+      );
+      await tester.pumpAndSettle();
+      await pressTv(tester, LogicalKeyboardKey.arrowDown);
+      await walkTo(tester, LogicalKeyboardKey.arrowRight, find.text('Select'));
+      for (final offset in [500.0, 511.0, 0.0]) {
+        directory(tester).jumpTo(offset);
+        await tester.pumpAndSettle();
+        await pressTv(tester, LogicalKeyboardKey.select);
+        expect(directory(tester).pixels, offset);
+        final view = tester.getRect(
+          find
+              .descendant(
+                of: find.byType(ChannelsView),
+                matching: find.byType(ListView),
+              )
+              .first,
+        );
+        Rect row(int channel) =>
+            tester.getRect(find.byKey(ValueKey('channel-row-c$channel')));
+        final focused = [
+          for (var i = 1; i <= 30; i++)
+            if (find.byKey(ValueKey('channel-row-c$i')).evaluate().isNotEmpty &&
+                onRow(tester, i))
+              i,
+        ].single;
+        expect(row(focused).top, greaterThanOrEqualTo(view.top - .01));
+        expect(row(focused).bottom, lessThanOrEqualTo(view.bottom + .01));
+        if (find
+            .byKey(ValueKey('channel-row-c${focused - 1}'))
+            .evaluate()
+            .isNotEmpty) {
+          expect(
+            row(focused - 1).top,
+            lessThan(view.top + (large ? 6 : 0)),
+            reason: 'the row before $focused is not whole in view',
+          );
+        }
+        expect(focused == 1, offset == 0);
+        await pressTv(tester, LogicalKeyboardKey.escape);
+        expect(focusOn(tester, find.text('Select')), isTrue);
+      }
+    });
+  }
+
+  testWidgets('Select on TV grouped by source starts on a channel, or on a '
+      'closed group', (tester) async {
+    await openTvChannels(tester, 4);
+    await _chooseDirectoryView(tester, 'Grouped by source');
+    final group = find.byKey(const ValueKey('channel-group-custom'));
+    final heading = find.descendant(of: group, matching: find.text('Custom'));
+    final first = find.byKey(const ValueKey('channel-row-c1'));
+    for (var round = 0; round < 2; round++) {
+      final open = first.evaluate().isNotEmpty;
+      Focus.of(tester.element(find.text('Select'))).requestFocus();
+      await tester.pumpAndSettle();
+      await pressTv(tester, LogicalKeyboardKey.select);
+      expect(find.text('0 selected'), findsOneWidget);
+      expect(open ? onRow(tester, 1) : focusOn(tester, heading), isTrue);
+      await pressTv(tester, LogicalKeyboardKey.escape);
+      await tester.tap(group);
+      await tester.pumpAndSettle();
+      expect(first.evaluate().isNotEmpty, !open);
+    }
+  });
+
+  for (final afterReorder in [false, true]) {
+    testWidgets('Select on TV without a match starts on Cancel, '
+        'after Reorder $afterReorder', (tester) async {
+      await openTvChannels(tester, 4);
+      await tester.enterText(find.byKey(const Key('channels-search')), 'zzz');
+      await tester.pumpAndSettle();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      if (afterReorder) {
+        await pressSelectAfterReorder(tester);
+      } else {
+        await walkTo(
+          tester,
+          LogicalKeyboardKey.arrowRight,
+          find.text('Select'),
+        );
+        await pressTv(tester, LogicalKeyboardKey.select);
+      }
+      expect(find.text('No matching channels'), findsOneWidget);
+      expect(focusOn(tester, find.text('Cancel')), isTrue);
+      await pressTv(tester, LogicalKeyboardKey.select);
+      expect(focusOn(tester, find.text('Select')), isTrue);
+    });
+  }
+
+  testWidgets('no row keeps the fill of a row that left the selection', (
+    tester,
+  ) async {
+    await openTvChannels(tester, 4);
+    await tester.tap(find.text('Select'));
+    await tester.pumpAndSettle();
+    for (final id in ['c1', 'c2', 'c3']) {
+      await tester.tap(find.byKey(ValueKey('channel-row-$id')));
+      await tester.pumpAndSettle();
+    }
+    Focus.of(tester.element(find.text('3 selected'))).requestFocus();
+    await tester.pumpAndSettle();
+    await pressTv(tester, LogicalKeyboardKey.select);
+    Color? fill(String id) {
+      final box = tester.widget<Container>(
+        find
+            .ancestor(
+              of: find.byKey(ValueKey('channel-row-$id')),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      return (box.decoration! as BoxDecoration).color;
+    }
+
+    final roles = LineupTheme.of(tester.element(find.byType(ChannelsView)));
+    await pressTv(tester, LogicalKeyboardKey.arrowDown);
+    expect(fill('c1'), roles.focusedSurface);
+    await pressTv(tester, LogicalKeyboardKey.select);
+    expect(find.byKey(const ValueKey('channel-row-c1')), findsNothing);
+    expect(find.text('2 selected'), findsOneWidget);
+    for (final id in ['c2', 'c3']) {
+      expect(fill(id), isNot(roles.focusedSurface), reason: id);
+    }
+    // And the row that is reached next has it alone.
+    await pressTv(tester, LogicalKeyboardKey.arrowDown);
+    expect(
+      [fill('c2'), fill('c3')].where((color) => color == roles.focusedSurface),
+      hasLength(1),
+    );
+  });
+
+  for (final grouped in [false, true]) {
+    testWidgets('rows keep their state and focus when another one leaves, '
+        'grouped $grouped', (tester) async {
+      final fixture = await openTvChannels(tester, 4);
+      if (grouped) {
+        await _chooseDirectoryView(tester, 'Grouped by source');
+        if (find.byKey(const ValueKey('channel-row-c1')).evaluate().isEmpty) {
+          await tester.tap(find.byKey(const ValueKey('channel-group-custom')));
+          await tester.pumpAndSettle();
+        }
+      }
+      final row = find.byKey(const ValueKey('channel-row-c3'));
+      State surface() => tester.state(
+        find.ancestor(of: row, matching: find.byType(LineupRowSurface)).first,
+      );
+      final focus = tester
+          .widgetList<Focus>(
+            find.descendant(of: row, matching: find.byType(Focus)),
+          )
+          .map((widget) => widget.focusNode)
+          .firstWhere((node) => node?.debugLabel == 'Open Channel 3')!;
+      focus.requestFocus();
+      await tester.pumpAndSettle();
+      final before = surface();
+      fixture.controller.fixtureActor.replaceChannels([
+        for (final channel in fixture.controller.channels)
+          if (channel.id != 'c1') channel,
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('channel-row-c1')), findsNothing);
+      expect(surface(), same(before));
+      expect(focus.hasPrimaryFocus, isTrue);
+    });
+  }
 
   for (final isTv in [false, true]) {
     final device = isTv ? 'TV' : 'desktop';

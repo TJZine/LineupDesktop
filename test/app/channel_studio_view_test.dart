@@ -13,6 +13,7 @@ import 'package:lineup_desktop/app/air_check_verification.dart'
     show AirCheckVerification;
 import 'package:lineup_desktop/app/channel_air_check.dart';
 import 'package:lineup_desktop/app/channels_view.dart';
+import 'package:lineup_desktop/app/channel_studio_draft.dart';
 import 'package:lineup_desktop/app/channel_studio_view.dart';
 import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:lineup_desktop/channels/channel.dart';
@@ -2840,7 +2841,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      find.textContaining('mixed source is preserved exactly'),
+      find.text('The sources in a mix can’t be edited one by one.'),
       findsOneWidget,
     );
     await tester.enterText(
@@ -2852,6 +2853,923 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.saved!.source.toJson(), source.toJson());
     expect(controller.saved!.builderKey, isNull);
+  });
+
+  group('a chosen segment keeps its focus', () {
+    /// The fill of the segment on TV, the ring of the whole control with a
+    /// desktop keyboard.
+    void expectFocusShown(
+      WidgetTester tester,
+      Finder label,
+      DeviceProfile profile,
+    ) {
+      expect(Focus.of(tester.element(label)).hasPrimaryFocus, isTrue);
+      final roles = LineupTheme.of(tester.element(find.byType(Scaffold)));
+      if (profile.isTv) {
+        final segment = tester.widget<Material>(
+          find.ancestor(of: label, matching: find.byType(Material)).first,
+        );
+        expect(segment.color, roles.focusedSurface);
+        return;
+      }
+      final control = tester.renderObject(
+        find
+            .ancestor(
+              of: label,
+              matching: find.byWidgetPredicate(
+                (widget) => widget is SegmentedButton,
+              ),
+            )
+            .first,
+      );
+      expect(
+        control,
+        paints..something((method, arguments) {
+          if (method != #drawPath &&
+              method != #drawRRect &&
+              method != #drawRect &&
+              method != #drawDRRect) {
+            return false;
+          }
+          final paint = arguments.last as Paint;
+          return paint.color.toARGB32() == roles.focusBorder.toARGB32();
+        }),
+      );
+    }
+
+    Widget studio(
+      FixtureController controller,
+      ChannelStudioMode mode,
+      DeviceProfile profile, {
+      Channel? channel,
+    }) => _studio(
+      controller,
+      mode,
+      channel: channel,
+      profile: profile,
+      theme: LineupTheme.forName(
+        LineupThemeName.emberSteel,
+        formFactor: profile.formFactor,
+      ),
+    );
+
+    LineupScenario scenario(List<Channel> channels, {bool library = true}) =>
+        LineupScenario(
+          channels: channels,
+          libraries: const [
+            PlexLibrary(
+              id: 'movies',
+              title: 'Movies',
+              type: PlexLibraryType.movie,
+            ),
+          ],
+          selectedLibraryIds: {if (library) 'movies'},
+          availableMedia: [
+            for (final id in ['a', 'b', 'c']) _media(id, libraryId: 'movies'),
+          ],
+          availablePlaylists: [_playlist('one')],
+        );
+
+    Finder source(String label) => find.descendant(
+      of: find.byKey(const Key('studio-source-choices')),
+      matching: find.text(label),
+    );
+
+    for (final profile in [desktopProfile, tvProfile]) {
+      final register = profile.isTv ? _studioTvTest : testWidgets;
+      final choose = profile.isTv
+          ? LogicalKeyboardKey.select
+          : LogicalKeyboardKey.enter;
+
+      void window(WidgetTester tester) {
+        tester.view
+          ..physicalSize = const Size(1920, 1080)
+          ..devicePixelRatio = profile.isTv ? 2 : 1;
+        addTearDown(tester.view.reset);
+      }
+
+      register('source choice (TV: ${profile.isTv})', (tester) async {
+        window(tester);
+        final original = _channel(id: 'movies', number: 4, name: 'Movies');
+        final controller = _RecordingSaveController(
+          scenario: scenario([original]),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          studio(
+            controller,
+            ChannelStudioMode.editCustom,
+            profile,
+            channel: original,
+          ),
+        );
+        await _settleAirCheck(tester);
+        Focus.of(tester.element(source('Library'))).requestFocus();
+        await tester.pumpAndSettle();
+        for (final label in ['Plex playlist', 'Hand-picked']) {
+          await _studioKey(tester, LogicalKeyboardKey.arrowRight);
+          expectFocusShown(tester, source(label), profile);
+          await _studioKey(tester, choose);
+          await _settleAirCheck(tester);
+          expect(
+            tester
+                .widget<LineupSegmentedControl<StudioSourceChoice>>(
+                  find.byKey(const Key('studio-source-choices')),
+                )
+                .selected,
+            {
+              label == 'Hand-picked'
+                  ? StudioSourceChoice.handPicked
+                  : StudioSourceChoice.playlist,
+            },
+          );
+          expectFocusShown(tester, source(label), profile);
+        }
+      });
+
+      register('Before and After (TV: ${profile.isTv})', (tester) async {
+        window(tester);
+        final original = _channel(
+          id: 'picked',
+          number: 5,
+          name: 'Picked',
+          source: ManualSource([
+            for (final id in ['a', 'b', 'c']) channelItemFor(_media(id)),
+          ]),
+        );
+        final controller = _RecordingSaveController(
+          scenario: scenario([original]),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          studio(
+            controller,
+            ChannelStudioMode.editCustom,
+            profile,
+            channel: original,
+          ),
+        );
+        await _settleAirCheck(tester);
+        tester
+            .widget<TextButton>(
+              find.widgetWithText(TextButton, 'Move to…').first,
+            )
+            .onPressed!();
+        await tester.pumpAndSettle();
+        Focus.of(tester.element(find.text('Before'))).requestFocus();
+        await tester.pumpAndSettle();
+        await _studioKey(tester, LogicalKeyboardKey.arrowRight);
+        expectFocusShown(tester, find.text('After'), profile);
+        await _studioKey(tester, choose);
+        expect(
+          tester
+              .widget<LineupSegmentedControl<bool>>(
+                find.byType(LineupSegmentedControl<bool>),
+              )
+              .selected,
+          {true},
+        );
+        expectFocusShown(tester, find.text('After'), profile);
+      });
+    }
+
+    for (final library in [true, false]) {
+      final label = library ? 'Library' : 'Hand-picked';
+      _studioTvTest('a new channel starts on $label, in sight', (tester) async {
+        tester.view
+          ..physicalSize = const Size(1920, 1080)
+          ..devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
+        final controller = _RecordingSaveController(
+          scenario: scenario(const [], library: library),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          studio(controller, ChannelStudioMode.createCustom, tvProfile),
+        );
+        await _settleAirCheck(tester);
+        expectFocusShown(tester, source(label), tvProfile);
+      });
+    }
+  });
+
+  group('mixed source summary', () {
+    const mix = MixedSource(
+      interleave: true,
+      sources: [
+        LibrarySource(
+          libraryId: 'movies',
+          libraryType: PlexLibraryType.movie,
+          filters: {
+            LibraryFilter.genre: ['Drama'],
+          },
+        ),
+        MixedSource(sources: [PlaylistSource('one'), PlaylistSource('two')]),
+        PlaylistSource('two'),
+      ],
+    );
+    const entries = [
+      'Library: Movies · Genre: Drama · includes watched',
+      '2-source mix · in sequence',
+      'Playlist: Playlist one',
+      'Playlist: Playlist two',
+      'Playlist: Playlist two',
+    ];
+    const sentence =
+        'This replaces the whole mix, not just one of its sources.';
+    final summary = find.byKey(const Key('studio-mix-summary'));
+    final choices = find.byKey(const Key('studio-source-choices'));
+    final action = find.byKey(const Key('studio-mix-action'));
+
+    LineupScenario scenario(Channel channel, {bool playlists = true}) =>
+        LineupScenario(
+          channels: [channel],
+          libraries: const [
+            PlexLibrary(
+              id: 'movies',
+              title: 'Movies',
+              type: PlexLibraryType.movie,
+            ),
+          ],
+          selectedLibraryIds: {'movies'},
+          availableMedia: [
+            _media('movie', libraryId: 'movies', genres: ['Drama']),
+          ],
+          availablePlaylists: [
+            if (playlists) ...[_playlist('one'), _playlist('two')],
+          ],
+        );
+
+    Channel channel({
+      String? builderKey,
+      String name = 'Mix',
+      ContentSource source = mix,
+    }) => _channel(
+      id: 'mix',
+      number: 6,
+      name: name,
+      source: source,
+      builderKey: builderKey,
+    );
+
+    List<String> shown(WidgetTester tester) => [
+      for (final text in tester.widgetList<Text>(
+        find.descendant(of: summary, matching: find.byType(Text)),
+      ))
+        text.semanticsLabel ?? text.data!,
+    ];
+
+    Future<void> press(WidgetTester tester, Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await _settleAirCheck(tester);
+    }
+
+    Finder choice(String label) =>
+        find.descendant(of: choices, matching: find.text(label));
+
+    FilledButton save(WidgetTester tester, String label) =>
+        tester.widget(find.widgetWithText(FilledButton, label));
+
+    for (final mode in [
+      ChannelStudioMode.editCustom,
+      ChannelStudioMode.duplicateCustom,
+      ChannelStudioMode.inspectGenerated,
+    ]) {
+      testWidgets('lists every source in order (${mode.name})', (tester) async {
+        final generated = mode == ChannelStudioMode.inspectGenerated;
+        final original = channel(builderKey: generated ? 'builder:mix' : null);
+        final controller = _RecordingSaveController(
+          scenario: scenario(original),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(_studio(controller, mode, channel: original));
+        await _settleAirCheck(tester);
+
+        expect(shown(tester), entries);
+        expect(find.text('3-source mix · interleaved'), findsOneWidget);
+        Offset at(String label) =>
+            tester.getTopLeft(find.textContaining(label).last);
+        expect(
+          at('Playlist: Playlist one').dx,
+          greaterThan(at('Library: Movies').dx),
+        );
+        expect(at('Playlist: Playlist two').dx, at('Library: Movies').dx);
+        expect(choices, findsNothing);
+        expect(find.text(sentence), findsNothing);
+        expect(
+          find.text('Replace source'),
+          generated ? findsNothing : findsOneWidget,
+        );
+      });
+    }
+
+    testWidgets('opening the choices and Keep the mix lose nothing', (
+      tester,
+    ) async {
+      final key = GlobalKey<ChannelStudioViewState>();
+      final original = channel();
+      final controller = _RecordingSaveController(scenario: scenario(original));
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(
+          controller,
+          ChannelStudioMode.editCustom,
+          channel: original,
+          studioKey: key,
+        ),
+      );
+      await _settleAirCheck(tester);
+
+      await press(tester, action);
+      expect(find.text(sentence), findsOneWidget);
+      expect(find.text('Replace source'), findsNothing);
+      expect(find.text('Keep the mix'), findsOneWidget);
+      expect(shown(tester), entries);
+      expect(
+        tester
+            .widget<LineupSegmentedControl<StudioSourceChoice>>(choices)
+            .selected,
+        isEmpty,
+      );
+      expect(key.currentState!.dirty, isFalse);
+
+      await press(tester, choice('Plex playlist'));
+      tester
+          .widget<DropdownButtonFormField<String>>(
+            find.byKey(const Key('studio-playlist')),
+          )
+          .onChanged!('two');
+      await _settleAirCheck(tester);
+      expect(key.currentState!.dirty, isTrue);
+      expect(shown(tester), entries);
+      expect(
+        find.text('Being replaced · 3-source mix · interleaved'),
+        findsOneWidget,
+      );
+      await press(tester, action);
+      expect(choices, findsNothing);
+      expect(find.text('Replace source'), findsOneWidget);
+      expect(key.currentState!.dirty, isFalse);
+
+      await tester.enterText(find.byKey(const Key('studio-name')), 'Renamed');
+      await _settleAirCheck(tester);
+      await press(tester, action);
+      await press(tester, choice('Plex playlist'));
+      expect(
+        tester
+            .widget<DropdownButtonFormField<String>>(
+              find.byKey(const Key('studio-playlist')),
+            )
+            .initialValue,
+        'two',
+      );
+      await press(tester, action);
+      expect(_fieldText(tester, 'studio-name'), 'Renamed');
+      await press(tester, find.text('Save changes'));
+      expect(controller.saved!.name, 'Renamed');
+      expect(controller.saved!.source.toJson(), mix.toJson());
+      expect(find.text('Replace source'), findsOneWidget);
+    });
+
+    testWidgets('a duplicate can replace its mix or keep it', (tester) async {
+      final original = channel(builderKey: 'builder:mix');
+      final controller = _RecordingSaveController(scenario: scenario(original));
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(
+          controller,
+          ChannelStudioMode.duplicateCustom,
+          channel: original,
+        ),
+      );
+      await _settleAirCheck(tester);
+      await press(tester, action);
+      await press(tester, choice('Library'));
+      await press(tester, action);
+      await press(tester, find.text('Save channel'));
+      expect(controller.saved!.source.toJson(), mix.toJson());
+      expect(controller.saved!.builderKey, isNull);
+    });
+
+    testWidgets('a replacement is validated and saved like any source', (
+      tester,
+    ) async {
+      final original = channel();
+      final controller = _RecordingSaveController(scenario: scenario(original));
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(controller, ChannelStudioMode.editCustom, channel: original),
+      );
+      await _settleAirCheck(tester);
+      await press(tester, action);
+      await press(tester, choice('Hand-picked'));
+      expect(save(tester, 'Save changes').onPressed, isNull);
+      expect(controller.saved, isNull);
+
+      await press(tester, choice('Plex playlist'));
+      await press(tester, find.text('Save changes'));
+      expect(
+        controller.saved!.source.toJson(),
+        const PlaylistSource('one').toJson(),
+      );
+      expect(summary, findsNothing);
+      expect(action, findsNothing);
+      expect(choices, findsOneWidget);
+    });
+
+    testWidgets('a failed save keeps the replacement and the way back', (
+      tester,
+    ) async {
+      final key = GlobalKey<ChannelStudioViewState>();
+      final original = channel();
+      final controller = _FailingSaveController(scenario: scenario(original));
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(
+          controller,
+          ChannelStudioMode.editCustom,
+          channel: original,
+          studioKey: key,
+        ),
+      );
+      await _settleAirCheck(tester);
+      await press(tester, action);
+      await press(tester, choice('Plex playlist'));
+      await press(tester, find.text('Save changes'));
+      expect(find.textContaining('could not be saved'), findsOneWidget);
+      expect(key.currentState!.dirty, isTrue);
+      expect(shown(tester), entries);
+      await press(tester, action);
+      expect(find.text('Replace source'), findsOneWidget);
+      expect(key.currentState!.dirty, isFalse);
+    });
+
+    testWidgets('an outside change shows the newer mix, closed', (
+      tester,
+    ) async {
+      final original = channel();
+      final controller = _ExpectedBaseController(scenario: scenario(original));
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(controller, ChannelStudioMode.editCustom, channel: original),
+      );
+      await _settleAirCheck(tester);
+      await press(tester, action);
+      await press(tester, choice('Plex playlist'));
+      controller.fixtureActor.replaceChannels([
+        _channel(
+          id: 'mix',
+          number: 6,
+          name: 'Mix',
+          source: const MixedSource(sources: [PlaylistSource('one')]),
+        ),
+      ]);
+      await _settleAirCheck(tester);
+      await press(tester, find.text('Save changes'));
+      await press(tester, find.text('Use saved version…'));
+      await press(tester, find.text('Use saved version'));
+      expect(shown(tester), ['Playlist: Playlist one']);
+      expect(choices, findsNothing);
+      expect(find.text('Replace source'), findsOneWidget);
+    });
+
+    testWidgets('an incomplete replacement names the mix once', (tester) async {
+      final original = channel();
+      final controller = FixtureController(
+        scenario: scenario(original, playlists: false),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(controller, ChannelStudioMode.editCustom, channel: original),
+      );
+      await _settleAirCheck(tester);
+      await press(tester, action);
+      await press(tester, choice('Plex playlist'));
+      expect(find.textContaining('Select a playlist.'), findsWidgets);
+      expect(find.text('3-source mix · interleaved'), findsOneWidget);
+      expect(find.textContaining('Being replaced'), findsNothing);
+
+      // A playlist that went away doesn't replace the mix either.
+      controller.fixtureActor.publishInventory(playlists: [_playlist('one')]);
+      await _settleAirCheck(tester);
+      tester
+          .widget<DropdownButtonFormField<String>>(
+            find.byKey(const Key('studio-playlist')),
+          )
+          .onChanged!('one');
+      await _settleAirCheck(tester);
+      expect(find.textContaining('Being replaced'), findsOneWidget);
+      controller.fixtureActor.publishInventory(playlists: const []);
+      await tester.enterText(find.byKey(const Key('studio-name')), 'Mine');
+      await _settleAirCheck(tester);
+      expect(find.text('3-source mix · interleaved'), findsOneWidget);
+      expect(find.textContaining('Being replaced'), findsNothing);
+      await press(tester, choice('Library'));
+      expect(find.text('3-source mix · interleaved'), findsNothing);
+      expect(
+        find.text('Being replaced · 3-source mix · interleaved'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a hand-picked replacement counts on its tab only', (
+      tester,
+    ) async {
+      final original = channel();
+      final controller = FixtureController(scenario: scenario(original));
+      addTearDown(controller.dispose);
+      for (final profile in [desktopProfile, tvProfile]) {
+        await tester.pumpWidget(
+          _studio(
+            controller,
+            ChannelStudioMode.editCustom,
+            channel: original,
+            profile: profile,
+          ),
+        );
+        await _settleAirCheck(tester);
+        await press(tester, action);
+        await press(tester, choice('Hand-picked'));
+        // Nothing is picked yet, so the heading still names the mix.
+        expect(find.text('3-source mix · interleaved'), findsOneWidget);
+        expect(find.textContaining('Being replaced'), findsNothing);
+        tester
+            .widget<ListTile>(find.byKey(const Key('studio-result-movie')))
+            .onTap!();
+        await _settleAirCheck(tester);
+        expect(find.text('3-source mix · interleaved'), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('studio-programming')),
+            matching: find.textContaining('hand-picked program'),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.text('Being replaced · 3-source mix · interleaved'),
+          findsOneWidget,
+        );
+      }
+    });
+
+    for (final load in [
+      'Save changes',
+      'Use saved version',
+      'Replace saved version',
+      'Save as new custom channel',
+    ]) {
+      testWidgets('choices opened before $load are closed after it', (
+        tester,
+      ) async {
+        final original = channel();
+        final controller = _ExpectedBaseController(
+          scenario: scenario(original),
+        );
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _studio(controller, ChannelStudioMode.editCustom, channel: original),
+        );
+        await _settleAirCheck(tester);
+        await tester.enterText(find.byKey(const Key('studio-name')), 'Mine');
+        await _settleAirCheck(tester);
+        await press(tester, action);
+        expect(choices, findsOneWidget);
+        if (load != 'Save changes') {
+          controller.fixtureActor.replaceChannels([
+            if (load != 'Save as new custom channel') channel(name: 'Newer'),
+          ]);
+          await press(tester, find.text('Save changes'));
+          // The draft is still the same one.
+          expect(choices, findsOneWidget);
+        }
+        await press(tester, switch (load) {
+          'Use saved version' => find.text('Use saved version…'),
+          'Replace saved version' => find.text(
+            'Replace saved version with my draft…',
+          ),
+          _ => find.text(load),
+        });
+        if (load.endsWith('saved version')) {
+          await press(tester, find.text(load));
+        }
+        expect(
+          _fieldText(tester, 'studio-name'),
+          load == 'Use saved version' ? 'Newer' : 'Mine',
+        );
+        expect(choices, findsNothing);
+        expect(find.text(sentence), findsNothing);
+        expect(find.text('Replace source'), findsOneWidget);
+        expect(shown(tester), entries);
+      });
+    }
+
+    testWidgets('Save as new keeps a chosen replacement and the way back', (
+      tester,
+    ) async {
+      final original = channel();
+      final controller = _ExpectedBaseController(scenario: scenario(original));
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(controller, ChannelStudioMode.editCustom, channel: original),
+      );
+      await _settleAirCheck(tester);
+      await press(tester, action);
+      await press(tester, choice('Plex playlist'));
+      controller.fixtureActor.replaceChannels([]);
+      await press(tester, find.text('Save changes'));
+      await press(tester, find.text('Save as new custom channel'));
+      expect(find.text('Keep the mix'), findsOneWidget);
+      expect(find.byKey(const Key('studio-playlist')), findsOneWidget);
+      await press(tester, action);
+      expect(find.text('Replace source'), findsOneWidget);
+      expect(choices, findsNothing);
+    });
+
+    testWidgets('a generated mix saved as new can be replaced', (tester) async {
+      final original = channel(builderKey: 'builder:mix');
+      final controller = _ExpectedBaseController(scenario: scenario(original));
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(
+          controller,
+          ChannelStudioMode.inspectGenerated,
+          channel: original,
+        ),
+      );
+      await _settleAirCheck(tester);
+      await tester.enterText(find.byKey(const Key('studio-name')), 'Mine');
+      await _settleAirCheck(tester);
+      controller.fixtureActor.replaceChannels([]);
+      await press(tester, find.text('Save identity'));
+      await press(tester, find.text('Save as new custom channel'));
+      expect(shown(tester), entries);
+      expect(choices, findsNothing);
+      expect(find.text('Replace source'), findsOneWidget);
+    });
+
+    for (final count in [3, 20]) {
+      for (final chosen in [false, true]) {
+        _studioTvTest(
+          'Select shows the focus after Replace source and Keep the mix '
+          '($count sources, replacement chosen: $chosen)',
+          (tester) async {
+            tester.view
+              ..physicalSize = const Size(1920, 1080)
+              ..devicePixelRatio = 2;
+            addTearDown(tester.view.reset);
+            final original = channel(
+              source: MixedSource(
+                sources: [
+                  for (var index = 0; index < count; index++)
+                    PlaylistSource(index.isEven ? 'one' : 'two'),
+                ],
+              ),
+            );
+            final controller = _RecordingSaveController(
+              scenario: scenario(original),
+            );
+            addTearDown(controller.dispose);
+            await tester.pumpWidget(
+              _studio(
+                controller,
+                ChannelStudioMode.editCustom,
+                channel: original,
+                profile: tvProfile,
+                theme: LineupTheme.forName(
+                  LineupThemeName.emberSteel,
+                  formFactor: FormFactor.tv,
+                ),
+              ),
+            );
+            await _settleAirCheck(tester);
+            Future<void> key(LogicalKeyboardKey key) async {
+              await tester.sendKeyEvent(key);
+              await _settleAirCheck(tester);
+            }
+
+            void expectFocusShown(String label) {
+              final text = label == 'Library'
+                  ? choice(label)
+                  : find.text(label);
+              final node = Focus.of(tester.element(text));
+              expect(node.hasPrimaryFocus, isTrue, reason: label);
+              final fill = tester.widget<Material>(
+                find.ancestor(of: text, matching: find.byType(Material)).first,
+              );
+              expect(
+                fill.color,
+                LineupTheme.of(
+                  tester.element(find.byKey(const Key('studio-programming'))),
+                ).focusedSurface,
+                reason: label,
+              );
+              final view = tester.getRect(
+                find.byKey(const Key('studio-scroll')),
+              );
+              final button = node.context!.findRenderObject()! as RenderBox;
+              final top = button.localToGlobal(Offset.zero).dy;
+              final bottom = button
+                  .localToGlobal(Offset(0, button.size.height))
+                  .dy;
+              expect(top, greaterThanOrEqualTo(view.top), reason: label);
+              expect(bottom, lessThanOrEqualTo(view.bottom), reason: label);
+            }
+
+            Focus.of(tester.element(find.text('Replace source')))
+                .requestFocus();
+            await tester.pumpAndSettle();
+            expectFocusShown('Replace source');
+            await key(LogicalKeyboardKey.select);
+            expectFocusShown('Library');
+            if (chosen) {
+              await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+              await tester.pumpAndSettle();
+              await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+              await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+              await tester.pumpAndSettle();
+              expect(find.textContaining('Being replaced'), findsOneWidget);
+              expectFocusShown('Library');
+            }
+            await key(LogicalKeyboardKey.arrowUp);
+            expectFocusShown('Keep the mix');
+            await key(LogicalKeyboardKey.select);
+            expectFocusShown('Replace source');
+          },
+        );
+      }
+    }
+
+    _studioTvTest('the remote reaches every source of a long mix', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      final original = channel(
+        source: MixedSource(
+          sources: [
+            for (var index = 0; index < 20; index++)
+              PlaylistSource(index.isEven ? 'one' : 'two'),
+          ],
+        ),
+      );
+      final controller = _RecordingSaveController(scenario: scenario(original));
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(
+          controller,
+          ChannelStudioMode.editCustom,
+          channel: original,
+          profile: tvProfile,
+          theme: LineupTheme.forName(
+            LineupThemeName.emberSteel,
+            formFactor: FormFactor.tv,
+          ),
+        ),
+      );
+      await _settleAirCheck(tester);
+      final rows = find.descendant(
+        of: summary,
+        matching: find.byType(FactsText),
+      );
+      final scroll = tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byKey(const Key('studio-scroll')),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+      bool focused(Finder target) =>
+          Focus.of(tester.element(target)).hasPrimaryFocus;
+      Future<void> key(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      Focus.of(tester.element(rows.first)).requestFocus();
+      await tester.pumpAndSettle();
+      final step = tester.getSize(rows.first).height + 40;
+      var before = scroll.pixels;
+      for (var index = 1; index < 20; index++) {
+        await key(LogicalKeyboardKey.arrowDown);
+        expect(focused(rows.at(index)), isTrue, reason: 'down to $index');
+        expect(scroll.pixels - before, inInclusiveRange(0, step));
+        before = scroll.pixels;
+      }
+      await key(LogicalKeyboardKey.arrowDown);
+      expect(focused(find.text('Replace source')), isTrue);
+      await key(LogicalKeyboardKey.enter);
+      expect(focused(choice('Library')), isTrue);
+      expect(
+        tester.getRect(choices).bottom,
+        lessThanOrEqualTo(
+          tester.getRect(find.byKey(const Key('studio-scroll'))).bottom,
+        ),
+      );
+
+      // The heading above changes out of sight; the choices stay in place.
+      final place = tester.getTopLeft(choices);
+      await key(LogicalKeyboardKey.enter);
+      await _settleAirCheck(tester);
+      expect(find.textContaining('Being replaced'), findsOneWidget);
+      expect(tester.getTopLeft(choices).dy, closeTo(place.dy, .5));
+      expect(focused(choice('Library')), isTrue);
+
+      await key(LogicalKeyboardKey.arrowUp);
+      await key(LogicalKeyboardKey.enter);
+      await _settleAirCheck(tester);
+      expect(focused(find.text('Replace source')), isTrue);
+      for (var index = 19; index >= 0; index--) {
+        await key(LogicalKeyboardKey.arrowUp);
+        expect(focused(rows.at(index)), isTrue, reason: 'up to $index');
+      }
+    });
+
+    for (final profile in [desktopProfile, tvProfile]) {
+      final register = profile.isTv ? _studioTvTest : testWidgets;
+      register(
+        'keys open the choices and return to Replace source (TV: ${profile.isTv})',
+        (tester) async {
+          tester.view
+            ..physicalSize = const Size(1920, 1080)
+            ..devicePixelRatio = profile.isTv ? 2 : 1;
+          addTearDown(tester.view.reset);
+          final original = channel();
+          final controller = _RecordingSaveController(
+            scenario: scenario(original),
+          );
+          addTearDown(controller.dispose);
+          await tester.pumpWidget(
+            _studio(
+              controller,
+              ChannelStudioMode.editCustom,
+              channel: original,
+              profile: profile,
+              theme: LineupTheme.forName(
+                LineupThemeName.emberSteel,
+                formFactor: profile.formFactor,
+              ),
+            ),
+          );
+          await _settleAirCheck(tester);
+          Future<void> key(LogicalKeyboardKey key) async {
+            await tester.sendKeyEvent(key);
+            await tester.pumpAndSettle();
+          }
+
+          bool focused(Finder target) =>
+              Focus.of(tester.element(target)).hasPrimaryFocus;
+          void expectInView(Finder target) {
+            final view = tester.getRect(find.byKey(const Key('studio-scroll')));
+            final rect = tester.getRect(target);
+            expect(rect.top, greaterThanOrEqualTo(view.top - .5));
+            expect(rect.bottom, lessThanOrEqualTo(view.bottom + .5));
+          }
+
+          if (profile.isTv) {
+            // Each source is a stop, so a long mix can be read to its end.
+            final rows = find.descendant(
+              of: summary,
+              matching: find.byType(FactsText),
+            );
+            Focus.of(tester.element(rows.first)).requestFocus();
+            await tester.pumpAndSettle();
+            for (var index = 0; index < entries.length; index++) {
+              expect(focused(rows.at(index)), isTrue, reason: '$index');
+              expectInView(rows.at(index));
+              await key(LogicalKeyboardKey.arrowDown);
+            }
+          } else {
+            Focus.of(tester.element(find.text('Replace source')))
+                .requestFocus();
+            await tester.pumpAndSettle();
+          }
+          expect(focused(find.text('Replace source')), isTrue);
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(focused(choice('Library')), isTrue);
+          expectInView(choices);
+          await key(LogicalKeyboardKey.arrowUp);
+          expect(focused(find.text('Keep the mix')), isTrue);
+          // The same node now offers the opposite action.
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(choices, findsOneWidget);
+          expect(focused(find.text('Keep the mix')), isTrue);
+          await key(LogicalKeyboardKey.enter);
+          expect(focused(find.text('Replace source')), isTrue);
+          expectInView(action);
+          expect(choices, findsNothing);
+        },
+      );
+    }
   });
 
   testWidgets(

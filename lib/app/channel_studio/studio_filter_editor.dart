@@ -128,13 +128,7 @@ class _StudioFilterEditorState extends State<_StudioFilterEditor>
                               0) >
                           3)
                         TextButton(
-                          onPressed: () => setState(() {
-                            if (!_expandedFilterSummaries.remove(
-                              'collection',
-                            )) {
-                              _expandedFilterSummaries.add('collection');
-                            }
-                          }),
+                          onPressed: () => _toggleFilterSummary('collection'),
                           child: Text(
                             _expandedFilterSummaries.contains('collection')
                                 ? 'Show fewer collections'
@@ -193,19 +187,23 @@ class _StudioFilterEditorState extends State<_StudioFilterEditor>
             ),
             child: Material(
               type: MaterialType.transparency,
-              child: SwitchListTile(
-                key: const Key('studio-filter-include-watched'),
-                contentPadding: EdgeInsets.zero,
-                value: _session.filterIncludeWatched,
-                title: Text(
-                  'Include watched items',
-                  style: _studioBodyStyle(context),
+              child: _StudioRowFocus(
+                child: SwitchListTile(
+                  key: const Key('studio-filter-include-watched'),
+                  contentPadding: _StudioRowFocus.clearance(context),
+                  value: _session.filterIncludeWatched,
+                  title: Builder(
+                    builder: (context) => Text(
+                      'Include watched items',
+                      style: _studioBodyStyle(context),
+                    ),
+                  ),
+                  onChanged: _saving
+                      ? null
+                      : (value) => _filterChanged(
+                          () => _session.filterIncludeWatched = value,
+                        ),
                 ),
-                onChanged: _saving
-                    ? null
-                    : (value) => _filterChanged(
-                        () => _session.filterIncludeWatched = value,
-                      ),
               ),
             ),
           ),

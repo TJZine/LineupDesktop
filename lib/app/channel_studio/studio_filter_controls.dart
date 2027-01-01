@@ -11,6 +11,15 @@ Widget _studioFilterFieldInk(BuildContext context, LineupFieldButton field) {
   );
 }
 
+/// Opening and closing a filter changes the page's height above and below, so
+/// on TV the control that gets the focus is brought whole into view.
+void _studioFocusInView(BuildContext context, FocusNode node) {
+  node.requestFocus();
+  if (DeviceProfile.of(context).isTv) {
+    node.context?.findRenderObject()?.showOnScreen();
+  }
+}
+
 /// Shared only by the library filter editor and the manual browser.
 /// The open picker retains navigation state while values update the draft.
 final class _FilterPickerController extends ChangeNotifier {
@@ -151,7 +160,7 @@ mixin _StudioFilterControls<T extends StatefulWidget> on State<T> {
           ? opener
           : _filterControlFocus['choose'];
       if (target != null && target.parent != null && target.canRequestFocus) {
-        target.requestFocus();
+        _studioFocusInView(context, target);
       }
     });
   }
@@ -212,6 +221,15 @@ mixin _StudioFilterControls<T extends StatefulWidget> on State<T> {
     );
   }
 
+  void _toggleFilterSummary(String key) {
+    LineupFocusScope.endHeldPress(context);
+    setState(() {
+      if (!_expandedFilterSummaries.remove(key)) {
+        _expandedFilterSummaries.add(key);
+      }
+    });
+  }
+
   Widget _filterChips(_FacetOptions facets, {required bool browse}) {
     final filters = _currentFilters;
     return LayoutBuilder(
@@ -223,8 +241,8 @@ mixin _StudioFilterControls<T extends StatefulWidget> on State<T> {
           for (final entry in filters.entries.where(
             (entry) => browse || entry.key != LibraryFilter.collection,
           )) ...[
-            InputChip(
-              key: Key(
+            _StudioFilterChip(
+              chipKey: Key(
                 'studio-${browse ? 'browse' : 'applied'}-${entry.key.name}',
               ),
               focusNode: _filterControlFocus.putIfAbsent(
@@ -240,9 +258,11 @@ mixin _StudioFilterControls<T extends StatefulWidget> on State<T> {
                     double.infinity,
                   ),
                 ),
-                child: FactsText(
-                  '${_facetLabel(entry.key.name)}: ${entry.value.take(3).map((value) => facets.labels[entry.key.name]?[value] ?? value).join(', ')}${entry.value.length > 3 ? ' · +${entry.value.length - 3} more' : ''}',
-                  style: _studioSupportStyle(context),
+                child: Builder(
+                  builder: (context) => FactsText(
+                    '${_facetLabel(entry.key.name)}: ${entry.value.take(3).map((value) => facets.labels[entry.key.name]?[value] ?? value).join(', ')}${entry.value.length > 3 ? ' · +${entry.value.length - 3} more' : ''}',
+                    style: _studioSupportStyle(context),
+                  ),
                 ),
               ),
               onPressed: _saving
@@ -262,17 +282,12 @@ mixin _StudioFilterControls<T extends StatefulWidget> on State<T> {
                       _filtersChanged(() => filters.remove(entry.key));
                       if (hadFocus) _restoreFilterFocus(key);
                     },
-              deleteIcon: const Icon(Icons.close, size: 20),
             ),
             if (entry.value.length > 3)
               TextButton(
-                onPressed: () => setState(() {
-                  final key =
-                      '${browse ? 'browse' : 'library'}-${entry.key.name}';
-                  if (!_expandedFilterSummaries.remove(key)) {
-                    _expandedFilterSummaries.add(key);
-                  }
-                }),
+                onPressed: () => _toggleFilterSummary(
+                  '${browse ? 'browse' : 'library'}-${entry.key.name}',
+                ),
                 child: Text(
                   _expandedFilterSummaries.contains(
                         '${browse ? 'browse' : 'library'}-${entry.key.name}',
@@ -333,4 +348,136 @@ mixin _StudioFilterControls<T extends StatefulWidget> on State<T> {
           : (value) => onChanged(value?.isEmpty == true ? null : value),
     );
   }
+}
+
+/// An applied filter. The chip opens the filter and its icon removes it. On TV
+/// the one with the focus has the fill.
+class _StudioFilterChip extends StatelessWidget {
+  const _StudioFilterChip({
+    required this.chipKey,
+    required this.focusNode,
+    required this.label,
+    required this.onPressed,
+    required this.onDeleted,
+  });
+  final Key chipKey;
+  final FocusNode focusNode;
+  final Widget label;
+  final VoidCallback? onPressed;
+  final VoidCallback? onDeleted;
+
+  static const _remove = Icon(Icons.close, size: 20);
+
+  @override
+  Widget build(BuildContext context) {
+    if (!DeviceProfile.of(context).isTv) {
+      return InputChip(
+        key: chipKey,
+        focusNode: focusNode,
+        label: label,
+        onPressed: onPressed,
+        onDeleted: onDeleted,
+        deleteIcon: _remove,
+      );
+    }
+    final roles = LineupTheme.of(context);
+    return ListenableBuilder(
+      listenable: focusNode,
+      builder: (context, _) {
+        final fill = LineupFocusScope.visible(
+          context,
+          focusNode.hasPrimaryFocus,
+        );
+        return LineupFocusInk(
+          focused: fill,
+          child: InputChip(
+            key: chipKey,
+            focusNode: focusNode,
+            label: label,
+            onPressed: onPressed,
+            onDeleted: onDeleted,
+            backgroundColor: fill ? roles.focusedSurface : null,
+            deleteIconColor: fill ? roles.onFocus : null,
+            shape: fill ? _StudioFocusStadium.of(roles) : null,
+            side: fill ? _StudioFocusStadium.of(roles).side : null,
+            deleteIcon: Builder(
+              builder: (context) {
+                final fill = LineupFocusScope.visible(
+                  context,
+                  Focus.of(context).hasPrimaryFocus,
+                );
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned.fill(
+                      left: -6,
+                      top: -6,
+                      right: -6,
+                      bottom: -6,
+                      child: DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color: fill ? roles.focusedSurface : null,
+                          shape: fill
+                              ? _StudioFocusStadium.of(roles)
+                              : const StadiumBorder(),
+                        ),
+                      ),
+                    ),
+                    IconTheme.merge(
+                      data: IconThemeData(color: fill ? roles.onFocus : null),
+                      child: _remove,
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The round outline of a focus fill. With large focus indicators it has the
+/// two strokes of [LineupFocusFrame], otherwise none.
+class _StudioFocusStadium extends StadiumBorder {
+  const _StudioFocusStadium({required this.inner, super.side});
+
+  factory _StudioFocusStadium.of(LineupThemeRoles roles) => _StudioFocusStadium(
+    inner: roles.onFocus,
+    side: roles.largeFocusIndicators
+        ? BorderSide(
+            color: roles.focusBorder,
+            width: LineupFocusFrame.strokeWidth,
+          )
+        : BorderSide.none,
+  );
+
+  final Color inner;
+
+  /// The width of a resting chip's outline. The chip lays its label out inside
+  /// the outline, so another width would move what follows it.
+  @override
+  EdgeInsetsGeometry get dimensions => const EdgeInsets.all(1);
+
+  @override
+  StadiumBorder copyWith({BorderSide? side}) =>
+      _StudioFocusStadium(inner: inner, side: side ?? this.side);
+
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
+    super.paint(canvas, rect, textDirection: textDirection);
+    if (side == BorderSide.none) return;
+    StadiumBorder(side: side.copyWith(color: inner))
+        .paint(canvas, rect.deflate(side.width), textDirection: textDirection);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _StudioFocusStadium &&
+      other.inner == inner &&
+      other.side == side;
+
+  @override
+  int get hashCode => Object.hash(inner, side);
 }
