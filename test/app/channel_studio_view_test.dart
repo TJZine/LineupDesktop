@@ -3747,10 +3747,17 @@ void main() {
             await tester.pumpAndSettle();
           }
           expect(focused(find.text('Replace source')), isTrue);
-          await key(LogicalKeyboardKey.enter);
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
           expect(focused(choice('Library')), isTrue);
           expectInView(choices);
           await key(LogicalKeyboardKey.arrowUp);
+          expect(focused(find.text('Keep the mix')), isTrue);
+          // The same node now offers the opposite action.
+          await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(choices, findsOneWidget);
           expect(focused(find.text('Keep the mix')), isTrue);
           await key(LogicalKeyboardKey.enter);
           expect(focused(find.text('Replace source')), isTrue);

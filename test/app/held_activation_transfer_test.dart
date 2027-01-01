@@ -74,6 +74,43 @@ void main() {
         expect(keep, findsOneWidget);
       });
 
+      held('Back to results keeps the pending selection', (page) async {
+        await page.openStudio(
+          _controller([_channel(1, 'One', const ManualSource([]))]),
+        );
+        await page.focus(find.text('Select'));
+        await page.press();
+        for (var i = 0; i < 2; i++) {
+          await page.focus(
+            find.descendant(
+              of: find.byKey(Key('studio-result-item-$i')),
+              matching: find.text('Program $i'),
+            ),
+          );
+          await page.press();
+        }
+        final show = find.text('Show selected');
+        final back = find.text('Back to results');
+        final add = find.text('Add selected (2)');
+        expect(add, findsOneWidget);
+        await page.focus(show);
+        await page.press();
+        await page.focus(back);
+        await page.hold(
+          () => page.shown([back, add, show]),
+          actsAfter: false,
+          fresh: false,
+        );
+        expect(back, findsNothing);
+        expect(add, findsOneWidget);
+        expect(Focus.of(page.tester.element(show)).hasPrimaryFocus, isTrue);
+        expect(show.hitTestable(), findsOneWidget);
+        await page.focus(find.text('Cancel'));
+        await page.press();
+        expect(show, findsNothing);
+        expect(find.text('Select'), findsOneWidget);
+      });
+
       held('a program further down the schedule', (page) async {
         await page.openStudio(_library());
         final list = find.byKey(const Key('air-check-schedule-list'));

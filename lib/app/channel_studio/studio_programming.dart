@@ -177,6 +177,8 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
   }
 
   void _replaceMix() {
+    // Up from Library can return to this node before the key is released.
+    LineupFocusScope.endHeldPress(context);
     setState(() => _replacingMixOf = _version);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;

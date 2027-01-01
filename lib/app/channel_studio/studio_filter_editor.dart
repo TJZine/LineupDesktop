@@ -128,13 +128,7 @@ class _StudioFilterEditorState extends State<_StudioFilterEditor>
                               0) >
                           3)
                         TextButton(
-                          onPressed: () => setState(() {
-                            if (!_expandedFilterSummaries.remove(
-                              'collection',
-                            )) {
-                              _expandedFilterSummaries.add('collection');
-                            }
-                          }),
+                          onPressed: () => _toggleFilterSummary('collection'),
                           child: Text(
                             _expandedFilterSummaries.contains('collection')
                                 ? 'Show fewer collections'

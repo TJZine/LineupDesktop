@@ -215,6 +215,11 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
           style: LineupTypography.tvLabelStyle(context),
         ),
         onChanged: (checked) => setState(() {
+          // The next value takes this slot and its focus. Only a fresh
+          // activation may remove that value too.
+          if (_showPendingFilterValues && checked != true) {
+            LineupFocusScope.endHeldPress(context);
+          }
           checked == true
               ? _pendingFilterValues.add(value)
               : _pendingFilterValues.remove(value);
@@ -282,10 +287,10 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
                   children: [
                     TextButton(
                       focusNode: isTv ? _selectedCountFocus : null,
-                      onPressed: () => setState(
-                        () => _showPendingFilterValues =
-                            !_showPendingFilterValues,
-                      ),
+                      onPressed: () => setState(() {
+                        LineupFocusScope.endHeldPress(context);
+                        _showPendingFilterValues = !_showPendingFilterValues;
+                      }),
                       child: Text('${_pendingFilterValues.length} selected'),
                     ),
                     TextButton(

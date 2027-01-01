@@ -46,6 +46,8 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
   final _searchFocus = FocusNode(debugLabel: 'Search programming');
   final _rundownSearchFocus = FocusNode(debugLabel: 'Search channel programs');
   final _rundownFocus = <ManualOccurrence, FocusNode>{};
+  final _showSelectedFocus = FocusNode(debugLabel: 'Show selected');
+  final _cancelSelectionFocus = FocusNode(debugLabel: 'Cancel selection');
   final _browseScroll = ScrollController();
   final _rundownScroll = ScrollController();
   final _browseSelection = <String>{};
@@ -172,6 +174,8 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
     _rundownSearch.dispose();
     _searchFocus.dispose();
     _rundownSearchFocus.dispose();
+    _showSelectedFocus.dispose();
+    _cancelSelectionFocus.dispose();
     _browseScroll.dispose();
     _rundownScroll.dispose();
     for (final node in _rundownFocus.values) {
@@ -374,6 +378,7 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
                     style: _studioSupportStyle(context),
                   ),
                   TextButton(
+                    focusNode: _showSelectedFocus,
                     onPressed: _saving || _browseSelection.isEmpty
                         ? null
                         : () => _setShowBrowseSelected(true),
@@ -381,10 +386,13 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
                   ),
                   if (_showBrowseSelected)
                     TextButton(
+                      key: const Key('studio-back-to-results'),
                       onPressed: () => _setShowBrowseSelected(false),
                       child: const Text('Back to results'),
                     ),
                   TextButton(
+                    key: const Key('studio-cancel-selection'),
+                    focusNode: _cancelSelectionFocus,
                     onPressed: _cancelSelection,
                     child: const Text('Cancel'),
                   ),
@@ -626,9 +634,21 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
   });
 
   void _setShowBrowseSelected(bool value) {
+    if (!value) LineupFocusScope.endHeldPress(context);
     setState(() => _showBrowseSelected = value);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _browseScroll.hasClients) _browseScroll.jumpTo(0);
+      if (!mounted || !_browseScroll.hasClients) return;
+      _browseScroll.jumpTo(0);
+      // Back to results has gone. Show selected can be disabled if the
+      // last program was unticked while inspecting the selection.
+      if (!value && _browseSelecting && LineupFocusScope.visible(context)) {
+        _studioFocusInView(
+          context,
+          _saving || _browseSelection.isEmpty
+              ? _cancelSelectionFocus
+              : _showSelectedFocus,
+        );
+      }
     });
   }
 

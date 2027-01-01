@@ -542,6 +542,83 @@ void main() {
   }
 
   _tv(
+    'holding Select on the filter count switches views once',
+    LineupThemeName.emberSteel,
+    (page) async {
+      await page.open(_library(genre: 'Drama'));
+      Focus.of(page.tester.element(find.text('Genre: Drama'))).requestFocus();
+      await page.settle();
+      await page.press(LogicalKeyboardKey.select);
+      await page.press(_down);
+      await page.press(LogicalKeyboardKey.arrowUp);
+      expect(page.focused(find.text('1 selected')), isTrue);
+      await page.holdSelect(() => expect(find.text('Comedy'), findsNothing));
+      await page.holdSelect(() => expect(find.text('Comedy'), findsOneWidget));
+    },
+  );
+
+  _tv(
+    'holding Select removes only one selected filter value',
+    LineupThemeName.emberSteel,
+    (page) async {
+      await page.open(_library(genres: const ['Comedy', 'Drama', 'Westerns']));
+      final label = find.descendant(
+        of: _key('studio-applied-genre'),
+        matching: find.textContaining('Genre: Comedy'),
+      );
+      Focus.of(page.tester.element(label)).requestFocus();
+      await page.settle();
+      await page.press(LogicalKeyboardKey.select);
+      await page.press(_down);
+      await page.press(LogicalKeyboardKey.arrowUp);
+      expect(page.focused(find.text('3 selected')), isTrue);
+      await page.press(LogicalKeyboardKey.select);
+      await page.press(_down);
+      expect(page.focused(find.text('Comedy')), isTrue);
+      await page.holdSelect(() {
+        expect(find.text('Comedy'), findsNothing);
+        expect(find.text('2 selected'), findsOneWidget);
+        expect(page.focused(find.text('Drama')), isTrue);
+        expect(find.textContaining('Westerns'), findsWidgets);
+      });
+      await page.expectFilled(find.widgetWithText(CheckboxListTile, 'Drama'));
+      await page.press(LogicalKeyboardKey.select);
+      expect(find.text('1 selected'), findsOneWidget);
+      expect(find.text('Drama'), findsNothing);
+    },
+  );
+
+  for (final collections in [false, true]) {
+    final expand = collections
+        ? 'Show all selected collections'
+        : 'Show all 60 genre values';
+    final collapse = collections
+        ? 'Show fewer collections'
+        : 'Show fewer genre values';
+    _tv(
+      'holding Select acts once on $expand and $collapse',
+      LineupThemeName.emberSteel,
+      (page) async {
+        await page.open(
+          collections
+              ? _library(collections: const ['One', 'Two', 'Three', 'Four'])
+              : _library(
+                  genres: [for (var i = 0; i < 60; i++) 'Unusual genre $i'],
+                ),
+        );
+        Focus.of(page.tester.element(find.text(expand))).requestFocus();
+        await page.settle();
+        await page.holdSelect(
+          () => expect(page.focused(find.text(collapse)), isTrue),
+        );
+        await page.holdSelect(
+          () => expect(page.focused(find.text(expand)), isTrue),
+        );
+      },
+    );
+  }
+
+  _tv(
     'the ordinary editor stays where it is when a filter opens',
     LineupThemeName.emberSteel,
     (page) async {
@@ -681,6 +758,21 @@ class _Page {
   Future<void> press(LogicalKeyboardKey key) async {
     await tester.sendKeyEvent(key);
     await settle();
+  }
+
+  Future<void> holdSelect(VoidCallback check) async {
+    const key = LogicalKeyboardKey.select;
+    await tester.sendKeyDownEvent(key);
+    await settle();
+    check();
+    for (var i = 0; i < 3; i++) {
+      await tester.sendKeyRepeatEvent(key);
+      await settle();
+      check();
+    }
+    await tester.sendKeyUpEvent(key);
+    await settle();
+    check();
   }
 
   bool focused(Finder at) {
@@ -977,6 +1069,7 @@ FixtureController _library({
   bool films = false,
   String? genre,
   List<String> genres = const [],
+  List<String> collections = const [],
 }) => _controller([
   _channel(
     1,
@@ -987,6 +1080,7 @@ FixtureController _library({
       filters: {
         if (genre != null || genres.isNotEmpty)
           LibraryFilter.genre: [?genre, ...genres],
+        if (collections.isNotEmpty) LibraryFilter.collection: collections,
       },
     ),
     blockSize: blockSize,

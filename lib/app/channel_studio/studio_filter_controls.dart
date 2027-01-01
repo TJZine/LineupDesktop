@@ -221,6 +221,15 @@ mixin _StudioFilterControls<T extends StatefulWidget> on State<T> {
     );
   }
 
+  void _toggleFilterSummary(String key) {
+    LineupFocusScope.endHeldPress(context);
+    setState(() {
+      if (!_expandedFilterSummaries.remove(key)) {
+        _expandedFilterSummaries.add(key);
+      }
+    });
+  }
+
   Widget _filterChips(_FacetOptions facets, {required bool browse}) {
     final filters = _currentFilters;
     return LayoutBuilder(
@@ -276,13 +285,9 @@ mixin _StudioFilterControls<T extends StatefulWidget> on State<T> {
             ),
             if (entry.value.length > 3)
               TextButton(
-                onPressed: () => setState(() {
-                  final key =
-                      '${browse ? 'browse' : 'library'}-${entry.key.name}';
-                  if (!_expandedFilterSummaries.remove(key)) {
-                    _expandedFilterSummaries.add(key);
-                  }
-                }),
+                onPressed: () => _toggleFilterSummary(
+                  '${browse ? 'browse' : 'library'}-${entry.key.name}',
+                ),
                 child: Text(
                   _expandedFilterSummaries.contains(
                         '${browse ? 'browse' : 'library'}-${entry.key.name}',
