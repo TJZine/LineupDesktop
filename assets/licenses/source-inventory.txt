@@ -15,29 +15,29 @@ LIBPLACEBO 7.387.0
 https://code.videolan.org/videolan/libplacebo.git
 Git commit: 275f7dea27924cdd34ab2e6c20e448b6bc4fab65
 
-GLSLANG 16.6.0
-https://github.com/KhronosGroup/glslang/archive/refs/tags/16.6.0.tar.gz
-SHA-256: 9c09b901149c729df745057dafa815278aaa101b84d2b6e14f16a42de52f97f2
+GLSLANG 16.7.0
+https://github.com/KhronosGroup/glslang/archive/refs/tags/16.7.0.tar.gz
+SHA-256: 68b6beb0d4575fdac61b0530a46a427993543124f751fd08954048b4bf6ec04e
 
 MOLTENVK 1.4.2
 https://github.com/KhronosGroup/MoltenVK.git
 Git commit: db66022459ffb663aa2b50f6b018bc2e124f5edf
 
-OPENSSL 3.5.9
-https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz
-SHA-256: 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
+OPENSSL 3.5.10
+https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz
+SHA-256: 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
 
-CURL 8.23.0
-https://curl.se/download/curl-8.23.0.tar.bz2
-SHA-256: 95b22eb32bf6d1fa6e3e9463bdb61cece3efc56d86576a9b3cbd428246a6d854
+CURL 8.24.0
+https://curl.se/download/curl-8.24.0.tar.bz2
+SHA-256: ceb3210eb2fb7b7fe7f461fb128da4eb7e71214717d7418ecfd01149041e7822
 
 LCMS2 2.20
 https://github.com/mm2/Little-CMS/releases/download/lcms2.20/lcms2-2.20.tar.gz
 SHA-256: 18ff5504fa9cc8a2b1f3591180d90ead16c8a2ea78e530523b46eab70e1ca6b9
 
-DAV1D 1.5.5
-https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz
-SHA-256: ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e
+DAV1D 1.6.0
+https://downloads.videolan.org/pub/videolan/dav1d/1.6.0/dav1d-1.6.0.tar.xz
+SHA-256: bf6e056c1260cd0de03bacc41a49c738809750c7c3544ec2629070dc512562b7
 
 FREETYPE 2.15.0
 https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz

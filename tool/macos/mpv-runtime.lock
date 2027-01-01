@@ -14,9 +14,9 @@ LINEUP_RUNTIME_ARCHS=(arm64)
 
 # --- Archive sources: NAME_VERSION, NAME_URL, NAME_SHA256, NAME_LICENSE ------
 
-OPENSSL_VERSION=3.5.9
-OPENSSL_URL=https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz
-OPENSSL_SHA256=603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a
+OPENSSL_VERSION=3.5.10
+OPENSSL_URL=https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz
+OPENSSL_SHA256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
 OPENSSL_LICENSE=Apache-2.0
 # Library-only build. Providers are built in (no-module) and no engine or DSO
 # loading exists, so OpenSSL never loads code at runtime. OPENSSLDIR (and the
@@ -27,9 +27,9 @@ OPENSSL_LICENSE=Apache-2.0
 OPENSSL_FLAGS=(no-module no-engine no-dso no-legacy no-tests no-docs
   no-ssl3 no-comp --openssldir=/var/empty/lineup-runtime/ssl)
 
-CURL_VERSION=8.23.0
-CURL_URL=https://curl.se/download/curl-8.23.0.tar.bz2
-CURL_SHA256=95b22eb32bf6d1fa6e3e9463bdb61cece3efc56d86576a9b3cbd428246a6d854
+CURL_VERSION=8.24.0
+CURL_URL=https://curl.se/download/curl-8.24.0.tar.bz2
+CURL_SHA256=ceb3210eb2fb7b7fe7f461fb128da4eb7e71214717d7418ecfd01149041e7822
 CURL_LICENSE=curl
 # HTTP(S) only. OpenSSL for TLS, Apple SecTrust (added in curl 8.17.0) for
 # certificate verification against the macOS trust store. No compiled-in CA
@@ -53,9 +53,9 @@ LCMS2_LICENSE=MIT
 LCMS2_FLAGS=(-Dauto_features=disabled -Dtests=disabled -Dutils=false
   -Dfastfloat=false -Dthreaded=false)
 
-DAV1D_VERSION=1.5.5
-DAV1D_URL=https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz
-DAV1D_SHA256=ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e
+DAV1D_VERSION=1.6.0
+DAV1D_URL=https://downloads.videolan.org/pub/videolan/dav1d/1.6.0/dav1d-1.6.0.tar.xz
+DAV1D_SHA256=bf6e056c1260cd0de03bacc41a49c738809750c7c3544ec2629070dc512562b7
 DAV1D_LICENSE=BSD-2-Clause
 DAV1D_FLAGS=(-Dauto_features=disabled -Denable_tools=false
   -Denable_tests=false -Denable_examples=false -Denable_docs=false)
@@ -135,9 +135,9 @@ FFMPEG_FLAGS=(--disable-gpl --disable-version3 --disable-nonfree
 # file also carries GPL-3.0 text with the Bison exception, which covers the
 # historical Bison parser skeleton and permits distribution under any terms.
 # Flagged for the legal review in docs/macos-runtime.md.
-GLSLANG_VERSION=16.6.0
-GLSLANG_URL=https://github.com/KhronosGroup/glslang/archive/refs/tags/16.6.0.tar.gz
-GLSLANG_SHA256=9c09b901149c729df745057dafa815278aaa101b84d2b6e14f16a42de52f97f2
+GLSLANG_VERSION=16.7.0
+GLSLANG_URL=https://github.com/KhronosGroup/glslang/archive/refs/tags/16.7.0.tar.gz
+GLSLANG_SHA256=68b6beb0d4575fdac61b0530a46a427993543124f751fd08954048b4bf6ec04e
 GLSLANG_LICENSE="BSD-3-Clause AND BSD-2-Clause AND MIT AND Apache-2.0 AND GPL-3.0-or-later WITH Bison-exception-2.2"
 GLSLANG_FLAGS=(-DBUILD_SHARED_LIBS=OFF -DENABLE_OPT=OFF -DENABLE_HLSL=OFF
   -DENABLE_GLSLANG_BINARIES=OFF -DGLSLANG_TESTS=OFF -DBUILD_EXTERNAL=OFF
