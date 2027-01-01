@@ -334,7 +334,9 @@ class _DiagnosticsViewState extends State<DiagnosticsView> {
       children: [
         FilledButton(
           focusNode: widget.focusNode,
-          onPressed: _copying ? null : _copy,
+          // Disabling the entry action drops TV focus while the clipboard
+          // is busy. _copy already ignores concurrent requests.
+          onPressed: _copying && !DeviceProfile.of(context).isTv ? null : _copy,
           child: Text(
             'Copy redacted report',
             style: TextStyle(

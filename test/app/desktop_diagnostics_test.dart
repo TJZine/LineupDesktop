@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:lineup_desktop/app/lineup_controller.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
@@ -277,6 +279,43 @@ void main() {
       },
     );
   }
+
+  testWidgets('Copy redacted report keeps TV focus during and after copying', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final controller = FixtureController();
+    addTearDown(controller.dispose);
+    final clipboard = Completer<void>();
+    var calls = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          calls++;
+          await clipboard.future;
+        }
+        return null;
+      },
+    );
+    await show(tester, controller, isTv: true);
+    final copy = Focus.of(tester.element(find.text('Copy redacted report')));
+    copy.requestFocus();
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 2; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.select, platform: 'android');
+      await tester.pumpAndSettle();
+      expect(copy.hasPrimaryFocus, isTrue);
+    }
+    expect(calls, 1);
+    clipboard.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Report copied'), findsOneWidget);
+    expect(copy.hasPrimaryFocus, isTrue);
+  });
 
   testWidgets(
     'TV arrows read the full technical panel and reach recording settings',
