@@ -340,6 +340,120 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
     },
   );
 
+  handheldTest('bold time labels stack when they no longer fit side by side', (
+    t,
+  ) async {
+    final c = await mount(t, extended: true);
+    addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final timing = find.byKey(const Key('player-osd-timing'));
+    final left = find.byKey(const Key('player-osd-remaining'));
+    Future<void> layout(double width, {required bool bold}) async {
+      t.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(boldText: bold);
+      t.view
+        ..physicalSize = Size(width, 360)
+        ..padding = FakeViewPadding.zero;
+      await t.pumpAndSettle();
+      c.showOsd();
+      await t.pumpAndSettle();
+    }
+
+    double labels() => t.getSize(timing).width + t.getSize(left).width;
+    await layout(800, bold: false);
+    final regular = labels();
+    await layout(800, bold: true);
+    final bold = labels();
+    expect(bold - regular, greaterThan(4));
+
+    // Halfway: room for the regular labels and their gap, not for bold ones.
+    final room = (regular + bold) / 2 + 24;
+    final canvas = math.max(room + 48, room / .9);
+    for (final isBold in [false, true]) {
+      await layout(canvas * .9, bold: isBold);
+      expect(
+        t.getSize(find.byKey(const Key('player-osd-progress-block'))).width,
+        closeTo(room, .1),
+      );
+      expect(
+        t.getRect(left).top > t.getRect(timing).center.dy,
+        isBold,
+        reason: 'bold $isBold',
+      );
+    }
+  });
+
+  handheldTest('Up next gives up its time before its title', (t) async {
+    final now = DateTime(2026, 12, 23, 20);
+    final f = _Fixture(
+      PlayerState.playing,
+      profile: _handheldPlayerProfile,
+      shortPrograms: true,
+      longNextTitle: true,
+      guideClock: () => now,
+      playerClock: () => now,
+    );
+    addTearDown(f.dispose);
+    t.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(800, 360);
+    addTearDown(t.view.reset);
+    const title =
+        'A deliberately long synthetic next program title that must remain ellipsized';
+    final next = find.byKey(const Key('player-osd-next'));
+    for (final (scale, bold) in [(1.0, false), (1.3, false), (1.0, true)]) {
+      final seen = <String>{};
+      for (final width in [
+        for (var width = 560.0; width <= 1240; width += 40) width,
+        // Wide enough for the whole line in any font.
+        3600.0,
+      ]) {
+        final reason = 'width $width, text $scale, bold $bold';
+        t.view.physicalSize = Size(width, 360);
+        t.platformDispatcher.accessibilityFeaturesTestValue =
+            FakeAccessibilityFeatures(boldText: bold);
+        addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+        await _pumpHandheldPlayer(t, f, scaler: AndroidFontScale(scale));
+        if (f.player.currentChannel == null || f.player.nextProgram == null) {
+          expect(await f.player.tune('channel'), isTrue);
+          f.native.emitState(PlayerState.playing);
+        }
+        if (_portraitShown(t, f.player)) await f.player.toggleFullscreen();
+        f.player.showOsd();
+        await t.pumpAndSettle();
+        expect(f.player.nextProgram, isNotNull, reason: reason);
+        const sentence = 'Up next · 8:30 PM · $title';
+        final spoken = t.semantics.simulatedAccessibilityTraversal().map(
+          (node) => sentence.allMatches(node.label).length,
+        );
+        expect(spoken.fold(0, (a, b) => a + b), 1, reason: reason);
+        if (next.evaluate().isEmpty) {
+          seen.add('nothing');
+          continue;
+        }
+        final text = t.widget<Text>(next);
+        expect(text.semanticsLabel, sentence);
+        final paragraph = t.renderObject<RenderParagraph>(
+          find.descendant(of: next, matching: find.byType(RichText)),
+        );
+        if (text.data == text.semanticsLabel) {
+          seen.add('time');
+          expect(paragraph.didExceedMaxLines, isFalse, reason: reason);
+          continue;
+        }
+        seen.add('title');
+        expect(text.data, 'Up next · $title', reason: reason);
+        // At least the first letters of the title are drawn.
+        final start = TextPainter.computeWidth(
+          text: TextSpan(text: 'Up next · A d', style: paragraph.text.style),
+          textDirection: TextDirection.ltr,
+          textScaler: paragraph.textScaler,
+        );
+        expect(paragraph.size.width, greaterThan(start), reason: reason);
+      }
+      expect(seen, {'nothing', 'title', 'time'}, reason: 'text $scale');
+    }
+  });
+
   for (final size in [const Size(800, 360), const Size(915, 412)]) {
     for (final scale in [1.0, 1.3, 2.0]) {
       for (final extra in [false, true]) {
@@ -363,10 +477,12 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
                 expect(find.text('10:00:00 / 12:58:00'), findsOneWidget);
                 expect(find.text('2h 58m left'), findsOneWidget);
                 expect(c.nextProgram, isNotNull);
-                expect(
-                  find.byKey(const Key('player-osd-next')),
-                  findsOneWidget,
-                );
+                if (size.width == 915 && scale == 1) {
+                  expect(
+                    find.byKey(const Key('player-osd-next')),
+                    findsOneWidget,
+                  );
+                }
               }
               expect(
                 title.overlaps(badge),
@@ -411,3 +527,9 @@ void _osdFitCases(void Function(String, WidgetTesterCallback) handheldTest) {
     }
   }
 }
+
+bool _portraitShown(WidgetTester t, PlayerCoordinator player) =>
+    PlayerView.usesPortraitComposition(
+      t.element(find.byType(PlayerView)),
+      player,
+    );

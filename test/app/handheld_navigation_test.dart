@@ -19,6 +19,7 @@ import 'package:lineup_desktop/playback/native_video_surface.dart';
 import 'package:lineup_desktop/playback/player_view.dart';
 import 'package:lineup_desktop/playback/subtitle_layer.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
+import 'package:lineup_desktop/ui/handheld_text.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
 import 'package:lineup_desktop/ui/lineup_controls.dart';
 
@@ -280,7 +281,10 @@ void main() {
           await tester.binding.handlePopRoute();
           await tester.pumpAndSettle();
           expect(
-            find.descendant(of: strip, matching: find.text('2 · Channel B')),
+            find.descendant(
+              of: strip,
+              matching: find.text(tieFactDots('2 · Channel B')),
+            ),
             findsOneWidget,
           );
         }

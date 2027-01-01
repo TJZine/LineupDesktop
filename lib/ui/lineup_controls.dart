@@ -4,6 +4,7 @@ import 'package:lineup_desktop/platform/device_profile.dart';
 
 import '../plex/plex_models.dart';
 import 'app_theme.dart';
+import 'handheld_text.dart';
 import 'lineup_focus.dart';
 import 'lineup_scroll_edge_fade.dart';
 import 'lineup_canvas.dart';
@@ -748,6 +749,8 @@ class LineupTab extends StatelessWidget {
             child: Builder(
               builder: (context) {
                 final roles = LineupTheme.of(context);
+                final handheld = DeviceProfile.of(context).isHandheld;
+                final suffix = ' · $count';
                 return Text.rich(
                   TextSpan(
                     children: [
@@ -760,7 +763,10 @@ class LineupTab extends StatelessWidget {
                         ),
                       ),
                       TextSpan(
-                        text: ' · $count',
+                        text: handheld
+                            ? suffix.replaceAll(' ', '\u00a0')
+                            : suffix,
+                        semanticsLabel: handheld ? suffix : null,
                         style: LineupTypography.control.copyWith(
                           color: roles.mutedText,
                         ),
@@ -1011,7 +1017,17 @@ class _LineupDropdownFieldState<T> extends State<_LineupDropdownField<T>> {
         isDense: widget.isDense,
         iconSize: widget.iconSize,
         itemHeight: widget.itemHeight,
-        icon: widget.icon ?? const Icon(Icons.keyboard_arrow_down),
+        icon:
+            widget.icon ??
+            Icon(
+              Icons.keyboard_arrow_down,
+              // On tablets a disabled arrow takes the color of its text.
+              color:
+                  widget.onChanged == null &&
+                      DeviceProfile.of(context).isHandheld
+                  ? Theme.of(context).disabledColor
+                  : null,
+            ),
         style: tv
             ? (widget.style ?? LineupTypography.control).copyWith(
                 color: widget.onChanged == null
@@ -1191,7 +1207,7 @@ class LineupFieldButton extends StatelessWidget {
                   children: [
                     Expanded(
                       child: ExcludeSemantics(
-                        child: Text(
+                        child: FactsText(
                           value,
                           style: LineupTypography.control.copyWith(
                             color: onPressed == null
@@ -1201,7 +1217,11 @@ class LineupFieldButton extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const Icon(Icons.keyboard_arrow_down, size: 20),
+                    Icon(
+                      Icons.keyboard_arrow_down,
+                      size: 20,
+                      color: onPressed == null ? roles.mutedText : null,
+                    ),
                   ],
                 ),
               );

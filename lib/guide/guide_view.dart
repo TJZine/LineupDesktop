@@ -3160,12 +3160,27 @@ class _TvChannelFilterEntryState extends State<_TvChannelFilterEntry> {
             onTap: () => navigator.pop(widget.entry.key),
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: widget.height),
-              child: LineupDropdownMenuRow(
-                selected: widget.selected,
-                child: DefaultTextStyle(
-                  style: _GuideControls.controlStyle(context),
-                  child: _channelFilterOptionLabel(widget.entry),
-                ),
+              child: Builder(
+                builder: (context) {
+                  final focused = LineupFocusScope.visible(
+                    context,
+                    Focus.of(context).hasFocus,
+                  );
+                  return LineupDropdownMenuRow(
+                    selected: widget.selected,
+                    child: Builder(
+                      // Below the row: its focus fill replaces the theme roles.
+                      builder: (context) => DefaultTextStyle(
+                        style: _GuideControls.controlStyle(context).copyWith(
+                          color: focused
+                              ? LineupTheme.of(context).primaryText
+                              : null,
+                        ),
+                        child: _channelFilterOptionLabel(widget.entry),
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
           ),
@@ -4098,16 +4113,18 @@ class _GuideRow extends StatelessWidget {
                           focusChannelRail && DeviceProfile.of(context).isTv
                           ? roles.focusSecondaryText
                           : roles.secondaryText;
+                      const watchingIconSize = 14.0;
+                      const watchingIconGap = 4.0;
                       final secondary = tunedChannel
                           ? Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
                                   Icons.play_arrow_rounded,
-                                  size: 14,
+                                  size: watchingIconSize,
                                   color: watchingColor,
                                 ),
-                                const SizedBox(width: 4),
+                                const SizedBox(width: watchingIconGap),
                                 Flexible(
                                   child: Text(
                                     'Watching',
@@ -4144,6 +4161,16 @@ class _GuideRow extends StatelessWidget {
                               constraints.maxHeight >=
                               lineHeight + supportHeight,
                           secondary: secondary,
+                          secondaryWidth: tunedChannel
+                              ? watchingIconSize +
+                                    watchingIconGap +
+                                    _textWidth(
+                                      'Watching',
+                                      resolvedTextStyle(context, supportStyle),
+                                      scaler,
+                                      direction,
+                                    ).ceilToDouble()
+                              : null,
                           showNameTooltip: true,
                         ),
                       );
@@ -5264,7 +5291,11 @@ class _ProgramDetails extends StatelessWidget {
     final inherited = DefaultTextStyle.of(context).style;
     double line(TextStyle style) =>
         _textHeight(inherited.merge(style), scaler, direction, roundUp: false);
-    final metadataSeparator = enlarged ? '\u00a0· ' : ' · ';
+    final handheld = DeviceProfile.of(context).isHandheld;
+    final metadataSeparator = enlarged || handheld ? '\u00a0· ' : ' · ';
+    // Spoken facts keep ordinary spaces.
+    String? spoken(String facts) =>
+        handheld ? facts.replaceAll('\u00a0· ', ' · ') : null;
     final hasSynopsis = item.summary?.trim().isNotEmpty == true;
     final duration = program.scheduled.end.difference(program.scheduled.start);
     final elapsed = Duration(
@@ -5407,7 +5438,7 @@ class _ProgramDetails extends StatelessWidget {
               2,
         );
         final airtime = mergeFacts && factsLine.isNotEmpty
-            ? '$timeLine · $factsLine'
+            ? '$timeLine${handheld ? metadataSeparator : ' · '}$factsLine'
             : timeLine;
         final airtimeHeight = singleTimingLine
             ? metadataHeight
@@ -5574,6 +5605,7 @@ class _ProgramDetails extends StatelessWidget {
               SizedBox(height: gap),
               Text(
                 layout.facts,
+                semanticsLabel: spoken(layout.facts),
                 key: const Key('guide-info-genres'),
                 maxLines: isTv ? 1 : null,
                 overflow: isTv ? TextOverflow.ellipsis : null,
@@ -5694,6 +5726,7 @@ class _ProgramDetails extends StatelessWidget {
                     ),
                   Text(
                     airtime,
+                    semanticsLabel: spoken(airtime),
                     key: const Key('guide-program-meta'),
                     maxLines: singleTimingLine ? 1 : null,
                     overflow: singleTimingLine ? TextOverflow.ellipsis : null,

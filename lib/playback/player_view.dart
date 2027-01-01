@@ -171,6 +171,7 @@ class PlayerViewState extends State<PlayerView> with WidgetsBindingObserver {
     _PlayerControl.sleep: _PickerAnchorHandle(),
     _PlayerControl.audio: _PickerAnchorHandle(),
     _PlayerControl.subtitles: _PickerAnchorHandle(),
+    _PlayerControl.playback: _PickerAnchorHandle(),
   };
   Timer? _visibleClockTimer;
   var _appActive = true;
@@ -2422,7 +2423,12 @@ class _Osd extends StatelessWidget {
                 runSpacing: 6,
                 children: [
                   if (!handheld && transportActions.isNotEmpty)
-                    actionGroup(transportActions),
+                    DeviceProfile.of(context).isTv
+                        ? _PickerAnchor(
+                            handle: pickerAnchors[_PlayerControl.playback]!,
+                            child: actionGroup(transportActions),
+                          )
+                        : actionGroup(transportActions),
                   SizedBox(
                     width: handheld ? width : math.min(standardWidth, width),
                     child: Wrap(
@@ -2592,6 +2598,9 @@ class _Osd extends StatelessWidget {
               ? safe.copyWith(bottom: bottomInset)
               : MediaQuery.paddingOf(context),
           anchor: pickerAnchors[anchor],
+          actionAnchors: DeviceProfile.of(context).isTv
+              ? pickerAnchors.values.toList(growable: false)
+              : const [],
           timingAnchor: timingAnchor,
           waitForAnchor: sleepOpen && DeviceProfile.of(context).isTv,
           preferredWidth: type != null
@@ -2762,8 +2771,8 @@ class _OsdProgress extends StatelessWidget {
       detailsExpanded: detailsExpanded,
       part: _OsdProgressPart.line,
     );
-    Text upcoming(GuideProgram next, TextAlign align) => Text(
-      upNext(next, programTitle(next.scheduled.item)),
+    Text upcoming(GuideProgram next, TextAlign align, [String? shown]) => Text(
+      shown ?? upNext(next, programTitle(next.scheduled.item)),
       semanticsLabel: upNext(next, programSemanticTitle(next.scheduled.item)),
       key: const Key('player-osd-next'),
       maxLines: 1,
@@ -2771,38 +2780,83 @@ class _OsdProgress extends StatelessWidget {
       textAlign: align,
       style: osdSecondaryStyle,
     );
+    // Where [next] isn't drawn, a timing label speaks it.
+    Text speaking(Text label, GuideProgram? next) => next == null
+        ? label
+        : Text(
+            label.data!,
+            semanticsLabel:
+                '${label.data}\n${upNext(next, programSemanticTitle(next.scheduled.item))}',
+            key: label.key,
+            style: label.style,
+          );
     const block = Key('player-osd-progress-block');
-    Widget standard() => Row(
+    // On handheld the time gives way before the title, and a part too narrow
+    // for the start of the title isn't offered at all.
+    String? fittedUpNext(GuideProgram? next, double room) {
+      if (next == null) return null;
+      final style = resolvedTextStyle(context, osdSecondaryStyle);
+      bool fits(String text) =>
+          _textSize(context, text, style).width + .01 <= room;
+      final title = programTitle(next.scheduled.item);
+      final full = upNext(next, title);
+      if (fits(full)) return full;
+      final short = 'Up next · $title';
+      final start = title.characters.take(3);
+      return fits(short) || fits('Up next · $start…') ? short : null;
+    }
+
+    Widget standard({
+      GuideProgram? next,
+      String? shown,
+      GuideProgram? undrawn,
+    }) => Row(
       key: block,
       children: [
-        timing,
+        left == null ? speaking(timing, undrawn) : timing,
         const SizedBox(width: 20),
         Expanded(flex: 3, child: lane),
-        if (left != null) ...[const SizedBox(width: 20), left],
+        if (left != null) ...[
+          const SizedBox(width: 20),
+          speaking(left, undrawn),
+        ],
         if (next != null) ...[
           const SizedBox(width: 24),
           Expanded(
             flex: 2,
             child: Align(
               alignment: Alignment.centerRight,
-              child: upcoming(next, TextAlign.end),
+              child: upcoming(next, TextAlign.end, shown),
             ),
           ),
         ],
       ],
     );
-    if (!DeviceProfile.of(context).isHandheld) return standard();
+    if (!DeviceProfile.of(context).isHandheld) return standard(next: next);
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
-        final timeSize = _textSize(context, timing.data!, timing.style);
+        final timeSize = _textSize(
+          context,
+          timing.data!,
+          resolvedTextStyle(context, timing.style),
+        );
         final leftSize = left == null
             ? Size.zero
-            : _textSize(context, left.data!, left.style);
+            : _textSize(
+                context,
+                left.data!,
+                resolvedTextStyle(context, left.style),
+              );
         final labelWidth = timeSize.width + leftSize.width;
         final space = width - labelWidth - (left == null ? 20 : 40);
         final laneWidth = next == null ? space : (space - 24) * 3 / 5;
-        if (laneWidth >= 120) return standard();
+        if (laneWidth >= 120) {
+          final beside = fittedUpNext(next, (space - 24) * 2 / 5);
+          return beside == null
+              ? standard(undrawn: next)
+              : standard(next: next, shown: beside);
+        }
 
         final separate = left != null && labelWidth + 24 > width;
         // Keep the full-width seek target. In compact landscape a long
@@ -2812,6 +2866,10 @@ class _OsdProgress extends StatelessWidget {
             next != null &&
             !separate &&
             width - labelWidth >= 120 + 40;
+        final below = fittedUpNext(
+          next,
+          shareLabels ? width - labelWidth - (left == null ? 20 : 40) : width,
+        );
         final labelsHeight = separate
             ? timeSize.height + leftSize.height
             : math.max(timeSize.height, leftSize.height);
@@ -2819,33 +2877,38 @@ class _OsdProgress extends StatelessWidget {
           48.0,
           LineupCanvas.minimumTouchExtentOf(context),
         );
+        final drawn =
+            below != null &&
+            (shareLabels ||
+                laneHeight + labelsHeight + timeSize.height <= availableHeight);
+        final undrawn = drawn ? null : next;
+        final time = left == null ? speaking(timing, undrawn) : timing;
+        final rest = left == null ? null : speaking(left, undrawn);
         return Column(
           key: block,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
             lane,
-            if (shareLabels)
+            if (shareLabels && drawn)
               Row(
                 children: [
                   timing,
                   if (left != null) ...[const SizedBox(width: 20), left],
                   const SizedBox(width: 20),
-                  Expanded(child: upcoming(next, TextAlign.end)),
+                  Expanded(child: upcoming(next, TextAlign.end, below)),
                 ],
               )
-            else if (left == null || separate) ...[
-              timing,
-              ?left,
+            else if (rest == null || separate) ...[
+              time,
+              ?rest,
             ] else
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [timing, left],
+                children: [time, rest],
               ),
-            if (!shareLabels &&
-                next != null &&
-                laneHeight + labelsHeight + timeSize.height <= availableHeight)
-              upcoming(next, TextAlign.start),
+            if (!shareLabels && drawn && next != null)
+              upcoming(next, TextAlign.start, below),
           ],
         );
       },
@@ -3245,6 +3308,21 @@ class _NowPlaying extends StatelessWidget {
       if (castFacts.isNotEmpty) 'Cast: $castFacts',
     ].join('. ');
     const posterWidth = 248.0;
+    final offersMoreInfo = !DeviceProfile.of(context).isHandheld;
+    final moreInfoStyle = LineupTheme.buttonStyle(
+      roles,
+      LineupButtonTier.text,
+      compact: true,
+      focusVisible: LineupFocusScope.visible(context),
+    );
+    // More info starts its text with the synopsis. Only its focus and hover
+    // shape hangs over the edge, like that of a LineupBackLink.
+    final moreInfoInset = offersMoreInfo
+        ? moreInfoStyle.padding!
+              .resolve(const {})!
+              .resolve(Directionality.of(context))
+              .left
+        : 0.0;
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -3322,9 +3400,8 @@ class _NowPlaying extends StatelessWidget {
                       SizedBox(width: dense ? 24 : 32),
                     ],
                     Expanded(
-                      child: SingleChildScrollView(
-                        key: const Key('player-now-playing-details'),
-                        primary: false,
+                      child: _NowPlayingScroll(
+                        overhang: moreInfoInset,
                         child: LayoutBuilder(
                           builder: (context, constraints) {
                             final summaryStyle = Theme.of(context)
@@ -3336,8 +3413,6 @@ class _NowPlaying extends StatelessWidget {
                                   height: 1.45,
                                 );
                             final summary = item.summary;
-                            final offersMoreInfo = !DeviceProfile.of(context)
-                                .isHandheld;
                             var summaryClamped = false;
                             if (offersMoreInfo && summary != null) {
                               summaryClamped = TextMeasure.exceedsMaxLines(
@@ -3433,19 +3508,15 @@ class _NowPlaying extends StatelessWidget {
                                 if (offersMoreInfo &&
                                     (summaryClamped || cast.length > 4)) ...[
                                   const SizedBox(height: 8),
-                                  TextButton(
-                                    key: const Key('player-more-info'),
-                                    focusNode: moreInfoFocus,
-                                    style: LineupTheme.buttonStyle(
-                                      roles,
-                                      LineupButtonTier.text,
-                                      compact: true,
-                                      focusVisible: LineupFocusScope.visible(
-                                        context,
-                                      ),
+                                  Transform.translate(
+                                    offset: Offset(-moreInfoInset, 0),
+                                    child: TextButton(
+                                      key: const Key('player-more-info'),
+                                      focusNode: moreInfoFocus,
+                                      style: moreInfoStyle,
+                                      onPressed: controller.showProgramInfo,
+                                      child: const Text('More info'),
                                     ),
-                                    onPressed: controller.showProgramInfo,
-                                    child: const Text('More info'),
                                   ),
                                 ],
                                 if (cast.isNotEmpty) ...[
@@ -3471,6 +3542,31 @@ class _NowPlaying extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Scrolls [child] and reaches [overhang] past its left edge, so that the
+/// scroll view's clip leaves room for a shape there. The child doesn't move.
+class _NowPlayingScroll extends StatelessWidget {
+  const _NowPlayingScroll({required this.overhang, required this.child});
+
+  final double overhang;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => OverflowBox(
+      fit: OverflowBoxFit.deferToChild,
+      alignment: Alignment.topRight,
+      minWidth: constraints.maxWidth + overhang,
+      maxWidth: constraints.maxWidth + overhang,
+      child: SingleChildScrollView(
+        key: const Key('player-now-playing-details'),
+        primary: false,
+        padding: EdgeInsets.only(left: overhang),
+        child: child,
+      ),
+    ),
+  );
 }
 
 /// Speech names the season and episode in full, so [spokenEditorial] leaves
@@ -4117,7 +4213,6 @@ class _MiniGuideState extends State<_MiniGuide> {
     final layoutTextScale = textScale < 1 ? 1.0 : textScale;
     final large = horizontal && size.width >= 1920 && size.height >= 1080;
     final rowHeight = horizontal ? 84.0 * layoutTextScale : null;
-    final channelColumnWidth = (large ? 365.0 : 250.0);
     final columnGap = (large ? 36.0 : 24.0);
     final contentInset = (horizontal
         ? (large ? 48.0 : 32.0)
@@ -4146,6 +4241,35 @@ class _MiniGuideState extends State<_MiniGuide> {
             1,
       ),
     );
+    // Larger text widens the column just enough for the watched name and
+    // Watching. The library only gets the room that is left, and a long name is
+    // shortened before it pushes the other columns.
+    const standardChannelColumn = 250.0;
+    const wideChannelColumn = 365.0;
+    final watched = isTv || large
+        ? null
+        : controller.lineup.channels
+              .where((channel) => channel.id == controller.watchingChannelId)
+              .firstOrNull;
+    final double channelColumnWidth = large
+        ? wideChannelColumn
+        : watched == null
+        ? standardChannelColumn
+        : _MiniGuideRow.watchedIdentityWidth(
+            context,
+            ChannelIdentity(
+              channel: watched,
+              nameStyle: _MiniGuideRow.nameStyle(context),
+              supportStyle: _MiniGuideRow.supportStyle(context),
+              numberWidth: numberColumnWidth,
+            ),
+          ).clamp(
+            standardChannelColumn,
+            math.min(
+              wideChannelColumn,
+              standardChannelColumn * layoutTextScale,
+            ),
+          );
     final actionLabelStyle = LineupTypography.tvLabelStyle(context);
     return DefaultTextStyle(
       style: theme.textTheme.bodyMedium!,
@@ -4432,6 +4556,29 @@ class _MiniGuideRow extends StatelessWidget {
   final bool isLast;
 
   static const _outerInset = 6.0;
+  static const _watchingGap = 8.0;
+
+  static TextStyle? nameStyle(BuildContext context) =>
+      Theme.of(context).textTheme.bodyMedium
+          ?.copyWith(fontSize: 18, fontWeight: FontWeight.w500);
+
+  static TextStyle? supportStyle(BuildContext context) =>
+      Theme.of(context).textTheme.bodySmall?.copyWith(fontSize: 18);
+
+  /// The room a watched [identity] needs beside its whole "Watching".
+  static double watchedIdentityWidth(
+    BuildContext context,
+    ChannelIdentity identity,
+  ) =>
+      (identity.nameLineWidth(context) +
+              _watchingGap +
+              _textWidth(
+                context,
+                'Watching',
+                resolvedTextStyle(context, identity.supportStyle),
+              ))
+          .ceilToDouble() +
+      1;
 
   /// How far the row's own edge and selection bar move its columns right of
   /// the headings above them.
@@ -4471,19 +4618,14 @@ class _MiniGuideRow extends StatelessWidget {
                   ? 0.0
                   : now.difference(current.scheduled.start).inMilliseconds /
                         spanMilliseconds;
-              final titleStyle = Theme.of(context).textTheme.bodyMedium
-                  ?.copyWith(
-                    color: foreground,
-                    shadows: filledFocus ? const [] : null,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w500,
-                  );
-              final metadataStyle = Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(
-                    color: roles.secondaryText,
-                    fontSize: 18,
-                    shadows: filledFocus ? const [] : null,
-                  );
+              final titleStyle = nameStyle(context)?.copyWith(
+                color: foreground,
+                shadows: filledFocus ? const [] : null,
+              );
+              final metadataStyle = supportStyle(context)?.copyWith(
+                color: roles.secondaryText,
+                shadows: filledFocus ? const [] : null,
+              );
               final nextTitleStyle = titleStyle?.copyWith(
                 color: roles.secondaryText,
                 fontWeight: FontWeight.w400,
@@ -4514,6 +4656,7 @@ class _MiniGuideRow extends StatelessWidget {
                 supportStyle: metadataStyle,
                 showSemantics: false,
                 allowTagBelow: false,
+                tagYieldsToName: tuned && !DeviceProfile.of(context).isTv,
                 tickerBuilder: (style) {
                   final key = Key('mini-guide-channel-${channel.id}');
                   if (focused &&
@@ -4534,25 +4677,18 @@ class _MiniGuideRow extends StatelessWidget {
               final inlineIdentity = tuned
                   ? LayoutBuilder(
                       builder: (context, constraints) {
-                        const gap = 8.0;
-                        final nameAndStatusRoom = math.max(
+                        final statusRoom = math.max(
                           0.0,
                           constraints.maxWidth -
                               channelIdentity.nameIndent(context) -
-                              gap,
-                        );
-                        final nameRoom = math.min(
-                          2.5 * MediaQuery.textScalerOf(context).scale(18),
-                          nameAndStatusRoom / 2,
+                              _watchingGap,
                         );
                         return Row(
                           children: [
                             Flexible(child: channelIdentity),
-                            const SizedBox(width: gap),
+                            const SizedBox(width: _watchingGap),
                             ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: nameAndStatusRoom - nameRoom,
-                              ),
+                              constraints: BoxConstraints(maxWidth: statusRoom),
                               child: Text(
                                 'Watching',
                                 maxLines: 1,
@@ -4878,6 +5014,7 @@ class _PlayerPickerLayout extends StatelessWidget {
     required this.panel,
     required this.insets,
     required this.anchor,
+    required this.actionAnchors,
     required this.timingAnchor,
     required this.waitForAnchor,
     required this.preferredWidth,
@@ -4889,6 +5026,7 @@ class _PlayerPickerLayout extends StatelessWidget {
   final Widget panel;
   final EdgeInsets insets;
   final _PickerAnchorHandle? anchor;
+  final List<_PickerAnchorHandle> actionAnchors;
   final _PickerAnchorHandle timingAnchor;
   final bool waitForAnchor;
   final double preferredWidth;
@@ -4903,6 +5041,7 @@ class _PlayerPickerLayout extends StatelessWidget {
         handheld: DeviceProfile.of(context).isHandheld,
         steps: steps,
         anchor: anchor,
+        actionAnchors: actionAnchors,
         timingAnchor: timingAnchor,
         waitForAnchor: waitForAnchor,
         preferredWidth: preferredWidth,
@@ -5001,6 +5140,20 @@ class _RenderPickerAnchor extends RenderProxyBox {
     if (identical(_handle.attachedBox, this)) _handle.attachedBox = null;
   }
 
+  var _covered = false;
+
+  /// Hides an action under a picker, whose surface would let it show through.
+  void cover(bool value) {
+    if (_covered == value) return;
+    _covered = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (!_covered) super.paint(context, offset);
+  }
+
   // RenderBox.size only permits a layout read by the direct parent.
   var laidOutSize = Size.zero;
 
@@ -5020,6 +5173,7 @@ class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
     required this.handheld,
     required this.steps,
     required this.anchor,
+    required this.actionAnchors,
     required this.timingAnchor,
     required this.waitForAnchor,
     required this.insets,
@@ -5033,6 +5187,9 @@ class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
        );
 
   final _PickerAnchorHandle? anchor;
+
+  /// The actions the picker must not cover, where they can take several rows.
+  final List<_PickerAnchorHandle> actionAnchors;
   final _PickerAnchorHandle timingAnchor;
   final bool waitForAnchor;
   final EdgeInsets insets;
@@ -5040,11 +5197,13 @@ class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
 
   @override
   void performLayout(Size size) {
-    // The handheld panel’s Align still fills the viewport,
-    // but tight constraints would isolate title changes from this layout.
+    // The panel's Align still fills the viewport, but tight constraints would
+    // isolate title changes, and actions that wrap anew, from this layout.
     layoutChild(
       _PickerSlot.panel,
-      handheld ? BoxConstraints.loose(size) : BoxConstraints.tight(size),
+      handheld || actionAnchors.isNotEmpty
+          ? BoxConstraints.loose(size)
+          : BoxConstraints.tight(size),
     );
     positionChild(_PickerSlot.panel, Offset.zero);
     if (steps case final pair?) {
@@ -5065,6 +5224,14 @@ class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
       );
       positionChild(_PickerSlot.steps, bounds.topLeft);
     }
+    final actions = [
+      for (final handle in actionAnchors)
+        if (_anchorBounds(handle) case final bounds?)
+          (box: handle.attachedBox!, bounds: bounds),
+    ];
+    for (final action in actions) {
+      action.box.cover(false);
+    }
     if (!hasChild(_PickerSlot.popover)) return;
 
     final target = _anchorBounds(anchor);
@@ -5081,7 +5248,7 @@ class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
       insets.left + width,
       math.max(insets.left + width, size.width - insets.right),
     );
-    final bottom = math.max(
+    var bottom = math.max(
       insets.top,
       math.min(target?.top ?? safeBottom, safeBottom) - gap,
     );
@@ -5090,6 +5257,25 @@ class _PlayerPickerPlacement extends MultiChildLayoutDelegate {
       BoxConstraints.tightFor(width: width)
           .copyWith(maxHeight: bottom - insets.top),
     );
+    // Actions that wrap leave rows between the picker and its own action. The
+    // picker goes above them all, or hides those it has to cover.
+    final above = [
+      for (final action in actions)
+        if (target != null && action.bounds.bottom <= target.top) action,
+    ];
+    final place =
+        Offset(right - popover.width, bottom - popover.height) & popover;
+    if (above.any((action) => action.bounds.overlaps(place))) {
+      final clear =
+          above.map((action) => action.bounds.top).reduce(math.min) - gap;
+      if (popover.height <= clear - insets.top) {
+        bottom = clear;
+      } else {
+        for (final action in above) {
+          action.box.cover(action.bounds.bottom > place.top);
+        }
+      }
+    }
     positionChild(
       _PickerSlot.popover,
       // The new compact Sleep button attaches after this layout during
@@ -6749,7 +6935,7 @@ Widget _osdAction(
                     children: _osdActionText(
                       label,
                       value,
-                      onPressed == null && !DeviceProfile.of(context).isHandheld
+                      onPressed == null
                           ? style.color
                           : style.color == roles.onFocus
                           ? roles.onFocus

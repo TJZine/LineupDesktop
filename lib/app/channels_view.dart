@@ -2507,7 +2507,7 @@ class ChannelsViewState extends State<ChannelsView> {
                       onPressed: _saving || _selectedIds.isEmpty
                           ? null
                           : () => setState(() => _showSelected = true),
-                      child: Text(
+                      child: FactsText(
                         _showSelected
                             ? '${_selectedIds.length} selected'
                             : _selectionSummary(matching),
@@ -4046,7 +4046,14 @@ class _ChannelDeletionDialogState extends State<_ChannelDeletionDialog> {
                                                           )
                                                           case final library?)
                                                         TextSpan(
-                                                          text: ' · $library',
+                                                          text:
+                                                              DeviceProfile.of(
+                                                                context,
+                                                              ).isHandheld
+                                                              ? tieFactDots(
+                                                                  ' · $library',
+                                                                )
+                                                              : ' · $library',
                                                           semanticsLabel:
                                                               ', $library library',
                                                           style: numberStyle

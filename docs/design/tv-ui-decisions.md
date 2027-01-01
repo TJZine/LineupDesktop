@@ -183,7 +183,8 @@ decision, 2026-11-16; Astra P-D4 adaptive-clearance decision, 2026-11-17.
 - **The rail grows by `numberWidth + gap − 48`, so the name budget is unchanged** (228/273/318 cu). The grid gives up 40/53/66 cu, out of about 1580/1500/1460.
 
 **Name policy.**
-- The support line (source or ▸ Watching) is reserved first.
+- The support line (source or ▸ Watching) is reserved first. "▸ Watching" is never
+  cut; a library beside it is shortened, then dropped (final review, 2026-12-29).
 - The name gets at most **2** whole-word lines, with an ellipsis at the end of line 2.
 - A single token wider than the line breaks at character boundaries. This is unavoidable, and it is the only case where a mid-word break happens.
 - The full name stays available in the inspected-identity eyebrow (`123  Name`) when the
@@ -344,6 +345,10 @@ the approved desktop treatment.
 
 **Approved focused support ink.** On the TV rail, Watching text and its icon use `focusSecondaryText`; provenance uses `focusMutedText`. This preserves the unfocused secondary/muted hierarchy. The approved per-theme tints and Large borders below carry forward unchanged.
 
+**Channel filter menu** (final review, 2026-12-29). The focused row's label and
+count take the row's focused primary ink, selected or not. Other rows keep
+`secondaryText`.
+
 - Desktop already uses a different focus colour per theme. The TV-only override forced cream onto Slate & Pine and Mint Noir, whose palettes are cool green and black.
 - Renders: `focus/` and `compare/focus-*`. They show the A layout at 1.0 and at 1.3 Large.
 - Each proposed tint keeps the TV fill model (light fill, ink text, no ring) and is derived from the theme's own accent.
@@ -418,6 +423,12 @@ Player polish, approved 2026-12-29 (shared with desktop):
 - Long track side panels open, and end, with the first visible row starting on a
   measured row edge and the selected or focused row whole. Blank space after the
   last row makes the end land there. Scrolling between them stays free.
+- In Now playing, **More info** starts its text where the synopsis and the cast
+  start. Only its focus and hover shape reaches further left.
+- When the actions take more than one row, the short track and Sleep popovers open
+  above all rows over their action. Where they don't fit there, they stay right
+  above their action and the actions of each row they cover are hidden until they
+  close. One row is unchanged (TV only).
 
 ### Option M1 (recommended): one meaning per key
 
@@ -631,3 +642,7 @@ Manage channels, Review, sign-in, Libraries, Diagnostics and Subtitles are recor
 their desktop versions in [the desktop second pass](../desktop-ui-second-pass.md),
 [the desktop spec](../desktop-ui-design-spec.md) and
 [the subtitle record](subtitle-ui-decisions.md).
+
+**Final review, December 29, 2026 (R7).** A focused event in Diagnostics has the
+normal focus fill, ink and large-focus frame, collapsed and expanded. The fill covers the
+event's line and reaches 12 units past its text on both sides; the details stay on the page.

@@ -551,9 +551,11 @@ Wide windows keep the desktop compositions.
     fading into it), a drag handle, and a 104 cu poster;
   - "N · Channel", the title (Instrument 30), the episode, and either
     "start–end · Nm left" or "start–end · N min";
-  - media badges and up to 6 lines of synopsis;
+  - media badges and the whole synopsis, however long (amended December 29,
+    2026, final review; the Player opens the same sheet);
   - for a later program: "Airs at 11:00 PM. Watching tunes channel 2 now.";
-  - actions: "Watch channel N" (filled) and Close.
+  - actions: "Watch channel N" (filled) and Close, pinned below the scrolling
+    content (December 29, 2026).
 - **States:**
   - a loading row shows "Loading schedule…";
   - a failed row shows "Schedule unavailable" with Retry;
@@ -1104,3 +1106,37 @@ where they differ.
   Favorites chip appears when there is at least one, and favorite rows carry the marker.
 - **Item 6 and B3-B5:** switches sit beside their labels, choices use sheets, and channel
   facts fit one line.
+
+## December 29, 2026 final review
+
+The maintainer approved fixing what the final review found. These amend the items named and
+win where they differ.
+
+- **Full-screen controls, "Up next · time · title" (R4):** when the line doesn't fit, the time
+  goes first, then the title gets an ellipsis. A time never stands without a title. If not
+  even the first letters of the title fit, the part goes and the progress line takes its
+  room. What is spoken keeps the time and both names.
+- **Item 4, Player tiles and full-screen controls (R10):** while Subtitles or Audio is
+  disabled, its value takes the disabled color with its label. Enabled values are unchanged.
+- **B5, sheet rows with a detail line (R13):** above text size 1.0 they get 8 cu above and below,
+  so a detail reads as part of its own label. At 1.0 the rows keep their size.
+- **Joined facts (R14):** a line never begins with "·". The dot
+  ends the line before it, or is dropped where that line has no room for it.
+  A count stays with its word ("Genres 12", "6 channels") where the two fit one line at the
+  full text size.
+  Spoken text and search keep the plain string, as do TV and desktop.
+- **Welcome (R5):** the title, the sentence and Sign in to Plex come first. The large logo
+  shows only where all of it fits without scrolling, so a phone in landscape and a small
+  split-screen window leave it out. The top bar keeps the small one. Where even that is too
+  tall, the title takes the size of other page titles (26) and stands closer to the button.
+- **Sign-in code (R6):** phones and tablets follow the desktop and TV rule. An expired or
+  failed code shows one problem line, and only Get a new code asks for a new one: no sentence
+  in the instruction, the message or the QR caption repeats it. The instruction, code, button
+  and status keep the room a working code gives them, so nothing moves when it stops working.
+  On phones the problem line stands in the middle of the room the instruction and code leave.
+- **QR placeholder (R15):** "Unavailable" and "Code expired" never break inside a word. At
+  large text the whole label takes the size its longest word needs.
+- **Setup, Libraries (R12):** the library's type stands beside its name where every row has
+  room for it, else under every name, left-aligned. The scan status follows below.
+- **Selects in Studio, Setup and Settings (R16):** the chevron of a disabled field has the
+  field's disabled text color.

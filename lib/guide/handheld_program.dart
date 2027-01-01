@@ -554,6 +554,37 @@ Future<bool> showHandheldProgram(
   return watch == true;
 }
 
+/// "10:05–10:51 PM · 34m left", on as many lines as it needs. The range breaks
+/// at its dash only when it doesn't fit one line without the dot.
+class _AiringFacts extends StatelessWidget {
+  const _AiringFacts({
+    required this.range,
+    required this.duration,
+    required this.style,
+  });
+
+  final String range;
+  final String duration;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      bool fits(String text) =>
+          guideLabelWidth(context, style, text) <= box.maxWidth;
+      final facts = '$range · $duration';
+      final closed = tieFactDots('$range ·');
+      return Text(
+        !fits(closed) && fits(range)
+            ? '$range\n${tieCounts(duration, fits: fits)}'
+            : tieFactDots(tieCounts(facts, fits: fits)),
+        semanticsLabel: facts,
+        style: style,
+      );
+    },
+  );
+}
+
 class _HandheldProgramSheet extends StatelessWidget {
   const _HandheldProgramSheet({
     required this.channel,
@@ -632,137 +663,152 @@ class _HandheldProgramSheet extends StatelessWidget {
           ),
           child: SafeArea(
             top: false,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 44,
-                      height: 5,
-                      decoration: BoxDecoration(
-                        color: HandheldSheetHandle.colorOf(context),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 104,
-                        child: AspectRatio(
-                          aspectRatio: 2 / 3,
-                          child: _GuidePoster(poster: poster),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Center(
+                          child: Container(
+                            width: 44,
+                            height: 5,
+                            decoration: BoxDecoration(
+                              color: HandheldSheetHandle.colorOf(context),
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 18),
-                      Expanded(
-                        child: Column(
+                        const SizedBox(height: 18),
+                        Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            HandheldWordText(
-                              '${channel.number} · ${channel.name}',
-                              style: LineupTypography.small.copyWith(
-                                color: roles.secondaryText,
+                            SizedBox(
+                              width: 104,
+                              child: AspectRatio(
+                                aspectRatio: 2 / 3,
+                                child: _GuidePoster(poster: poster),
                               ),
                             ),
-                            const SizedBox(height: 6),
-                            Semantics(
-                              header: true,
-                              child: HandheldWordText(
-                                programTitle(item),
-                                style: LineupTypography.title(
-                                  30,
-                                  90,
-                                ).copyWith(color: roles.primaryText),
+                            const SizedBox(width: 18),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  HandheldWordText(
+                                    '${channel.number} · ${channel.name}',
+                                    style: LineupTypography.small.copyWith(
+                                      color: roles.secondaryText,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Semantics(
+                                    header: true,
+                                    child: HandheldWordText(
+                                      programTitle(item),
+                                      style: LineupTypography.title(
+                                        30,
+                                        90,
+                                      ).copyWith(color: roles.primaryText),
+                                    ),
+                                  ),
+                                  if (episode.isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    HandheldWordText(episode, style: secondary),
+                                  ],
+                                  const SizedBox(height: 6),
+                                  _AiringFacts(
+                                    range: range,
+                                    duration: duration,
+                                    style: secondary,
+                                  ),
+                                ],
                               ),
                             ),
-                            if (episode.isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              HandheldWordText(episode, style: secondary),
-                            ],
-                            const SizedBox(height: 6),
-                            Text('$range ·\u00a0$duration', style: secondary),
                           ],
                         ),
-                      ),
-                    ],
-                  ),
-                  if (badges.isNotEmpty) ...[
-                    const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final badge in badges)
-                          GuideMediaBadge(label: badge),
+                        if (badges.isNotEmpty) ...[
+                          const SizedBox(height: 14),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final badge in badges)
+                                GuideMediaBadge(label: badge),
+                            ],
+                          ),
+                        ],
+                        if (item.summary?.trim().isNotEmpty == true) ...[
+                          const SizedBox(height: 14),
+                          HandheldWordText(
+                            item.summary!,
+                            style: LineupTypography.body.copyWith(
+                              height: 1.4,
+                              color: roles.primaryText,
+                            ),
+                          ),
+                        ],
+                        if (cast.isNotEmpty) ...[
+                          const SizedBox(height: 20),
+                          Semantics(
+                            header: true,
+                            child: Text(
+                              'Cast',
+                              style: LineupTypography.control.copyWith(
+                                color: roles.primaryText,
+                              ),
+                            ),
+                          ),
+                          for (final member in cast) ...[
+                            const SizedBox(height: 10),
+                            HandheldWordText(
+                              member.name,
+                              style: LineupTypography.body.copyWith(
+                                color: roles.primaryText,
+                              ),
+                            ),
+                            if (member.role case final role?)
+                              HandheldWordText(role, style: secondary),
+                          ],
+                        ],
+                        if (later.isNotEmpty) ...[
+                          const SizedBox(height: 20),
+                          Semantics(
+                            header: true,
+                            child: Text(
+                              'Later on this channel',
+                              style: LineupTypography.control.copyWith(
+                                color: roles.primaryText,
+                              ),
+                            ),
+                          ),
+                          _laterListings(secondary),
+                        ],
+                        if (showWatch && program.scheduled.start.isAfter(now))
+                          Padding(
+                            padding: const EdgeInsets.only(top: 20),
+                            child: HandheldWordText(
+                              'Airs at ${ScheduleWallTime(program.scheduled.start).timeLabel(context)}. Watching tunes channel ${channel.number} now.',
+                              style: LineupTypography.body.copyWith(
+                                fontSize: 15,
+                                color: roles.mutedText,
+                              ),
+                            ),
+                          )
+                        else
+                          const SizedBox(height: 10),
                       ],
                     ),
-                  ],
-                  if (item.summary?.trim().isNotEmpty == true) ...[
-                    const SizedBox(height: 14),
-                    HandheldWordText(
-                      item.summary!,
-                      maxLines: showWatch ? 6 : null,
-                      style: LineupTypography.body.copyWith(
-                        height: 1.4,
-                        color: roles.primaryText,
-                      ),
-                    ),
-                  ],
-                  if (cast.isNotEmpty) ...[
-                    const SizedBox(height: 20),
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        'Cast',
-                        style: LineupTypography.control.copyWith(
-                          color: roles.primaryText,
-                        ),
-                      ),
-                    ),
-                    for (final member in cast) ...[
-                      const SizedBox(height: 10),
-                      HandheldWordText(
-                        member.name,
-                        style: LineupTypography.body.copyWith(
-                          color: roles.primaryText,
-                        ),
-                      ),
-                      if (member.role case final role?)
-                        HandheldWordText(role, style: secondary),
-                    ],
-                  ],
-                  if (later.isNotEmpty) ...[
-                    const SizedBox(height: 20),
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        'Later on this channel',
-                        style: LineupTypography.control.copyWith(
-                          color: roles.primaryText,
-                        ),
-                      ),
-                    ),
-                    _laterListings(secondary),
-                  ],
-                  const SizedBox(height: 20),
-                  if (showWatch && program.scheduled.start.isAfter(now))
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: HandheldWordText(
-                        'Airs at ${ScheduleWallTime(program.scheduled.start).timeLabel(context)}. Watching tunes channel ${channel.number} now.',
-                        style: LineupTypography.body.copyWith(
-                          fontSize: 15,
-                          color: roles.mutedText,
-                        ),
-                      ),
-                    ),
-                  Row(
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 10, 24, 24),
+                  child: Row(
                     children: [
                       if (showWatch) ...[
                         Expanded(
@@ -784,8 +830,8 @@ class _HandheldProgramSheet extends StatelessWidget {
                       ),
                     ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),

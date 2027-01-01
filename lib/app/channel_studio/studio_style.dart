@@ -80,6 +80,12 @@ Widget _studioSelect<T>(
           key: key,
           initialValue: value,
           iconSize: 24,
+          icon: onChanged == null || choices.isEmpty
+              ? Icon(
+                  Icons.keyboard_arrow_down,
+                  color: Theme.of(context).disabledColor,
+                )
+              : null,
           itemHeight: null,
           style: style,
           decoration: decoration,

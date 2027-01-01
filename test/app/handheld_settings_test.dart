@@ -100,6 +100,208 @@ void main() {
     });
   }
 
+  for (final size in const [
+    Size(800, 360),
+    Size(915, 412),
+    // Split screen, upright.
+    Size(360, 420),
+    Size(360, 520),
+    Size(412, 460),
+  ]) {
+    _h4Test('Welcome shows its button without scrolling at $size', (
+      tester,
+    ) async {
+      _window(tester, size, 1, 1);
+      if (size.width < size.height) {
+        const bars = FakeViewPadding(top: 28, bottom: 24);
+        tester.view
+          ..padding = bars
+          ..viewPadding = bars;
+      }
+      await _pump(
+        tester,
+        UiFixture(
+          profile: _handheld,
+          scenario: const LineupScenario(stage: SetupStage.welcome),
+        ),
+      );
+      final page = tester.getRect(
+        find
+            .ancestor(
+              of: find.byKey(const ValueKey('onboarding-content')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      for (final part in [
+        find.text('Your Plex library, scheduled like television'),
+        find.textContaining('Link Plex once'),
+        find.ancestor(
+          of: find.text('Sign in to Plex'),
+          matching: find.bySubtype<FilledButton>(),
+        ),
+      ]) {
+        final rect = tester.getRect(part);
+        expect(rect.top, greaterThanOrEqualTo(page.top));
+        expect(rect.bottom, lessThanOrEqualTo(page.bottom));
+      }
+    });
+  }
+
+  for (final size in const [Size(360, 800), Size(360, 640), Size(960, 600)]) {
+    _h4Test('Welcome keeps its large logo at $size', (tester) async {
+      _window(tester, size, 1, 1);
+      await _pump(
+        tester,
+        UiFixture(
+          profile: _handheld,
+          scenario: const LineupScenario(stage: SetupStage.welcome),
+        ),
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('onboarding-content')),
+          matching: find.byType(Image),
+        ),
+        findsOneWidget,
+      );
+    });
+  }
+
+  for (final (size, scale) in const [
+    (Size(360, 800), 1.0),
+    (Size(360, 800), 2.0),
+    (Size(800, 360), 1.0),
+    (Size(800, 1280), 1.0),
+    (Size(1280, 800), 1.0),
+  ]) {
+    _h4Test('a code that no longer works is one problem and one button at $size, '
+        'text $scale', (tester) async {
+      _window(tester, size, 1, scale);
+      final now = DateTime.utc(2026);
+      final slots = <String, Rect>{};
+      const failures = {
+        'Plex did not respond in time. Check your connection and request a new code.':
+            'Plex did not respond in time. Check your connection.',
+        'Lineup could not complete Plex sign-in. Request a new code and try again.':
+            'Lineup could not complete Plex sign-in.',
+      };
+      for (final (state, error, dropped) in [
+        ('ready', null, false),
+        ('expired', 'The Plex link code expired. Request a new code.', false),
+        // The controller drops the code after a failure.
+        for (final error in failures.keys)
+          for (final dropped in [false, true]) ('failed', error, dropped),
+      ]) {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await _pump(
+          tester,
+          UiFixture(
+            profile: _handheld,
+            controller: FixtureController(
+              clock: () => now,
+              scenario: LineupScenario(
+                stage: SetupStage.linking,
+                activePin: dropped
+                    ? null
+                    : PlexPin(
+                        id: 1,
+                        code: 'ABCD',
+                        expiresAt: now.add(
+                          Duration(minutes: state == 'expired' ? -1 : 4),
+                        ),
+                      ),
+                error: error,
+              ),
+            ),
+          ),
+        );
+        for (final name in ['code', 'action']) {
+          final slot = tester.getRect(
+            find.byKey(ValueKey('linking-$name-slot')),
+          );
+          // Large text may need more lines for a problem than for a code.
+          if (state == 'ready' || scale > 1) {
+            slots[name] = slot;
+            continue;
+          }
+          expect(slot.top, closeTo(slots[name]!.top, .01), reason: name);
+          expect(slot.height, closeTo(slots[name]!.height, .01), reason: name);
+        }
+        if (state == 'ready') {
+          expect(find.text('Get a new code'), findsNothing);
+          continue;
+        }
+        final problem = state == 'expired'
+            ? 'That code expired before sign-in finished.'
+            : failures[error]!;
+        expect(find.text(problem), findsOneWidget);
+        if (size.shortestSide < 600 && scale == 1) {
+          // On phones it stands in the middle of the space the code leaves.
+          final text = tester.getRect(find.text(problem));
+          expect(text.center.dy, closeTo(slots['code']!.center.dy, 1));
+          expect(slots['code']!.height, greaterThan(text.height + 20));
+        }
+        expect(find.text('Get a new code'), findsOneWidget);
+        expect(find.textContaining('Request a'), findsNothing);
+        expect(find.textContaining('request a'), findsNothing);
+        expect(find.textContaining('to continue signing in'), findsNothing);
+        expect(find.textContaining('Copy code'), findsNothing);
+        expect(
+          find.text('Sign-in unavailable'),
+          state == 'failed' ? findsOneWidget : findsNothing,
+        );
+        expect(find.text('Cancel'), findsOneWidget);
+        final spoken = find.semantics
+            .byPredicate(
+              (node) => node.getSemanticsData().flagsCollection.isLiveRegion,
+            )
+            .evaluate();
+        expect(spoken, hasLength(1));
+        expect(spoken.single.label, problem);
+      }
+    });
+  }
+
+  for (final size in const [Size(800, 1280), Size(1280, 800)]) {
+    for (final expired in [false, true]) {
+      _h4Test(
+        'the QR placeholder keeps its words whole at $size expired=$expired',
+        (tester) async {
+          _window(tester, size, 1, 2);
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              const FakeAccessibilityFeatures(boldText: true);
+          addTearDown(
+            tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+          );
+          final now = DateTime.utc(2026);
+          await _pump(
+            tester,
+            UiFixture(
+              profile: _handheld,
+              controller: FixtureController(
+                clock: () => now,
+                scenario: LineupScenario(
+                  stage: SetupStage.linking,
+                  activePin: PlexPin(
+                    id: 1,
+                    code: 'ABCD',
+                    expiresAt: now.add(Duration(minutes: expired ? -1 : 4)),
+                  ),
+                  error: expired ? null : 'Plex did not accept this sign-in. Request a new code and try again.',
+                ),
+              ),
+            ),
+          );
+          _checkParagraphWords(
+            tester,
+            find.byKey(const ValueKey('linking-qr-slot')),
+          );
+        },
+      );
+    }
+  }
+
   for (final scale in [1.0, 2.0]) {
     _h4Test('the tablet link button has room for its label at $scale', (
       tester,

@@ -8,6 +8,8 @@ import '../../plex/plex_models.dart';
 import '../../ui/app_theme.dart';
 import '../../ui/handheld_management.dart';
 import '../../ui/app_ui.dart';
+import '../../ui/resolved_text_style.dart';
+import '../../ui/text_measure.dart';
 import '../lineup_controller.dart' show LibraryScanFact, LibraryScanStatus;
 import '../lineup_restore_view.dart';
 import 'step_scaffold.dart';
@@ -436,7 +438,7 @@ class SetupLibraryStep extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 16),
                 child: Semantics(
                   liveRegion: true,
-                  child: Text(
+                  child: FactsText(
                     scanError != null && (retry.isEmpty || error != null)
                         ? [
                             scanError,
@@ -547,7 +549,7 @@ class SetupLibraryStep extends StatelessWidget {
       ),
       if (subtitle != '') ...[
         const SizedBox(height: 10),
-        Text(
+        FactsText(
           subtitle,
           style: LineupTypography.body.copyWith(
             height: 1.4,
@@ -677,6 +679,52 @@ class SetupLibraryStep extends StatelessWidget {
     );
   }
 
+  static String _typeLabel(PlexLibrary library) =>
+      library.type == PlexLibraryType.show ? 'TV Shows' : 'Movies';
+
+  /// The type stands beside the name, or under every name once one of them
+  /// leaves it no room.
+  Widget _handheldTitle(
+    BuildContext context,
+    PlexLibrary library,
+    TextStyle titleStyle,
+    TextStyle typeStyle,
+  ) => LayoutBuilder(
+    builder: (context, constraints) {
+      const gap = 16.0;
+      double width(String text, TextStyle style) => TextMeasure.size(
+        text: text,
+        style: resolvedTextStyle(context, style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        locale: Localizations.maybeLocaleOf(context),
+      ).width;
+      final beside = data.libraries.every(
+        (library) =>
+            width(library.title, titleStyle) +
+                gap +
+                width(_typeLabel(library), typeStyle) <=
+            constraints.maxWidth,
+      );
+      final title = Text(library.title, style: titleStyle);
+      final type = Text(_typeLabel(library), style: typeStyle);
+      return beside
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Expanded(child: title),
+                const SizedBox(width: gap),
+                type,
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [title, const SizedBox(height: 4), type],
+            );
+    },
+  );
+
   Widget _libraryRow(BuildContext context, PlexLibrary library, int index) {
     final tv = DeviceProfile.of(context).isTv;
     final unavailable = _unusable(library.id);
@@ -708,14 +756,17 @@ class SetupLibraryStep extends StatelessWidget {
         final details = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(library.title, style: titleStyle),
+            if (narrow && DeviceProfile.of(context).isHandheld)
+              _handheldTitle(context, library, titleStyle, typeStyle)
+            else
+              Text(library.title, style: titleStyle),
             if (fact != null) ...[
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text(
+                  FactsText(
                     _scanDetail(fact, blocked: _settled && unavailable),
                     style: statusStyle.copyWith(
                       color: _scanColor(context, fact.status),
@@ -748,7 +799,7 @@ class SetupLibraryStep extends StatelessWidget {
           ],
         );
         final type = Text(
-          library.type == PlexLibraryType.show ? 'TV Shows' : 'Movies',
+          _typeLabel(library),
           textAlign: TextAlign.end,
           style: typeStyle,
         );
@@ -766,14 +817,19 @@ class SetupLibraryStep extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        details,
-                        const SizedBox(height: 8),
-                        Align(alignment: Alignment.centerRight, child: type),
-                      ],
-                    ),
+                    child: DeviceProfile.of(context).isHandheld
+                        ? details
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              details,
+                              const SizedBox(height: 8),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: type,
+                              ),
+                            ],
+                          ),
                   ),
                 ],
               )

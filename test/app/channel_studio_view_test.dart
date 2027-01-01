@@ -8101,6 +8101,108 @@ void main() {
     expect(find.text('Stale playlist tag'), findsNothing);
   });
 
+  for (final (name, profile) in [
+    ('desktop', desktopProfile),
+    ('TV', profileFor(true)),
+    (
+      'handheld',
+      const DeviceProfile(
+        host: TargetPlatform.android,
+        formFactor: FormFactor.handheld,
+      ),
+    ),
+  ]) {
+    testWidgets('$name chevrons of disabled Studio fields match their text', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(1920, 1080)
+        ..devicePixelRatio = profile.isTv ? 2 : 1;
+      addTearDown(tester.view.reset);
+      final original = _channel(id: 'live', number: 12, name: 'Live filters');
+      final controller = _RecordingSaveController(
+        scenario: LineupScenario(
+          channels: [original],
+          libraries: const [
+            PlexLibrary(
+              id: 'movies',
+              title: 'Movies',
+              type: PlexLibraryType.movie,
+            ),
+          ],
+          selectedLibraryIds: {'movies'},
+          availableMedia: [
+            _media('drama', libraryId: 'movies', genres: ['Drama']),
+          ],
+        ),
+      );
+      final gate = controller.saveGate = Completer<void>();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _studio(
+          controller,
+          ChannelStudioMode.editCustom,
+          channel: original,
+          theme: LineupTheme.forName(
+            LineupThemeName.emberSteel,
+            formFactor: profile.formFactor,
+          ),
+          profile: profile,
+        ),
+      );
+      await _settleAirCheck(tester);
+      Color chevron(Finder field) {
+        final icon = find.descendant(
+          of: field,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Icon &&
+                (widget.icon == Icons.keyboard_arrow_down ||
+                    widget.icon == Icons.expand_more),
+          ),
+        );
+        return tester.widget<Icon>(icon).color ??
+            IconTheme.of(tester.element(icon)).color!;
+      }
+
+      Color ink(Finder field) => tester
+          .widgetList<RichText>(
+            find.descendant(of: field, matching: find.byType(RichText)),
+          )
+          .firstWhere((text) => text.text.toPlainText().length > 1)
+          .text
+          .style!
+          .color!;
+
+      final collection = find.byKey(
+        const Key('studio-filter-collection'),
+        skipOffstage: false,
+      );
+      expect(
+        chevron(collection),
+        ink(
+          find.descendant(
+            of: collection,
+            matching: find.byType(LineupDropdownBox),
+          ),
+        ),
+      );
+      final library = find.byKey(const Key('studio-filter-library'));
+      final enabled = chevron(library);
+      await tester.enterText(find.byKey(const Key('studio-name')), 'Renamed');
+      await tester.pump();
+      await _settleAirCheck(tester);
+      final save = find.widgetWithText(FilledButton, 'Save changes');
+      tester.widget<FilledButton>(save).onPressed!();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(chevron(library), isNot(enabled));
+      expect(chevron(library), ink(library));
+      gate.complete();
+      await _settleAirCheck(tester);
+    });
+  }
+
   testWidgets(
     'Library filters update the draft immediately and keep Save available',
     (tester) async {

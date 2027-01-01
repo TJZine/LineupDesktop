@@ -466,14 +466,14 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
                                       const SizedBox(height: 10),
                                       if (preview != null) ...[
                                         if (error != null)
-                                          Text(
+                                          FactsText(
                                             'Previous schedule · ${preview.sourceLabel}',
                                             style: TextStyle(
                                               color: LineupTheme.of(context)
                                                   .secondaryText,
                                             ),
                                           ),
-                                        Text(
+                                        FactsText(
                                           _facts(preview),
                                           style: TextStyle(
                                             color: roles.secondaryText,
@@ -661,7 +661,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
             if (preview == null && _error == null)
               const Text('Calculating schedule…'),
             if (preview != null && _stale)
-              Text(
+              FactsText(
                 _error == null
                     ? 'Updating…'
                     : 'Previous schedule · ${preview.sourceLabel}',
@@ -867,7 +867,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
               ),
           ],
         ),
-        Text(
+        FactsText(
           '${_weekday(now.toLocal().weekday)} · ${ScheduleWallTime(now).timeLabel(context)}',
           style: TextStyle(
             color: roles.secondaryText,
@@ -1053,7 +1053,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              Text(
+                              FactsText(
                                 [
                                   if (program.scheduled.item.showTitle
                                       case final title? when title.isNotEmpty)
@@ -1176,7 +1176,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
       key: const Key('air-check-selection'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
+        FactsText(
           '$temporal · ${_dateContext(selected.scheduled.start)} · ${programTimeRange(context, selected.scheduled.start, selected.scheduled.end)}',
           style: TextStyle(
             color: LineupTheme.of(context).secondaryText,
@@ -1222,9 +1222,9 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
             ),
           ),
         if (page) const SizedBox(height: 6),
-        if (episode.isNotEmpty) Text(episode),
+        if (episode.isNotEmpty) FactsText(episode),
         SizedBox(height: 6),
-        Text(
+        FactsText(
           [
             if (selected.scheduled.end.isAfter(selected.scheduled.start))
               durationLabel(

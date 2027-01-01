@@ -647,7 +647,7 @@ class _SubtitleCustomiseLabel extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        Text(
+        FactsText(
           'Text, edges, background and window · 10 options',
           style: LineupTypography.body.copyWith(
             fontSize: 16,

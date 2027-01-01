@@ -456,11 +456,13 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
                             const SizedBox(height: 12),
                           ],
                           if (_step != _SetupStep.libraries &&
-                              !resultState) ...[
+                              !resultState &&
+                              !_desktopReview) ...[
                             _header(),
                             const SizedBox(height: 32),
                           ],
                           if (_error != null &&
+                              !_desktopReview &&
                               (_step != _SetupStep.review ||
                                   !DeviceProfile.of(context).isHandheld) &&
                               phase is! Failed &&
@@ -505,6 +507,12 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
       child: scaffold,
     );
   }
+
+  // Desktop Review places its own header, which a short window scrolls.
+  bool get _desktopReview =>
+      _step == _SetupStep.review &&
+      !_isTv &&
+      !DeviceProfile.of(context).isHandheld;
 
   // Keep the active step mounted when the handheld composition changes.
   Widget _stage({HandheldPageBar? reviewBar}) => KeyedSubtree(
@@ -1065,6 +1073,19 @@ class UpstreamChannelSetupViewState extends State<UpstreamChannelSetupView> {
     return SetupReviewStep(
       key: handheld ? _reviewKey : null,
       pageBar: reviewBar,
+      header: _desktopReview
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _header(),
+                const SizedBox(height: 32),
+                if (_error != null) ...[
+                  LineupNotice(message: _error!),
+                  const SizedBox(height: 12),
+                ],
+              ],
+            )
+          : null,
       error: handheld ? _error : null,
       searchButton: handheld ? _reviewSearchButton : null,
       review: review,

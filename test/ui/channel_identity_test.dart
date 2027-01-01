@@ -196,6 +196,79 @@ void main() {
       );
     },
   );
+
+  testWidgets('a whole status beside the library outlasts it', (tester) async {
+    final row = channel('tv', 2, 'Drama', ChannelKind.tv, 'Film Library');
+    const status = 'Watching';
+    for (final width in [400.0, 300.0, 240.0, 200.0, 160.0, 130.0]) {
+      await tester.pumpWidget(
+        host(
+          ChannelIdentity(
+            channel: row,
+            libraryTag: row.libraryTitle,
+            allowTagBelow: true,
+            nameStyle: const TextStyle(fontSize: 14, letterSpacing: 0),
+            supportStyle: const TextStyle(fontSize: 14, letterSpacing: 0),
+            secondary: const Text(
+              status,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 14, letterSpacing: 0),
+            ),
+            secondaryWidth: 14.0 * status.length,
+          ),
+          width: width,
+        ),
+      );
+      final line = tester.renderObject<RenderParagraph>(find.text(status));
+      expect(line.didExceedMaxLines, isFalse, reason: '$width');
+      final tag = find.textContaining('·');
+      if (width > 350) expect(tag, findsOneWidget);
+      if (width < 170) expect(tag, findsNothing);
+      if (tag.evaluate().isNotEmpty) {
+        expect(tester.widget<Text>(tag).data, startsWith('· F'));
+        expect(
+          tester.renderObject<RenderParagraph>(tag).didExceedMaxLines,
+          isFalse,
+        );
+      }
+      expect(tester.takeException(), isNull, reason: '$width');
+    }
+  });
+
+  testWidgets(
+    'a yielding library is shortened, then dropped, before the name',
+    (tester) async {
+      final row = channel('tv', 2, 'Drama', ChannelKind.tv, 'Film Library');
+      final tags = <String?>[];
+      for (final width in [400.0, 240.0, 150.0]) {
+        await tester.pumpWidget(
+          host(
+            ChannelIdentity(
+              channel: row,
+              libraryTag: row.libraryTitle,
+              tagYieldsToName: true,
+              nameStyle: const TextStyle(fontSize: 14, letterSpacing: 0),
+              supportStyle: const TextStyle(fontSize: 14, letterSpacing: 0),
+            ),
+            width: width,
+          ),
+        );
+        expect(
+          tester
+              .renderObject<RenderParagraph>(find.text('Drama'))
+              .didExceedMaxLines,
+          isFalse,
+          reason: '$width',
+        );
+        final tag = find.textContaining('·');
+        tags.add(tag.evaluate().isEmpty ? null : tester.widget<Text>(tag).data);
+      }
+      expect(tags.first, '· Film Library');
+      expect(tags[1], allOf(startsWith('· F'), endsWith('…')));
+      expect(tags.last, isNull);
+    },
+  );
 }
 
 Widget host(Widget child, {double width = 400}) => MaterialApp(

@@ -16,7 +16,7 @@ Move the pointer, click or tap the picture, or press ++enter++ to show the contr
 <figcaption>The controls over the picture: the title and progress on the left, actions on the right, and the channel badge at the top.</figcaption>
 </figure>
 
-The progress bar shows elapsed time, total time, and time left when known. **Up next** shows the next program's start time and its show or movie title when available.
+The progress bar shows elapsed time, total time, and time left when known. **Up next** shows the next program's start time and its show or movie title when available. On a phone or tablet, the time is left out first when space is short.
 
 With **Use title artwork** enabled, Lineup shows Plex title artwork when it can load and fit it. Otherwise it shows the title in text. The Player uses the duration reported during playback when available and the schedule duration otherwise.
 

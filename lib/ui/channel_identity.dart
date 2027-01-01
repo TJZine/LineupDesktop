@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../channels/channel.dart';
 import 'app_theme.dart';
+import 'resolved_text_style.dart';
+import 'text_measure.dart';
 
 class ChannelIdentity extends StatelessWidget {
   const ChannelIdentity({
@@ -20,7 +22,9 @@ class ChannelIdentity extends StatelessWidget {
     this.maxLines = 1,
     this.allowTagBelow = false,
     this.shortenTagBeside = false,
+    this.tagYieldsToName = false,
     this.secondary,
+    this.secondaryWidth,
     this.showSemantics = true,
     this.semanticsContainer = true,
     super.key,
@@ -39,7 +43,15 @@ class ChannelIdentity extends StatelessWidget {
   final int? maxLines;
   final bool allowTagBelow;
   final bool shortenTagBeside;
+
+  /// Shortens the library beside the name, then drops it, before the name
+  /// gives up any width.
+  final bool tagYieldsToName;
   final Widget? secondary;
+
+  /// The whole width of a [secondary] that is never cut. The library gives way
+  /// to it, and it starts further left when it is wider than the name column.
+  final double? secondaryWidth;
 
   /// Rows which already own an interactive semantics node can include [label]
   /// on that node and exclude this widget's visuals.
@@ -82,6 +94,49 @@ class ChannelIdentity extends StatelessWidget {
     textScaler: MediaQuery.textScalerOf(context),
     locale: Localizations.maybeLocaleOf(context),
   );
+
+  static double _drawnWidth(
+    BuildContext context,
+    String text,
+    TextStyle style,
+  ) => TextMeasure.size(
+    text: text,
+    style: resolvedTextStyle(context, style),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    locale: Localizations.maybeLocaleOf(context),
+  ).width;
+
+  /// The width of the number, icon and whole name on one line.
+  double nameLineWidth(BuildContext context) =>
+      nameIndent(context) +
+      _drawnWidth(context, channel.name, nameStyle ?? const TextStyle());
+
+  double _tagGap(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(
+        DefaultTextStyle.of(context).style.merge(nameStyle).fontSize ?? 14,
+      ) *
+      .25;
+
+  /// As much of [tag] as fits [room], or null when not even its separator and
+  /// first letter do.
+  static String? _fitTag(
+    BuildContext context,
+    String tag,
+    TextStyle style,
+    double room,
+  ) {
+    if (_drawnWidth(context, tag, style) <= room) return tag;
+    for (
+      var start = tag.characters.skipLast(1);
+      start.length >= 3;
+      start = start.skipLast(1)
+    ) {
+      final shortened = '${start.string.trimRight()}…';
+      if (_drawnWidth(context, shortened, style) <= room) return shortened;
+    }
+    return null;
+  }
 
   /// Keep the library's first character visible. Prefer up to four name
   /// characters and yield gap space before dropping another character.
@@ -181,7 +236,7 @@ class ChannelIdentity extends StatelessWidget {
     };
     final scaledSize = MediaQuery.textScalerOf(context)
         .scale(name.fontSize ?? 14);
-    final gap = scaledSize * .25;
+    final gap = _tagGap(context);
     final number = Text(
       numberText ?? '${channel.number}',
       textAlign: numberAlignment,
@@ -217,12 +272,27 @@ class ChannelIdentity extends StatelessWidget {
         final tagBeside =
             tag != null &&
             !tagBelow &&
+            !tagYieldsToName &&
             (nameWidth! <= besideTagRoom ||
                 (!allowTagBelow &&
                     maxLines == 1 &&
                     besideTagRoom >= math.min(nameWidth, scaledSize * 2.5)));
-        final shortened =
-            shortenTagBeside && !tagBeside && !tagBelow && tag != null
+        final yieldingRoom = tagYieldsToName && tag != null && !tagBelow
+            ? labelRoom - gap - _drawnWidth(context, channel.name, name)
+            : 0.0;
+        final yieldingTag = yieldingRoom > 0
+            ? _fitTag(context, tag!, support, yieldingRoom)
+            : null;
+        final shortened = tagYieldsToName
+            ? yieldingTag == null
+                  ? null
+                  : (
+                      gap: gap,
+                      width: yieldingRoom,
+                      title: channel.name,
+                      tag: yieldingTag,
+                    )
+            : shortenTagBeside && !tagBeside && !tagBelow && tag != null
             ? fitLibraryTag(
                 context,
                 labelRoom: labelRoom,
@@ -292,9 +362,17 @@ class ChannelIdentity extends StatelessWidget {
           ],
         );
         final secondaryLine = secondary;
-        final belowTag = tagBelow
+        final wholeWidth = secondaryWidth;
+        final belowText = !tagBelow
+            ? null
+            : secondaryLine == null
+            ? libraryTag!
+            : wholeWidth == null
+            ? tag
+            : _fitTag(context, tag, support, labelRoom - gap - wholeWidth);
+        final belowTag = belowText != null
             ? Text(
-                secondaryLine == null ? libraryTag! : tag,
+                belowText,
                 style: support,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -304,16 +382,18 @@ class ChannelIdentity extends StatelessWidget {
         // Let the library use the space beyond half the line when possible.
         // Leave room for a supporting icon and truncation mark.
         final sharedTagWidth = secondaryLine != null && belowTag != null
-            ? math.min(
-                tagWidth,
-                math.max(
-                  math.max(0.0, labelRoom - gap) / 2,
-                  labelRoom -
-                      2 * gap -
-                      scaledSize -
-                      _textWidth(context, '…', support),
-                ),
-              )
+            ? wholeWidth != null
+                  ? labelRoom - gap - wholeWidth
+                  : math.min(
+                      tagWidth,
+                      math.max(
+                        math.max(0.0, labelRoom - gap) / 2,
+                        labelRoom -
+                            2 * gap -
+                            scaledSize -
+                            _textWidth(context, '…', support),
+                      ),
+                    )
             : 0.0;
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -321,7 +401,14 @@ class ChannelIdentity extends StatelessWidget {
           children: [
             label,
             Padding(
-              padding: EdgeInsetsDirectional.only(start: prefix),
+              padding: EdgeInsetsDirectional.only(
+                start: wholeWidth == null
+                    ? prefix
+                    : math.max(
+                        0,
+                        math.min(prefix, constraints.maxWidth - wholeWidth),
+                      ),
+              ),
               child: secondaryLine != null && belowTag != null
                   ? Row(
                       mainAxisSize: MainAxisSize.min,

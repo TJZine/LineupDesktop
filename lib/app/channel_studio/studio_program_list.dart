@@ -155,7 +155,7 @@ class _StudioProgramListState extends State<_StudioProgramList> {
                 children: [
                   Text(program.title, style: _studioBodyStyle(context)),
                   if (program.facts.isNotEmpty)
-                    Text(
+                    FactsText(
                       program.facts.join(' · '),
                       style: _studioSupportStyle(context),
                     ),
