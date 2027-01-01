@@ -70,6 +70,26 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
     super.dispose();
   }
 
+  // Clearing all or just the unavailable values disables or removes the
+  // action and can collapse a long summary above the picker. Restore focus
+  // to the surviving count after layout, regardless of focus history.
+  void _clearValues({Set<String>? only}) {
+    setState(() {
+      if (only == null) {
+        _pendingFilterValues.clear();
+      } else {
+        _pendingFilterValues.removeAll(only);
+      }
+      widget.onApply(_pendingFilterValues.toList());
+    });
+    if (!DeviceProfile.of(context).isTv) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && LineupFocusScope.visible(context)) {
+        _studioFocusInView(context, _selectedCountFocus);
+      }
+    });
+  }
+
   KeyEventResult _navigateValues(KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
@@ -296,18 +316,12 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
                     TextButton(
                       onPressed: _pendingFilterValues.isEmpty
                           ? null
-                          : () => setState(() {
-                              _pendingFilterValues.clear();
-                              widget.onApply(const []);
-                            }),
+                          : _clearValues,
                       child: const Text('Clear selection'),
                     ),
                     if (unavailable.isNotEmpty)
                       TextButton(
-                        onPressed: () => setState(() {
-                          _pendingFilterValues.removeAll(unavailable);
-                          widget.onApply(_pendingFilterValues.toList());
-                        }),
+                        onPressed: () => _clearValues(only: unavailable),
                         child: Text('Remove ${unavailable.length} unavailable'),
                       ),
                     Text(

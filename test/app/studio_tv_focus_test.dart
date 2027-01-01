@@ -596,6 +596,61 @@ void main() {
   }
 
   for (final (scale, large) in [(1.0, false), (1.3, true)]) {
+    for (final removeUnavailable in [false, true]) {
+      _tv(
+        'the filter action stays in view after shrinking a long summary, '
+        'remove unavailable $removeUnavailable, text $scale',
+        LineupThemeName.emberSteel,
+        (page) async {
+          await page.open(
+            _library(
+              genres: [
+                'Comedy',
+                'Drama',
+                for (var i = 0; i < 70; i++) 'Long retained genre number $i',
+              ],
+            ),
+          );
+          final more = find.text('Show all 72 genre values');
+          Focus.of(page.tester.element(more)).requestFocus();
+          await page.settle();
+          await page.press(LogicalKeyboardKey.select);
+          final label = find.descendant(
+            of: _key('studio-applied-genre'),
+            matching: find.textContaining('Genre: Comedy'),
+          );
+          Focus.of(page.tester.element(label)).requestFocus();
+          await page.settle();
+          await page.press(LogicalKeyboardKey.select);
+          final action = find.text(
+            removeUnavailable ? 'Remove 70 unavailable' : 'Clear selection',
+          );
+          Focus.of(page.tester.element(action)).requestFocus();
+          await Scrollable.ensureVisible(
+            page.tester.element(action),
+            alignment: .1,
+          );
+          await page.settle();
+          expect(page.focused(action), isTrue);
+          page.expectFocusWhole();
+          await page.press(LogicalKeyboardKey.select);
+          expect(
+            find.text(removeUnavailable ? '2 selected' : '0 selected'),
+            findsOneWidget,
+          );
+          page.expectFocusWhole();
+          expect(
+            page.focused(
+              find.text(removeUnavailable ? '2 selected' : '0 selected'),
+            ),
+            isTrue,
+          );
+        },
+        scale: scale,
+        large: large,
+      );
+    }
+
     _tv(
       'a filter opened under long values and closed again is in view, '
       'text $scale',
