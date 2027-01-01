@@ -45,6 +45,12 @@ class LineupFocusScope extends StatefulWidget {
   static bool visible(BuildContext context, [bool focused = true]) =>
       focused && (_FocusVisibility.maybeOf(context)?.visible ?? true);
 
+  /// Reveal a row that moved in layout without an arrow traversal.
+  static void revealMovedRow(BuildContext row) {
+    if (!visible(row)) return;
+    _ArrowReveal._show(row, _ArrowReveal._scrollsAround(row));
+  }
+
   /// Moves the focus from [node] as an arrow key does, for a control that
   /// handles its arrows itself.
   static void moveFocus(
