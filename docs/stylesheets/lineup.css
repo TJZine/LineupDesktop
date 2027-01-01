@@ -219,7 +219,7 @@ body {
 
 @media screen and (min-width: 60em) {
   .md-header__inner { gap: 16px; padding: 0; }
-  .md-header__button[for="__search"] { display: none; }
+  .md-header__button:is([for="__search"], [data-md-component="search-toggle"]) { display: none; }
   .md-search {
     order: 3;
     flex: 0 0 280px;
@@ -649,7 +649,7 @@ body:has(.lu-home) .md-content__inner > .md-typeset { max-width: none; }
   .md-footer__inner,
   .md-footer-meta__inner { padding-inline: max(16px, env(safe-area-inset-left, 0px)); }
   .md-header__inner { padding-inline: max(12px, env(safe-area-inset-left, 0px)); }
-  .md-header__button[for="__drawer"] { order: -1; }
+  .md-header__button:is([for="__drawer"], [data-md-component="drawer"]) { order: -1; }
   .md-header__button.md-logo { margin-right: auto; }
 }
 .md-nav__title .lu-wordmark,
