@@ -22,6 +22,7 @@ import '../ui/text_measure.dart';
 import '../ui/handheld_list_room.dart';
 import '../ui/handheld_management.dart';
 import '../ui/lineup_canvas.dart';
+import '../ui/lineup_list_reveal.dart';
 import 'channel_health_monitor.dart';
 import 'channel_setup/review_step.dart' show HandheldRosterAnchor;
 import 'channel_studio_view.dart';
@@ -168,10 +169,8 @@ class ChannelsViewState extends State<ChannelsView> {
   final _selectionFocus = FocusNode(debugLabel: 'Select channels');
   final _selectionCancelFocus = FocusNode(debugLabel: 'Cancel selection');
   final _reorderFocus = FocusNode(debugLabel: 'Reorder channels');
-  // On TV reordering starts on this channel's move down, or on Cancel where
-  // nothing can move. The node stays with the channel, so the focus follows it.
-  final _reorderEntryFocus = FocusNode(debugLabel: 'Reorder entry');
-  String? _reorderEntryId;
+  final _reorderCancelFocus = FocusNode(debugLabel: 'Cancel reorder');
+  final _moveFocus = <(String, _MoveAction), FocusNode>{};
   Future<bool>? _leaveRequest;
   bool _focusPruneScheduled = false;
   bool _focusPruneNeedsRestore = false;
@@ -458,7 +457,8 @@ class ChannelsViewState extends State<ChannelsView> {
     _selectionFocus.dispose();
     _selectionCancelFocus.dispose();
     _reorderFocus.dispose();
-    _reorderEntryFocus.dispose();
+    _reorderCancelFocus.dispose();
+    _disposeMoveFocus();
     for (final node in [..._openFocus.values, ..._stackedActionsFocus.values]) {
       node.dispose();
     }
@@ -1762,25 +1762,7 @@ class ChannelsViewState extends State<ChannelsView> {
     }
   }
 
-  RenderSliverMultiBoxAdaptor? get _directoryRows {
-    if (!_directoryScroll.hasClients) return null;
-    // The directory and reorder scrollables both use a lazy sliver. Resolve
-    // it from the active position so the anchor works in either presentation.
-    RenderSliverMultiBoxAdaptor? rows;
-    void visit(RenderObject node) {
-      if (rows != null) return;
-      if (node is RenderSliverMultiBoxAdaptor) {
-        rows = node;
-      } else {
-        node.visitChildren(visit);
-      }
-    }
-
-    final root = _directoryScroll.position.context.notificationContext
-        ?.findRenderObject();
-    if (root != null) visit(root);
-    return rows;
-  }
+  RenderSliverMultiBoxAdaptor? get _directoryRows => listRows(_directoryScroll);
 
   List<Channel> _sortedChannels() =>
       [...widget.controller.channels]
@@ -2556,9 +2538,7 @@ class ChannelsViewState extends State<ChannelsView> {
                       style: _channelBodyStyle(context),
                     ),
                   TextButton(
-                    focusNode: _reorderIds.length > 1
-                        ? null
-                        : _reorderEntryFocus,
+                    focusNode: _reorderCancelFocus,
                     onPressed: _saving ? null : _cancelReorder,
                     child: const Text('Cancel'),
                   ),
@@ -2771,14 +2751,33 @@ class ChannelsViewState extends State<ChannelsView> {
       _reorderBase = [...widget.controller.channels]
         ..sort((a, b) => a.number.compareTo(b.number));
       _reorderIds = _reorderBase.map((channel) => channel.id).toList();
-      _reorderEntryId = _reorderIds.firstOrNull;
     });
     if (DeviceProfile.of(context).isTv) {
-      _restoreNavigationFocus(preferredNode: _reorderEntryFocus);
+      _restoreNavigationFocus(
+        preferredNode: _reorderIds.length > 1
+            ? _moveNode(_reorderIds.first, _MoveAction.down)
+            : _reorderCancelFocus,
+      );
     }
   }
 
+  // A held key belongs to one action on one channel, even as its index changes.
+  FocusNode _moveNode(String id, _MoveAction action) {
+    return _moveFocus.putIfAbsent((
+      id,
+      action,
+    ), () => FocusNode(debugLabel: 'Reorder ${action.name}'));
+  }
+
+  void _disposeMoveFocus() {
+    for (final node in _moveFocus.values) {
+      node.dispose();
+    }
+    _moveFocus.clear();
+  }
+
   void _cancelReorder() {
+    _disposeMoveFocus();
     setState(() {
       _mode = _DirectoryMode.normal;
       _reorderBase = const [];
@@ -2794,9 +2793,7 @@ class ChannelsViewState extends State<ChannelsView> {
     return ReorderableListView.builder(
       key: const Key('channels-reorder-list'),
       buildDefaultDragHandles: false,
-      scrollController: DeviceProfile.of(context).isHandheld
-          ? _directoryScroll
-          : null,
+      scrollController: _directoryScroll,
       header: stacked
           ? Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -2833,23 +2830,23 @@ class ChannelsViewState extends State<ChannelsView> {
           children: [
             lineupArrowButton(
               tooltip: 'Move ${channel.name} up',
+              focusNode: _moveNode(channel.id, _MoveAction.up),
               onPressed: _saving || index == 0
                   ? null
-                  : () => _moveReorder(index, index - 1),
+                  : () => _stepReorder(channel.id, -1),
               icon: Icons.arrow_upward,
             ),
             lineupArrowButton(
               tooltip: 'Move ${channel.name} down',
-              focusNode: channel.id == _reorderEntryId && _reorderIds.length > 1
-                  ? _reorderEntryFocus
-                  : null,
+              focusNode: _moveNode(channel.id, _MoveAction.down),
               onPressed: _saving || index == _reorderIds.length - 1
                   ? null
-                  : () => _moveReorder(index, index + 1),
+                  : () => _stepReorder(channel.id, 1),
               icon: Icons.arrow_downward,
             ),
             TextButton(
               style: _channelMoveButtonStyle(context),
+              focusNode: _moveNode(channel.id, _MoveAction.to),
               onPressed: _saving ? null : () => _moveTo(index, byId),
               child: const Text('Move to…'),
             ),
@@ -2892,10 +2889,48 @@ class ChannelsViewState extends State<ChannelsView> {
     );
   }
 
-  void _moveReorder(int from, int to) => setState(() {
-    final id = _reorderIds.removeAt(from);
-    _reorderIds.insert(to, id);
-  });
+  void _stepReorder(String id, int delta) {
+    // Several repeats may arrive before the next layout updates the buttons.
+    final from = _reorderIds.indexOf(id);
+    final to = from + delta;
+    if (from < 0 || to < 0 || to >= _reorderIds.length) return;
+    _moveReorder(
+      from,
+      to,
+      action: delta < 0 ? _MoveAction.up : _MoveAction.down,
+    );
+  }
+
+  void _moveReorder(int from, int to, {_MoveAction? action}) {
+    final generation = ++_actionsGeneration;
+    final id = _reorderIds[from];
+    setState(() {
+      _reorderIds.removeAt(from);
+      _reorderIds.insert(to, id);
+    });
+    if (action == null) return; // Drag or stacked row menu.
+    final target = switch (action) {
+      _MoveAction.up when to == 0 => _MoveAction.down,
+      _MoveAction.down when to == _reorderIds.length - 1 => _MoveAction.up,
+      _ => action,
+    };
+    unawaited(
+      revealListRow(
+        controller: _directoryScroll,
+        index: to,
+        itemCount: _reorderIds.length,
+        focusNode: _moveNode(id, target),
+        active: () =>
+            mounted &&
+            _mode == _DirectoryMode.reorder &&
+            generation == _actionsGeneration &&
+            !_saving &&
+            !handheldStacked(context) &&
+            LineupFocusScope.visible(context) &&
+            ModalRoute.isCurrentOf(context) == true,
+      ),
+    );
+  }
 
   Future<void> _moveTo(
     int from,
@@ -2929,12 +2964,10 @@ class ChannelsViewState extends State<ChannelsView> {
             builder: (context) => _MoveChannelDialog(channels: destinations),
           );
     if (target == null || !mounted) return;
-    setState(() {
-      final id = _reorderIds.removeAt(from);
-      var index = _reorderIds.indexOf(target.id);
-      if (target.after) index++;
-      _reorderIds.insert(index, id);
-    });
+    final destination = _reorderIds.indexOf(target.id);
+    final index =
+        destination - (from < destination ? 1 : 0) + (target.after ? 1 : 0);
+    _moveReorder(from, index, action: stacked ? null : _MoveAction.to);
   }
 
   Future<void> _saveOrder() async {

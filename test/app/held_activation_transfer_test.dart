@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lineup_desktop/app/channel_studio_view.dart';
@@ -214,52 +215,185 @@ void main() {
         });
       }
 
-      if (profile.isHandheld) continue;
+      if (key == (tv ? _select : _enter)) {
+        held('repeats before layout never move a neighboring channel', (
+          page,
+        ) async {
+          await page.startReorder(3);
+          await page.focusTooltip('Move Channel 1 down');
+          await page.tester.sendKeyDownEvent(key);
+          await page.tester.sendKeyRepeatEvent(key);
+          await page.tester.sendKeyRepeatEvent(key);
+          await page.tester.sendKeyUpEvent(key);
+          await page.settle();
+          // The handheld shell consumes activation repeats, even on a stepper.
+          if (profile.isHandheld) {
+            page.checkPosition(2, page.arrow('down'));
+          } else {
+            page.checkPosition(3, page.arrow('up'));
+          }
+        });
 
-      held('a move arrow goes on moving its channel', (page) async {
-        await page.openChannels(12);
-        await page.focus(find.text('Reorder channels'));
-        await page.press();
-        await page.focusTooltip('Move Channel 1 down');
-        await page.tester.sendKeyDownEvent(key);
-        await page.settle();
-        for (var i = 2; i <= 8; i++) {
-          expect(page.order().indexOf('Channel 1,'), page.nth(i));
-          await page.tester.sendKeyRepeatEvent(key);
+        held('Move to… follows the channel across the list', (page) async {
+          await page.startReorder(40);
+          final tester = page.tester;
+          final move = find.descendant(
+            of: page.firstChannel,
+            matching: find.text('Move to…'),
+          );
+          await page.focus(move);
+          for (final (title, action, number) in [
+            ('Channel 40', 'After', 40),
+            ('', 'Cancel', 40),
+            ('Channel 2', 'Before', 1),
+          ]) {
+            await page.press();
+            final dialog = find.byType(AlertDialog);
+            if (title.isNotEmpty) {
+              await tester.enterText(
+                find.descendant(of: dialog, matching: find.byType(TextField)),
+                title,
+              );
+              await page.settle();
+            }
+            await page.focus(
+              find.descendant(of: dialog, matching: find.text(action)).first,
+            );
+            await page.press();
+            await tester.pumpAndSettle();
+            page.checkPosition(number, move);
+          }
+        });
+
+        held('single arrow presses follow the row at both edges', (page) async {
+          await page.startReorder(40);
+          await page.focusTooltip('Move Channel 1 down');
+          for (var i = 2; i <= 16; i++) {
+            await page.press();
+            page.checkPosition(i, page.arrow('down'));
+          }
+          await page.focusTooltip('Move Channel 1 up');
+          for (var i = 15; i >= 1; i--) {
+            await page.press();
+            page.checkPosition(i, page.arrow(i == 1 ? 'down' : 'up'));
+          }
+        });
+      }
+
+      if (profile == desktopProfile && key == _enter) {
+        held('mouse moves and dragging leave navigation alone', (page) async {
+          await page.startReorder(40);
+          final tester = page.tester;
+          final list = find.byKey(const Key('channels-reorder-list'));
+          final scroll = tester
+              .state<ScrollableState>(
+                find.descendant(of: list, matching: find.byType(Scrollable)),
+              )
+              .position;
+          final cancel = find.text('Cancel');
+          await page.focus(cancel);
+          final focus = FocusManager.instance.primaryFocus;
+          final last =
+              tester
+                  .widget<ReorderableDragStartListener>(
+                    find
+                        .byType(ReorderableDragStartListener)
+                        .hitTestable()
+                        .last,
+                  )
+                  .index +
+              1;
+          await tester.tap(
+            find.byTooltip('Move Channel $last down'),
+            kind: PointerDeviceKind.mouse,
+          );
           await page.settle();
-        }
-        // Past the end nothing else moves or acts.
-        for (var i = 0; i < 6; i++) {
-          await page.tester.sendKeyRepeatEvent(key);
+          expect(find.text('$last → ${last + 1}'), findsOneWidget);
+          expect(scroll.pixels, 0);
+          expect(FocusManager.instance.primaryFocus, same(focus));
+          final handle = find.descendant(
+            of: page.firstChannel,
+            matching: find.byIcon(Icons.drag_handle),
+          );
+          final height = tester.getSize(page.firstChannel).height;
+          await tester.drag(
+            handle,
+            Offset(0, height * 1.5),
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(
+              of: page.firstChannel,
+              matching: find.textContaining('1 → '),
+            ),
+            findsOneWidget,
+          );
+          expect(scroll.pixels, 0);
+          expect(FocusManager.instance.primaryFocus, same(focus));
+        });
+
+        held('navigation during a distant move keeps its focus', (page) async {
+          await page.startReorder(80);
+          final tester = page.tester;
+          await page.focus(
+            find.descendant(
+              of: page.firstChannel,
+              matching: find.text('Move to…'),
+            ),
+          );
+          await page.press();
+          await tester.enterText(find.byType(TextField), 'Channel 80');
           await page.settle();
-        }
-        final order = page.order();
-        expect(order, endsWith('Channel 12,Channel 1,'));
-        await page.tester.sendKeyRepeatEvent(key);
-        await page.settle();
-        expect(page.order(), order);
-        await page.tester.sendKeyUpEvent(key);
-        // The list doesn't follow the row.
-        final scroll = page.tester
-            .state<ScrollableState>(
-              find.descendant(
-                of: find.byKey(const Key('channels-reorder-list')),
-                matching: find.byType(Scrollable),
-              ),
-            )
-            .position;
-        scroll.jumpTo(scroll.maxScrollExtent);
-        await page.settle();
-        await page.focusTooltip('Move Channel 1 up');
-        await page.tester.sendKeyDownEvent(key);
-        for (var i = 0; i < 14; i++) {
-          await page.settle();
-          await page.tester.sendKeyRepeatEvent(key);
-        }
-        await page.tester.sendKeyUpEvent(key);
-        await page.settle();
-        expect(page.order(), startsWith('Channel 1,Channel 2,'));
-      });
+          await page.focus(find.text('After'));
+          await tester.sendKeyEvent(key);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          final focus = FocusManager.instance.primaryFocus;
+          expect(focus, isNot(isA<FocusScopeNode>()));
+          await tester.pumpAndSettle();
+          expect(FocusManager.instance.primaryFocus, same(focus));
+        });
+      }
+
+      if (profile.isHandheld) continue;
+      for (final count in [3, 40]) {
+        held('a held move arrow follows its channel through $count rows', (
+          page,
+        ) async {
+          await page.startReorder(count);
+          await page.focusTooltip('Move Channel 1 down');
+          for (final down in [true, false]) {
+            final tester = page.tester;
+            final pressed = FocusManager.instance.primaryFocus;
+            await tester.sendKeyDownEvent(key);
+            for (var i = 1; i < count; i++) {
+              if (i > 1) await tester.sendKeyRepeatEvent(key);
+              await tester.pump();
+              await tester.pump(const Duration(milliseconds: 30));
+              final atEnd = i == count - 1;
+              if (!atEnd) {
+                expect(FocusManager.instance.primaryFocus, same(pressed));
+              }
+              page.checkPosition(
+                down ? i + 1 : count - i,
+                page.arrow(down != atEnd ? 'down' : 'up'),
+              );
+            }
+            for (var i = 0; i < 3; i++) {
+              await tester.sendKeyRepeatEvent(key);
+              await page.settle();
+              page.checkPosition(
+                down ? count : 1,
+                page.arrow(down ? 'up' : 'down'),
+              );
+            }
+            await tester.sendKeyUpEvent(key);
+          }
+        });
+      }
     }
   }
 
@@ -425,9 +559,39 @@ class _Page {
     ].join();
   }
 
-  /// Where the row at [index] begins in [order], when Channel 1 is there.
-  int nth(int index) =>
-      [for (var i = 2; i <= index; i++) 'Channel $i,'].join().length;
+  Future<void> startReorder(int count) async {
+    await openChannels(count);
+    await focus(find.text('Reorder channels'));
+    await press();
+  }
+
+  Finder get firstChannel => find.byKey(const ValueKey('reorder-c1'));
+
+  Finder arrow(String direction) => find
+      .descendant(
+        of: find.byTooltip('Move Channel 1 $direction'),
+        matching: find.byType(Icon),
+      )
+      .first;
+
+  void checkPosition(int number, Finder control) {
+    final list = tester.getRect(find.byKey(const Key('channels-reorder-list')));
+    final row = tester.getRect(firstChannel);
+    expect(
+      find.descendant(
+        of: firstChannel,
+        matching: find.text(number == 1 ? '1' : '1 → $number'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      Focus.of(tester.element(control)).hasPrimaryFocus,
+      isTrue,
+      reason: 'Focused: ${FocusManager.instance.primaryFocus}',
+    );
+    expect(row.top, greaterThanOrEqualTo(list.top - .01));
+    expect(row.bottom, lessThanOrEqualTo(list.bottom + .01));
+  }
 
   /// Holds the key on the focused control. After the press itself nothing
   /// changes until a new one.

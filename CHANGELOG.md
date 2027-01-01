@@ -41,6 +41,7 @@
 - See unchecked boxes and switched-off settings clearly in every theme.
 - On TV, find missing sources and the removal confirmation above the channel list when you update your lineup, and always see which control has focus in the Guide, Manage channels and Channel Studio.
 - Make out the buttons over the picture on phones and tablets when the scene is bright.
+- When you move a channel with the keyboard or remote, its row and move controls stay in view.
 - Holding Enter or Select no longer presses the button that gets the focus next.
 
 ## 0.1.0 — 2026-11-28

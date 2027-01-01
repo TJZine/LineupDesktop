@@ -705,7 +705,9 @@ event's line and reaches 12 units past its text on both sides; the details stay 
     there. Otherwise it moves by as few whole rows as that takes. Rows scrolled later are never
     pulled back to the cursor.
   - *Reorder channels* starts on the first row's first usable move control, or on Cancel with
-    fewer than two channels.
+    fewer than two channels. The moved row stays whole in view. The pressed arrow keeps focus
+    until it becomes unavailable, then the other arrow takes focus and waits for a new press.
+    After *Move to…*, focus returns to that button on the moved row.
   - *Select in Manage channels* starts on the first channel row that is whole in view, else on the
     first group heading in view, else on Cancel. The list keeps its position.
   - *Manage channels.* A row's fill belongs to its channel and leaves with it.

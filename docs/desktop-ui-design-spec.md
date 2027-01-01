@@ -744,6 +744,9 @@ Approved reordering:
 - Drag handles plus Move up/down controls support mouse, keyboard and remote.
   Move before… / Move after… opens a searchable channel picker for long-distance
   moves across large lineups.
+- With the keyboard or remote, scroll only enough to keep the moved row fully in
+  view. Focus follows its arrow or Move to… button. At either end focus goes to
+  the other arrow, which waits for a fresh press.
 - Save order applies the reviewed changes together. Cancel discards the draft.
   Preserve channel identity and programming; do not introduce a separate display
   order that disagrees with numbers. No changes are saved during draft movement.
