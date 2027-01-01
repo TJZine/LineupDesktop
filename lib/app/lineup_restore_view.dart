@@ -138,7 +138,7 @@ class LibraryScanPhaseStatus extends StatelessWidget {
       liveRegion: true,
       label: label,
       excludeSemantics: true,
-      child: Text(
+      child: FactsText(
         text,
         textAlign: centered ? TextAlign.center : TextAlign.start,
         style: Theme.of(context).textTheme.bodyMedium!.copyWith(

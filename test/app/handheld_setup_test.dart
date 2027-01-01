@@ -62,6 +62,56 @@ void main() {
     expect(find.text('Only Movies will be used.'), findsOneWidget);
   });
 
+  for (final (title, size, beside) in const [
+    ('Movies', Size(412, 915), true),
+    ('Restored Classics and World Cinema', Size(360, 800), false),
+    ('Restored Classics and World Cinema', Size(1280, 800), true),
+  ]) {
+    _handheldTest(
+      'The type of $title stands ${beside ? 'beside' : 'under'} its name at $size',
+      (tester) async {
+        _window(tester, size, 2);
+        await tester.runAsync(loadPinnedTestFonts);
+        final controller = _TitledLibraries(title);
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _host(1, UpstreamChannelSetupView(controller: controller)),
+        );
+        await tester.pumpAndSettle();
+        Finder within(String id, String text) => find.descendant(
+          of: _key('library-row-$id'),
+          matching: find.text(text),
+        );
+        for (final (id, name, type) in [
+          ('movies', title, 'Movies'),
+          ('tv', 'Shows', 'TV Shows'),
+        ]) {
+          final nameRect = tester.getRect(within(id, name).first);
+          final typeRect = tester.getRect(within(id, type).last);
+          if (beside) {
+            expect(typeRect.left, greaterThan(nameRect.left));
+            expect(typeRect.top, lessThan(nameRect.bottom));
+          } else {
+            expect(typeRect.left, closeTo(nameRect.left, .01));
+            expect(typeRect.top, greaterThanOrEqualTo(nameRect.bottom));
+          }
+          final status = tester.getRect(
+            find
+                .descendant(
+                  of: _key('library-row-$id'),
+                  matching: find.textContaining('12\u00a0items'),
+                )
+                .first,
+          );
+          expect(status.left, closeTo(nameRect.left, .01));
+          if (size.width < 600) {
+            expect(status.top, greaterThanOrEqualTo(typeRect.bottom));
+          }
+        }
+      },
+    );
+  }
+
   for (final scale in [1.0, 2.0]) {
     _handheldTest(
       'Configure names stay whole beside or above counts at $scale',
@@ -1570,4 +1620,37 @@ class _MixedLibraries extends FixtureController {
 
   @override
   Set<String> get libraryScanReadyIds => {'movies'};
+}
+
+class _TitledLibraries extends FixtureController {
+  _TitledLibraries(String title)
+    : super(
+        scenario: LineupScenario(
+          stage: SetupStage.channelSetup,
+          libraryScanStatus: LibraryScanStatus.complete,
+          selectedLibraryIds: const {'movies', 'tv'},
+          libraries: [
+            PlexLibrary(
+              id: 'movies',
+              title: title,
+              type: PlexLibraryType.movie,
+            ),
+            const PlexLibrary(
+              id: 'tv',
+              title: 'Shows',
+              type: PlexLibraryType.show,
+            ),
+          ],
+          scanFacts: {
+            for (final id in ['movies', 'tv'])
+              id: const LibraryScanFact(
+                status: LibraryScanStatus.complete,
+                completedItems: 12,
+              ),
+          },
+        ),
+      );
+
+  @override
+  Set<String> get libraryScanReadyIds => {'movies', 'tv'};
 }

@@ -34,6 +34,9 @@
 - Show matching channels, not just closed groups, when you search channels grouped by source.
 - See the affected channels when you replace generated channels in a small window, and read full Settings choices at larger text sizes.
 - Use Mint Noir's own focus color on desktop, and make focused Player controls easier to read on TV.
+- Keep the confirmation and the channel list in view when an update removes channels, and always show which channel you're watching in the desktop Guide.
+- See which row has focus in the TV Guide's channel filter and in Diagnostics.
+- On phones and tablets, read a program's whole synopsis, see what's next instead of a cut-off time, and get one clear message when a sign-in code expires.
 
 ## 0.1.0 — 2026-11-28
 

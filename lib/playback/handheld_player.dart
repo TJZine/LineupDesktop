@@ -331,8 +331,7 @@ class _PortraitDetails extends StatelessWidget {
                                   handheld: true,
                                 ),
                                 handheldRemainingLabel(remaining),
-                                // Keep each dot on the line it closes.
-                              ].join(' · ').replaceAll(' · ', '\u00a0· '),
+                              ].join(' · '),
                               style: LineupTypography.body.copyWith(
                                 fontSize: 16,
                                 color: roles.secondaryText,
@@ -570,7 +569,11 @@ class _PortraitDetails extends StatelessWidget {
               textAlign: TextAlign.center,
               overflow: TextOverflow.ellipsis,
               style: _valueStyle.copyWith(
-                color: filled ? color : roles.secondaryText,
+                color: filled
+                    ? color
+                    : onPressed == null && control != _PlayerControl.playback
+                    ? roles.mutedText
+                    : roles.secondaryText,
               ),
             ),
           ),

@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +12,7 @@ import 'package:lineup_desktop/channels/scheduler.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/guide/guide_view.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
+import 'package:lineup_desktop/ui/app_theme.dart';
 import 'package:lineup_desktop/ui/lineup_text_field_activation.dart';
 import 'package:lineup_desktop/ui/lineup_canvas.dart';
 import 'package:lineup_desktop/ui/lineup_controls.dart';
@@ -682,6 +686,99 @@ void main() {
       debugDefaultTargetPlatformOverride = previousPlatform;
     }
   });
+
+  for (final formFactor in [FormFactor.tv, FormFactor.desktop]) {
+    final treatment = formFactor == FormFactor.tv ? 'fill' : 'ring';
+    testWidgets('TV filter menu rows read on the $treatment focus treatment', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final lineup = _geometryFixture(isTv: true, channelCount: 3).controller;
+      final guide = GuideController(
+        lineup: lineup,
+        clock: () => DateTime.utc(2026, 1, 15, 3, 17),
+      );
+      addTearDown(lineup.dispose);
+      addTearDown(guide.dispose);
+      for (final theme in LineupThemeName.values) {
+        await tester.pumpWidget(
+          DeviceProfileScope(
+            key: ValueKey(theme),
+            profile: profileFor(true),
+            child: MaterialApp(
+              theme: LineupTheme.forName(theme, formFactor: formFactor),
+              builder: LineupCanvas.builder,
+              home: GuideView(
+                controller: guide,
+                pictureInPicture: const SizedBox.shrink(),
+                onClose: (_, _) {},
+                onTune: (_) async {},
+              ),
+            ),
+          ),
+        );
+        await _settle(tester);
+        _toolbarNode(tester, 'channelFilter').requestFocus();
+        await tester.pump();
+        await _key(tester, LogicalKeyboardKey.select);
+        await _key(tester, _down);
+        await _key(tester, _up);
+
+        void expectRow(String label, {required bool focused}) {
+          final reason = '$theme $treatment $label, focused $focused';
+          final row = find.ancestor(
+            of: find.text(label),
+            matching: find.byType(LineupDropdownMenuRow),
+          );
+          final roles = LineupTheme.of(tester.element(row));
+          expect(
+            Focus.of(tester.element(row)).hasPrimaryFocus,
+            focused,
+            reason: reason,
+          );
+          final box = tester.widget<Container>(
+            find.descendant(of: row, matching: find.byType(Container)).first,
+          );
+          final ground = Color.alphaBlend(
+            (box.decoration! as BoxDecoration).color!,
+            roles.elevatedSurface,
+          );
+          for (final text in [label, '3']) {
+            final paragraph = tester.renderObject<RenderParagraph>(
+              find.descendant(of: row, matching: find.text(text)),
+            );
+            final ink = paragraph.text.style!.color!;
+            expect(
+              ink,
+              !focused
+                  ? roles.secondaryText
+                  : formFactor == FormFactor.tv
+                  ? roles.onFocus
+                  : roles.primaryText,
+              reason: reason,
+            );
+            final light = [ink, ground].map((c) => c.computeLuminance());
+            expect(
+              (light.reduce(math.max) + .05) / (light.reduce(math.min) + .05),
+              greaterThanOrEqualTo(4.5),
+              reason: reason,
+            );
+          }
+        }
+
+        // All channels is selected; Custom is not.
+        expectRow('All channels', focused: true);
+        expectRow('Custom', focused: false);
+        await _key(tester, _down);
+        expectRow('All channels', focused: false);
+        expectRow('Custom', focused: true);
+        await _key(tester, LogicalKeyboardKey.escape);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 
   testWidgets('desktop Guide keeps its existing Tab order', (tester) async {
     final previousPlatform = debugDefaultTargetPlatformOverride;

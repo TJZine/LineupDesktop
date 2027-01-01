@@ -162,7 +162,7 @@ class _StudioStationState extends State<_StudioStation> {
                   if (_session.generated) ...[
                     Text(
                       handheld
-                          ? 'Playback order · Read\u2011only'
+                          ? tieFactDots('Playback order · Read\u2011only')
                           : 'Playback order',
                       semanticsLabel: handheld
                           ? 'Playback order · Read-only'
@@ -214,7 +214,7 @@ class _StudioStationState extends State<_StudioStation> {
             ],
           if (handheld && _session.generated) ...[
             SizedBox(height: 12),
-            Text(
+            FactsText(
               'Generator recipe: ${widget.sourceSummary}. Schedule timing stays the same.',
               style: _studioSupportStyle(context),
             ),

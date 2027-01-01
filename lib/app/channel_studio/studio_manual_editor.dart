@@ -260,7 +260,7 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 8,
               children: [
-                Text(countLabel, style: _studioSupportStyle(context)),
+                FactsText(countLabel, style: _studioSupportStyle(context)),
                 ?select,
               ],
             ),
@@ -369,7 +369,7 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
                 runSpacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text(
+                  FactsText(
                     '${_browseSelection.length} selected${_browseSelection.where((id) => !visible.any((item) => item.id == id)).isEmpty ? '' : ' · selections outside this view'}${unavailableSelections == 0 ? '' : ' · $unavailableSelections unavailable; retained off air if added'}',
                     style: _studioSupportStyle(context),
                   ),
@@ -448,7 +448,7 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
                       ),
                     ),
                     subtitleTextStyle: _studioSupportStyle(context),
-                    subtitle: Text(
+                    subtitle: FactsText(
                       [
                         ..._studioMediaFacts(item),
                         if (!available)
@@ -555,7 +555,7 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
               ),
             ),
             SizedBox(height: 8),
-            Text(
+            FactsText(
               entries.isEmpty
                   ? 'No programs selected. Return to Browse library to add programming.'
                   : handheld
@@ -756,7 +756,7 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
           subtitle: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(facts.join(' · '), style: _studioSupportStyle(context)),
+              FactsText(facts.join(' · '), style: _studioSupportStyle(context)),
               if (unavailable)
                 Text(
                   'Unavailable — retained until removed',

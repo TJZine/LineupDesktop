@@ -2104,7 +2104,7 @@ void main() {
           Finder inside(String text) =>
               find.descendant(of: sheet, matching: find.text(text));
           expect(sheet, findsOneWidget);
-          expect(inside('7 · Channel'), findsOneWidget);
+          expect(inside(tieFactDots('7 · Channel')), findsOneWidget);
           expect(find.byKey(const Key('handheld-program-watch')), findsNothing);
           expect(inside('Close'), findsOneWidget);
           expect(inside('Later on this channel'), findsOneWidget);
@@ -2120,7 +2120,7 @@ void main() {
             PlexCastMember(name: 'Guest', role: 'Agent'),
           ]);
           await tester.pumpAndSettle();
-          expect(inside('7 · Channel'), findsOneWidget);
+          expect(inside(tieFactDots('7 · Channel')), findsOneWidget);
           expect(inside('Cast'), findsOneWidget);
           expect(inside('Guest'), findsOneWidget);
           expect(inside('Agent'), findsOneWidget);
@@ -2130,7 +2130,7 @@ void main() {
           );
           f.lineup.removeFirstChannel();
           await tester.pumpAndSettle();
-          expect(inside('7 · Channel'), findsOneWidget);
+          expect(inside(tieFactDots('7 · Channel')), findsOneWidget);
           expect(inside('Later on this channel'), findsNothing);
           if (scope == 'content') {
             f.lineup.bumpContentGeneration();
@@ -2401,7 +2401,10 @@ void main() {
               isTrue,
             );
             expect(
-              find.descendant(of: strip, matching: find.text('8 · Channel 1')),
+              find.descendant(
+                of: strip,
+                matching: find.text('8\u00a0· Channel\u00a01'),
+              ),
               findsOneWidget,
             );
             expect(
@@ -12943,7 +12946,8 @@ void main() {
       for (final (size, scale, tv, columnWidth) in const [
         (Size(1920, 1080), 1.0, true, 365.0),
         (Size(1920, 1080), 1.3, true, 365.0),
-        (Size(1280, 720), 2.0, false, 250.0),
+        // On desktop the column grows for the watched name and Watching.
+        (Size(1280, 720), 2.0, false, 365.0),
       ]) {
         tester.view.physicalSize = size;
         await tester.pumpWidget(
@@ -13024,6 +13028,106 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets('Mini Guide shows a whole name and Watching on desktop', (
+    tester,
+  ) async {
+    await tester.runAsync(loadPinnedTestFonts);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final fixture = _Fixture(PlayerState.playing, channelCount: 2);
+    addTearDown(fixture.dispose);
+    final channels = fixture.lineup.channels;
+    void name(String name) {
+      fixture.lineup.fixtureActor.replaceChannels([
+        for (final (index, channel) in channels.indexed)
+          Channel(
+            id: channel.id,
+            number: index + 2,
+            name: name,
+            kind: ChannelKind.tv,
+            source: const ManualSource([
+              ChannelItem(
+                id: 'program',
+                title: 'Program',
+                duration: Duration(hours: 1),
+              ),
+            ]),
+            sourceLibraries: {'library': index == 0 ? 'TV Shows' : 'Movies'},
+            playbackMode: channel.playbackMode,
+            anchor: channel.anchor,
+            shuffleSeed: channel.shuffleSeed,
+          ),
+      ]);
+      fixture.lineup.notifyListeners();
+    }
+
+    name('Drama');
+    expect(await fixture.player.tune(channels.first.id), isTrue);
+    fixture.player.showMiniGuide();
+    final row = find.byKey(Key('mini-guide-row-${channels.first.id}'));
+    Finder inRow(Finder child) => find.descendant(of: row, matching: child);
+    bool whole(Finder text) {
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: text, matching: find.byType(RichText)),
+      );
+      return paragraph.size.width + .01 >=
+          paragraph.getMaxIntrinsicWidth(double.infinity);
+    }
+
+    for (final size in const [Size(1280, 720), Size(1366, 768)]) {
+      for (final scale in [1.0, 1.3]) {
+        final reason = '$size at $scale';
+        tester.view.physicalSize = size;
+        name('Drama');
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: LineupTheme.forName(LineupThemeName.emberSteel),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: _playerDesktopCanvasBuilder(context, child),
+            ),
+            home: PlayerView(controller: fixture.player, openGuide: () {}),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(whole(inRow(find.text('Watching'))), isTrue, reason: reason);
+        expect(whole(inRow(find.text('Drama'))), isTrue, reason: reason);
+        final column = find
+            .ancestor(
+              of: inRow(find.text('Watching')),
+              matching: find.byType(Row),
+            )
+            .first;
+        // The library never widens the column; the name and Watching do, at
+        // larger text only.
+        final width = tester.getSize(column).width;
+        expect(
+          width,
+          scale == 1
+              ? 250
+              : allOf(greaterThan(250), lessThan(250 * scale - 10)),
+          reason: reason,
+        );
+        expect(inRow(find.text('· TV Shows')), findsNothing, reason: reason);
+        expect(tester.takeException(), isNull, reason: reason);
+
+        // A name too long for the column gives way last, after the library.
+        name('Documentary and Discovery Programming');
+        await tester.pumpAndSettle();
+        expect(whole(inRow(find.text('Watching'))), isTrue, reason: reason);
+        expect(inRow(find.textContaining('· T')), findsNothing);
+        expect(
+          tester.getSize(column).width,
+          closeTo(250 * scale, .01),
+          reason: reason,
+        );
+        expect(tester.takeException(), isNull, reason: reason);
+      }
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('rich Now Playing renders metadata, artwork, and one surface', (
     tester,
@@ -14627,21 +14731,253 @@ void main() {
     }
   }
 
-  for (final tv in [false, true]) {
-    testWidgets('disabled Subtitles dims its Off value tv=$tv', (tester) async {
+  for (final (control, tracks, room) in const [
+    ('audio', 2, true),
+    ('audio', 6, false),
+    ('sleep', 2, true),
+  ]) {
+    testWidgets(
+      'TV $control picker clears both action rows, $tracks audio tracks',
+      (tester) async {
+        await tester.runAsync(loadPinnedTestFonts);
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(1920, 1080);
+        addTearDown(tester.view.reset);
+        final fixture = _Fixture(PlayerState.playing, profile: tvProfile);
+        addTearDown(fixture.dispose);
+        expect(await fixture.player.tune('channel'), isTrue);
+        List<PlayerTrack> tracksWith(String? subtitle) => [
+          for (var id = 1; id <= tracks; id++)
+            PlayerTrack(
+              id: id,
+              type: PlayerTrackType.audio,
+              selected: id == 1,
+              language: 'en',
+              // Three lines each leave no room above both rows.
+              title: tracks == 2 || subtitle == null
+                  ? null
+                  : 'Commentary $id with ${List.filled(20, 'everyone').join(' ')}',
+              codec: 'aac',
+            ),
+          PlayerTrack(
+            id: 20,
+            type: PlayerTrackType.subtitle,
+            selected: true,
+            language: 'es',
+            title: subtitle,
+          ),
+          // A second Spanish track, so the action names the selected one.
+          if (subtitle != null)
+            const PlayerTrack(
+              id: 21,
+              type: PlayerTrackType.subtitle,
+              selected: false,
+              language: 'es',
+              title: 'Original',
+            ),
+        ];
+        const longSubtitle =
+            'Commentary with the director, the writers and several members of the original cast and crew';
+        fixture.native.emitTracks(tracksWith(longSubtitle));
+        fixture.player.showOsd();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: LineupTheme.forName(
+              LineupThemeName.emberSteel,
+              formFactor: tvProfile.formFactor,
+            ),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: const TextScaler.linear(1.3)),
+              child: _playerTvCanvasBuilder(context, child),
+            ),
+            home: PlayerView(
+              controller: fixture.player,
+              openGuide: () {},
+              openMenu: (_, _) {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final button = find.byKey(Key('player-osd-$control'));
+        final subtitles = find.byKey(const Key('player-osd-subtitles'));
+        final popup = find.byKey(
+          Key(
+            control == 'sleep' ? 'sleep-timer-picker' : 'player-track-popover',
+          ),
+        );
+        Rect rect(Finder finder) => _drawnRect(tester, finder);
+        RenderObject anchor() {
+          var node = tester.renderObject(subtitles);
+          while (!'${node.runtimeType}'.contains('PickerAnchor')) {
+            node = node.parent!;
+          }
+          return node;
+        }
+
+        Future<void> open() async {
+          tester.widget<TextButton>(button).focusNode!.requestFocus();
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.select);
+          await tester.pumpAndSettle();
+          expect(popup, findsOneWidget);
+          expect(rect(popup).right, closeTo(rect(button).right, .1));
+        }
+
+        expect(rect(subtitles).bottom, lessThan(rect(button).top));
+        expect(anchor(), isNot(paintsNothing));
+        void expectTwoRows() {
+          expect(rect(subtitles).bottom, lessThan(rect(button).top));
+          if (room) {
+            expect(rect(popup).bottom, closeTo(rect(subtitles).top - 8, .1));
+            expect(anchor(), isNot(paintsNothing));
+          } else {
+            expect(rect(popup).bottom, closeTo(rect(button).top - 8, .1));
+            expect(anchor(), paintsNothing);
+          }
+        }
+
+        void expectOneRow() {
+          expect(rect(subtitles).top, closeTo(rect(button).top, .1));
+          expect(rect(popup).bottom, closeTo(rect(button).top - 8, .1));
+          expect(anchor(), isNot(paintsNothing));
+        }
+
+        await open();
+        expectTwoRows();
+
+        // The rows can change under an open picker. One frame is enough.
+        fixture.native.emitTracks(tracksWith(null));
+        await tester.idle();
+        await tester.pump();
+        expectOneRow();
+        fixture.native.emitTracks(tracksWith(longSubtitle));
+        await tester.idle();
+        await tester.pump();
+        expectTwoRows();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(popup, findsNothing);
+        expect(
+          tester.widget<TextButton>(button).focusNode!.hasPrimaryFocus,
+          isTrue,
+        );
+        expect(anchor(), isNot(paintsNothing));
+
+        // With one row the picker stays right above its action.
+        fixture.native.emitTracks(tracksWith(null));
+        await tester.pumpAndSettle();
+        await open();
+        expectOneRow();
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
+  for (final (name, tv, size, poster) in const [
+    ('desktop', false, Size(1280, 720), true),
+    ('desktop without the poster', false, Size(540, 720), false),
+    ('TV', true, Size(1920, 1080), true),
+  ]) {
+    testWidgets('More info starts with the text around it on $name', (
+      tester,
+    ) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = size;
+      addTearDown(tester.view.reset);
+      final fixture = _Fixture(
+        PlayerState.playing,
+        profile: profileFor(tv),
+        richItemOverride: _fixtureItem(
+          0,
+          rich: true,
+          duration: const Duration(hours: 24),
+          summary: List.filled(60, 'The harbor floods again.').join(' '),
+          cast: [ChannelCastMember(name: 'Elias Vale', role: 'Jonah')],
+        ),
+      );
+      addTearDown(fixture.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LineupTheme.forName(
+            LineupThemeName.emberSteel,
+            formFactor: profileFor(tv).formFactor,
+          ),
+          builder: _playerCanvasBuilderFor(tv),
+          home: PlayerView(controller: fixture.player, openGuide: () {}),
+        ),
+      );
+      await fixture.player.tune('channel');
+      fixture.player.showNowPlaying();
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('player-now-playing-poster')),
+        poster ? findsOneWidget : findsNothing,
+      );
+      final button = find.byKey(const Key('player-more-info'));
+      await tester.ensureVisible(button);
+      tester.widget<TextButton>(button).focusNode!.requestFocus();
+      await tester.pumpAndSettle();
+      final unit = LineupCanvas.scaleOf(tester.element(button));
+      final summary = _drawnRect(
+        tester,
+        find.byKey(const Key('player-now-playing-summary')),
+      );
+      final cast = _drawnRect(
+        tester,
+        find.byKey(const Key('player-now-playing-cast-name-0')),
+      );
+      final text = _drawnRect(tester, find.text('More info'));
+      final shape = _drawnRect(tester, button);
+      expect(text.left, closeTo(summary.left, .01));
+      expect(text.left, closeTo(cast.left, .01));
+      expect(shape.left, closeTo(text.left - 20 * unit, .01));
+      expect(shape.top, closeTo(summary.bottom + 8 * unit, .01));
+
+      // Nothing between the shape and the window cuts it off at the sides.
+      RenderObject child = tester.renderObject(button);
+      final bounds = Offset.zero & (child as RenderBox).size;
+      for (var parent = child.parent; parent != null; parent = parent.parent) {
+        final clip = parent.describeApproximatePaintClip(child);
+        if (clip != null) {
+          final painted = MatrixUtils.transformRect(
+            tester.renderObject(button).getTransformTo(parent),
+            bounds,
+          );
+          expect(clip.left, lessThanOrEqualTo(painted.left + .01));
+          expect(clip.right, greaterThanOrEqualTo(painted.right - .01));
+        }
+        child = parent;
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  for (final profile in [
+    profileFor(false),
+    profileFor(true),
+    _handheldPlayerProfile,
+  ]) {
+    testWidgets('disabled Subtitles dims its Off value, '
+        '${profile.formFactor.name}', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1280, 720));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      final fixture = _Fixture(PlayerState.playing, profile: profileFor(tv));
+      final fixture = _Fixture(PlayerState.playing, profile: profile);
       await fixture.player.tune('channel');
       fixture.player.showOsd();
       final theme = LineupTheme.forName(
         LineupThemeName.emberSteel,
-        formFactor: profileFor(tv).formFactor,
+        formFactor: profile.formFactor,
       );
       await tester.pumpWidget(
         MaterialApp(
           theme: theme,
-          builder: _playerCanvasBuilderFor(tv),
+          builder: (_, child) => DeviceProfileScope(
+            profile: profile,
+            child: LineupCanvas(child: child!),
+          ),
           home: PlayerView(controller: fixture.player, openGuide: () {}),
         ),
       );

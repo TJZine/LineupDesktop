@@ -1621,7 +1621,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(_sheetKey), findsOneWidget);
       expect(fixture.tunes, hasLength(3));
-      expect(find.text('S3 E3 · First episode'), findsOneWidget);
+      expect(find.text(tieFactDots('S3 E3 · First episode')), findsOneWidget);
       // This button was built while the program aired. Simulate rollover before
       // the next widget tick and confirm the press rechecks the schedule.
       fixture.now = _origin.add(const Duration(minutes: 30));

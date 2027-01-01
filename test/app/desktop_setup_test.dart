@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import '../support/committed_state_matchers.dart';
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'dart:ui' show CheckedState;
 import 'dart:ui' show PointerDeviceKind;
@@ -14,7 +15,7 @@ import 'package:lineup_desktop/ui/channel_facts.dart';
 import 'package:lineup_desktop/settings/lineup_settings.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart'
-    show RenderImage, RenderParagraph, RenderRepaintBoundary;
+    show RenderImage, RenderParagraph, RenderRepaintBoundary, RenderWrap;
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter/services.dart';
@@ -4576,7 +4577,7 @@ void main() {
     );
   }
 
-  for (final custom in [false, true]) {
+  for (final custom in [0, 1, 2]) {
     testWidgets(
       'short desktop review keeps two channel rows beside consent custom=$custom',
       (tester) async {
@@ -4584,11 +4585,11 @@ void main() {
         final controller = _SetupController(
           channels: [
             _generated('retired', 40, builderKey: 'retired'),
-            if (custom)
+            for (var i = 0; i < custom; i++)
               Channel(
-                id: 'custom',
-                number: 90,
-                name: 'Custom channel',
+                id: 'custom-$i',
+                number: 90 + i,
+                name: 'Custom channel $i',
                 source: const ManualSource([]),
                 playbackMode: PlaybackMode.shuffle,
                 anchor: DateTime.utc(2026),
@@ -4643,10 +4644,20 @@ void main() {
         expect(caption, findsNothing);
         expect(find.text('1 removed'), findsOneWidget);
         expect(find.textContaining('By source:'), findsOneWidget);
-        expect(
-          find.text('1 custom channels will be kept.'),
-          custom ? findsOneWidget : findsNothing,
-        );
+        expect(find.textContaining('will be kept'), switch (custom) {
+          0 => findsNothing,
+          _ => findsOneWidget,
+        });
+        if (custom > 0) {
+          expect(
+            find.text(
+              custom == 1
+                  ? '1 custom channel will be kept.'
+                  : '2 custom channels will be kept.',
+            ),
+            findsOneWidget,
+          );
+        }
         expect(summary, findsOneWidget);
 
         // A tall desktop keeps the change bar beside the same consent.
@@ -4658,6 +4669,780 @@ void main() {
       semanticsEnabled: true,
     );
   }
+
+  // The windows set no smallest size. 800 x 600 is the size the Mac opens at.
+  for (final size in const [
+    Size(800, 600),
+    Size(1280, 720),
+    Size(1366, 768),
+    Size(1600, 900),
+    Size(1920, 1080),
+    Size(2560, 1440),
+  ]) {
+    for (final text in [1.0, 1.3, 1.75, 2.0]) {
+      testWidgets('Review keeps consent whole and rows in reach at '
+          '${size.width.toInt()}x${size.height.toInt()}, text $text', (
+        tester,
+      ) async {
+        await tester.runAsync(loadPinnedTestFonts);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final window = Offset.zero & size;
+        final confirmation = find.byKey(
+          const ValueKey('channel-setup-replace-confirmation'),
+        );
+        final apply = find.byKey(const ValueKey('apply-reviewed-lineup'));
+        final rows = find.byKey(const ValueKey('channel-setup-review-roster'));
+        // There a long name can make one row taller than the list.
+        final tall = size.height < 720 && text > 1.3;
+        for (final (count, replace) in [
+          (0, false),
+          (1, false),
+          (3, false),
+          (20, false),
+          (3, true),
+        ]) {
+          final reason = '$count missing, replace $replace';
+          final controller = _SetupController(
+            channels: [for (var i = 0; i < count; i++) _missingSource(i)],
+          );
+          tester.platformDispatcher.textScaleFactorTestValue = 1;
+          await _pump(tester, controller);
+          await _advanceToConfigure(tester);
+          tester.platformDispatcher.textScaleFactorTestValue = text;
+          tester.view.physicalSize = size;
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('review-channels')));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: reason);
+
+          final review = tester.widget<SetupReviewStep>(
+            find.byType(SetupReviewStep),
+          );
+          if (replace) {
+            review.onModeChanged(ChannelBuildMode.replace);
+            await tester.pumpAndSettle();
+          } else if (count > 0) {
+            expect(
+              find.byKey(const ValueKey('source-not-found')),
+              findsOneWidget,
+            );
+            if (text <= 1.3 && count <= 3 && size.height >= 900) {
+              expect(_wholeReviewRows(tester), greaterThanOrEqualTo(2));
+            }
+            for (var i = 0; i < count; i++) {
+              tester
+                  .widget<SetupReviewStep>(find.byType(SetupReviewStep))
+                  .onRemovalChanged('missing-$i', true);
+              await tester.pumpAndSettle();
+            }
+            if (text == 1 && count <= 3 && size.height >= 900) {
+              expect(_wholeReviewRows(tester), greaterThanOrEqualTo(2));
+            }
+          }
+          expect(tester.takeException(), isNull, reason: reason);
+
+          Rect? consent;
+          if (count > 0) {
+            consent = tester.getRect(confirmation);
+            expect(window.expandToInclude(consent), window, reason: reason);
+            expect(
+              consent.top,
+              greaterThanOrEqualTo(tester.getRect(rows).bottom),
+              reason: reason,
+            );
+            expect(
+              consent.bottom,
+              lessThanOrEqualTo(tester.getRect(apply).top),
+              reason: reason,
+            );
+            expect(
+              find.ancestor(
+                of: confirmation,
+                matching: find.byType(Scrollable),
+              ),
+              findsNothing,
+              reason: reason,
+            );
+            await tester.tap(confirmation);
+            await tester.pumpAndSettle();
+            expect(tester.widget<CheckboxListTile>(confirmation).value, isTrue);
+          }
+          expect(tester.widget<FilledButton>(apply).onPressed, isNotNull);
+          for (final button in [
+            apply,
+            find.byKey(const ValueKey('back-to-configure')),
+          ]) {
+            expect(button.hitTestable(), findsOneWidget, reason: reason);
+            final rect = tester.getRect(button);
+            expect(window.expandToInclude(rect), window, reason: reason);
+          }
+
+          // The rows come into view with the panels when they have no room.
+          final row = find.byWidgetPredicate(
+            (widget) => switch (widget.key) {
+              ValueKey<String>(:final value) => value.startsWith(
+                'review-channel-',
+              ),
+              _ => false,
+            },
+          );
+          for (var i = 0; i < 80 && row.evaluate().isEmpty; i++) {
+            await tester.drag(rows, const Offset(0, -200));
+            await tester.pumpAndSettle();
+          }
+          for (final alignment in [0.0, 1.0]) {
+            if (!tall && _wholeReviewRows(tester) >= 2) break;
+            await Scrollable.ensureVisible(
+              tester.element(row.first),
+              alignment: alignment,
+            );
+            await tester.pumpAndSettle();
+            if (!tall) continue;
+            final list = tester.getRect(rows);
+            final first = tester.getRect(row.first);
+            if (alignment == 0) {
+              expect(first.top, closeTo(list.top, 1), reason: reason);
+            } else {
+              expect(first.bottom, closeTo(list.bottom, 1), reason: reason);
+            }
+          }
+          if (!tall) {
+            expect(
+              _wholeReviewRows(tester),
+              greaterThanOrEqualTo(2),
+              reason: reason,
+            );
+          }
+          if (consent != null) {
+            expect(tester.getRect(confirmation), consent, reason: reason);
+          }
+          expect(tester.takeException(), isNull, reason: reason);
+          await tester.pumpWidget(const SizedBox.shrink());
+          controller.dispose();
+        }
+      }, variant: _desktop);
+    }
+  }
+
+  for (final (size, text) in const [
+    (Size(640, 480), 2.0),
+    (Size(640, 360), 1.0),
+    (Size(640, 360), 1.3),
+    (Size(640, 360), 1.5),
+    (Size(640, 360), 2.0),
+  ]) {
+    for (final replace in [false, true]) {
+      testWidgets('Review keeps everything in reach at ${size.width.toInt()}x'
+          '${size.height.toInt()}, text $text, replace $replace', (
+        tester,
+      ) async {
+        await tester.runAsync(loadPinnedTestFonts);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final controller = _SetupController(channels: [_missingSource(0)]);
+        addTearDown(controller.dispose);
+        await _pump(tester, controller);
+        await _advanceToReview(tester);
+        final review = tester.widget<SetupReviewStep>(
+          find.byType(SetupReviewStep),
+        );
+        replace
+            ? review.onModeChanged(ChannelBuildMode.replace)
+            : review.onRemovalChanged('missing-0', true);
+        await tester.pumpAndSettle();
+        final confirmation = find.byKey(
+          const ValueKey('channel-setup-replace-confirmation'),
+        );
+        final focus = Focus.of(tester.element(find.text('I understand')))
+          ..requestFocus();
+        await tester.pumpAndSettle();
+        expect(focus.hasFocus, isTrue);
+
+        tester.platformDispatcher.textScaleFactorTestValue = text;
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(focus.hasFocus, isTrue);
+        final window = Offset.zero & size;
+        final list = find.byKey(const ValueKey('channel-setup-review-roster'));
+        // The whole box at once: the sentence and its checkbox.
+        final message = find.text(
+          '1 existing generated channel will be removed.',
+        );
+        await tester.ensureVisible(
+          find.ancestor(of: message, matching: find.byType(Wrap)).first,
+        );
+        await tester.pumpAndSettle();
+        for (final part in [message, confirmation]) {
+          final rect = tester.getRect(part);
+          final view = tester.getRect(list).intersect(window).inflate(.5);
+          expect(view.expandToInclude(rect), view);
+        }
+        await tester.tap(find.text('I understand'));
+        await tester.pumpAndSettle();
+        expect(tester.widget<CheckboxListTile>(confirmation).value, isTrue);
+        for (final key in ['back-to-configure', 'apply-reviewed-lineup']) {
+          final button = find.byKey(ValueKey(key));
+          await tester.ensureVisible(button);
+          await tester.pumpAndSettle();
+          expect(tester.widget<ButtonStyleButton>(button).onPressed, isNotNull);
+          expect(button.hitTestable(), findsOneWidget);
+          final rect = tester.getRect(button);
+          expect(window.expandToInclude(rect), window);
+        }
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('review-roster-header')),
+          100,
+          scrollable: find
+              .descendant(of: list, matching: find.byType(Scrollable))
+              .first,
+        );
+        expect(tester.takeException(), isNull);
+      }, variant: _desktop);
+    }
+  }
+
+  for (final (text, replace) in [(1.0, false), (2.0, false), (2.0, true)]) {
+    testWidgets(
+      'Review does not flip its consent, header or actions around their '
+      'limits at text $text, replace $replace',
+      (tester) async {
+        await tester.runAsync(loadPinnedTestFonts);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final controller = _SetupController(channels: [_missingSource(0)]);
+        addTearDown(controller.dispose);
+        await _pump(tester, controller);
+        await _advanceToReview(tester);
+        final review = tester.widget<SetupReviewStep>(
+          find.byType(SetupReviewStep),
+        );
+        replace
+            ? review.onModeChanged(ChannelBuildMode.replace)
+            : review.onRemovalChanged('missing-0', true);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('I understand'));
+        final focus = Focus.of(tester.element(find.text('I understand')))
+          ..requestFocus();
+        tester.platformDispatcher.textScaleFactorTestValue = text;
+        final confirmation = find.byKey(
+          const ValueKey('channel-setup-replace-confirmation'),
+          skipOffstage: false,
+        );
+        bool scrolls(String key) => find
+            .descendant(
+              of: find.byKey(const ValueKey('channel-setup-review-roster')),
+              matching: find.byKey(ValueKey(key), skipOffstage: false),
+              skipOffstage: false,
+            )
+            .evaluate()
+            .isNotEmpty;
+        Future<List<bool>> resize(double height) async {
+          tester.view.physicalSize = Size(640, height);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: '$height');
+          expect(focus.hasFocus, isTrue, reason: '$height');
+          expect(
+            tester
+                .widgetList<CheckboxListTile>(confirmation)
+                .map((tile) => tile.value),
+            contains(true),
+            reason: '$height',
+          );
+          return [
+            scrolls('channel-setup-replace-confirmation'),
+            scrolls('channel-setup-header'),
+            scrolls('apply-reviewed-lineup'),
+          ];
+        }
+
+        var last = await resize(720);
+        expect(last, [false, false, false]);
+        final limits = <double>[];
+        for (final step in [-4.0, 4.0]) {
+          final changes = [0, 0, 0];
+          for (
+            var height = step < 0 ? 716.0 : 360.0;
+            step < 0 ? height >= 360 : height <= 720;
+            height += step
+          ) {
+            final next = await resize(height);
+            if (step < 0 && '$next' != '$last') limits.add(height);
+            for (final part in [0, 1, 2]) {
+              if (next[part] != last[part]) changes[part]++;
+            }
+            last = next;
+          }
+          expect(changes, switch ((text, replace)) {
+            (1.0, _) => [1, 0, 0],
+            (_, false) => [1, 1, 0],
+            _ => [1, 1, 1],
+          }, reason: 'step $step');
+        }
+        expect(last, [false, false, false]);
+        // Shaking the window at a limit changes nothing more.
+        expect(limits, isNotEmpty);
+        for (final limit in limits) {
+          final at = await resize(limit);
+          for (final nudge in [4.0, -2.0, 6.0, 0.0]) {
+            expect(await resize(limit + nudge), at, reason: '$limit + $nudge');
+          }
+          await resize(720);
+          for (final height in [
+            for (var height = 700.0; height > limit; height -= 20) height,
+          ]) {
+            await resize(height);
+          }
+        }
+      },
+      variant: _desktop,
+    );
+  }
+
+  testWidgets('Review keeps a usable list while the window shrinks, also with '
+      'very tall rows', (tester) async {
+    await tester.runAsync(loadPinnedTestFonts);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final name = List.filled(12, 'Extraordinarily long collection').join(' ');
+    final controller = _SetupController(
+      channels: [
+        for (var i = 0; i < 2; i++) _missingSource(i, name: '$name $i'),
+      ],
+    );
+    addTearDown(controller.dispose);
+    await _pump(tester, controller);
+    await _advanceToReview(tester);
+    for (var i = 0; i < 2; i++) {
+      tester
+          .widget<SetupReviewStep>(find.byType(SetupReviewStep))
+          .onRemovalChanged('missing-$i', true);
+      await tester.pumpAndSettle();
+    }
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    final list = find.byKey(const ValueKey('channel-setup-review-roster'));
+    for (final height in [
+      for (var height = 1000.0; height >= 360; height -= 4) height,
+      for (var height = 360.0; height <= 1000; height += 4) height,
+    ]) {
+      tester.view.physicalSize = Size(640, height);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: '$height');
+      // 60 units, which the desktop draws at .8 in this window.
+      expect(
+        tester.getRect(list).height,
+        greaterThanOrEqualTo(48 - .01),
+        reason: '$height',
+      );
+    }
+  }, variant: _desktop);
+
+  for (final target in ['checkbox', 'Back', 'Apply', 'overview', 'row']) {
+    testWidgets(
+      'Review shows the focused $target after its parts change places',
+      (tester) async {
+        await _pumpShortReview(tester);
+        final list = find.byKey(const ValueKey('channel-setup-review-roster'));
+        double offset() => tester
+            .state<ScrollableState>(
+              find
+                  .descendant(of: list, matching: find.byType(Scrollable))
+                  .first,
+            )
+            .position
+            .pixels;
+        String places() => [
+          for (final key in [
+            'channel-setup-replace-confirmation',
+            'short-review-header',
+            'apply-reviewed-lineup',
+            'review-build-method',
+          ])
+            find
+                .descendant(
+                  of: list,
+                  matching: find.byKey(ValueKey(key), skipOffstage: false),
+                  skipOffstage: false,
+                )
+                .evaluate()
+                .isNotEmpty,
+        ].join(' ');
+
+        for (final heights in [
+          [360.0, 420.0, 480.0, 1100.0],
+          [480.0, 420.0, 360.0, 420.0, 480.0],
+          [
+            for (var height = 1100.0; height >= 360; height -= 20) height,
+            for (var height = 360.0; height <= 1100; height += 20) height,
+          ],
+        ]) {
+          // Tab leaves the list scrolled. A pinned control can also get the
+          // focus while the list is at its start.
+          for (final tab in [
+            true,
+            if (target != 'overview' && target != 'row') false,
+          ]) {
+            tester.view.physicalSize = const Size(640, 1100);
+            await _pumpShortReview(tester, confirmed: true);
+            if (tab) {
+              await _tabTo(tester, target);
+            } else {
+              Focus.of(
+                tester.element(
+                  find.text(switch (target) {
+                    'checkbox' => 'I understand',
+                    'Back' => 'Back to channels',
+                    _ => 'Replace generated channels',
+                  }).last,
+                ),
+              ).requestFocus();
+              await tester.pumpAndSettle();
+              expect(_shortReviewFocus(tester), target);
+              expect(offset(), 0);
+            }
+            var last = places();
+            var switches = 0;
+            for (final height in heights) {
+              final before = offset();
+              tester.view.physicalSize = Size(640, height);
+              await tester.pumpAndSettle();
+              expect(tester.takeException(), isNull);
+              final reason = '$heights, now $height, places ${places()}';
+              expect(_shortReviewFocus(tester), target, reason: reason);
+              if (places() != last) {
+                switches++;
+                _expectFocusShown(tester, target, reason);
+              } else {
+                // Only the end of the list moves it.
+                expect(offset(), lessThanOrEqualTo(before), reason: reason);
+              }
+              last = places();
+            }
+            expect(switches, greaterThan(1));
+          }
+        }
+      },
+      variant: _desktop,
+    );
+  }
+
+  testWidgets('Tab and Shift+Tab show what they focus in a short Review', (
+    tester,
+  ) async {
+    for (final height in [360.0, 420.0, 480.0]) {
+      tester.view.physicalSize = Size(640, height);
+      await _pumpShortReview(tester, confirmed: true);
+      for (final backwards in [false, true]) {
+        for (final target
+            in backwards
+                // Only scrolling actions are certain to come before the rows.
+                ? [
+                    if (height == 360) ...['Apply', 'Back'],
+                    'checkbox',
+                    'overview',
+                  ]
+                : ['overview', 'checkbox', 'Back', 'Apply', 'row']) {
+          await _tabTo(tester, target, backwards: backwards);
+          _expectFocusShown(tester, target, '$target at $height, $backwards');
+        }
+      }
+    }
+  }, variant: _desktop);
+
+  testWidgets(
+    'Review keeps its search, tab, consent and focus as the window changes',
+    (tester) async {
+      await tester.runAsync(loadPinnedTestFonts);
+      final controller = _SetupController(
+        channels: [for (var i = 0; i < 3; i++) _missingSource(i)],
+      );
+      addTearDown(controller.dispose);
+      await _pump(tester, controller);
+      tester.view.physicalSize = const Size(1280, 900);
+      await _advanceToReview(tester);
+      final panels = find.byKey(const ValueKey('source-not-found'));
+      bool scrolls() => find
+          .ancestor(
+            of: panels,
+            matching: find.byKey(const ValueKey('channel-setup-review-roster')),
+          )
+          .evaluate()
+          .isNotEmpty;
+      final choice = find.byKey(
+        const ValueKey('missing-source-choice-missing-1'),
+      );
+      await tester.tap(
+        find.descendant(of: choice, matching: find.text('Remove')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('channel-setup-replace-confirmation')),
+      );
+      await tester.tap(find.textContaining('Unchanged '));
+      await tester.pumpAndSettle();
+      final search = find.byKey(const ValueKey('channel-setup-review-search'));
+      await tester.enterText(search, 'Missing');
+      await tester.pumpAndSettle();
+      final focus = FocusManager.instance.primaryFocus;
+      expect(scrolls(), isFalse);
+
+      void expectKept() {
+        expect(FocusManager.instance.primaryFocus, same(focus));
+        final field = tester.widget<TextField>(
+          find.byKey(
+            const ValueKey('channel-setup-review-search'),
+            skipOffstage: true,
+          ),
+        );
+        expect(field.controller!.text, 'Missing');
+        expect(field.focusNode!.hasPrimaryFocus, isTrue);
+        expect(
+          tester
+              .widget<CheckboxListTile>(
+                find.byKey(
+                  const ValueKey('channel-setup-replace-confirmation'),
+                ),
+              )
+              .value,
+          isTrue,
+        );
+        expect(
+          tester
+              .widget<Semantics>(
+                find
+                    .ancestor(
+                      of: find.textContaining('Unchanged '),
+                      matching: find.byWidgetPredicate(
+                        (widget) =>
+                            widget is Semantics &&
+                            widget.properties.selected != null,
+                      ),
+                    )
+                    .first,
+              )
+              .properties
+              .selected,
+          isTrue,
+        );
+      }
+
+      tester.view.physicalSize = const Size(1280, 760);
+      await tester.pumpAndSettle();
+      expect(scrolls(), isTrue);
+      expectKept();
+      tester.view.physicalSize = const Size(1280, 900);
+      await tester.pumpAndSettle();
+      expectKept();
+
+      // Small windows and large text once put the whole step in a page scroll.
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      for (final (size, text) in const [
+        (Size(1280, 560), 1.0),
+        (Size(700, 900), 1.0),
+        (Size(1280, 900), 2.0),
+        (Size(800, 600), 2.0),
+        (Size(1280, 900), 1.0),
+      ]) {
+        tester.platformDispatcher.textScaleFactorTestValue = text;
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        final reason = '$size, text $text';
+        expect(tester.takeException(), isNull, reason: reason);
+        // The field may be scrolled out of a small window's list.
+        expect(FocusManager.instance.primaryFocus, same(focus), reason: reason);
+        final field = focus!.context!
+            .findAncestorWidgetOfExactType<TextField>();
+        expect(field!.controller!.text, 'Missing', reason: reason);
+        final consent = find.byKey(
+          const ValueKey('channel-setup-replace-confirmation'),
+        );
+        expect(tester.widget<CheckboxListTile>(consent).value, isTrue);
+        expect(consent.hitTestable(), findsOneWidget, reason: reason);
+      }
+      expectKept();
+
+      // A control inside the panels keeps the focus as they start to scroll.
+      tester.view.physicalSize = const Size(1280, 1000);
+      await tester.pumpAndSettle();
+      expect(scrolls(), isFalse);
+      final keep = Focus.of(
+        tester.element(
+          find.descendant(of: choice, matching: find.text('Keep')),
+        ),
+      )..requestFocus();
+      await tester.pumpAndSettle();
+      expect(keep.hasPrimaryFocus, isTrue);
+      tester.view.physicalSize = const Size(1280, 760);
+      await tester.pumpAndSettle();
+      expect(scrolls(), isTrue);
+      expect(keep.hasPrimaryFocus, isTrue);
+      expect(tester.takeException(), isNull);
+    },
+    variant: _desktop,
+  );
+
+  testWidgets('Review does not flip its layout around the limit', (
+    tester,
+  ) async {
+    await tester.runAsync(loadPinnedTestFonts);
+    final controller = _SetupController(
+      channels: [for (var i = 0; i < 3; i++) _missingSource(i)],
+    );
+    addTearDown(controller.dispose);
+    await _pump(tester, controller);
+    tester.view.physicalSize = const Size(1280, 900);
+    await _advanceToReview(tester);
+    final caption = find.textContaining('Changes in this review');
+    final panels = find.byKey(const ValueKey('source-not-found'));
+    ({bool compact, bool scrolls}) layout() => (
+      compact: caption.evaluate().isEmpty,
+      scrolls: find
+          .ancestor(
+            of: panels,
+            matching: find.byKey(const ValueKey('channel-setup-review-roster')),
+          )
+          .evaluate()
+          .isNotEmpty,
+    );
+    // Shrink until each layout gives way, then shake the window there.
+    var height = 1100.0;
+    Future<void> resize(double value) async {
+      height = value;
+      tester.view.physicalSize = Size(1280, value);
+      await tester.pumpAndSettle();
+    }
+
+    await resize(height);
+    expect(layout(), (compact: false, scrolls: false));
+    for (final next in [
+      (compact: true, scrolls: false),
+      (compact: true, scrolls: true),
+    ]) {
+      while (layout() != next && height > 720) {
+        await resize(height - 10);
+      }
+      expect(layout(), next);
+      for (final step in [10.0, -10.0, 5.0, -5.0]) {
+        await resize(height + step);
+        expect(layout(), next, reason: 'at $height');
+      }
+    }
+
+    // Choosing Remove and Keep in turn moves nothing in the panels.
+    await resize(1100);
+    await resize(900);
+    final choice = find.byKey(
+      const ValueKey('missing-source-choice-missing-0'),
+    );
+    final place = tester.getRect(choice).top;
+    final before = layout();
+    for (final label in ['Remove', 'Keep', 'Remove', 'Keep']) {
+      await tester.tap(find.descendant(of: choice, matching: find.text(label)));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(choice).top, place, reason: label);
+      expect(layout(), before, reason: label);
+    }
+  }, variant: _desktop);
+
+  testWidgets('typing in a long Review neither recounts nor measures panels', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final missing = [for (var i = 0; i < 200; i++) _missingSource(i)];
+    final added = [
+      for (var i = 0; i < 300; i++)
+        _generated('added-$i', 1000 + i, builderKey: 'added-$i'),
+    ];
+    var checks = 0;
+    final review = _CountingReview(
+      base: missing,
+      plan: (
+        channels: [...missing, ...added],
+        allocatedOriginals: 500,
+        excludedOriginals: 0,
+        allocatedExtras: 0,
+        excludedExtras: 0,
+        numberLimitExcluded: 0,
+        existingSkipped: 0,
+        unmatchedGenerated: missing,
+        eligibleOriginalsByStrategy: const {},
+        allocatedOriginalsByStrategy: const {},
+        allocatedChannelsByStrategy: const {},
+        truncated: false,
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: LineupTheme.forName(LineupThemeName.emberSteel),
+        builder: LineupCanvas.builder,
+        home: Scaffold(
+          body: SetupReviewStep(
+            review: review,
+            notice: null,
+            removalConfirmed: false,
+            sourceOrder: const [],
+            sourceLabel: (_) => 'Library',
+            initialFilter: SetupReviewFilter.all,
+            initialSearch: '',
+            onFilterChanged: (_) {},
+            onSearchChanged: (_) {},
+            isGeneratedSourceConfirmedGone: (_) {
+              checks++;
+              return true;
+            },
+            onBack: () {},
+            onModeChanged: (_) {},
+            onRemovalChanged: (_, _) {},
+            onRemovalConfirmationChanged: (_) {},
+            onApply: () {},
+            onViewLineup: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(review.lookups, review.finalChannels.length);
+    // Measured copies are out of reach for finders.
+    int built() {
+      var count = 0;
+      void visit(Element element) {
+        if (element.widget.key == const ValueKey('source-not-found')) count++;
+        element.visitChildren(visit);
+      }
+
+      tester.element(find.byType(SetupReviewStep)).visitChildren(visit);
+      return count;
+    }
+
+    expect(built(), 1);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('channel-setup-review-search')),
+      2000,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const ValueKey('channel-setup-review-roster')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+      maxScrolls: 100,
+    );
+    checks = 0;
+    await tester.enterText(
+      find.byKey(const ValueKey('channel-setup-review-search')),
+      'added-29',
+    );
+    await tester.pump();
+    // One build for the focus and one for the text.
+    expect(checks, lessThanOrEqualTo(2 * missing.length));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('review-channel-added-29')),
+      findsOneWidget,
+    );
+    expect(review.lookups, review.finalChannels.length);
+    expect(built(), 1);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('review search reports and clears an empty result', (
     tester,
@@ -5632,6 +6417,157 @@ final _media = [
       ),
 ];
 
+/// A desktop Review at text 2.0 with one removal and three updated rows, below
+/// a header of the height the page has.
+Future<void> _pumpShortReview(
+  WidgetTester tester, {
+  bool confirmed = false,
+}) async {
+  await tester.runAsync(loadPinnedTestFonts);
+  tester.platformDispatcher.textScaleFactorTestValue = 2;
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final updated = [
+    for (var i = 1; i <= 3; i++) _generated('row $i', i, builderKey: 'row-$i'),
+  ];
+  final review = SetupReview(
+    base: [
+      ...updated,
+      _generated('gone', 9, builderKey: 'gone'),
+    ],
+    plan: (
+      channels: [
+        for (final channel in updated)
+          Channel(
+            id: channel.id,
+            number: channel.number,
+            name: channel.name,
+            source: const LibrarySource(
+              libraryId: 'archive',
+              libraryType: PlexLibraryType.movie,
+            ),
+            playbackMode: channel.playbackMode,
+            anchor: channel.anchor,
+            shuffleSeed: channel.shuffleSeed,
+            builderKey: channel.builderKey,
+          ),
+      ],
+      allocatedOriginals: 3,
+      excludedOriginals: 0,
+      allocatedExtras: 0,
+      excludedExtras: 0,
+      numberLimitExcluded: 0,
+      existingSkipped: 0,
+      unmatchedGenerated: const [],
+      eligibleOriginalsByStrategy: const {},
+      allocatedOriginalsByStrategy: const {},
+      allocatedChannelsByStrategy: const {},
+      truncated: false,
+    ),
+    mode: ChannelBuildMode.replace,
+    strategyBySource: const {},
+  );
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: LineupTheme.forName(LineupThemeName.emberSteel),
+      builder: LineupCanvas.builder,
+      home: Scaffold(
+        body: Padding(
+          padding: const EdgeInsets.fromLTRB(48, 104, 48, 24),
+          child: SetupReviewStep(
+            review: review,
+            notice: null,
+            removalConfirmed: confirmed,
+            header: const SizedBox(
+              key: ValueKey('short-review-header'),
+              height: 187,
+            ),
+            sourceOrder: const [],
+            sourceLabel: (_) => 'Library',
+            initialFilter: SetupReviewFilter.updated,
+            restoreInitialFilter: true,
+            initialSearch: '',
+            onFilterChanged: (_) {},
+            onSearchChanged: (_) {},
+            isGeneratedSourceConfirmedGone: (_) => false,
+            onBack: () {},
+            onModeChanged: (_) {},
+            onRemovalChanged: (_, _) {},
+            onRemovalConfirmationChanged: (_) {},
+            onApply: () {},
+            onViewLineup: () {},
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+String? _shortReviewFocus(WidgetTester tester) {
+  final context = FocusManager.instance.primaryFocus?.context;
+  if (context == null) return null;
+  String? found;
+  void look(Widget widget) => found ??= switch (widget.key) {
+    ValueKey(value: 'channel-setup-replace-confirmation') => 'checkbox',
+    ValueKey(value: 'back-to-configure') => 'Back',
+    ValueKey(value: 'apply-reviewed-lineup') => 'Apply',
+    ValueKey(value: 'review-build-method') => 'overview',
+    ValueKey(value: final String key) when key.startsWith('review-channel-') =>
+      'row',
+    _ => null,
+  };
+  look(context.widget);
+  context.visitAncestorElements((element) {
+    look(element.widget);
+    return found == null;
+  });
+  return found;
+}
+
+Future<void> _tabTo(
+  WidgetTester tester,
+  String target, {
+  bool backwards = false,
+}) async {
+  for (var i = 0; i < 40; i++) {
+    if (backwards) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    if (backwards) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    if (_shortReviewFocus(tester) == target) return;
+  }
+  fail('Tab never reached $target');
+}
+
+/// Whether the focused control, and the consent's sentence with its checkbox,
+/// are whole in view, or fill it where they are taller.
+void _expectFocusShown(WidgetTester tester, String target, String reason) {
+  final focused = FocusManager.instance.primaryFocus!.context!;
+  final list = find.byKey(const ValueKey('channel-setup-review-roster'));
+  final window = Offset.zero & tester.view.physicalSize;
+  final view = focused.findAncestorWidgetOfExactType<CustomScrollView>() == null
+      ? window
+      : tester.getRect(list).intersect(window);
+  Rect rect(RenderObject? box) => MatrixUtils.transformRect(
+    box!.getTransformTo(null),
+    Offset.zero & (box as RenderBox).size,
+  );
+  for (final part in [
+    rect(focused.findRenderObject()),
+    if (target == 'checkbox')
+      rect(focused.findAncestorRenderObjectOfType<RenderWrap>()),
+  ]) {
+    expect(
+      math.min(part.bottom, view.bottom) - math.max(part.top, view.top),
+      greaterThanOrEqualTo(math.min(part.height, view.height) - .5),
+      reason: '$reason: $part in $view',
+    );
+  }
+}
+
 Channel _generated(String id, int number, {required String builderKey}) =>
     Channel(
       id: id,
@@ -5646,6 +6582,43 @@ Channel _generated(String id, int number, {required String builderKey}) =>
       shuffleSeed: number,
       builderKey: builderKey,
     );
+
+/// The platform sets the height of the segmented controls.
+final _desktop = TargetPlatformVariant.only(TargetPlatform.windows);
+
+Channel _missingSource(int index, {String? name}) => Channel(
+  id: 'missing-$index',
+  number: 90 + index,
+  name: name ?? 'Missing collection $index',
+  source: LibrarySource(
+    libraryId: 'movies',
+    libraryType: PlexLibraryType.movie,
+    filters: {
+      LibraryFilter.collection: [name ?? 'Missing collection $index'],
+    },
+  ),
+  playbackMode: PlaybackMode.shuffle,
+  anchor: DateTime.utc(2026),
+  shuffleSeed: 90 + index,
+  builderKey: 'missing-$index',
+);
+
+int _wholeReviewRows(WidgetTester tester) {
+  final viewport = tester.getRect(
+    find.byKey(const ValueKey('channel-setup-review-roster')),
+  );
+  return find
+      .byWidgetPredicate(
+        (widget) => switch (widget.key) {
+          ValueKey<String>(:final value) => value.startsWith('review-channel-'),
+          _ => false,
+        },
+      )
+      .evaluate()
+      .map((row) => tester.getRect(find.byWidget(row.widget)))
+      .where((row) => row.top >= viewport.top && row.bottom <= viewport.bottom)
+      .length;
+}
 
 final _missingChannel = Channel(
   id: 'missing',
@@ -5682,3 +6655,16 @@ final _partialMedia = [
       parts: [PlexMediaPart(path: '/parts/member/$index')],
     ),
 ];
+
+class _CountingReview extends SetupReview {
+  _CountingReview({required super.base, required super.plan})
+    : super(mode: ChannelBuildMode.merge, strategyBySource: const {});
+
+  int lookups = 0;
+
+  @override
+  Map<String, BuilderStrategy> get strategyBySource {
+    lookups++;
+    return super.strategyBySource;
+  }
+}

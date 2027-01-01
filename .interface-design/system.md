@@ -125,7 +125,9 @@ label. Keep the existing surface geometry. Wrap between words where the
 surface allows multiple lines. Use a one-line ellipsis when a word exceeds
 the name column. Where the Guide has a spare line, move a library tag there when it
 cannot fit beside the name. Mini Guide keeps library and Watching inline (UI audit 2
-decision, 2026-11-16). Keep the full library
+decision, 2026-11-16). On the watched channel "Watching" is never cut: on desktop the
+library is shortened, then dropped, and only then does the name give way (final
+review, 2026-12-29). Keep the full library
 in the accessible label.
 
 Setup names its steps Libraries, Channels and Review. Choose channels adds
