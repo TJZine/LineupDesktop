@@ -791,11 +791,15 @@ class _GuideViewState extends State<GuideView>
     var first = (widget.controller.verticalOffsetFor(rowHeight) / rowHeight)
         .round();
     final cursor = widget.controller.focusedChannelIndex;
-    if (viewport != null && cursor >= 0) {
+    if (viewport == null) return first * rowHeight;
+    if (cursor >= 0) {
       final whole = math.max(1, ((viewport + 0.000001) / rowHeight).floor());
       first = math.min(cursor, math.max(first, cursor - whole + 1));
     }
-    return first * rowHeight;
+    // Channels may have been removed while the Guide was closed. Start the
+    // list and its first schedule request at the same legal offset.
+    final end = widget.controller.channels.length * rowHeight - viewport;
+    return math.min(first * rowHeight, math.max(0.0, end));
   }
 
   ScrollController _scrollFor(
@@ -1711,14 +1715,7 @@ class _GuideViewState extends State<GuideView>
               final offset = scroll.hasClients
                   ? scroll.offset
                   : DeviceProfile.of(context).isTv
-                  ? math.min(
-                      scroll.initialScrollOffset,
-                      math.max(
-                        0.0,
-                        channels.length * policy.rowHeight -
-                            (constraints.maxHeight - pinnedRulerHeight),
-                      ),
-                    )
+                  ? scroll.initialScrollOffset
                   : 0.0;
               final visible = GuideGeometry.visibleRows(
                 // Dividing a whole-row offset can land just below its row.

@@ -208,6 +208,40 @@ void main() {
     });
   }
 
+  for (final allFailed in [false, true]) {
+    testWidgets('a shorter lineup opens at its last valid row before settling, '
+        'all failed: $allFailed', (tester) async {
+      final page = _Guide(tester);
+      await page.open();
+      final whole = page.wholeRows;
+      page.guide.moveVertical(35);
+      await tester.pumpAndSettle();
+      page.scroll.jumpTo(page.scroll.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      await page.close();
+      await page.lineup.deleteChannels(
+        expectedChannels: page.lineup.channels.skip(36).toList(),
+      );
+      final first = 36 - whole;
+      page.lineup.failing.addAll([
+        for (var i = allFailed ? first : first + 1; i < 36; i++) 'channel-$i',
+      ]);
+      page.guide.requestViewport(first, whole);
+      await tester.pumpAndSettle();
+      page.demands.clear();
+      await page.open(settle: false);
+      final message = find.text('Schedules couldn’t load');
+      expect(page.guide.focusedChannelIndex, 35);
+      expect(page.firstRow, closeTo(first, .001));
+      expect(page.demands.first, first);
+      expect(message, allFailed ? findsOneWidget : findsNothing);
+      final opening = page.scroll.offset;
+      await tester.pumpAndSettle();
+      expect(page.scroll.offset, closeTo(opening, .001));
+      expect(message, allFailed ? findsOneWidget : findsNothing);
+    });
+  }
+
   testWidgets('scrolled rows are never pulled back to the cursor', (
     tester,
   ) async {
