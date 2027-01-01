@@ -37,19 +37,9 @@ Future<void> revealListRow({
   // A distant move can put the destination outside the lazy list's cache.
   // Seek by a viewport at a time, then use the actual row bounds. An arrow
   // normally stays within the cache and needs just this frame's layout.
-  final owner = FocusManager.instance.primaryFocus;
   for (var attempt = 0; attempt <= itemCount; attempt++) {
     await WidgetsBinding.instance.endOfFrame;
     if (!active()) return;
-    // A disappearing button or a closing dialog can leave focus on the route
-    // scope. A new control reached while seeking owns it from then on.
-    final current = FocusManager.instance.primaryFocus;
-    if (current != null &&
-        current is! FocusScopeNode &&
-        current != owner &&
-        !focusNode.hasFocus) {
-      return;
-    }
     final rows = listRows(controller);
     if (rows == null || rows.firstChild == null) return;
     final position = controller.position;

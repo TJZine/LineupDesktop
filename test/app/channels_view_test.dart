@@ -1421,7 +1421,10 @@ void main() {
     tester.widget<TextButton>(header).focusNode!.requestFocus();
     await tester.pump();
     expectDisclosure(Tristate.isTrue);
-    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('channel-row-custom')), findsNothing);
     expectDisclosure(Tristate.isFalse);

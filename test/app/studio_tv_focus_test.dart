@@ -26,6 +26,7 @@ import '../support/ui_fixture.dart';
 void main() {
   for (final (useDialog, filtered) in [
     (false, false),
+    (false, true),
     (true, false),
     (true, true),
   ]) {
@@ -56,6 +57,28 @@ void main() {
           await page.press(LogicalKeyboardKey.select);
         }
 
+        if (filtered && !useDialog) {
+          final search = _key('studio-rundown-search');
+          await tester.enterText(search, 'Program 24');
+          await page.settle();
+          final last = _key('studio-rundown-item-24');
+          await activate(
+            find.descendant(
+              of: last,
+              matching: find.byIcon(Icons.arrow_upward),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.widget<TextField>(search).controller!.text, isEmpty);
+          expect(
+            page.focused(
+              find.descendant(of: last, matching: find.text('Program 24')),
+            ),
+            isTrue,
+          );
+          page.expectFocusWhole();
+          return;
+        }
         await tester.ensureVisible(row);
         await page.settle();
         for (final down in [true, false]) {

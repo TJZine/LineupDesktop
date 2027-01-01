@@ -950,8 +950,12 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
     required bool fromDialog,
   }) async {
     final generation = ++_moveGeneration;
+    final navigation = LineupFocusScope.navigationGenerationOf(context);
     await WidgetsBinding.instance.endOfFrame;
-    if (!mounted || generation != _moveGeneration) return;
+    bool current() =>
+        generation == _moveGeneration &&
+        navigation == LineupFocusScope.navigationGenerationOf(context);
+    if (!mounted || !current()) return;
     final node = _rundownFocus[entry];
     if (node == null) return;
     if (!LineupFocusScope.visible(context) || handheldStacked(context)) {
@@ -968,11 +972,13 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
     if (index < 0) return;
     // Detaching a focused row otherwise restores an old search editor from
     // focus history and can reopen the keyboard during the jump.
-    if (fromDialog && node.hasFocus) node.unfocus();
+    if ((fromDialog || _rundownSearch.text.isNotEmpty) && node.hasFocus) {
+      node.unfocus();
+    }
     if (_rundownSearch.text.isNotEmpty) setState(_rundownSearch.clear);
     bool active() =>
         mounted &&
-        generation == _moveGeneration &&
+        current() &&
         widget.active &&
         _manualRundown &&
         !_saving &&

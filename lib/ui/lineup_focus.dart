@@ -45,6 +45,14 @@ class LineupFocusScope extends StatefulWidget {
   static bool visible(BuildContext context, [bool focused = true]) =>
       focused && (_FocusVisibility.maybeOf(context)?.visible ?? true);
 
+  /// A pending row move yields to the user's next navigation. Focus history
+  /// alone cannot tell a new key from an automatically restored control.
+  static int navigationGenerationOf(BuildContext context) =>
+      context
+          .findAncestorStateOfType<_LineupFocusScopeState>()
+          ?._navigationGeneration ??
+      0;
+
   /// Reveal a row that moved in layout without an arrow traversal.
   static void revealMovedRow(BuildContext row) {
     if (!visible(row)) return;
@@ -83,6 +91,7 @@ class LineupFocusScope extends StatefulWidget {
 class _LineupFocusScopeState extends State<LineupFocusScope> {
   bool _visible = false;
   bool _initialized = false;
+  int _navigationGeneration = 0;
   late final _reveal = _ArrowReveal(() => mounted && _visible);
   late final _arrowActions = <Type, Action<Intent>>{
     DirectionalFocusIntent: _ArrowAction(_reveal),
@@ -151,6 +160,11 @@ class _LineupFocusScopeState extends State<LineupFocusScope> {
   /// Runs before any control sees the key, so the focus is still where it was
   /// at the press.
   KeyEventResult _onEarlyKey(KeyEvent event) {
+    if (event is KeyDownEvent ||
+        (event is KeyRepeatEvent &&
+            !_activationKeys.contains(event.logicalKey))) {
+      _navigationGeneration++;
+    }
     final key = event.physicalKey;
     final focus = FocusManager.instance.primaryFocus;
     if (event is KeyRepeatEvent) {

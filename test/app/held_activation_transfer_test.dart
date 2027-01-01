@@ -236,6 +236,7 @@ void main() {
 
         held('Move to… follows the channel across the list', (page) async {
           await page.startReorder(40);
+          await page.focus(find.text('Cancel'));
           final tester = page.tester;
           final move = find.descendant(
             of: page.firstChannel,
@@ -364,6 +365,8 @@ void main() {
           page,
         ) async {
           await page.startReorder(count);
+          // The framework can restore this control when an arrow turns off.
+          await page.focus(find.text('Cancel'));
           await page.focusTooltip('Move Channel 1 down');
           for (final down in [true, false]) {
             final tester = page.tester;

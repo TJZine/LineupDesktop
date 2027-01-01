@@ -220,6 +220,8 @@ class _StudioProgrammingState extends State<_StudioProgramming> {
 
   void _selectSource(StudioSourceChoice? choice) {
     if (choice == _session.sourceChoice) return;
+    // Choosing the same segment again would restore the original mix.
+    if (_session.source is MixedSource) LineupFocusScope.endHeldPress(context);
     _picker.close(notify: false);
     _selectionPending = false;
     _holdMixAction();

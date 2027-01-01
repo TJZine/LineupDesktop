@@ -3584,7 +3584,11 @@ void main() {
             await key(LogicalKeyboardKey.select);
             expectFocusShown('Library');
             if (chosen) {
-              await key(LogicalKeyboardKey.select);
+              await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+              await tester.pumpAndSettle();
+              await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+              await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+              await tester.pumpAndSettle();
               expect(find.textContaining('Being replaced'), findsOneWidget);
               expectFocusShown('Library');
             }

@@ -861,6 +861,7 @@ class ChannelsViewState extends State<ChannelsView> {
       : !_collapsedSearchGroups.contains(key);
 
   void _toggleGroup(String key) => setState(() {
+    LineupFocusScope.endHeldPress(context);
     final toggled = _searchQuery.isEmpty ? _openGroups : _collapsedSearchGroups;
     if (!toggled.remove(key)) toggled.add(key);
   });
@@ -2909,6 +2910,7 @@ class ChannelsViewState extends State<ChannelsView> {
       _reorderIds.insert(to, id);
     });
     if (action == null) return; // Drag or stacked row menu.
+    final navigation = LineupFocusScope.navigationGenerationOf(context);
     final target = switch (action) {
       _MoveAction.up when to == 0 => _MoveAction.down,
       _MoveAction.down when to == _reorderIds.length - 1 => _MoveAction.up,
@@ -2924,6 +2926,7 @@ class ChannelsViewState extends State<ChannelsView> {
             mounted &&
             _mode == _DirectoryMode.reorder &&
             generation == _actionsGeneration &&
+            navigation == LineupFocusScope.navigationGenerationOf(context) &&
             !_saving &&
             !handheldStacked(context) &&
             LineupFocusScope.visible(context) &&
