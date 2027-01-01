@@ -24,6 +24,90 @@ import '../support/ui_fixture.dart';
 /// Every row of Studio that takes the focus on TV shows it. The tests press
 /// the remote's keys only and read the colors from the painted page.
 void main() {
+  for (final (useDialog, filtered) in [
+    (false, false),
+    (true, false),
+    (true, true),
+  ]) {
+    _tv(
+      'reordering a program keeps the row in view, dialog $useDialog, filtered $filtered',
+      LineupThemeName.emberSteel,
+      (page) async {
+        final tester = page.tester;
+        await page.open(
+          _controller([
+            _channel(
+              1,
+              'One',
+              ManualSource([
+                for (var i = 0; i < 25; i++) channelItemFor(_episode(i)),
+              ]),
+            ),
+          ], extra: 19),
+        );
+        final row = _key('studio-rundown-item-0');
+        final title = find.descendant(
+          of: row,
+          matching: find.text('Program 0'),
+        );
+        Future<void> activate(Finder label) async {
+          Focus.of(tester.element(label)).requestFocus();
+          await page.settle();
+          await page.press(LogicalKeyboardKey.select);
+        }
+
+        await tester.ensureVisible(row);
+        await page.settle();
+        for (final down in [true, false]) {
+          if (useDialog) {
+            final search = _key('studio-rundown-search');
+            if (down && filtered) {
+              await tester.enterText(search, 'Program 0');
+              await page.settle();
+            }
+            await activate(
+              find.descendant(of: row, matching: find.text('Move to…')),
+            );
+            if (down) {
+              await tester.enterText(_key('move-program-search'), 'Program 24');
+              await page.settle();
+              await activate(find.text('After'));
+            }
+            await activate(find.text('Move'));
+            await tester.pumpAndSettle();
+            expect(tester.widget<TextField>(search).controller!.text, isEmpty);
+            expect(page.focused(title), isTrue);
+            page.expectFocusWhole();
+            expect(
+              find.descendant(
+                of: row,
+                matching: find.textContaining(down ? '25 of 25' : '1 of 25'),
+              ),
+              findsWidgets,
+            );
+          } else {
+            for (var step = 0; step < 24; step++) {
+              await activate(
+                find.descendant(
+                  of: row,
+                  matching: find.byIcon(
+                    down ? Icons.arrow_downward : Icons.arrow_upward,
+                  ),
+                ),
+              );
+              expect(page.focused(title), isTrue);
+              page.expectFocusWhole();
+            }
+          }
+          await page.shoot();
+          expect(page._surface(row), page.roles.focusedSurface);
+        }
+      },
+      large: true,
+      scale: 1.3,
+    );
+  }
+
   for (final theme in LineupThemeName.values) {
     _tv('switches and the Mini-marathons note show the focus', theme, (
       page,

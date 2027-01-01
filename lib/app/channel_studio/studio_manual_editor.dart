@@ -50,6 +50,7 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
   final _cancelSelectionFocus = FocusNode(debugLabel: 'Cancel selection');
   final _browseScroll = ScrollController();
   final _rundownScroll = ScrollController();
+  int _moveGeneration = 0;
   final _browseSelection = <String>{};
   final _browseSelectionItems = <String, PlexMediaItem>{};
   final _manualFilters = <LibraryFilter, List<String>>{};
@@ -917,9 +918,7 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
     _changed(() {
       _rundown.move(entry, delta);
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _rundownFocus[entry]?.requestFocus();
-    });
+    unawaited(_followMove(entry, fromDialog: false));
   }
 
   void _reorderManual(int from, int to) {
@@ -943,6 +942,56 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
     _changed(() {
       _rundown.moveTo(entry, target.index, after: target.after);
     });
+    await _followMove(entry, fromDialog: true);
+  }
+
+  Future<void> _followMove(
+    ManualOccurrence entry, {
+    required bool fromDialog,
+  }) async {
+    final generation = ++_moveGeneration;
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || generation != _moveGeneration) return;
+    final node = _rundownFocus[entry];
+    if (node == null) return;
+    if (!LineupFocusScope.visible(context) || handheldStacked(context)) {
+      // Arrow clicks already transfer focus to the row. A pointer move via
+      // the dialog leaves focus restoration to the route.
+      if (!fromDialog) node.requestFocus();
+      return;
+    }
+
+    // A search can hide the destination. Return to the complete order
+    // for a keyboard move, preserving the exact occurrence of a repeat.
+    final entries = _rundown.occurrences;
+    final index = entries.indexOf(entry);
+    if (index < 0) return;
+    // Detaching a focused row otherwise restores an old search editor from
+    // focus history and can reopen the keyboard during the jump.
+    if (fromDialog && node.hasFocus) node.unfocus();
+    if (_rundownSearch.text.isNotEmpty) setState(_rundownSearch.clear);
+    bool active() =>
+        mounted &&
+        generation == _moveGeneration &&
+        widget.active &&
+        _manualRundown &&
+        !_saving &&
+        _rundownSearch.text.isEmpty &&
+        _rundownFocus[entry] == node &&
+        LineupFocusScope.visible(context) &&
+        ModalRoute.isCurrentOf(context) == true;
+    await revealListRow(
+      controller: _rundownScroll,
+      index: index,
+      itemCount: entries.length,
+      focusNode: node,
+      active: active,
+    );
+    // The whole editor can scroll independently of its program list.
+    await WidgetsBinding.instance.endOfFrame;
+    if (active() && node.hasPrimaryFocus && node.context != null) {
+      LineupFocusScope.revealMovedRow(node.context!);
+    }
   }
 
   List<({ManualOccurrence entry, int index})> _visibleRundownEntries(

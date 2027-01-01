@@ -11,6 +11,7 @@ import '../channels/scheduler.dart'
 import '../plex/plex_models.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
+import '../ui/lineup_list_reveal.dart';
 import '../ui/channel_facts.dart' show channelRhythmLabel;
 import '../ui/program_text.dart';
 import '../ui/handheld_management.dart';
