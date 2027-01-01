@@ -583,7 +583,7 @@ the shared core, with these platform-specific values:
 ## Android backend
 
 `android/app/src/main/kotlin/com/tjzine/lineup/player/` implements the same wire
-with Media3 **1.11.1**; it does not use or duplicate the desktop libmpv core.
+with Media3 **1.11.2**; it does not use or duplicate the desktop libmpv core.
 The Dart composition root selects the existing method-channel transport on
 Android. Plex, schedule joins, recovery, persistence and navigation remain Dart
 policy. `clientApiVersion: 1` is an Android adapter constant, not an mpv version.
@@ -975,8 +975,9 @@ cues. Benign decoration failures still use stock parsing within the same bound.
 Media3 library logging is disabled before player creation in non-debuggable
 builds because stock parser warnings can contain raw subtitle text.
 
-Pinned Media3 1.11.1 can lose overlapping SSA events after a paused same-load
-seek when several events share a start timestamp. A stock parser control
+Media3 1.11.1 can lose overlapping SSA events after a paused same-load
+seek when several events share a start timestamp. The pinned 1.11.2 does not
+change that code. A stock parser control
 reproduced the loss independently of the decorator: on V1's synthetic
 `subtitle-ass-dialogue.mkv` overlap fixture, native input counts were three at a
 fresh 7-second start, one after

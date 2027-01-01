@@ -157,7 +157,7 @@ coverage case, not evidence of retained alpha. The mov_text control instead
 comes from authored ASS and is verified by decoding back to ASS: its dialogue
 contains explicit `\1c` color and `\1a&H40&` alpha spans.
 
-Keep the ASS source's blank section separators. Media3 1.11.1 otherwise skips
+Keep the ASS source's blank section separators. Media3 1.11.2 otherwise skips
 the last PlayResY/Style rows; the real-parser JVM test checks authored fractional
 size and color so a fallback-style render cannot stand in for ASS fidelity.
 

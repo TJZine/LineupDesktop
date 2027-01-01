@@ -132,7 +132,7 @@ D8 does not establish its one-display-frame transition bound.
 
 Use the Flutter identity in [tool/flutter_version.json](../tool/flutter_version.json)
 (currently 3.50.1). Android uses the stock Flutter engine; desktop engine patches
-are unrelated. The host uses Gradle 9.5.0, Android Gradle Plugin 9.3.1,
+are unrelated. The host uses Gradle 9.9.4, Android Gradle Plugin 9.3.3,
 application KGP 2.4.21 and JDK 17. Compile/target SDK and NDK follow the pinned Flutter
 SDK defaults (currently API 36 and NDK 28.2.13676358); minimum SDK is 28.
 Install Android SDK platform-tools, platform 36 and build-tools 36.0.0, and the
@@ -166,7 +166,7 @@ disposable emulator/device and preserve existing production installations and
 data. Keep the authorized production key and protected backups in the isolated
 signing context. Losing that key prevents in-place production updates.
 
-The wrapper scripts and JAR are committed official Gradle 9.5.0 bytes.
+The wrapper scripts and JAR are committed official Gradle 9.9.4 bytes.
 `python3 tool/android/check-wrapper.py` checks their published identities and the
 distribution checksum before Gradle execution. CI also runs the maintained
 Gradle wrapper-validation action. Wrapper regeneration is a reviewed toolchain
@@ -177,7 +177,7 @@ constraint addresses the affected older transitive Android dependency. Actual
 settings buildscript classpath and `releaseRuntimeClasspath` reports establish selected
 versions through `check-resolved-dependencies.py`. [Kotlin advisory](https://github.com/advisories/GHSA-r937-wjx7-w2jp),
 [Guava advisory](https://github.com/google/guava/security/advisories/GHSA-xxph-c9ww-hj94).
-Flutter's included Gradle build requests KGP 2.2.20 and resolves 2.3.20
+Flutter's included Gradle build requests KGP 2.2.20 and resolves 2.4.21
 through Gradle's Kotlin DSL plugin. The app's settings classpath selects
 KGP 2.4.21 and Guava 33.4.0-jre. The shipped runtime selects Guava
 33.8.0-android. Keep the older SDK/build-tool advisory exposure
@@ -213,6 +213,7 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 cp -R "$FLUTTER_SDK" "$scratch/flutter"
 export PATH="$scratch/flutter/bin:$JAVA_HOME/bin:$PATH"
+export ANDROID_HOME="$sdk"
 export GRADLE_USER_HOME="$scratch/gradle"
 export GRADLE_OPTS=-Dorg.gradle.project.android.builder.sdkDownload=false
 
@@ -524,7 +525,8 @@ An empty public parse releases SsaParser's reference to rewritten scratch after
 each packet. HLS/transcoding is not wired to this decorator.
 
 Media3 1.11.1 has an observed SSA overlap limitation: a paused same-load seek can
-omit dialogue events with a shared start timestamp. A stock-parser control
+omit dialogue events with a shared start timestamp. The pinned 1.11.2 does not
+change the SSA parser or seeking. A stock-parser control
 reproduced the same native output, so changing Lineup styling cannot reconstruct
 the missing events. See the [protocol's SSA limitation](native-player-protocol.md#android-subtitle-mechanisms)
 for the control and its scope. Fresh-load recovery does not establish that the
