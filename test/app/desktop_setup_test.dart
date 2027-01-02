@@ -4076,6 +4076,50 @@ void main() {
     expect(controller.applyCalls, 0);
   });
 
+  for (final tv in [true, false]) {
+    testWidgets('source reorder reveals the whole row at both edges, TV $tv', (
+      tester,
+    ) async {
+      final controller = _SetupController();
+      addTearDown(controller.dispose);
+      await _pump(tester, controller, isTv: tv, reviewRenderScale: 1.3);
+      await _advanceToConfigure(tester);
+      if (!tv) {
+        tester.view.physicalSize = const Size(900, 580);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byKey(const ValueKey('configure-section-2')));
+      await tester.pumpAndSettle();
+      final row = find.byKey(const ValueKey('source-order-playlists'));
+      final list = find.byKey(const ValueKey('channel-configuration'));
+      Finder arrow(String direction) => find.descendant(
+        of: row,
+        matching: find.byWidgetPredicate(
+          (w) => w is IconButton && w.tooltip == 'Move $direction',
+        ),
+      );
+      FocusNode node(String direction) =>
+          tester.widget<IconButton>(arrow(direction)).focusNode!;
+      await tester.ensureVisible(row);
+      node('later').requestFocus();
+      await tester.pumpAndSettle();
+      for (final direction in ['later', 'earlier']) {
+        for (var i = 1; i < BuilderStrategy.values.length; i++) {
+          expect(node(direction).hasPrimaryFocus, isTrue);
+          await tester.sendKeyEvent(
+            tv ? LogicalKeyboardKey.select : LogicalKeyboardKey.enter,
+          );
+          await tester.pumpAndSettle();
+          final view = tester.getRect(list);
+          final bounds = tester.getRect(row);
+          expect(bounds.top, greaterThanOrEqualTo(view.top - .01));
+          expect(bounds.bottom, lessThanOrEqualTo(view.bottom + .01));
+        }
+      }
+      expect(node('later').hasPrimaryFocus, isTrue);
+    });
+  }
+
   testWidgets(
     'source reorder keeps keyboard focus through the first boundary',
     (tester) async {

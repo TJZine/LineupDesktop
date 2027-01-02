@@ -235,11 +235,19 @@ class _StudioStationState extends State<_StudioStation> {
       ? 'Mini-marathons are available when this source includes episodes with series information.'
       : null;
 
-  Widget _playbackNoteText(String note) => Focus(
-    child: Semantics(
-      key: const Key('studio-mini-marathon-explanation'),
-      focusable: true,
-      child: Text(note, style: _studioSupportStyle(context)),
+  Widget _playbackNoteText(String note) => _StudioRowFocus(
+    child: Focus(
+      child: Semantics(
+        key: const Key('studio-mini-marathon-explanation'),
+        focusable: true,
+        child: Padding(
+          padding: _StudioRowFocus.clearance(context, vertical: true),
+          child: Builder(
+            builder: (context) =>
+                Text(note, style: _studioSupportStyle(context)),
+          ),
+        ),
+      ),
     ),
   );
 
@@ -326,15 +334,17 @@ class _StudioStationState extends State<_StudioStation> {
             ),
             SizedBox(
               width: inline ? 230 : constraints.maxWidth,
-              child: SwitchListTile(
-                key: const Key('studio-include-specials'),
-                contentPadding: EdgeInsets.zero,
-                value: _session.includeSpecials,
-                title: const Text('Include specials'),
-                onChanged: _saving
-                    ? null
-                    : (value) =>
-                          _changed(() => _session.includeSpecials = value),
+              child: _StudioRowFocus(
+                child: SwitchListTile(
+                  key: const Key('studio-include-specials'),
+                  contentPadding: _StudioRowFocus.clearance(context),
+                  value: _session.includeSpecials,
+                  title: const Text('Include specials'),
+                  onChanged: _saving
+                      ? null
+                      : (value) =>
+                            _changed(() => _session.includeSpecials = value),
+                ),
               ),
             ),
             if (note != null && inline)

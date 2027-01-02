@@ -973,6 +973,15 @@ text 1.0, 1.3 and 2.0; stacked rows instead of desktop tables).
 - No new touch editing (no drag redesign, no new pickers); the existing
   pickers follow B5/B6 when H5 touches them.
 - Rendered: `sheets/ub4-studio.png`.
+- **Mixed sources (J7, December 30, 2026):** a mix lists its sources in order. On a
+  custom channel, Replace source shows the three source choices and Keep the mix
+  hides them again. See `docs/desktop-ui-design-spec.md` for the rule.
+- **Schedule preview's line (J4, December 30, 2026):** where the facts don't fit one
+  line they wrap between facts, each one whole. A fact wider than the line wraps
+  between its words. A message in its place is still cut to one line.
+- **Keyboard focus in the wide preview (J13, December 30, 2026):** on a wide tablet
+  the preview beside the editor follows the desktop rule in
+  `docs/desktop-ui-design-spec.md`. The phone page keeps its own.
 
 ### Item 5. Diagnostics
 
@@ -1134,9 +1143,31 @@ win where they differ.
   in the instruction, the message or the QR caption repeats it. The instruction, code, button
   and status keep the room a working code gives them, so nothing moves when it stops working.
   On phones the problem line stands in the middle of the room the instruction and code leave.
+  The footer then has neither the dot nor a status, only their room (joint review J12,
+  December 30).
 - **QR placeholder (R15):** "Unavailable" and "Code expired" never break inside a word. At
   large text the whole label takes the size its longest word needs.
 - **Setup, Libraries (R12):** the library's type stands beside its name where every row has
   room for it, else under every name, left-aligned. The scan status follows below.
 - **Selects in Studio, Setup and Settings (R16):** the chevron of a disabled field has the
   field's disabled text color.
+
+## December 30, 2026 joint review
+
+Agreed by Claude and both Astra reviewers. These amend the items named and win where they
+differ.
+
+- **Icons over the picture (J2):** Minimize and Full screen in the portrait Player and Shrink
+  picture in the Guide have a dark shadow in the icon's own shape: a tight part along its edge
+  and a soft one that fades out within about 15 cu. No plate, disc or outline. Over a white
+  scene the icon has at least 3 : 1 against what is right beside its edge. Size, position,
+  touches and semantics don't change, and the shadow ends inside the picture. Enlarge picture
+  sits on the colored strip and has none. Neither has a stopped Player, which shows no picture.
+- **Settings, Visible hours (J3):** where the setting is offered, its helper text says that it
+  applies when the Guide is wide and that a narrower Guide uses a fixed scale.
+- **Diagnostics (J5):** one Recording settings button, in the message while recording is off
+  and in the events header while it is on.
+- **Unchecked checkboxes and off switches (J1):** the outline has at least 3:1 against
+  the surface it sits on, and an off switch's thumb at least 3:1 against its track, in all four
+  themes. Both take the theme's muted text color. Checked, indeterminate and disabled controls and
+  the borders of cards and fields are unchanged.

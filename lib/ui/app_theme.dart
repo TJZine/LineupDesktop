@@ -34,7 +34,8 @@ class LineupThemeRoles extends ThemeExtension<LineupThemeRoles> {
     required this.scrim,
     required this.panelRadius,
     required this.overlaySafeArea,
-  });
+    Color? uncheckedControl,
+  }) : uncheckedControl = uncheckedControl ?? mutedText;
 
   final Color deepBackground;
   final Color primarySurface;
@@ -56,6 +57,11 @@ class LineupThemeRoles extends ThemeExtension<LineupThemeRoles> {
   final bool largeFocusIndicators;
   final Color subtleBorder;
   final Color defaultBorder;
+
+  /// The outline of an unchecked checkbox, and the outline and thumb of an off
+  /// switch. Unlike a border it carries state, so it stands out from every
+  /// surface: the theme's muted ink at rest, the focused ink on a focus fill.
+  final Color uncheckedControl;
   final Color focusBorder;
   final double focusBorderWidth;
   final Color progressTrack;
@@ -86,6 +92,7 @@ class LineupThemeRoles extends ThemeExtension<LineupThemeRoles> {
     bool? largeFocusIndicators,
     Color? subtleBorder,
     Color? defaultBorder,
+    Color? uncheckedControl,
     Color? focusBorder,
     double? focusBorderWidth,
     Color? progressTrack,
@@ -114,6 +121,7 @@ class LineupThemeRoles extends ThemeExtension<LineupThemeRoles> {
     largeFocusIndicators: largeFocusIndicators ?? this.largeFocusIndicators,
     subtleBorder: subtleBorder ?? this.subtleBorder,
     defaultBorder: defaultBorder ?? this.defaultBorder,
+    uncheckedControl: uncheckedControl ?? this.uncheckedControl,
     focusBorder: focusBorder ?? this.focusBorder,
     focusBorderWidth: focusBorderWidth ?? this.focusBorderWidth,
     progressTrack: progressTrack ?? this.progressTrack,
@@ -157,6 +165,11 @@ class LineupThemeRoles extends ThemeExtension<LineupThemeRoles> {
           : other.largeFocusIndicators,
       subtleBorder: Color.lerp(subtleBorder, other.subtleBorder, t)!,
       defaultBorder: Color.lerp(defaultBorder, other.defaultBorder, t)!,
+      uncheckedControl: Color.lerp(
+        uncheckedControl,
+        other.uncheckedControl,
+        t,
+      )!,
       focusBorder: Color.lerp(focusBorder, other.focusBorder, t)!,
       focusBorderWidth:
           focusBorderWidth + (other.focusBorderWidth - focusBorderWidth) * t,
@@ -193,6 +206,7 @@ class LineupThemeRoles extends ThemeExtension<LineupThemeRoles> {
           largeFocusIndicators == other.largeFocusIndicators &&
           subtleBorder == other.subtleBorder &&
           defaultBorder == other.defaultBorder &&
+          uncheckedControl == other.uncheckedControl &&
           focusBorder == other.focusBorder &&
           focusBorderWidth == other.focusBorderWidth &&
           progressTrack == other.progressTrack &&
@@ -223,6 +237,7 @@ class LineupThemeRoles extends ThemeExtension<LineupThemeRoles> {
     largeFocusIndicators,
     subtleBorder,
     defaultBorder,
+    uncheckedControl,
     focusBorder,
     focusBorderWidth,
     progressTrack,
@@ -439,27 +454,67 @@ abstract final class LineupTheme {
           backgroundColor: WidgetStatePropertyAll(palette.elevatedSurface),
         ),
       ),
-      checkboxTheme: CheckboxThemeData(
-        side: BorderSide(color: palette.defaultBorder, width: 2),
-        fillColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected)
-              ? palette.progressFill
-              : Colors.transparent,
-        ),
-        checkColor: WidgetStatePropertyAll(palette.onFocus),
-      ),
-      switchTheme: SwitchThemeData(
-        trackOutlineColor: WidgetStateProperty.resolveWith(
-          (states) => states.contains(WidgetState.selected)
-              ? Colors.transparent
-              : palette.defaultBorder,
-        ),
-        trackOutlineWidth: const WidgetStatePropertyAll(2),
-      ),
+      checkboxTheme: checkboxStyle(palette),
+      switchTheme: switchStyle(palette),
       progressIndicatorTheme: ProgressIndicatorThemeData(
         color: palette.progressFill,
         linearTrackColor: palette.progressTrack,
       ),
+    );
+  }
+
+  static CheckboxThemeData checkboxStyle(LineupThemeRoles roles) =>
+      CheckboxThemeData(
+        side: WidgetStateBorderSide.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? null
+              : BorderSide(
+                  color: states.contains(WidgetState.disabled)
+                      ? roles.defaultBorder
+                      : roles.uncheckedControl,
+                  width: 2,
+                ),
+        ),
+        fillColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.selected)
+              ? roles.progressFill
+              : Colors.transparent,
+        ),
+        checkColor: WidgetStatePropertyAll(roles.onFocus),
+      );
+
+  /// [onFocusFill] is for a switch on a light TV focus fill. There an off
+  /// switch needs a light track under its dark thumb, whatever its own state.
+  static SwitchThemeData switchStyle(
+    LineupThemeRoles roles, {
+    bool onFocusFill = false,
+  }) {
+    bool off(Set<WidgetState> states) =>
+        !states.contains(WidgetState.selected) &&
+        !states.contains(WidgetState.disabled);
+    return SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((states) {
+        // Material's own thumb is white while the switch is in use.
+        final inUse =
+            states.contains(WidgetState.pressed) ||
+            states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.focused);
+        return off(states) && (onFocusFill || !inUse)
+            ? roles.uncheckedControl
+            : null;
+      }),
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) =>
+            onFocusFill && off(states) ? roles.focusedInsetSurface : null,
+      ),
+      trackOutlineColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? Colors.transparent
+            : states.contains(WidgetState.disabled)
+            ? roles.defaultBorder
+            : roles.uncheckedControl,
+      ),
+      trackOutlineWidth: const WidgetStatePropertyAll(2),
     );
   }
 

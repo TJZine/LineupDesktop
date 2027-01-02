@@ -375,11 +375,15 @@ class LicensesViewState extends State<LicensesView> {
       if (!page.content.hasPrimaryFocus &&
           (key == LogicalKeyboardKey.arrowDown ||
               key == LogicalKeyboardKey.arrowUp)) {
-        FocusManager.instance.primaryFocus?.focusInDirection(
-          key == LogicalKeyboardKey.arrowDown
-              ? TraversalDirection.down
-              : TraversalDirection.up,
-        );
+        if (FocusManager.instance.primaryFocus case final focus?) {
+          LineupFocusScope.moveFocus(
+            context,
+            focus,
+            key == LogicalKeyboardKey.arrowDown
+                ? TraversalDirection.down
+                : TraversalDirection.up,
+          );
+        }
         return KeyEventResult.handled;
       }
     }

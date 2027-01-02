@@ -36,6 +36,7 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
   final _valueControlsFocus = FocusNode(skipTraversal: true);
   final _selectedCountFocus = FocusNode(debugLabel: 'Filter selected count');
   final _firstValueFocus = FocusNode(debugLabel: 'First filter value');
+  final _firstCriterionFocus = FocusNode(debugLabel: 'First filter');
   final _valuesScroll = ScrollController();
   FocusNode? _returnToControls;
   List<String> get _activeFilterValues => widget.picker.values;
@@ -47,11 +48,14 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
   @override
   void initState() {
     super.initState();
-    if (widget.picker.activeKey != 'choose') {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _filterPickerFocus.requestFocus();
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.picker.activeKey != 'choose') {
+        _studioFocusInView(context, _filterPickerFocus);
+      } else if (DeviceProfile.of(context).isTv) {
+        _studioFocusInView(context, _firstCriterionFocus);
+      }
+    });
   }
 
   @override
@@ -61,8 +65,29 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
     _valueControlsFocus.dispose();
     _selectedCountFocus.dispose();
     _firstValueFocus.dispose();
+    _firstCriterionFocus.dispose();
     _valuesScroll.dispose();
     super.dispose();
+  }
+
+  // Clearing all or just the unavailable values disables or removes the
+  // action and can collapse a long summary above the picker. Restore focus
+  // to the surviving count after layout, regardless of focus history.
+  void _clearValues({Set<String>? only}) {
+    setState(() {
+      if (only == null) {
+        _pendingFilterValues.clear();
+      } else {
+        _pendingFilterValues.removeAll(only);
+      }
+      widget.onApply(_pendingFilterValues.toList());
+    });
+    if (!DeviceProfile.of(context).isTv) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && LineupFocusScope.visible(context)) {
+        _studioFocusInView(context, _selectedCountFocus);
+      }
+    });
   }
 
   KeyEventResult _navigateValues(KeyEvent event) {
@@ -134,8 +159,8 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
               widget.onCancel(),
         },
         child: Focus(
-          autofocus: true,
-          skipTraversal: isTv,
+          autofocus: !isTv,
+          canRequestFocus: !isTv,
           child: Column(
             key: const Key('studio-filter-criteria'),
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -155,6 +180,9 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
               for (final criterion in _facetKeys)
                 TextButton(
                   key: Key('studio-filter-$criterion'),
+                  focusNode: isTv && criterion == _facetKeys.first
+                      ? _firstCriterionFocus
+                      : null,
                   onPressed: () => widget.picker.open(
                     criterion,
                     facets.values[criterion] ?? const [],
@@ -195,22 +223,29 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
     final unavailable = _pendingFilterValues
         .where((value) => !_activeAvailableFilterValues.contains(value))
         .toSet();
-    Widget valueTile(String value) => CheckboxListTile(
-      focusNode: isTv && value == visible.first ? _firstValueFocus : null,
-      controlAffinity: ListTileControlAffinity.leading,
-      value: _pendingFilterValues.contains(value),
-      title: Text(
-        _activeAvailableFilterValues.contains(value)
-            ? (_activeFilterLabels[value] ?? value)
-            : '$value (unavailable — retained)',
-        style: LineupTypography.tvLabelStyle(context),
+    Widget valueTile(String value) => _StudioRowFocus(
+      child: CheckboxListTile(
+        focusNode: isTv && value == visible.first ? _firstValueFocus : null,
+        controlAffinity: ListTileControlAffinity.leading,
+        value: _pendingFilterValues.contains(value),
+        title: Text(
+          _activeAvailableFilterValues.contains(value)
+              ? (_activeFilterLabels[value] ?? value)
+              : '$value (unavailable — retained)',
+          style: LineupTypography.tvLabelStyle(context),
+        ),
+        onChanged: (checked) => setState(() {
+          // The next value takes this slot and its focus. Only a fresh
+          // activation may remove that value too.
+          if (_showPendingFilterValues && checked != true) {
+            LineupFocusScope.endHeldPress(context);
+          }
+          checked == true
+              ? _pendingFilterValues.add(value)
+              : _pendingFilterValues.remove(value);
+          widget.onApply(_pendingFilterValues.toList());
+        }),
       ),
-      onChanged: (checked) => setState(() {
-        checked == true
-            ? _pendingFilterValues.add(value)
-            : _pendingFilterValues.remove(value);
-        widget.onApply(_pendingFilterValues.toList());
-      }),
     );
     final media = MediaQuery.of(context);
     final independentlyScrollable =
@@ -272,27 +307,21 @@ class _StudioFilterPickerState extends State<_StudioFilterPicker> {
                   children: [
                     TextButton(
                       focusNode: isTv ? _selectedCountFocus : null,
-                      onPressed: () => setState(
-                        () => _showPendingFilterValues =
-                            !_showPendingFilterValues,
-                      ),
+                      onPressed: () => setState(() {
+                        LineupFocusScope.endHeldPress(context);
+                        _showPendingFilterValues = !_showPendingFilterValues;
+                      }),
                       child: Text('${_pendingFilterValues.length} selected'),
                     ),
                     TextButton(
                       onPressed: _pendingFilterValues.isEmpty
                           ? null
-                          : () => setState(() {
-                              _pendingFilterValues.clear();
-                              widget.onApply(const []);
-                            }),
+                          : _clearValues,
                       child: const Text('Clear selection'),
                     ),
                     if (unavailable.isNotEmpty)
                       TextButton(
-                        onPressed: () => setState(() {
-                          _pendingFilterValues.removeAll(unavailable);
-                          widget.onApply(_pendingFilterValues.toList());
-                        }),
+                        onPressed: () => _clearValues(only: unavailable),
                         child: Text('Remove ${unavailable.length} unavailable'),
                       ),
                     Text(

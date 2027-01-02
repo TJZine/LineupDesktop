@@ -42,6 +42,7 @@ import 'package:lineup_desktop/ui/handheld_sheet.dart';
 
 import '../support/golden_test_support.dart';
 import '../support/handheld_probe.dart';
+import '../support/icon_shadow.dart';
 import '../support/test_doubles.dart';
 
 part 'portrait_player_cases.dart';
@@ -3526,6 +3527,75 @@ void main() {
         f.dispose();
       },
     );
+
+    for (final theme in LineupThemeName.values) {
+      handheldTest('the portrait video icons stay visible in $theme', (
+        tester,
+      ) async {
+        final f = _Fixture(
+          PlayerState.playing,
+          profile: _handheldPlayerProfile,
+        );
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(412, 915);
+        addTearDown(tester.view.reset);
+        f.native.capabilities = const PlayerCapabilities(
+          displayMatching: false,
+          fullscreen: PlayerFullscreenMode.systemBars,
+        );
+        await _pumpHandheldPlayer(
+          tester,
+          f,
+          theme: LineupTheme.forName(theme, formFactor: FormFactor.handheld),
+        );
+        final video = tester.getRect(
+          find.byKey(const Key('handheld-player-video')),
+        );
+        Finder button(String label) => find.ancestor(
+          of: find.byTooltip(label),
+          matching: find.byType(IconButton),
+        );
+        final drawn = [
+          for (final label in ['Minimize to Guide', 'Full screen'])
+            (
+              label,
+              videoIconOf(tester, button(label)),
+              () {
+                final center = tester.getCenter(button(label));
+                return [
+                  center.dx - video.left,
+                  center.dy - video.top,
+                  video.right - center.dx,
+                  video.bottom - center.dy,
+                ].reduce(math.min);
+              }(),
+            ),
+        ];
+        // Without a picture there is no shadow.
+        await f.player.stop();
+        await tester.pumpAndSettle();
+        expect(f.player.showStoppedVideo, isTrue);
+        expect(
+          videoIconOf(tester, button('Minimize to Guide')).icon.overVideo,
+          isFalse,
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        f.dispose();
+
+        for (final (label, icon, room) in drawn) {
+          expect(icon.icon.overVideo, isTrue, reason: label);
+          final pixels = await measureOverWhite(tester, icon);
+          expect(pixels.contrast, greaterThanOrEqualTo(3), reason: label);
+          // The shadow ends inside the picture. The canvas is drawn at .9.
+          expect(
+            (icon.icon.size / 2 + pixels.reach) * .9,
+            lessThan(room),
+            reason: label,
+          );
+        }
+      });
+    }
 
     handheldTest(
       'system-bars capability enables the portrait fullscreen action',

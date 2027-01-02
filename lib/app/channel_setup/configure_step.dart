@@ -1909,6 +1909,8 @@ class _SetupConfigureStepState extends State<SetupConfigureStep> {
             },
             child: Builder(
               builder: (context) {
+                void move(int delta) =>
+                    _moveSource(context, index, delta, focus);
                 final visible = LineupFocusScope.visible(context, focused);
                 final fillFocus =
                     visible &&
@@ -1978,7 +1980,7 @@ class _SetupConfigureStepState extends State<SetupConfigureStep> {
                                       tooltip: 'Move earlier',
                                       onPressed: index == 0
                                           ? null
-                                          : () => _moveSource(index, -1, focus),
+                                          : () => move(-1),
                                       icon: Icons.arrow_upward,
                                     ),
                                     lineupArrowButton(
@@ -1987,7 +1989,7 @@ class _SetupConfigureStepState extends State<SetupConfigureStep> {
                                       onPressed:
                                           index == _sourceOrder.length - 1
                                           ? null
-                                          : () => _moveSource(index, 1, focus),
+                                          : () => move(1),
                                       icon: Icons.arrow_downward,
                                     ),
                                   ],
@@ -2032,7 +2034,12 @@ class _SetupConfigureStepState extends State<SetupConfigureStep> {
     );
   }
 
-  void _moveSource(int index, int delta, _ConfigureFocus focus) {
+  void _moveSource(
+    BuildContext row,
+    int index,
+    int delta,
+    _ConfigureFocus focus,
+  ) {
     final strategy = _sourceOrder[index];
     final target = index + delta;
     final order = List<BuilderStrategy>.of(_sourceOrder)
@@ -2045,6 +2052,8 @@ class _SetupConfigureStepState extends State<SetupConfigureStep> {
       final earlier =
           target == _sourceOrder.length - 1 || (target > 0 && delta < 0);
       (earlier ? nodes.earlier : nodes.later).requestFocus();
+      // The arrow can keep focus as its keyed row moves out of the viewport.
+      if (row.mounted) LineupFocusScope.revealMovedRow(row);
     });
   }
 

@@ -46,8 +46,11 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
   final _searchFocus = FocusNode(debugLabel: 'Search programming');
   final _rundownSearchFocus = FocusNode(debugLabel: 'Search channel programs');
   final _rundownFocus = <ManualOccurrence, FocusNode>{};
+  final _showSelectedFocus = FocusNode(debugLabel: 'Show selected');
+  final _cancelSelectionFocus = FocusNode(debugLabel: 'Cancel selection');
   final _browseScroll = ScrollController();
   final _rundownScroll = ScrollController();
+  int _moveGeneration = 0;
   final _browseSelection = <String>{};
   final _browseSelectionItems = <String, PlexMediaItem>{};
   final _manualFilters = <LibraryFilter, List<String>>{};
@@ -172,6 +175,8 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
     _rundownSearch.dispose();
     _searchFocus.dispose();
     _rundownSearchFocus.dispose();
+    _showSelectedFocus.dispose();
+    _cancelSelectionFocus.dispose();
     _browseScroll.dispose();
     _rundownScroll.dispose();
     for (final node in _rundownFocus.values) {
@@ -374,6 +379,7 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
                     style: _studioSupportStyle(context),
                   ),
                   TextButton(
+                    focusNode: _showSelectedFocus,
                     onPressed: _saving || _browseSelection.isEmpty
                         ? null
                         : () => _setShowBrowseSelected(true),
@@ -381,10 +387,13 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
                   ),
                   if (_showBrowseSelected)
                     TextButton(
+                      key: const Key('studio-back-to-results'),
                       onPressed: () => _setShowBrowseSelected(false),
                       child: const Text('Back to results'),
                     ),
                   TextButton(
+                    key: const Key('studio-cancel-selection'),
+                    focusNode: _cancelSelectionFocus,
                     onPressed: _cancelSelection,
                     child: const Text('Cancel'),
                   ),
@@ -437,67 +446,75 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
                         ? null
                         : (_) => _toggleBrowseSelection(item),
                   );
-                  return ListTile(
-                    key: Key('studio-result-${item.id}'),
-                    minTileHeight: null,
-                    title: Text(
-                      item.title,
-                      style: _studioBodyStyle(
-                        context,
-                        fontWeight: FontWeight.w500,
+                  return _StudioBrowseRow(
+                    key: ValueKey('browse-row-${item.id}'),
+                    // While selecting, the checkbox stands for the row.
+                    selecting: _browseSelecting,
+                    builder: (context, focusNode) => ListTile(
+                      focusNode: focusNode,
+                      key: Key('studio-result-${item.id}'),
+                      minTileHeight: null,
+                      title: Text(
+                        item.title,
+                        style: _studioBodyStyle(
+                          context,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
-                    ),
-                    subtitleTextStyle: _studioSupportStyle(context),
-                    subtitle: FactsText(
-                      [
-                        ..._studioMediaFacts(item),
-                        if (!available)
-                          'Unavailable — retained off air if added',
-                      ].join(' · '),
-                    ),
-                    leading: handheldStacked(context)
-                        ? (_browseSelecting ? browseCheckbox : null)
-                        : Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (_browseSelecting) browseCheckbox,
-                              StudioProgramArtwork(
-                                controller: widget.controller,
-                                path: item.thumbPath == null
+                      subtitleTextStyle: _studioSupportStyle(context),
+                      subtitle: FactsText(
+                        [
+                          ..._studioMediaFacts(item),
+                          if (!available)
+                            'Unavailable — retained off air if added',
+                        ].join(' · '),
+                      ),
+                      leading: handheldStacked(context)
+                          ? (_browseSelecting ? browseCheckbox : null)
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (_browseSelecting) browseCheckbox,
+                                StudioProgramArtwork(
+                                  controller: widget.controller,
+                                  path: item.thumbPath == null
+                                      ? null
+                                      : Uri.tryParse(item.thumbPath!),
+                                ),
+                              ],
+                            ),
+                      trailing: selectedIds.contains(item.id)
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.check,
+                                  size: 20,
+                                  color: LineupTheme.of(context).progressFill,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Added',
+                                  style: _studioSupportStyle(context),
+                                ),
+                              ],
+                            )
+                          : _browseSelecting
+                          ? null
+                          : _StudioRowActions(
+                              child: OutlinedButton(
+                                onPressed: _saving
                                     ? null
-                                    : Uri.tryParse(item.thumbPath!),
+                                    : () => _addManualItem(item),
+                                child: const Text('Add'),
                               ),
-                            ],
-                          ),
-                    trailing: selectedIds.contains(item.id)
-                        ? Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.check,
-                                size: 20,
-                                color: LineupTheme.of(context).progressFill,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                'Added',
-                                style: _studioSupportStyle(context),
-                              ),
-                            ],
-                          )
-                        : _browseSelecting
-                        ? null
-                        : OutlinedButton(
-                            onPressed: _saving
-                                ? null
-                                : () => _addManualItem(item),
-                            child: const Text('Add'),
-                          ),
-                    onTap: _saving || selectedIds.contains(item.id)
-                        ? null
-                        : _browseSelecting
-                        ? () => _toggleBrowseSelection(item)
-                        : () => _addManualItem(item),
+                            ),
+                      onTap: _saving || selectedIds.contains(item.id)
+                          ? null
+                          : _browseSelecting
+                          ? () => _toggleBrowseSelection(item)
+                          : () => _addManualItem(item),
+                    ),
                   );
                 },
               ),
@@ -618,9 +635,21 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
   });
 
   void _setShowBrowseSelected(bool value) {
+    if (!value) LineupFocusScope.endHeldPress(context);
     setState(() => _showBrowseSelected = value);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _browseScroll.hasClients) _browseScroll.jumpTo(0);
+      if (!mounted || !_browseScroll.hasClients) return;
+      _browseScroll.jumpTo(0);
+      // Back to results has gone. Show selected can be disabled if the
+      // last program was unticked while inspecting the selection.
+      if (!value && _browseSelecting && LineupFocusScope.visible(context)) {
+        _studioFocusInView(
+          context,
+          _saving || _browseSelection.isEmpty
+              ? _cancelSelectionFocus
+              : _showSelectedFocus,
+        );
+      }
     });
   }
 
@@ -732,13 +761,14 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
         ),
       ),
     ];
-    final Widget actions = handheldStacked(context)
+    final Widget actionButtons = handheldStacked(context)
         ? Wrap(
             alignment: WrapAlignment.end,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: actionChildren,
           )
         : Row(mainAxisSize: MainAxisSize.min, children: actionChildren);
+    final actions = _StudioRowActions(child: actionButtons);
     final tile = LayoutBuilder(
       builder: (context, constraints) {
         final wrapActions =
@@ -792,6 +822,14 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
         );
       },
     );
+    final row = repeatedTitle
+        ? Semantics(
+            container: true,
+            label:
+                '$positionedTitle${unavailable ? ', unavailable — retained until removed' : ''}',
+            child: tile,
+          )
+        : tile;
     return CallbackShortcuts(
       key: ObjectKey(entry),
       bindings: {
@@ -802,58 +840,49 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
         const SingleActivator(LogicalKeyboardKey.delete): () =>
             _removeManual(entry),
       },
-      child: Focus(
-        focusNode: focus,
-        child: ListenableBuilder(
-          listenable: focus,
-          builder: (context, child) {
-            final roles = LineupTheme.of(context);
-            final focused = LineupFocusScope.visible(context, focus.hasFocus);
-            final focusFill =
-                focused && roles.focusTreatment == LineupFocusTreatment.fill;
-            final focusRing =
-                focused && roles.focusTreatment == LineupFocusTreatment.ring;
-            return Container(
-              decoration: BoxDecoration(
-                color: focusFill
-                    ? roles.focusedSurface
-                    : focus.hasFocus
-                    ? roles.selectedSurface
-                    : null,
-                border: Border(
-                  left: BorderSide(
-                    color: focus.hasFocus
-                        ? roles.progressFill
-                        : Colors.transparent,
-                    width: 3,
-                  ),
-                ),
-                borderRadius: BorderRadius.zero,
-              ),
-              foregroundDecoration: focusRing
-                  ? BoxDecoration(
-                      border: Border.all(
-                        color: roles.focusBorder,
-                        width: roles.focusBorderWidth,
+      child: DeviceProfile.of(context).isTv
+          ? LineupRowSurface(
+              selected: false,
+              fillNode: focus,
+              child: Focus(focusNode: focus, child: row),
+            )
+          : Focus(
+              focusNode: focus,
+              child: ListenableBuilder(
+                listenable: focus,
+                builder: (context, child) {
+                  final roles = LineupTheme.of(context);
+                  final focusRing = LineupFocusScope.visible(
+                    context,
+                    focus.hasFocus,
+                  );
+                  return Container(
+                    decoration: BoxDecoration(
+                      color: focus.hasFocus ? roles.selectedSurface : null,
+                      border: Border(
+                        left: BorderSide(
+                          color: focus.hasFocus
+                              ? roles.progressFill
+                              : Colors.transparent,
+                          width: 3,
+                        ),
                       ),
-                    )
-                  : null,
-              child: LineupFocusFrame(
-                focused: focusFill,
-                child: LineupFocusInk(focused: focusFill, child: child),
+                      borderRadius: BorderRadius.zero,
+                    ),
+                    foregroundDecoration: focusRing
+                        ? BoxDecoration(
+                            border: Border.all(
+                              color: roles.focusBorder,
+                              width: roles.focusBorderWidth,
+                            ),
+                          )
+                        : null,
+                    child: child,
+                  );
+                },
+                child: row,
               ),
-            );
-          },
-          child: repeatedTitle
-              ? Semantics(
-                  container: true,
-                  label:
-                      '$positionedTitle${unavailable ? ', unavailable — retained until removed' : ''}',
-                  child: tile,
-                )
-              : tile,
-        ),
-      ),
+            ),
     );
   }
 
@@ -889,9 +918,7 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
     _changed(() {
       _rundown.move(entry, delta);
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _rundownFocus[entry]?.requestFocus();
-    });
+    unawaited(_followMove(entry, fromDialog: false));
   }
 
   void _reorderManual(int from, int to) {
@@ -915,6 +942,62 @@ class _StudioManualEditorState extends State<_StudioManualEditor>
     _changed(() {
       _rundown.moveTo(entry, target.index, after: target.after);
     });
+    await _followMove(entry, fromDialog: true);
+  }
+
+  Future<void> _followMove(
+    ManualOccurrence entry, {
+    required bool fromDialog,
+  }) async {
+    final generation = ++_moveGeneration;
+    final navigation = LineupFocusScope.navigationGenerationOf(context);
+    await WidgetsBinding.instance.endOfFrame;
+    bool current() =>
+        generation == _moveGeneration &&
+        navigation == LineupFocusScope.navigationGenerationOf(context);
+    if (!mounted || !current()) return;
+    final node = _rundownFocus[entry];
+    if (node == null) return;
+    if (!LineupFocusScope.visible(context) || handheldStacked(context)) {
+      // Arrow clicks already transfer focus to the row. A pointer move via
+      // the dialog leaves focus restoration to the route.
+      if (!fromDialog) node.requestFocus();
+      return;
+    }
+
+    // A search can hide the destination. Return to the complete order
+    // for a keyboard move, preserving the exact occurrence of a repeat.
+    final entries = _rundown.occurrences;
+    final index = entries.indexOf(entry);
+    if (index < 0) return;
+    // Detaching a focused row otherwise restores an old search editor from
+    // focus history and can reopen the keyboard during the jump.
+    if ((fromDialog || _rundownSearch.text.isNotEmpty) && node.hasFocus) {
+      node.unfocus();
+    }
+    if (_rundownSearch.text.isNotEmpty) setState(_rundownSearch.clear);
+    bool active() =>
+        mounted &&
+        current() &&
+        widget.active &&
+        _manualRundown &&
+        !_saving &&
+        _rundownSearch.text.isEmpty &&
+        _rundownFocus[entry] == node &&
+        LineupFocusScope.visible(context) &&
+        ModalRoute.isCurrentOf(context) == true;
+    await revealListRow(
+      controller: _rundownScroll,
+      index: index,
+      itemCount: entries.length,
+      focusNode: node,
+      active: active,
+    );
+    // The whole editor can scroll independently of its program list.
+    await WidgetsBinding.instance.endOfFrame;
+    if (active() && node.hasPrimaryFocus && node.context != null) {
+      LineupFocusScope.revealMovedRow(node.context!);
+    }
   }
 
   List<({ManualOccurrence entry, int index})> _visibleRundownEntries(
@@ -998,6 +1081,19 @@ class _MoveProgramDialog extends StatefulWidget {
 }
 
 class _MoveProgramDialogState extends State<_MoveProgramDialog> {
+  /// Kept between builds: the control remembers each segment's focus by its
+  /// segment object.
+  static final _placeSegments = [
+    for (final (after, label) in const [(false, 'Before'), (true, 'After')])
+      ButtonSegment(
+        value: after,
+        label: Builder(
+          builder: (context) =>
+              Text(label, style: LineupTypography.tvLabelStyle(context)),
+        ),
+      ),
+  ];
+
   ManualOccurrence? _target;
   bool _after = false;
   final _search = TextEditingController();
@@ -1059,33 +1155,28 @@ class _MoveProgramDialogState extends State<_MoveProgramDialog> {
                 child: ListView(
                   children: [
                     for (final entry in targets)
-                      RadioListTile<ManualOccurrence>(
-                        value: entry,
+                      _StudioRowFocus(
+                        child: Builder(
+                          builder: (context) => RadioListTile<ManualOccurrence>(
+                            value: entry,
 
-                        minTileHeight: null,
-                        title: Text(_label(entry)),
+                            minTileHeight: null,
+                            // The theme's marks are made for the dialog.
+                            fillColor: LineupFocusInk.isActive(context)
+                                ? WidgetStatePropertyAll(
+                                    LineupTheme.of(context).primaryText,
+                                  )
+                                : null,
+                            title: Text(_label(entry)),
+                          ),
+                        ),
                       ),
                   ],
                 ),
               ),
             ),
             LineupSegmentedControl<bool>(
-              segments: [
-                ButtonSegment(
-                  value: false,
-                  label: Text(
-                    'Before',
-                    style: LineupTypography.tvLabelStyle(context),
-                  ),
-                ),
-                ButtonSegment(
-                  value: true,
-                  label: Text(
-                    'After',
-                    style: LineupTypography.tvLabelStyle(context),
-                  ),
-                ),
-              ],
+              segments: _placeSegments,
               selected: {_after},
               onSelectionChanged: (value) =>
                   setState(() => _after = value.single),
@@ -1112,4 +1203,37 @@ class _MoveProgramDialogState extends State<_MoveProgramDialog> {
     );
     return dialog;
   }
+}
+
+/// A program in Browse library. On TV it owns the row's focus node, so that
+/// the row and its Add button can show the focus apart.
+class _StudioBrowseRow extends StatefulWidget {
+  const _StudioBrowseRow({
+    required this.selecting,
+    required this.builder,
+    super.key,
+  });
+  final bool selecting;
+  final Widget Function(BuildContext context, FocusNode? focusNode) builder;
+
+  @override
+  State<_StudioBrowseRow> createState() => _StudioBrowseRowState();
+}
+
+class _StudioBrowseRowState extends State<_StudioBrowseRow> {
+  final _focus = FocusNode(debugLabel: 'Library program');
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => DeviceProfile.of(context).isTv
+      ? _StudioRowFocus(
+          fillNode: widget.selecting ? null : _focus,
+          child: Builder(builder: (context) => widget.builder(context, _focus)),
+        )
+      : widget.builder(context, null);
 }

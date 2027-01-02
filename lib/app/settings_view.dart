@@ -713,7 +713,9 @@ class SettingsViewState extends State<SettingsView> {
                   (current, item) => current.copyWith(guideHours: item),
                   (onChanged) => _Dropdown<int>(
                     'Visible hours',
-                    'Choose how much of the schedule appears at once.',
+                    profile.isHandheld
+                        ? 'Choose how much of the schedule appears at once. This applies when the Guide is wide; a narrower Guide uses a fixed scale.'
+                        : 'Choose how much of the schedule appears at once.',
                     value.guideHours,
                     LineupSettings.guideHoursOptions,
                     (item) => switch (item) {
@@ -968,7 +970,14 @@ class SettingsViewState extends State<SettingsView> {
                   title: 'Record redacted diagnostics',
                   subtitle: 'Tokens, URLs, paths, headers and credentials are excluded. Turning this off clears recorded events.',
                   value: value.diagnosticsEnabled,
-                  onChanged: onChanged,
+                  onChanged: onChanged == null
+                      ? null
+                      : (enabled) {
+                          // A key still held down would turn recording off
+                          // again, which clears the events.
+                          LineupFocusScope.endHeldPress(context);
+                          onChanged(enabled);
+                        },
                   first: true,
                 ),
               ),

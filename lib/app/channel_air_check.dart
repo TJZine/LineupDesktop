@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:lineup_desktop/platform/device_profile.dart';
 
 import '../channels/channel.dart';
@@ -141,6 +140,12 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     canRequestFocus: false,
     skipTraversal: true,
   );
+  final _firstRowFocus = FocusNode(
+    debugLabel: 'Air Check first program',
+    canRequestFocus: false,
+    skipTraversal: true,
+  );
+  final _retryFocus = FocusNode(debugLabel: 'Air Check retry');
   final _selectionAnchor = GlobalKey();
   final _headerAnchor = GlobalKey();
   final _firstRowAnchor = GlobalKey();
@@ -220,7 +225,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     });
   }
 
-  void _revealInspectedProgram({required bool fromRemote}) {
+  void _revealInspectedProgram({required bool moveFocus}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scheduleScroll.hasClients) return;
       _scheduleScroll.jumpTo(0);
@@ -239,16 +244,33 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
           outer.position.maxScrollExtent,
         ),
       );
-      final backToNow = fromRemote && _backToNowFocus.parent != null
-          ? _backToNowFocus.context
-          : null;
-      if (backToNow != null) {
-        _backToNowFocus.requestFocus();
-        _revealScheduleChild(backToNow);
+      if (moveFocus && LineupFocusScope.visible(context)) {
+        _focusInPanel();
       } else {
         _revealScheduleChild(_selectionAnchor.currentContext);
       }
     });
+  }
+
+  /// Moves focus to Back to now, else to the first row, else to a retry link,
+  /// and brings it into view.
+  void _focusInPanel() {
+    final (node, target) = _backToNowFocus.parent != null
+        ? (_backToNowFocus, _backToNowFocus.context)
+        : _firstRowFocus.parent != null
+        ? (
+            _firstRowFocus.traversalDescendants.firstOrNull,
+            _firstRowAnchor.currentContext,
+          )
+        : (
+            _retryFocus.parent != null ? _retryFocus : null,
+            _retryFocus.context,
+          );
+    if (node == null || target == null) return;
+    node.requestFocus();
+    _revealScheduleChild(target);
+    // The editor around the panel scrolls too.
+    target.findRenderObject()?.showOnScreen();
   }
 
   void _revealScheduleChild(BuildContext? childContext) {
@@ -300,6 +322,21 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
         // when it opened.
         Focus.of(context, createDependency: false).requestFocus();
       }
+    });
+  }
+
+  /// The panel's rule for the same: the focus goes to the first row.
+  void _keepPanelFocusWithoutBackToNow() {
+    if (!_backToNowFocus.hasFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _backToNowFocus.parent != null ||
+          !_scheduleScroll.hasClients ||
+          !LineupFocusScope.visible(context)) {
+        return;
+      }
+      _scheduleScroll.jumpTo(0);
+      _focusInPanel();
     });
   }
 
@@ -358,6 +395,8 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     _synopsisFocus.dispose();
     _pageBackFocus.dispose();
     _laterFocus.dispose();
+    _firstRowFocus.dispose();
+    _retryFocus.dispose();
     super.dispose();
   }
 
@@ -416,6 +455,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
       Theme.of(context).scaffoldBackgroundColor,
     );
     _measureAvailableHeight();
+    _keepPanelFocusWithoutBackToNow();
     return Semantics(
       key: const Key('channel-air-check'),
       container: true,
@@ -540,7 +580,11 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
                             SliverOpacity(
                               key: const Key('air-check-schedule-content'),
                               opacity: _stale ? .5 : 1,
-                              sliver: _verticalSchedule(preview, now),
+                              sliver: Focus(
+                                focusNode: _laterFocus,
+                                includeSemantics: false,
+                                child: _verticalSchedule(preview, now),
+                              ),
                             ),
                           if (!MediaQuery.highContrastOf(context))
                             const SliverToBoxAdapter(
@@ -859,6 +903,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
               LineupFocusReveal(
                 child: LineupInlineLink(
                   horizontalPadding: _edgePadding,
+                  focusNode: _retryFocus,
                   onPressed: retry,
                   child: Text(
                     _retryableError ? 'Retry preview' : 'Retry comparison',
@@ -891,13 +936,15 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     child: child,
   );
 
-  String _facts(AirCheckPreview preview) => [
+  String _facts(AirCheckPreview preview) => _factList(preview).join(' · ');
+
+  List<String> _factList(AirCheckPreview preview) => [
     'Ch ${preview.channel.number}',
     '${preview.schedule.items.length} playable',
     if (preview.schedule.loopDuration > Duration.zero)
       '${durationLabel(preview.schedule.loopDuration)} cycle',
     _rhythm(preview.channel.playbackMode, preview.channel.blockSize),
-  ].join(' · ');
+  ];
 
   _ScheduleTimeLabels _timeLabelsFor(AirCheckPreview preview) {
     final window = preview.window;
@@ -977,7 +1024,9 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
         final startLabel = labels.at(scheduled.start, context);
         final endLabel = labels.at(scheduled.end, context);
         final selected = program.id == _selectedId;
-        void activate({bool fromRemote = false}) {
+        void activate() {
+          // The panel jumps to its top, away from any focused row.
+          final moveFocus = _laterFocus.hasFocus;
           setState(() {
             _selectedId = program.id;
             _selectionFollowsNow = false;
@@ -985,7 +1034,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
           });
           // The detail lives above this lazy list; reveal it when inspected.
           _scheduleScroll.jumpTo(0);
-          _revealInspectedProgram(fromRemote: fromRemote);
+          _revealInspectedProgram(moveFocus: moveFocus);
         }
 
         final row = LineupFocusReveal(
@@ -1099,12 +1148,10 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
         );
         return KeyedSubtree(
           key: index == 0 ? _firstRowAnchor : null,
-          child: DeviceProfile.of(context).isTv
-              ? CallbackShortcuts(
-                  bindings: {
-                    const SingleActivator(LogicalKeyboardKey.select): () =>
-                        activate(fromRemote: true),
-                  },
+          child: index == 0
+              ? Focus(
+                  focusNode: _firstRowFocus,
+                  includeSemantics: false,
                   child: row,
                 )
               : row,
@@ -1161,6 +1208,9 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
         horizontalPadding: _edgePadding,
         focusNode: _synopsisFocus,
         onPressed: () {
+          // The same button now does the opposite, which a key still held down
+          // would do next.
+          LineupFocusScope.endHeldPress(context);
           setState(() => _synopsisExpanded = !_synopsisExpanded);
           if (_synopsisFocus.context case final context?) {
             LineupFocusReveal.revealFocusedRowAfterLayout(context);
@@ -1378,17 +1428,18 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
     style: TextStyle(color: LineupTheme.of(context).secondaryText),
   );
 
-  String get _summary {
-    if (widget.sourceIssue case final issue?) return issue;
+  /// One entry, or the schedule's facts.
+  List<String> get _summary {
+    if (widget.sourceIssue case final issue?) return [issue];
     if (widget.verification.result.validity ==
         ChannelAirCheckValidity.retainedOffAir) {
-      return 'Off air';
+      return ['Off air'];
     }
-    if (_error case final error?) return _errorMessage(error);
-    if (_comparisonFailed) return _comparisonMessage;
-    if (_stale) return 'Updating…';
+    if (_error case final error?) return [_errorMessage(error)];
+    if (_comparisonFailed) return [_comparisonMessage];
+    if (_stale) return ['Updating…'];
     final preview = _preview;
-    return preview == null ? 'Calculating schedule…' : _facts(preview);
+    return preview == null ? ['Calculating schedule…'] : _factList(preview);
   }
 
   Widget _summaryRow(VoidCallback open) {
@@ -1401,7 +1452,7 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
           button: true,
           excludeSemantics: true,
           onTap: open,
-          label: 'Schedule preview, $summary',
+          label: 'Schedule preview, ${summary.join(' · ')}',
           child: HandheldGutterBleed(
             child: LineupNavigationRow(
               key: const Key('studio-schedule-row'),
@@ -1423,14 +1474,9 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        Text(
+                        _summaryText(
                           summary,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: roles.secondaryText,
-                            fontSize: 15,
-                          ),
+                          TextStyle(color: roles.secondaryText, fontSize: 15),
                         ),
                       ],
                     ),
@@ -1445,6 +1491,40 @@ class _ChannelAirCheckState extends State<ChannelAirCheck> {
       ],
     );
   }
+
+  /// The facts on one line, or wrapped between them where they don't fit. Only
+  /// a fact wider than the line wraps between its words. A message stays cut.
+  Widget _summaryText(List<String> summary, TextStyle style) => LayoutBuilder(
+    builder: (context, constraints) {
+      bool fits(String text) =>
+          TextMeasure.size(
+            text: text,
+            style: resolvedTextStyle(context, style),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+            locale: Localizations.maybeLocaleOf(context),
+          ).width <=
+          constraints.maxWidth;
+      final line = summary.join(' · ');
+      if (summary.length == 1 || fits(line)) {
+        return Text(
+          line,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        );
+      }
+      return HandheldWordText(
+        [
+          for (final fact in summary)
+            (fits(fact) ? fact.replaceAll(' ', '\u00a0') : fact)
+            // A line can otherwise end after the hyphen.
+            .replaceAll('-', '-\u2060'),
+        ].join(' · '),
+        style: style,
+      );
+    },
+  );
 
   int _unavailableCount(
     ContentSource source,

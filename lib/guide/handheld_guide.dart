@@ -72,6 +72,7 @@ class _HandheldGuideIcon extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     this.active = false,
+    this.overVideo = false,
   });
 
   final double extent;
@@ -79,6 +80,7 @@ class _HandheldGuideIcon extends StatelessWidget {
   final IconData icon;
   final VoidCallback onPressed;
   final bool active;
+  final bool overVideo;
 
   @override
   Widget build(BuildContext context) => Tooltip(
@@ -107,7 +109,12 @@ class _HandheldGuideIcon extends StatelessWidget {
               ),
               child: Icon(icon, size: 26, semanticLabel: label),
             )
-          : Icon(icon, size: 26, semanticLabel: label),
+          : VideoIcon(
+              icon,
+              size: 26,
+              overVideo: overVideo,
+              semanticLabel: label,
+            ),
     ),
   );
 }
@@ -471,6 +478,8 @@ Widget _handheldGuideFrame({
                   ? const SizedBox.shrink()
                   : _HandheldGuideIcon(
                       extent: extent,
+                      // Shrunk, it sits on the strip and not on the picture.
+                      overVideo: !shrunk,
                       label: shrunk ? 'Enlarge picture' : 'Shrink picture',
                       icon: shrunk
                           ? Icons.open_in_full_rounded

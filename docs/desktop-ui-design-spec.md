@@ -60,6 +60,10 @@ follow-ups. Their exclusion is not an unresolved requirement of this package.
   monitor/TV setup. Higher resolutions must retain the approved visual hierarchy,
   legibility and premium presentation while using the available workspace;
   do not leave a fixed small interface surrounded by empty margins.
+- An enabled, unchecked checkbox and an enabled, off switch stand out from the surface
+  they sit on: the outline by at least 3:1, and the switch's thumb by at least 3:1
+  against its track, in every theme. Both take the theme's muted text color. Checked,
+  indeterminate and disabled controls and the borders of cards and fields are unchanged.
 - Layout uses available screen width, with moderate growth in
   spacing and typography. The fixed centered workspace with large surrounding
   margins was rejected. Implement using logical window dimensions and text/display
@@ -740,6 +744,9 @@ Approved reordering:
 - Drag handles plus Move up/down controls support mouse, keyboard and remote.
   Move before… / Move after… opens a searchable channel picker for long-distance
   moves across large lineups.
+- With the keyboard or remote, scroll only enough to keep the moved row fully in
+  view. Focus follows its arrow or Move to… button. At either end focus goes to
+  the other arrow, which waits for a fresh press.
 - Save order applies the reviewed changes together. Cancel discards the draft.
   Preserve channel identity and programming; do not introduce a separate display
   order that disagrees with numbers. No changes are saved during draft movement.
@@ -755,6 +762,8 @@ Approved toolbar/menu arrangement and final refinements:
   the previous query/filter. Avoid presenting an active search that suggests it
   still constrains this complete-selection view.
 - Reorder: full lineup with changed-number summary, Cancel and Save order.
+  The summary reads "2 channel numbers will change" beside the buttons, singular
+  for one and absent at zero. It counts channels whose number differs, gaps kept.
   Disable Save order until the draft differs. Disable boundary movement controls.
 - Generated row menu: Duplicate as custom, Delete. Custom row menu: Delete only.
   No redundant Open item. Menus must remain reachable by mouse/keyboard/remote,
@@ -852,6 +861,15 @@ the original combined source available until successful Save so cancelling the
 replacement restores it without loss. Replacement follows normal source draft,
 validation and save/leave rules. State that it replaces all combined programming,
 not just one constituent source. Do not add a new mixed-source builder/editor.
+UI review decision, 2026-12-30 (J7, all platforms): the summary lists each source in
+order, one row each, with the labels Studio uses elsewhere; a mix inside a mix keeps
+its rows together, indented below its name. The three choices appear after Replace
+source, with “This replaces the whole mix, not just one of its sources.” and Keep the
+mix as the way back. Opening them changes no draft data. Keep the mix restores the
+original programming and keeps other edits and inactive choices. Once the replacement
+resolves, the heading names it and “Being replaced · 3-source mix · in sequence” follows
+above the mix's rows. A saved or newly loaded mix starts closed. Generated channels show
+the summary read-only.
 
 Source organization A approved: three choices Library / Plex playlist /
 Hand-picked, with collection as a prominent optional Library field and additional
@@ -1134,6 +1152,18 @@ otherwise return to now with a short explanation. Preserve existing save
 validation requirements and explain a disabled Save near the action. An old
 preview must not be presented as validation of the current draft.
 
+Keyboard focus in the preview beside the editor, 2026-12-30 (J13; desktop, wide
+tablet and TV). Opening a program from a row with visible focus moves the focus to
+Back to now. A program that is on now has no such link, so the focus stays on its
+row, the first one. When Back to now had visible focus and is used or goes away, the
+focus goes to the first row, or to Retry when no row is left. Wherever the focus
+goes, it is scrolled into view, also below notices. Mouse and touch move neither.
+
+A held Enter or Space acts only on the control it was pressed on, until it is
+released, on every page and in every dialog (2026-12-30). Repeats on the same control
+go on working; see section J16 of
+[the TV decisions](design/tv-ui-decisions.md).
+
 Schedule reach approved: six-hour extensions up to 24 future hours. User approved
 current-and-upcoming only: omit completed occurrences and do not add a past-program
 toggle in Studio. Keep the current occurrence's real start time even before now.
@@ -1413,7 +1443,8 @@ User accepted the final scope and requested layout comparison. Approved contract
   account or server objects; exclude identifying names, media titles, credentials,
   URLs and paths. Brief sharing guidance, not an absolute privacy guarantee.
 - Recording remains owned by Settings > Support, reached through a secondary
-  Recording settings action. Explain recording must be enabled before reproducing
+  Recording settings action. Show it once: in the recording-off message while
+  recording is off, in the events header while it is on. Explain recording must be enabled before reproducing
   a problem, events are session-only, and only the latest 250 are retained.
   Disabling recording clears the retained events, as current code does; communicate
   that effect with the setting. Distinguish recording off from on with no events.

@@ -23,6 +23,7 @@
 - Read times and lengths in one format, such as "10:56–11:42 PM" and "1h 54m left".
 - Search a channel's matching programs in Channel Studio without mistaking the search for a channel filter.
 - Open a program's full synopsis and cast from the desktop Player. On desktop and TV, see what differs when two channel edits conflict, and browse a generated channel's programs in Channel Studio.
+- See every source in a mixed channel in Channel Studio, replace the mix, or keep it. When you reorder channels, see how many numbers will change.
 
 ### Fixed
 
@@ -38,6 +39,11 @@
 - Keep the confirmation and the channel list in view when an update removes channels, and always show which channel you're watching in the desktop Guide.
 - See which row has focus in the TV Guide's channel filter and in Diagnostics.
 - On phones and tablets, read a program's whole synopsis, see what's next instead of a cut-off time, and get one clear message when a sign-in code expires.
+- See unchecked boxes and switched-off settings clearly in every theme.
+- On TV, find missing sources and the removal confirmation above the channel list when you update your lineup, and always see which control has focus in the Guide, Manage channels and Channel Studio.
+- Make out the buttons over the picture on phones and tablets when the scene is bright.
+- When you move a channel with the keyboard or remote, its row and move controls stay in view.
+- Holding Enter or Select no longer presses the button that gets the focus next.
 
 ## 0.1.0 — 2026-11-28
 

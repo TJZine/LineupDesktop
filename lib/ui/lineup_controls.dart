@@ -607,11 +607,22 @@ class LineupRowSurface extends StatefulWidget {
     required this.child,
     this.focused = false,
     this.scaleOnFocus = false,
+    this.fillNode,
+    this.inset = true,
     super.key,
-  });
+  }) : assert(inset || !selected);
   final bool selected;
   final bool focused;
   final bool scaleOnFocus;
+
+  /// The row's own focus node, where a control inside the row shows its own
+  /// focus fill. While that control has the focus, the row takes the resting
+  /// treatment, so that one thing looks focused.
+  final FocusNode? fillNode;
+
+  /// Whether the child leaves room for the selection border. Without it the
+  /// surface moves nothing in a row that is never selected.
+  final bool inset;
   final Widget child;
   @override
   State<LineupRowSurface> createState() => _LineupRowSurfaceState();
@@ -626,14 +637,19 @@ class _LineupRowSurfaceState extends State<LineupRowSurface> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([?widget.fillNode]),
+    builder: (context, _) => _surface(context),
+  );
+
+  Widget _surface(BuildContext context) {
     final roles = LineupTheme.of(context);
     final focused = LineupFocusScope.visible(
       context,
       _focused || widget.focused,
     );
-    final focusFill =
-        focused && roles.focusTreatment == LineupFocusTreatment.fill;
+    final fills = focused && roles.focusTreatment == LineupFocusTreatment.fill;
+    final focusFill = fills && (widget.fillNode?.hasPrimaryFocus ?? true);
     final focusRing =
         focused && roles.focusTreatment == LineupFocusTreatment.ring;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
@@ -667,8 +683,10 @@ class _LineupRowSurfaceState extends State<LineupRowSurface> {
                   roles: roles,
                   focusFill: focusFill,
                   focusRing: focusRing,
+                  resting: fills && !focusFill,
                   selected: widget.selected,
                   hovered: _hovered,
+                  inset: widget.inset,
                   child: content,
                 ),
               )
@@ -676,8 +694,10 @@ class _LineupRowSurfaceState extends State<LineupRowSurface> {
                 roles: roles,
                 focusFill: focusFill,
                 focusRing: focusRing,
+                resting: fills && !focusFill,
                 selected: widget.selected,
                 hovered: _hovered,
+                inset: widget.inset,
                 child: content,
               ),
       ),
@@ -691,22 +711,28 @@ Widget _rowSurfaceContainer({
   required bool focusRing,
   required bool selected,
   required bool hovered,
+  required bool inset,
   required Widget child,
+  bool resting = false,
 }) => Container(
   decoration: BoxDecoration(
     color: focusFill
         ? roles.focusedSurface
+        : resting
+        ? roles.elevatedSurface
         : selected
         ? roles.selectedSurface
         : hovered
         ? roles.primaryText.withValues(alpha: .08)
         : Colors.transparent,
-    border: Border(
-      left: BorderSide(
-        color: selected ? roles.progressFill : Colors.transparent,
-        width: LineupRowSurface.selectionBorderWidth,
-      ),
-    ),
+    border: inset
+        ? Border(
+            left: BorderSide(
+              color: selected ? roles.progressFill : Colors.transparent,
+              width: LineupRowSurface.selectionBorderWidth,
+            ),
+          )
+        : null,
   ),
   foregroundDecoration: BoxDecoration(
     border: Border.all(

@@ -11,6 +11,7 @@ import '../channels/scheduler.dart'
 import '../plex/plex_models.dart';
 import '../ui/app_theme.dart';
 import '../ui/app_ui.dart';
+import '../ui/lineup_list_reveal.dart';
 import '../ui/channel_facts.dart' show channelRhythmLabel;
 import '../ui/program_text.dart';
 import '../ui/handheld_management.dart';
@@ -801,6 +802,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
                       channels: widget.controller.channels,
                       name: _name.text,
                       sourceLabel: _describeSource(previewChannel.source),
+                      describeSource: _describeSource,
                       sourceExplanation: sourceExplanation,
                       programmingError: programmingError,
                       inventoryStatus: !showInventoryStatus
@@ -1453,6 +1455,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
             ),
             actions: [
               TextButton(
+                autofocus: DeviceProfile.of(context).isTv,
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('Keep my draft'),
               ),
@@ -1505,6 +1508,7 @@ class ChannelStudioViewState extends State<ChannelStudioView> {
             ),
             actions: [
               TextButton(
+                autofocus: DeviceProfile.of(context).isTv,
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('Keep my draft open'),
               ),
