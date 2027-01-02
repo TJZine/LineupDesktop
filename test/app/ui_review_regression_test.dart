@@ -714,6 +714,12 @@ void main() {
         findsNothing,
       );
       final sourceChoices = find.byKey(const Key('studio-source-choices'));
+      if (source is MixedSource) {
+        expect(sourceChoices, findsNothing);
+        await tester.ensureVisible(find.text('Replace source'));
+        await tester.tap(find.text('Replace source'));
+        await tester.pumpAndSettle();
+      }
       expect(
         find.descendant(of: sourceChoices, matching: find.text('Library')),
         findsOneWidget,
@@ -722,6 +728,7 @@ void main() {
         find.descendant(of: sourceChoices, matching: find.text('Hand-picked')),
         findsOneWidget,
       );
+      await tester.ensureVisible(find.text('‹ Manage channels'));
       await tester.tap(find.text('‹ Manage channels'));
       await tester.pumpAndSettle();
     }

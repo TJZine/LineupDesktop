@@ -33,7 +33,7 @@ Choose **Duplicate as custom** to start a separate draft from a generated channe
 
 Choose **Library** for a channel based on library filters, **Plex playlist** to follow a playlist whose contents you manage in Plex, or **Hand-picked** to put titles in an order you choose. For a library, Studio shows whether the channel includes watched items. Filters apply as you choose them. Choose **Back** to close the picker and keep your selections. You can still use **Save channel** or **Tune in** while the picker is open. **Matching programs** lists what the filters find. Its search only looks through that list and doesn't change the channel.
 
-Channels you made earlier from mixed sources keep working, and stay as they are until you change them.
+A channel made from mixed sources lists each of them in order. To change what a custom one plays, choose **Replace source**, then **Library**, **Plex playlist**, or **Hand-picked**. This replaces the whole mix, not just one of its sources. **Keep the mix** brings the original back until you save.
 
 In **Hand-picked**, use **Browse library** to search, filter, and select matching programs. You can select visible results together. Use **Channel programs** to reorder the list with the up and down arrow buttons. Counts remain visible, and your search and filters stay in place when you switch tabs.
 

@@ -870,6 +870,46 @@ void main() {
     expect(find.text('Recovered document'), findsOneWidget);
   });
 
+  testWidgets('Down on TV brings back a Retry that is cut at the top', (
+    tester,
+  ) async {
+    LicenseSource failing(String title) =>
+        LicenseSource(title, () async => throw StateError('failed'));
+    await show(tester, [
+      failing('First'),
+      failing('Second'),
+      LicenseSource(
+        'Components',
+        () async => [
+          for (var i = 0; i < 20; i++)
+            LicenseItem.document('$i', 'Component $i', () async => 'Text'),
+        ],
+      ),
+    ], isTv: true);
+    Focus.of(tester.element(find.text('Retry').first)).requestFocus();
+    await tester.pumpAndSettle();
+    final second = find.text('Retry').last;
+    final button = find.ancestor(
+      of: second,
+      matching: find.byType(OutlinedButton),
+    );
+    final view = tester.getRect(find.byType(CustomScrollView));
+    final scroll = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    scroll.jumpTo(
+      scroll.pixels +
+          (tester.getRect(button).center.dy - view.top) /
+              LineupCanvas.scaleOf(tester.element(second)),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getRect(button).top, lessThan(view.top));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(Focus.of(tester.element(second)).hasPrimaryFocus, isTrue);
+    expect(tester.getRect(button).top, greaterThanOrEqualTo(view.top));
+  });
+
   testWidgets('index scroll position and row focus survive document return', (
     tester,
   ) async {

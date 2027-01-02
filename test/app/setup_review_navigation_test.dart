@@ -485,6 +485,577 @@ void main() {
       expect(fixture.actions, 1);
     });
   }
+
+  for (final scale in [1.0, 1.3]) {
+    for (final missing in [0, 1, 3, 20]) {
+      for (final removing in [false, if (missing > 0) true]) {
+        testWidgets('entry: Search has the focus in view, missing $missing, '
+            'removing $removing, text $scale', (tester) async {
+          final panels = _PanelFixture(missing: missing, removing: removing);
+          await panels.pump(tester, scale: scale);
+          expect(_place(), 'search');
+          _expectInView(tester, _search);
+          if (removing && missing <= 3) _expectInView(tester, _consent);
+          expect(_consent, removing ? findsOneWidget : findsNothing);
+          expect(_footerLine(tester), removing ? _confirmLine : _rightLine);
+        });
+      }
+    }
+
+    testWidgets('20 missing sources: the remote reaches everything both ways, '
+        'text $scale', (tester) async {
+      final panels = _PanelFixture(missing: 20, removing: true);
+      await panels.pump(tester, scale: scale);
+      final up = <String>[];
+      final top = [
+        for (var i = 0; i < 3; i++) 'method',
+        for (var i = 1; i <= 20; i++) ...['source $i', 'source $i'],
+        'consent',
+        'Added 12',
+        'Removed 20',
+        'Updated 1',
+        'Unchanged 5',
+        'search',
+      ];
+      for (var i = top.length - 2; i >= 0; i--) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        _expectFocusInView(tester);
+        up.add(_place());
+      }
+      // The consent comes right after the tabs.
+      expect(up.take(5), [
+        'Unchanged 5',
+        'Updated 1',
+        'Removed 20',
+        'Added 12',
+        'consent',
+      ]);
+      expect(up.reversed, top.take(top.length - 1));
+      final down = [_place()];
+      while (down.last != 'back' && down.length < 100) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        _expectFocusInView(tester);
+        down.add(_place());
+      }
+      expect(down, [...top, for (var i = 1; i <= 12; i++) 'row $i', 'back']);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(_place(), 'row 12');
+      expect(panels.applied, 0);
+      expect(panels.confirmed, isFalse);
+    });
+  }
+
+  testWidgets('held Down and Up pass both panels and stop at the ends', (
+    tester,
+  ) async {
+    final panels = _PanelFixture(missing: 20, removing: true);
+    await panels.pump(tester);
+    Future<List<String>> hold(LogicalKeyboardKey key) async {
+      final places = <String>[];
+      await tester.sendKeyDownEvent(key);
+      for (var i = 0; i < 80; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        places.add(_place());
+        await tester.sendKeyRepeatEvent(key);
+      }
+      await tester.sendKeyUpEvent(key);
+      await tester.pumpAndSettle();
+      _expectFocusInView(tester);
+      return places;
+    }
+
+    final up = await hold(LogicalKeyboardKey.arrowUp);
+    expect(up, containsAllInOrder(['consent', 'source 20', 'source 1']));
+    expect(_place(), 'method');
+    final down = await hold(LogicalKeyboardKey.arrowDown);
+    expect(
+      down,
+      containsAllInOrder([
+        'source 1',
+        'source 20',
+        'consent',
+        'search',
+        'row 1',
+        'row 12',
+      ]),
+    );
+    expect(_place(), anyOf('back', 'primary'));
+  });
+
+  for (final mode in [ChannelBuildMode.merge, ChannelBuildMode.replace]) {
+    testWidgets('the consent unlocks the primary action, mode ${mode.name}', (
+      tester,
+    ) async {
+      final panels = _PanelFixture(missing: 3, removing: true, mode: mode);
+      await panels.pump(tester);
+      Future<void> press(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> walk(LogicalKeyboardKey key, String place) =>
+          _walk(tester, key, place);
+
+      await walk(LogicalKeyboardKey.arrowDown, 'row 1');
+      expect(_footerLine(tester), _confirmLine);
+      await press(LogicalKeyboardKey.arrowRight);
+      expect(_place(), 'back');
+      expect(_footerLine(tester), _confirmLine);
+      await press(LogicalKeyboardKey.arrowUp);
+      expect(_place(), 'row 1');
+      await walk(LogicalKeyboardKey.arrowUp, 'consent');
+      _expectInView(tester, _consent);
+      _expectInView(tester, find.textContaining('will be removed.'));
+      await press(LogicalKeyboardKey.select);
+      expect(panels.confirmed, isTrue);
+      expect(_place(), 'consent');
+      expect(_footerLine(tester), _rightLine);
+      // Right is a shortcut to the footer on rows only.
+      await press(LogicalKeyboardKey.arrowRight);
+      expect(_place(), isNot(anyOf('back', 'primary')));
+      expect(panels.confirmed, isTrue);
+      await walk(LogicalKeyboardKey.arrowDown, 'row 1');
+      await press(LogicalKeyboardKey.arrowRight);
+      expect(_place(), 'primary');
+      expect(_footerLine(tester), isNull);
+      await press(LogicalKeyboardKey.arrowUp);
+      expect(_place(), 'row 1');
+      await press(LogicalKeyboardKey.arrowRight);
+      await press(LogicalKeyboardKey.select);
+      expect(panels.applied, 1);
+    });
+  }
+
+  for (final recalculating in [false, true]) {
+    testWidgets('a sideways press never leaves the footer, recalculating '
+        '$recalculating', (tester) async {
+      final panels = _PanelFixture(missing: 3, removing: true)
+        ..notice = recalculating ? 'Updating review…' : null;
+      await panels.pump(tester);
+      Future<void> press(LogicalKeyboardKey key, [int repeats = 0]) async {
+        await tester.sendKeyDownEvent(key);
+        for (var i = 0; i < repeats; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.sendKeyRepeatEvent(key);
+        }
+        await tester.sendKeyUpEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> expectStays(String place) async {
+        final offset = _scroll(tester).pixels;
+        for (final repeats in [0, 5]) {
+          await press(
+            place == 'back'
+                ? LogicalKeyboardKey.arrowLeft
+                : LogicalKeyboardKey.arrowRight,
+            repeats,
+          );
+          expect(_place(), place);
+        }
+        expect(_scroll(tester).pixels, offset);
+      }
+
+      // Apply is off: the page's neighbor, Keep, is far above the view.
+      await _walk(tester, LogicalKeyboardKey.arrowDown, 'back');
+      await expectStays('back');
+      await press(LogicalKeyboardKey.arrowRight, 5);
+      expect(_place(), 'back');
+      expect(panels.review.removeSourceIds, hasLength(3));
+      await _walk(tester, LogicalKeyboardKey.arrowUp, 'row 9');
+      await press(LogicalKeyboardKey.arrowRight, 5);
+      expect(_place(), 'back');
+      await press(LogicalKeyboardKey.arrowRight);
+      await press(LogicalKeyboardKey.arrowLeft);
+      await press(LogicalKeyboardKey.arrowUp);
+      expect(_place(), 'row 9');
+      if (recalculating) return;
+      // With both buttons on, the arrows move between them.
+      await _walk(tester, LogicalKeyboardKey.arrowUp, 'consent');
+      await press(LogicalKeyboardKey.select);
+      await _walk(tester, LogicalKeyboardKey.arrowDown, 'row 1');
+      await press(LogicalKeyboardKey.arrowRight, 5);
+      expect(_place(), 'primary');
+      await expectStays('primary');
+      await press(LogicalKeyboardKey.arrowLeft);
+      await expectStays('back');
+      await press(LogicalKeyboardKey.arrowRight);
+      expect(_place(), 'primary');
+      await press(LogicalKeyboardKey.arrowUp);
+      expect(_place(), 'row 1');
+      expect(panels.applied, 0);
+    });
+  }
+
+  for (final scale in [1.0, 1.3]) {
+    testWidgets('a tab reached sideways from the consent is in view, '
+        'text $scale', (tester) async {
+      final panels = _PanelFixture(missing: 3, removing: true);
+      await panels.pump(tester, scale: scale);
+      await _walk(tester, LogicalKeyboardKey.arrowUp, 'consent');
+      // The consent at the lower edge leaves the tabs under it out of view.
+      final scroll = _scroll(tester);
+      final below =
+          tester.getRect(_consent).bottom - tester.getRect(_roster).bottom;
+      scroll.jumpTo(scroll.pixels + below);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(_place(), matches(r'^[A-Z][a-z]+ \d+$'));
+      _expectFocusInView(tester);
+    });
+  }
+
+  testWidgets('Remove brings the consent and Keep takes it away', (
+    tester,
+  ) async {
+    final panels = _PanelFixture(missing: 1);
+    await panels.pump(tester);
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    expect(_footerLine(tester), _rightLine);
+    await _walk(tester, LogicalKeyboardKey.arrowUp, 'source 1');
+    await press(LogicalKeyboardKey.select);
+    expect(panels.review.removeSourceIds, {'missing-1'});
+    expect(_place(), 'source 1');
+    expect(_footerLine(tester), _confirmLine);
+    await press(LogicalKeyboardKey.arrowDown);
+    expect(_place(), 'consent');
+    await press(LogicalKeyboardKey.arrowUp);
+    await press(LogicalKeyboardKey.arrowUp);
+    await press(LogicalKeyboardKey.select);
+    expect(panels.review.removeSourceIds, isEmpty);
+    expect(_consent, findsNothing);
+    expect(_footerLine(tester), _rightLine);
+  });
+
+  for (final (missing, scale) in [(1, 1.0), (3, 1.0), (20, 1.0), (3, 1.3)]) {
+    testWidgets('Remove and Keep as the only change keep the focus, missing '
+        '$missing, text $scale', (tester) async {
+      final panels = _PanelFixture(missing: missing, onlyMissing: true);
+      await panels.pump(tester, scale: scale);
+      Future<void> press(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      final heading = find.text('No changes needed.');
+      for (final source in {missing, 1}) {
+        final place = 'source $source';
+        FocusNode on(String label) => Focus.of(
+          tester.element(
+            find.descendant(
+              of: find.byKey(ValueKey('missing-source-choice-missing-$source')),
+              matching: find.text(label),
+            ),
+          ),
+        );
+        expect(heading, findsOneWidget);
+        await _walk(tester, LogicalKeyboardKey.arrowUp, place);
+        final remove = on('Remove');
+        expect(remove.hasPrimaryFocus, isTrue);
+        await press(LogicalKeyboardKey.select);
+        expect(panels.review.removeSourceIds, {'missing-$source'});
+        expect(heading, findsNothing);
+        expect(on('Remove').hasPrimaryFocus, isTrue);
+        expect(on('Remove'), same(remove));
+        _expectFocusInView(tester);
+        for (var i = source; i < missing; i++) {
+          await press(LogicalKeyboardKey.arrowDown);
+          expect(_place(), 'source ${i + 1}');
+          await press(LogicalKeyboardKey.arrowDown);
+        }
+        await press(LogicalKeyboardKey.arrowDown);
+        expect(_place(), 'consent');
+        await _walk(tester, LogicalKeyboardKey.arrowUp, place);
+        await press(LogicalKeyboardKey.arrowUp);
+        final keep = on('Keep');
+        expect(keep.hasPrimaryFocus, isTrue);
+        await press(LogicalKeyboardKey.select);
+        expect(panels.review.removeSourceIds, isEmpty);
+        expect(heading, findsOneWidget);
+        expect(on('Keep').hasPrimaryFocus, isTrue);
+        expect(on('Keep'), same(keep));
+        _expectFocusInView(tester);
+        await press(LogicalKeyboardKey.arrowDown);
+        expect(on('Remove').hasPrimaryFocus, isTrue);
+        _expectFocusInView(tester);
+        await _walk(tester, LogicalKeyboardKey.arrowDown, 'search');
+      }
+    });
+  }
+
+  testWidgets('the footer asks for the consent only when nothing else is '
+      'missing', (tester) async {
+    final panels = _PanelFixture(missing: 1, removing: true)
+      ..notice = 'Updating review…';
+    await panels.pump(tester);
+    expect(_footerLine(tester), _rightLine);
+  });
+
+  testWidgets('first setup keeps its hint and has neither panel', (
+    tester,
+  ) async {
+    await _Fixture().pump(tester);
+    expect(_place(), 'search');
+    expect(_consent, findsNothing);
+    expect(find.byKey(const ValueKey('source-not-found')), findsNothing);
+    expect(_footerLine(tester), _rightLine);
+  });
+
+  for (final theme in LineupThemeName.values) {
+    testWidgets('the arrow of a focused row is readable, ${theme.name}', (
+      tester,
+    ) async {
+      final fixture = _Fixture()
+        ..theme = theme
+        ..review = _review(count: 3, updated: 1);
+      await fixture.pump(tester);
+      final row = _row(1);
+      final arrow = find.descendant(of: row, matching: find.byType(Icon)).last;
+      Color ink() => tester
+          .widget<RichText>(
+            find.descendant(of: arrow, matching: find.byType(RichText)),
+          )
+          .text
+          .style!
+          .color!;
+      expect(tester.widget<Icon>(arrow).icon, Icons.expand_more);
+      final resting = ink();
+      await _walk(tester, LogicalKeyboardKey.arrowDown, 'row 1');
+      final surface = tester
+          .widgetList<DecoratedBox>(
+            find.ancestor(of: row, matching: find.byType(DecoratedBox)),
+          )
+          .map((box) => box.decoration)
+          .whereType<BoxDecoration>()
+          .map((box) => box.color)
+          .whereType<Color>()
+          .first;
+      final roles = LineupTheme.of(tester.element(_roster));
+      expect(surface, roles.focusedSurface);
+      expect(_contrast(ink(), surface), greaterThanOrEqualTo(3));
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Name: '), findsOneWidget);
+      expect(_contrast(ink(), surface), greaterThanOrEqualTo(3));
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(ink(), resting);
+    });
+  }
+}
+
+const _confirmLine = 'Confirm the removals above to continue';
+const _rightLine = 'Press right on any channel to jump here';
+
+Finder get _search => find.byKey(const ValueKey('channel-setup-review-search'));
+Finder get _consent =>
+    find.byKey(const ValueKey('channel-setup-replace-confirmation'));
+
+String? _footerLine(WidgetTester tester) {
+  final line = find.byKey(const ValueKey('review-footer-hint'));
+  return line.evaluate().isEmpty ? null : tester.widget<Text>(line).data;
+}
+
+double _contrast(Color a, Color b) {
+  final (first, second) = (a.computeLuminance(), b.computeLuminance());
+  return first > second
+      ? (first + .05) / (second + .05)
+      : (second + .05) / (first + .05);
+}
+
+/// What the remote stands on, by its nearest known ancestor.
+String _place() {
+  final focus = FocusManager.instance.primaryFocus!;
+  if (focus.debugLabel == 'Setup review search') return 'search';
+  if (focus.debugLabel == 'Review primary') return 'primary';
+  if (focus.debugLabel == 'Review Back to configure') return 'back';
+  String? place;
+  void read(Widget widget) {
+    final key = widget.key;
+    if (key is! ValueKey<String>) return;
+    place = switch (key.value) {
+      'channel-setup-replace-confirmation' => 'consent',
+      'review-build-method' => 'method',
+      final id when id.startsWith('missing-source-choice-missing-') =>
+        'source ${id.split('-').last}',
+      final id when id.startsWith('review-channel-channel-') =>
+        'row ${id.split('-').last}',
+      _ => null,
+    };
+  }
+
+  final context = focus.context! as Element;
+  read(context.widget);
+  context.visitAncestorElements((element) {
+    if (place == null) read(element.widget);
+    return place == null;
+  });
+  if (place != null) return place!;
+  // A row's focus stands around its content.
+  void visit(Element element) {
+    if (place != null) return;
+    if (element.widget case Text(:final data?)) place = data;
+    element.visitChildren(visit);
+  }
+
+  visit(context);
+  return place ?? '$focus';
+}
+
+Future<void> _walk(
+  WidgetTester tester,
+  LogicalKeyboardKey key,
+  String place,
+) async {
+  for (var i = 0; i < 60 && _place() != place; i++) {
+    await tester.sendKeyEvent(key);
+    await tester.pumpAndSettle();
+  }
+  expect(_place(), place);
+}
+
+void _expectInView(WidgetTester tester, Finder finder) {
+  final view = tester.getRect(_roster);
+  final rect = tester.getRect(finder);
+  expect(rect.top, greaterThanOrEqualTo(view.top - .5), reason: '$finder');
+  expect(rect.bottom, lessThanOrEqualTo(view.bottom + .5), reason: '$finder');
+}
+
+void _expectFocusInView(WidgetTester tester) {
+  if (_place() case 'back' || 'primary') return;
+  final view = tester.getRect(_roster);
+  final rect = FocusManager.instance.primaryFocus!.rect;
+  expect(rect.top, greaterThanOrEqualTo(view.top - .5), reason: _place());
+  expect(rect.bottom, lessThanOrEqualTo(view.bottom + .5), reason: _place());
+}
+
+/// Review in the room the TV page leaves it, with choices that take effect.
+class _PanelFixture {
+  _PanelFixture({
+    required int missing,
+    bool removing = false,
+    bool onlyMissing = false,
+    ChannelBuildMode mode = ChannelBuildMode.merge,
+  }) {
+    Channel channel(String id, int number, String name) => Channel(
+      id: id,
+      number: number,
+      name: name,
+      source: const ManualSource([]),
+      builderKey: 'generated-$id',
+      playbackMode: PlaybackMode.shuffle,
+      anchor: DateTime.utc(2026),
+      shuffleSeed: number,
+    );
+    final gone = [
+      for (var i = 1; i <= missing; i++)
+        channel('missing-$i', 100 + i, 'Missing channel $i'),
+    ];
+    final kept = [
+      for (var i = 13; i <= 18; i++) channel('channel-$i', i, 'Channel $i'),
+    ];
+    review = SetupReview(
+      base: [...kept, ...gone],
+      plan: (
+        channels: [
+          if (!onlyMissing) ...[
+            for (var i = 1; i <= 12; i++)
+              channel('channel-$i', i, 'Channel $i'),
+            channel('channel-13', 13, 'Renamed channel'),
+          ],
+          ...kept.skip(onlyMissing ? 0 : 1),
+        ],
+        allocatedOriginals: 18,
+        excludedOriginals: 0,
+        allocatedExtras: 0,
+        excludedExtras: 0,
+        numberLimitExcluded: 0,
+        existingSkipped: 0,
+        unmatchedGenerated: gone,
+        eligibleOriginalsByStrategy: const {},
+        allocatedOriginalsByStrategy: const {},
+        allocatedChannelsByStrategy: const {},
+        truncated: false,
+      ),
+      mode: mode,
+      removeSourceIds: {
+        if (removing)
+          for (final channel in gone) channel.id,
+      },
+      strategyBySource: const {},
+    );
+  }
+
+  late SetupReview review;
+  String? notice;
+  bool confirmed = false;
+  int applied = 0;
+
+  Future<void> pump(WidgetTester tester, {double scale = 1}) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: LineupTheme.forName(
+          LineupThemeName.emberSteel,
+          formFactor: profileFor(true).formFactor,
+        ),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(scale),
+            disableAnimations: true,
+          ),
+          child: DeviceProfileScope(
+            profile: profileFor(true),
+            child: LineupCanvas(child: child!),
+          ),
+        ),
+        home: Scaffold(
+          body: Padding(
+            // The page's bar and heading stand above Review.
+            padding: EdgeInsets.fromLTRB(48, 180 + 32 * scale, 48, 24),
+            child: StatefulBuilder(
+              builder: (context, setState) => SetupReviewStep(
+                review: review,
+                notice: notice,
+                removalConfirmed: confirmed,
+                sourceOrder: const [],
+                sourceLabel: (_) => 'Library',
+                initialFilter: SetupReviewFilter.all,
+                initialSearch: '',
+                onFilterChanged: (_) {},
+                onSearchChanged: (_) {},
+                isGeneratedSourceConfirmedGone: (_) => true,
+                onBack: () {},
+                onModeChanged: (_) {},
+                onRemovalChanged: (id, remove) => setState(() {
+                  review = review.withRemoval(id, remove);
+                  confirmed = false;
+                }),
+                onRemovalConfirmationChanged: (value) =>
+                    setState(() => confirmed = value),
+                onApply: () => applied++,
+                onViewLineup: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
 }
 
 Finder _row(int number) =>
@@ -537,6 +1108,7 @@ class _Fixture {
   String? notice;
   bool confirmed = false;
   int actions = 0;
+  LineupThemeName theme = LineupThemeName.emberSteel;
   Future<void> pump(
     WidgetTester tester, {
     bool tv = true,
@@ -550,7 +1122,7 @@ class _Fixture {
     await tester.pumpWidget(
       MaterialApp(
         theme: LineupTheme.forName(
-          LineupThemeName.emberSteel,
+          theme,
           formFactor: profileFor(tv).formFactor,
         ),
         builder: (context, child) => MediaQuery(

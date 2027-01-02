@@ -39,6 +39,7 @@ class LineupFocusInk extends StatelessWidget {
             secondaryText: roles.focusSecondaryText,
             mutedText: roles.focusMutedText,
             focusedText: roles.onFocus,
+            uncheckedControl: roles.onFocus,
             focusedSurface: roles.focusedInsetSurface,
           )
         : roles;
@@ -70,6 +71,15 @@ class LineupFocusInk extends StatelessWidget {
                     ?.copyWith(color: inkRoles.secondaryText),
               )
             : data.listTileTheme,
+        // The app theme resolved these from the resting palette. A row can own
+        // the focus of the control inside it, so the fill decides, not the
+        // control's own state.
+        checkboxTheme: active
+            ? LineupTheme.checkboxStyle(inkRoles)
+            : data.checkboxTheme,
+        switchTheme: active
+            ? LineupTheme.switchStyle(inkRoles, onFocusFill: true)
+            : data.switchTheme,
       ),
       child: _LineupFocusInkScope(
         active: active,

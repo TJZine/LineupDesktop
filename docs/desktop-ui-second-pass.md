@@ -380,7 +380,8 @@ Reference mocks: `build/design-review/s1-onboarding.html` (round one),
     footer never repeats it. On desktop and TV the button is the only prompt to
     renew: a failure keeps its problem and any connection or wait advice, and
     the QR caption and instruction slots stay empty but keep their room
-    (December 29). The QR slot keeps its size, with a placeholder
+    (December 29). The footer then has neither the dot nor a status, and their room
+    stays empty (December 30). The QR slot keeps its size, with a placeholder
     when expired or unavailable; the "or" divider appears only in the code
     state.
 - Who's watching: Plex profile photos when available, otherwise initials on a

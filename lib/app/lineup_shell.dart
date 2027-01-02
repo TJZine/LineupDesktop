@@ -1808,7 +1808,14 @@ class _LineupShellState extends State<LineupShell> {
           _ => '‹ Settings · Support',
         },
       ),
-      ShellDestination.player => playerView,
+      // The Player places its own cursor, its lists included.
+      ShellDestination.player =>
+        widget.profile.isTv
+            ? Actions(
+                actions: {DirectionalFocusIntent: DirectionalFocusAction()},
+                child: playerView,
+              )
+            : playerView,
     };
     final roles = LineupTheme.of(context);
     final showTabs =

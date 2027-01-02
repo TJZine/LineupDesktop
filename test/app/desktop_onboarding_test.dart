@@ -1142,6 +1142,40 @@ void main() {
       find.byKey(const Key('profile-pin-progress')),
     );
     expect(progress.properties.label, '1 of 4 digits entered');
+
+    // No arrow stops on the keypad as a whole, which would show no focus.
+    final keypad = tester
+        .widget<Focus>(find.byKey(const Key('profile-pin-keyboard-owner')))
+        .focusNode!;
+    for (final route in [
+      [LogicalKeyboardKey.arrowUp, LogicalKeyboardKey.arrowUp],
+      [LogicalKeyboardKey.arrowRight, LogicalKeyboardKey.arrowRight],
+    ]) {
+      final digit = tester.widget<Focus>(
+        find
+            .descendant(
+              of: find.byKey(const Key('profile-pin-sheet')),
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Focus &&
+                    widget.focusNode?.debugLabel == 'Profile PIN digit 1',
+              ),
+            )
+            .first,
+      );
+      digit.focusNode!.requestFocus();
+      await tester.pump();
+      for (final key in [
+        ...route,
+        LogicalKeyboardKey.arrowRight,
+        LogicalKeyboardKey.arrowDown,
+        LogicalKeyboardKey.arrowDown,
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(keypad.hasPrimaryFocus, isFalse, reason: '$route, $key');
+      }
+    }
   });
 
   testWidgets('NAV-I2 desktop picker ignores non-Back navigation keys', (
@@ -1745,7 +1779,7 @@ void main() {
     expect(controller.activePin?.id, 1);
   });
 
-  testWidgets('expired code keeps unavailable status when renewal is blocked', (
+  testWidgets('expired code has no status when renewal is blocked', (
     tester,
   ) async {
     final controller = _RenewalUnavailableController(
@@ -1764,8 +1798,8 @@ void main() {
 
     final renew = find.widgetWithText(FilledButton, 'Get a new code');
     expect(tester.widget<FilledButton>(renew).onPressed, isNull);
-    expect(find.text('Sign-in unavailable'), findsOneWidget);
-    expect(find.text('Waiting for a new code'), findsNothing);
+    expect(find.text('Sign-in unavailable'), findsNothing);
+    expect(find.byKey(const ValueKey('linking-status-dot')), findsNothing);
   });
 
   for (final (label, offset, expired) in [
@@ -2156,13 +2190,19 @@ void main() {
             }
           } else {
             expectOnScreen(find.widgetWithText(FilledButton, 'Get a new code'));
+            // Nothing is happening, so the footer says nothing.
+            final footer = find.byKey(const ValueKey('linking-footer'));
             expect(
-              find.text(
-                state == 'expired'
-                    ? 'Waiting for a new code'
-                    : 'Sign-in unavailable',
-              ),
-              findsOneWidget,
+              tester
+                  .widgetList<Text>(
+                    find.descendant(of: footer, matching: find.byType(Text)),
+                  )
+                  .map((text) => text.data),
+              ['Cancel'],
+            );
+            expect(
+              find.byKey(const ValueKey('linking-status-dot')),
+              findsNothing,
             );
             if (state == 'expired') {
               expect(find.text('Code expired'), findsOneWidget);
@@ -2172,8 +2212,8 @@ void main() {
                 RegExp('(new|fresh) code'),
                 findRichText: true,
               ),
-              state == 'expired' ? findsNWidgets(2) : findsOneWidget,
-              reason: 'the button, and the footer while a code can renew',
+              findsOneWidget,
+              reason: 'the button alone',
             );
             expect(
               find.text(
@@ -2262,6 +2302,8 @@ void main() {
             }
           }
 
+          final dot = find.byKey(const ValueKey('linking-status-dot'));
+          expect(dot, findsOneWidget);
           final working = places();
           expect(
             find.textContaining('Copy code'),
@@ -2283,6 +2325,9 @@ void main() {
           );
           expect(problem, findsOneWidget);
           expect(find.text('Get a new code'), findsOneWidget);
+          expect(find.textContaining('Waiting for'), findsNothing);
+          expect(find.text('Sign-in unavailable'), findsNothing);
+          expect(dot, findsNothing);
           expect(find.textContaining('Copy code'), findsNothing);
           // The code that keeps the space is neither seen nor spoken.
           expect(find.text(code), findsNothing);
