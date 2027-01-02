@@ -47,6 +47,8 @@ class SettingsView extends StatefulWidget {
     this.onSwitchProfile,
     this.onSwitchServer,
     this.onSignOut,
+    this.onAddComputer,
+    this.onPreviousLineup,
     this.onOpenDiagnostics,
     this.onOpenLicenses,
     this.openLicensesFocus,
@@ -69,6 +71,10 @@ class SettingsView extends StatefulWidget {
   final VoidCallback? onSwitchProfile;
   final VoidCallback? onSwitchServer;
   final Future<void> Function()? onSignOut;
+
+  /// Only a TV has these two.
+  final VoidCallback? onAddComputer;
+  final VoidCallback? onPreviousLineup;
   final VoidCallback? onOpenDiagnostics;
   final VoidCallback? onOpenLicenses;
   final FocusNode? openLicensesFocus;
@@ -906,6 +912,36 @@ class SettingsViewState extends State<SettingsView> {
                   ),
                 ),
               ),
+              if (widget.onAddComputer case final addComputer?)
+                _SettingsRow(
+                  label: const Text('Continue from a computer'),
+                  helper: const Text(
+                    'Let Lineup on your computer open a channel on this TV.',
+                  ),
+                  control: OutlinedButton(
+                    onPressed: addComputer,
+                    child: Text(
+                      'Add a computer',
+                      style: LineupTypography.tvLabelStyle(context),
+                    ),
+                  ),
+                ),
+              if (widget.onPreviousLineup case final previousLineup?)
+                _SettingsRow(
+                  label: const Text('Earlier lineup'),
+                  helper: const Text(
+                    'Bring back the lineup that a computer replaced.',
+                  ),
+                  control: OutlinedButton(
+                    onPressed: widget.authorizationTransitionPending
+                        ? null
+                        : previousLineup,
+                    child: Text(
+                      'Go back',
+                      style: LineupTypography.tvLabelStyle(context),
+                    ),
+                  ),
+                ),
               SizedBox(height: 24),
               _SettingsRow(
                 label: const Text('Signed-in Plex account'),

@@ -13,6 +13,12 @@ Your Plex account and profile credentials stay out of ordinary app data. Each di
 
 Canceling Plex sign-in clears the pending credentials before returning you to the welcome screen. If Lineup cannot confirm secure cancellation, follow the [sign-in recovery steps](../guides/troubleshooting.md#plex-linking-and-servers).
 
+## Continue on another device
+
+A computer and a TV talk directly over your home network, and only after you confirm the same number on both. What they send is encrypted: the channel you are watching and, when the TV needs it, your lineup. Your Plex sign-in is never sent. The TV answers only while Lineup is open and a computer has been added, or while its **Add a computer** page is open.
+
+Each TV keeps copies of the last five lineups that were replaced. Signing out of Plex on a device also makes it forget the devices you added.
+
 ## Update or remove Lineup
 
 Signing out stops playback and removes Plex sign-in credentials. Your lineup and media metadata remain in local app data. Removing that data through the operating system permanently deletes your saved setup, settings, and lineups.

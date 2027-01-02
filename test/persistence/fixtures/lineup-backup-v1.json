@@ -1,0 +1,314 @@
+{
+  "format": "lineup-backup",
+  "version": 1,
+  "createdAt": "2026-12-29T06:00:00.000Z",
+  "app": {
+    "version": "0.2.0",
+    "platform": "windows"
+  },
+  "server": {
+    "id": "server-1",
+    "name": "Den"
+  },
+  "profileKey": "profile-1",
+  "lineup": {
+    "libraryIds": [
+      "1",
+      "2"
+    ],
+    "channelOrder": "mixed",
+    "channels": [
+      {
+        "id": "channel-1",
+        "number": 1,
+        "name": "Movies",
+        "source": {
+          "type": "library",
+          "libraryId": "1",
+          "libraryType": "movie",
+          "includeWatched": true,
+          "filters": {
+            "genre": [
+              "Comedy",
+              "Drama"
+            ]
+          },
+          "order": "title"
+        },
+        "playbackMode": "sequential",
+        "anchor": "2026-03-01T07:28:00.000Z",
+        "shuffleSeed": 7001,
+        "scheduleVersion": 2,
+        "kind": "both",
+        "sourceLibraries": {
+          "1": "Movies",
+          "2": "Shows"
+        }
+      },
+      {
+        "id": "channel-2",
+        "number": 2,
+        "name": "Shuffled shows",
+        "source": {
+          "type": "library",
+          "libraryId": "2",
+          "libraryType": "show",
+          "includeWatched": true
+        },
+        "playbackMode": "shuffle",
+        "anchor": "2026-03-01T07:41:00.000Z",
+        "shuffleSeed": 7002,
+        "builderKey": "builder-2",
+        "scheduleVersion": 2,
+        "kind": "both",
+        "sourceLibraries": {
+          "1": "Movies",
+          "2": "Shows"
+        }
+      },
+      {
+        "id": "channel-3",
+        "number": 3,
+        "name": "Blocks",
+        "source": {
+          "type": "library",
+          "libraryId": "2",
+          "libraryType": "show",
+          "includeWatched": true
+        },
+        "playbackMode": "block",
+        "anchor": "2026-03-01T07:54:00.000Z",
+        "shuffleSeed": 7003,
+        "blockSize": 2,
+        "includeSpecials": true,
+        "scheduleVersion": 2,
+        "kind": "both",
+        "sourceLibraries": {
+          "1": "Movies",
+          "2": "Shows"
+        },
+        "favorite": true
+      },
+      {
+        "id": "channel-4",
+        "number": 4,
+        "name": "Friday",
+        "source": {
+          "type": "playlist",
+          "playlistId": "playlist-1"
+        },
+        "playbackMode": "shuffle",
+        "anchor": "2026-03-01T08:07:00.000Z",
+        "shuffleSeed": 7004,
+        "builderKey": "builder-4",
+        "scheduleVersion": 2,
+        "kind": "both",
+        "sourceLibraries": {
+          "1": "Movies",
+          "2": "Shows"
+        },
+        "sourceLibrariesIncomplete": true
+      },
+      {
+        "id": "channel-5",
+        "number": 5,
+        "name": "Hand picked",
+        "source": {
+          "type": "manual",
+          "items": [
+            {
+              "id": "movie-3",
+              "title": "kept title movie-3",
+              "durationMs": 2520000,
+              "showTitle": "kept show",
+              "year": 1999,
+              "seasonNumber": 3,
+              "episodeNumber": 4,
+              "mediaKind": "episode",
+              "seriesId": "kept-series"
+            },
+            {
+              "id": "episode-1-2",
+              "title": "kept title episode-1-2",
+              "durationMs": 2520000,
+              "showTitle": "kept show",
+              "year": 1999,
+              "seasonNumber": 3,
+              "episodeNumber": 4,
+              "mediaKind": "episode",
+              "seriesId": "kept-series"
+            },
+            {
+              "id": "movie-8",
+              "title": "kept title movie-8",
+              "durationMs": 2520000,
+              "showTitle": "kept show",
+              "year": 1999,
+              "seasonNumber": 3,
+              "episodeNumber": 4,
+              "mediaKind": "episode",
+              "seriesId": "kept-series"
+            },
+            {
+              "id": "episode-2-0",
+              "title": "kept title episode-2-0",
+              "durationMs": 2520000,
+              "showTitle": "kept show",
+              "year": 1999,
+              "seasonNumber": 3,
+              "episodeNumber": 4,
+              "mediaKind": "episode",
+              "seriesId": "kept-series"
+            }
+          ]
+        },
+        "playbackMode": "sequential",
+        "anchor": "2026-03-01T08:20:00.000Z",
+        "shuffleSeed": 7005,
+        "scheduleVersion": 2,
+        "kind": "both",
+        "sourceLibraries": {
+          "1": "Movies",
+          "2": "Shows"
+        }
+      },
+      {
+        "id": "channel-6",
+        "number": 6,
+        "name": "Mixed",
+        "source": {
+          "type": "mixed",
+          "interleave": true,
+          "sources": [
+            {
+              "type": "library",
+              "libraryId": "1",
+              "libraryType": "movie",
+              "includeWatched": true,
+              "filters": {
+                "genre": [
+                  "Comedy",
+                  "Drama"
+                ]
+              },
+              "order": "title"
+            },
+            {
+              "type": "manual",
+              "items": [
+                {
+                  "id": "movie-3",
+                  "title": "kept title movie-3",
+                  "durationMs": 2520000,
+                  "showTitle": "kept show",
+                  "year": 1999,
+                  "seasonNumber": 3,
+                  "episodeNumber": 4,
+                  "mediaKind": "episode",
+                  "seriesId": "kept-series"
+                },
+                {
+                  "id": "episode-1-2",
+                  "title": "kept title episode-1-2",
+                  "durationMs": 2520000,
+                  "showTitle": "kept show",
+                  "year": 1999,
+                  "seasonNumber": 3,
+                  "episodeNumber": 4,
+                  "mediaKind": "episode",
+                  "seriesId": "kept-series"
+                },
+                {
+                  "id": "movie-8",
+                  "title": "kept title movie-8",
+                  "durationMs": 2520000,
+                  "showTitle": "kept show",
+                  "year": 1999,
+                  "seasonNumber": 3,
+                  "episodeNumber": 4,
+                  "mediaKind": "episode",
+                  "seriesId": "kept-series"
+                },
+                {
+                  "id": "episode-2-0",
+                  "title": "kept title episode-2-0",
+                  "durationMs": 2520000,
+                  "showTitle": "kept show",
+                  "year": 1999,
+                  "seasonNumber": 3,
+                  "episodeNumber": 4,
+                  "mediaKind": "episode",
+                  "seriesId": "kept-series"
+                }
+              ]
+            }
+          ]
+        },
+        "playbackMode": "shuffle",
+        "anchor": "2026-03-01T08:33:00.000Z",
+        "shuffleSeed": 7006,
+        "builderKey": "builder-6",
+        "scheduleVersion": 2,
+        "kind": "both",
+        "sourceLibraries": {
+          "1": "Movies",
+          "2": "Shows"
+        }
+      },
+      {
+        "id": "channel-7",
+        "number": 7,
+        "name": "Older schedule",
+        "source": {
+          "type": "library",
+          "libraryId": "1",
+          "libraryType": "movie",
+          "includeWatched": true,
+          "filters": {
+            "genre": [
+              "Comedy",
+              "Drama"
+            ]
+          },
+          "order": "title"
+        },
+        "playbackMode": "shuffle",
+        "anchor": "2026-03-01T08:46:00.000Z",
+        "shuffleSeed": 7007,
+        "scheduleVersion": 2,
+        "kind": "both",
+        "sourceLibraries": {
+          "1": "Movies",
+          "2": "Shows"
+        },
+        "scheduleTransition": {
+          "boundary": "2026-12-20T09:00:00.000Z",
+          "legacyCycleItems": [
+            {
+              "id": "movie-1",
+              "title": "kept title movie-1",
+              "durationMs": 2520000,
+              "showTitle": "kept show",
+              "year": 1999,
+              "seasonNumber": 3,
+              "episodeNumber": 4,
+              "mediaKind": "episode",
+              "seriesId": "kept-series"
+            },
+            {
+              "id": "movie-2",
+              "title": "kept title movie-2",
+              "durationMs": 2520000,
+              "showTitle": "kept show",
+              "year": 1999,
+              "seasonNumber": 3,
+              "episodeNumber": 4,
+              "mediaKind": "episode",
+              "seriesId": "kept-series"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

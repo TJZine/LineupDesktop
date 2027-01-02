@@ -609,6 +609,21 @@ are never used in production-policy cases. This proves headless synthetic
 adapter/core/runtime behavior; sandbox/hardened signing, real Plex, visible
 playback, supported CPUs and minimum-macOS acceptance remain separate.
 
+### Two-device harness
+
+`test_driver/devices_harness.dart` runs the real app over a made-up library,
+without a Plex sign-in or a picture. Use it to move a channel from a computer
+to an Android TV emulator:
+
+```sh
+flutter run -d emulator-5554 -t test_driver/devices_harness.dart
+adb -s emulator-5554 forward tcp:28461 tcp:28461
+dart tool/macos/build_app.dart run --debug -t test_driver/devices_harness.dart
+```
+
+An emulator sits behind its own network, so the computer can't find it. Under
+**Add a TV**, type `127.0.0.1`. Finding a TV needs a real one on the same Wi-Fi.
+
 ### Real-protocol harness
 
 `test_driver/macos_native_harness.dart` is the synthetic `ui_harness.dart`

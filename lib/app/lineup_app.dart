@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart'
     show ValueListenable, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
+import '../devices/device_pairings.dart';
 import '../playback/native_player.dart';
 import '../persistence/app_store.dart';
 import '../platform/device_profile.dart';
@@ -97,6 +98,7 @@ class LineupBootstrap extends StatefulWidget {
     this.initialMediaPath,
     this.guideClock,
     this.profile,
+    this.pairings,
     this.keyboardVisibility,
     super.key,
   });
@@ -110,6 +112,9 @@ class LineupBootstrap extends StatefulWidget {
   /// Null preserves the host fallback for alternate compositions.
   /// Tests and alternate compositions can inject the form factor explicitly.
   final DeviceProfile? profile;
+
+  /// Null leaves out everything about continuing on another device.
+  final DevicePairings? pairings;
 
   /// An injected observation source remains owned by its caller.
   final ValueListenable<bool?>? keyboardVisibility;
@@ -301,6 +306,7 @@ class _LineupBootstrapState extends State<LineupBootstrap> {
               children: [
                 LineupShell(
                   profile: profile,
+                  pairings: widget.pairings,
                   player: widget.player,
                   controller: widget.controller,
                   initialMediaPath: widget.initialMediaPath,

@@ -4,8 +4,10 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.ExecutorService
@@ -64,6 +66,11 @@ class PlatformChannel(
                     result.success(null)
                 }
             }
+            "deviceName" -> result.success(
+                Settings.Global.getString(activity.contentResolver, Settings.Global.DEVICE_NAME)
+                    ?.takeIf { it.isNotBlank() }
+                    ?: Build.MODEL,
+            )
             "moveTaskToBack" -> {
                 activity.moveTaskToBack(true)
                 result.success(true)

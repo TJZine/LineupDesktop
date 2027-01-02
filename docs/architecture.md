@@ -626,6 +626,40 @@ and restore the backup only after deciding to discard subsequent changes. Never
 automatically restore it over newer state; older binaries are not declared
 compatible with newer fields. Preserve an existing backup across saves/restarts.
 
+## Continue on another device
+
+A computer hands the channel it plays to a TV over the home network. The code
+in [lib/devices](../lib/devices/) has no screens and, apart from storage, no
+platform code. A computer only sends (`LineupSender`) and a TV only receives
+(`LineupReceiver`), so a phone needs a sender and nothing else.
+
+- **Who decides.** The TV never trusts the computer's idea of its state. It
+  compares profile, server and the channel's schedule fingerprint itself, asks
+  the person in front of it when something is playing or being edited, and
+  answers only once the picture runs. The computer keeps playing until then.
+- **Replacing a lineup.** `LineupController.replaceLineup` runs in the state
+  queue. It keeps a copy first, refuses when the lineup is no longer the one
+  that was compared, and commits channels, order and libraries in one write.
+  `PlayerCoordinator` then reads the libraries as a launch does. Undo is the
+  same operation with the newest different copy.
+- **Pairing.** Noise NN gives a private connection to somebody. Six digits made
+  from that conversation, confirmed on both screens, show who it is. The TV
+  commits to its random number before it sees the computer's, so someone in the
+  middle has one guess in a million for each attempt that a person approves.
+  The TV then sends a random key, and every later connection is Noise NNpsk0
+  with it.
+- **Listening.** The TV listens on TCP 28461 while Lineup is in front and a
+  computer is paired or the Add a computer page is open. Four connections at
+  most, five seconds to identify. It acts only on a message that arrives after
+  the handshake, because the first handshake message can be replayed.
+
+What this doesn't cover: anyone on the network can see that two Lineups talk,
+recognize a pairing by its ID, and stop them from connecting. A paired computer
+can replace the lineup of an idle TV without a question there. Both are
+installations of the same person's Plex profile, and Undo is offered. Keys are
+as safe as each system's secure storage. `package:cryptography` implements
+X25519 in Dart without a promise of constant time; keys for it are used once.
+
 ## Interaction and asynchronous surface contracts
 
 The retained [design specification](desktop-ui-design-spec.md), [later approvals](desktop-ui-surface-approvals.md)
@@ -682,10 +716,11 @@ or demonstrated native gap.
 One behaviorful `ChangeNotifier` owns the current cross-feature asynchronous
 state graph; widgets retain local form and navigation state. A separate state
 framework would add forwarding and lifecycle ceremony without improving this
-single-owner graph. `http`, `xml`, `path_provider`, `qr_flutter`, `crypto`, and
-`flutter_secure_storage` provide maintained transport, Plex XML fallback,
+single-owner graph. `http`, `xml`, `path_provider`, `qr_flutter`, `crypto`,
+`cryptography`, and `flutter_secure_storage` provide maintained transport, Plex XML fallback,
 platform application-data paths, Flutter-rendered QR presentation, stable builder
-provenance hashes, and Keychain/platform-secure credential storage
+provenance hashes, X25519 and ChaCha20-Poly1305 for links between devices, and
+Keychain/platform-secure credential storage
 respectively. The macOS
 legacy-Keychain option is an explicit bridge
 for unsigned development, not plaintext storage or the production signing

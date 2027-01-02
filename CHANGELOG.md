@@ -4,6 +4,7 @@
 
 ### New
 
+- Keep watching a channel on your Android TV or Fire TV: choose **Continue on…** in the Lineup menu on your computer. The TV gets your lineup if it needs it and can undo that.
 - Watch on Android phones and tablets: tap a program once to tune in, and pause and resume in either orientation.
 - Browse 24 hours ahead in the touch Guide, shrink the picture to make room, and see the next five programs on a channel.
 - Change channels from the list in the portrait Player, or from the Channels panel while you watch in landscape.

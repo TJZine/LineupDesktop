@@ -12,7 +12,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app/lineup_app.dart';
 import 'app/lineup_controller.dart';
+import 'devices/device_pairings.dart';
 import 'persistence/app_store.dart';
+import 'persistence/lineup_backup_store.dart';
 import 'platform/device_profile_resolver.dart';
 import 'playback/native_player_factory.dart';
 import 'plex/plex_client.dart';
@@ -55,6 +57,9 @@ void main(List<String> arguments) {
             store: store,
             credentials: const KeychainCredentialStore(),
             plex: PlexClient(clientIdentifier: clientIdentifier),
+            copies: LineupBackupStore(
+              Directory('${store.directory.path}/backups'),
+            ),
           ),
           player: createPlatformNativePlayer(
             isWindows: Platform.isWindows,
@@ -62,6 +67,7 @@ void main(List<String> arguments) {
             isAndroid: Platform.isAndroid,
           ),
           initialMediaPath: mediaArgument,
+          pairings: DevicePairings(const KeychainPairings()),
         );
       },
     ),

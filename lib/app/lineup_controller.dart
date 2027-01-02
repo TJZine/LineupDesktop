@@ -9,7 +9,10 @@ import '../channels/content_resolver.dart';
 import '../channels/scheduler.dart';
 import '../channels/schedule_worker.dart';
 import '../diagnostics/diagnostics.dart';
+import '../app_version.dart';
 import '../persistence/app_store.dart';
+import '../persistence/lineup_backup.dart';
+import '../persistence/lineup_backup_store.dart';
 import '../playback/native_player.dart' show NativeSessionPlaylist;
 import '../playback/plex_part_load.dart';
 import '../plex/plex_client.dart';
@@ -165,6 +168,7 @@ class LineupController extends ChangeNotifier {
     ScheduleWorkerFactory? scheduleWorkerFactory,
     DateTime Function()? scheduleClock,
     DateTime Function()? clock,
+    this.copies,
     LineupScenario? scenario,
   }) : diagnostics = diagnostics ?? Diagnostics(),
        _scheduleWorkerFactory = scheduleWorkerFactory ?? ScheduleWorker.new,
@@ -254,6 +258,9 @@ class LineupController extends ChangeNotifier {
   final AppStore store;
   final CredentialStore credentials;
   final PlexClient plex;
+
+  /// Null where a lineup is never replaced as a whole.
+  final LineupBackupStore? copies;
   final Diagnostics diagnostics;
   final bool _ownsDiagnostics;
   @visibleForTesting
@@ -2054,11 +2061,77 @@ class LineupController extends ChangeNotifier {
     });
   }
 
+  /// The lineup as it can be copied or sent, or null without a server.
+  LineupBackup? lineupBackup() {
+    final profileKey = profile?.id ?? account?.id;
+    final selected = server;
+    if (profileKey == null || selected == null) return null;
+    return LineupBackup(
+      createdAt: _clock(),
+      appVersion: lineupVersion,
+      platform: defaultTargetPlatform.name.toLowerCase(),
+      scope: LineupScope(profileKey: profileKey, serverId: selected.id),
+      serverName: selected.name,
+      lineup: _lineup,
+    );
+  }
+
+  /// Puts [next] in place of the whole lineup, in one write, after keeping a
+  /// copy of the old one. Without a copy nothing is replaced.
+  ///
+  /// [expected] is the [lineupFingerprint] of the lineup being given up, so a
+  /// change made in the meantime is never lost unseen. The libraries still
+  /// have to be read for the new lineup: use [PlayerCoordinator.replaceLineup].
+  Future<void> replaceLineup(
+    LineupBackup next, {
+    required String expected,
+  }) async {
+    final operation = _mutationScope;
+    await _queueScopeOperation(operation, () async {
+      final current = lineupBackup();
+      if (current == null ||
+          next.scope.profileKey != current.scope.profileKey ||
+          next.scope.serverId != current.scope.serverId) {
+        throw const LineupScopeSuperseded();
+      }
+      if (lineupFingerprint(current.lineup) != expected) {
+        throw const ChannelStateConflictException();
+      }
+      if (next.lineup.channels.isEmpty) {
+        throw const FormatException('A lineup needs at least one channel');
+      }
+      await copies!.keep(current);
+      if (!_isCurrentMutationScope(operation)) {
+        throw const LineupScopeSuperseded();
+      }
+      await _commitChannelList(
+        next.lineup.channels,
+        operation,
+        order: next.lineup.channelOrder,
+        libraryIds: next.lineup.libraryIds,
+      );
+    });
+  }
+
+  /// The newest copy that differs from the lineup in use, for Undo. After an
+  /// undo that is the lineup the undo replaced.
+  Future<LineupBackup?> previousLineup() async {
+    final current = lineupBackup();
+    final saved = copies;
+    if (current == null || saved == null) return null;
+    final fingerprint = lineupFingerprint(current.lineup);
+    for (final copy in await saved.list(current.scope)) {
+      if (lineupFingerprint(copy.lineup) != fingerprint) return copy;
+    }
+    return null;
+  }
+
   Future<void> _commitChannelList(
     List<Channel> next,
     int operation, {
     String? initialCurrentId,
     ChannelOrder? order,
+    Set<String>? libraryIds,
   }) async {
     next = List.unmodifiable(next.map((channel) => channel.immutableCopy()));
     final previous = channels;
@@ -2070,7 +2143,7 @@ class LineupController extends ChangeNotifier {
         ? null
         : next[oldIndex.clamp(0, next.length - 1)].id;
     final lineup = ScopedLineup(
-      libraryIds: selectedLibraryIds,
+      libraryIds: libraryIds ?? selectedLibraryIds,
       channels: next,
       currentChannelId: nextCurrent,
       channelOrder: order ?? channelOrder,
