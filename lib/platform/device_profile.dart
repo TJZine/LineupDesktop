@@ -15,9 +15,11 @@ final class DeviceProfile {
 
   static DeviceProfile fallbackFor(TargetPlatform host) => DeviceProfile(
     host: host,
-    formFactor: host == TargetPlatform.android
-        ? FormFactor.tv
-        : FormFactor.desktop,
+    formFactor: switch (host) {
+      TargetPlatform.android => FormFactor.tv,
+      TargetPlatform.iOS => FormFactor.handheld,
+      _ => FormFactor.desktop,
+    },
   );
 
   static DeviceProfile desktopFallbackFor(TargetPlatform host) =>

@@ -155,8 +155,7 @@ class _LineupBootstrapState extends State<LineupBootstrap> {
   DeviceProfile get _profile =>
       widget.profile ?? DeviceProfile.fallbackFor(defaultTargetPlatform);
 
-  Widget _startupSurface(Widget child) =>
-      _profile.host == TargetPlatform.android && _profile.isHandheld
+  Widget _startupSurface(Widget child) => _profile.isHandheld
       ? HandheldSystemUi(playerVisible: false, osdVisible: true, child: child)
       : child;
 

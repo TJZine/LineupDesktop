@@ -528,6 +528,21 @@ void main() {
     );
   });
 
+  test('background playback follows native reports', () async {
+    messenger.setMockMethodCallHandler(channel, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final player = MethodChannelNativePlayer();
+    addTearDown(player.dispose);
+    await player.initialize();
+    for (final active in [true, false]) {
+      await _sendNativeEvent(messenger, {
+        'type': 'backgroundPlayback',
+        'active': active,
+      });
+      expect(player.backgroundPlayback.value, active);
+    }
+  });
+
   group('observed fullscreen', () {
     late MethodChannelNativePlayer player;
     setUp(() {
@@ -2264,6 +2279,28 @@ void main() {
       await player.dispose();
     },
   );
+
+  test('iOS asks the native player for its capabilities', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => {
+        'videoDecoders': [
+          {'codec': 'h264'},
+        ],
+        'audioDecoders': ['aac'],
+        'audioPassthrough': <String>[],
+        'containers': <String>[],
+      },
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final player = MethodChannelNativePlayer();
+    final capabilities = await player.mediaCapabilities();
+    expect(capabilities.known, isTrue);
+    expect(capabilities.containers, isEmpty);
+    await player.dispose();
+  });
 
   test(
     'failed capabilities and a reply retired by dispose remain unknown',

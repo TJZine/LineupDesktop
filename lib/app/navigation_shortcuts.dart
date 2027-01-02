@@ -15,11 +15,12 @@ bool isHandheldActivationKey(LogicalKeyboardKey key) => switch (key) {
   _ => false,
 };
 
-/// Command chords use Command on macOS and Ctrl on every other platform. Keep
+/// Command chords use Command on macOS and iPad, and Ctrl elsewhere. Keep
 /// the platform policy here. Guards that reject any modifier for plain-key
 /// shortcuts must stay modifier-agnostic and not use this.
 bool commandModifier(HardwareKeyboard keyboard) =>
-    defaultTargetPlatform == TargetPlatform.macOS
+    defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.iOS
     ? keyboard.isMetaPressed
     : keyboard.isControlPressed;
 

@@ -1,0 +1,45 @@
+name: iOS
+
+on:
+  pull_request:
+    paths: ['.github/workflows/ios.yml', 'ios/**', 'lib/**', 'pubspec.*', 'tool/flutter_version.json']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    name: Build and test for the iOS simulator
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-flutter
+      - run: flutter pub get --enforce-lockfile
+      - name: Build for the simulator
+        run: |
+          xcodebuild -version
+          flutter build ios --simulator --debug
+      - name: Run the Swift tests in the app
+        shell: bash
+        run: |
+          set -euo pipefail
+          simulator="$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = [d for runtime, found in json.load(sys.stdin)["devices"].items()
+                     if ".iOS-" in runtime for d in found if d["name"].startswith("iPhone")]
+          print(devices[-1]["udid"])')"
+          xcodebuild test \
+            -workspace ios/Runner.xcworkspace \
+            -scheme Runner \
+            -destination "platform=iOS Simulator,id=$simulator" \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Check that the build left the project unchanged
+        run: git diff --exit-code

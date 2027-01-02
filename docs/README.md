@@ -17,6 +17,7 @@ Dated audits and handoffs describe their original candidates.
 | UI, Guide, PiP or Studio | [Desktop UI specification](desktop-ui-design-spec.md) | [Interface system](../.interface-design/system.md), [TV UI decisions](design/tv-ui-decisions.md) for Android TV, retained decision records, current source |
 | Native media protocol or macOS port planning | [Native-player protocol](native-player-protocol.md) | [Platform ownership](architecture.md#platform-neutral-native-player-protocol), [macOS backlog](open-obligations.md#macos-media-backlog), [macOS port plan](macos-port-plan.md) |
 | Android TV / Fire TV host and sideloading | [Android runtime](android-runtime.md) | [Development](DEVELOPMENT.md#android-tv-development), [TV UI decisions](design/tv-ui-decisions.md) |
+| iPhone and iPad host | [iOS runtime](ios-runtime.md) | [Native-player protocol](native-player-protocol.md#ios-backend) |
 | Windows media, runner or packaging | [Development verification map](DEVELOPMENT.md#verification-by-task) | [Windows presentation](architecture.md#windows-presentation-and-ownership), [runtime provenance](windows-runtime.md), [physical acceptance](windows-native-validation.md) |
 | Security report | [Security Policy](../SECURITY.md) | Private reporting route; never include secrets in a public issue |
 

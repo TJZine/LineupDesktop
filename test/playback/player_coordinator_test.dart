@@ -21,6 +21,7 @@ import 'package:lineup_desktop/diagnostics/diagnostics.dart';
 import 'package:lineup_desktop/guide/guide_controller.dart';
 import 'package:lineup_desktop/playback/native_player.dart';
 import 'package:lineup_desktop/playback/native_video_surface.dart';
+import 'package:lineup_desktop/playback/now_playing.dart';
 import 'package:lineup_desktop/playback/player_view.dart';
 import 'package:lineup_desktop/playback/plex_session_clock.dart';
 import 'package:lineup_desktop/playback/subtitle_layer.dart';
@@ -519,6 +520,33 @@ void main() {
         await f.close(tester);
       });
     }
+
+    testWidgets('iOS sends an eligible local file through a session', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false, local: true, eligible: true);
+      f.player.containers = const [];
+      await f.setUp(desktopPlatform: TargetPlatform.iOS);
+      // No variant fetch: AVPlayer loads the playlist itself.
+      f.expected.addAll(['decision', 'start.m3u8', 'stop']);
+      final tune = f.coordinator.tune('one');
+      await f.waitForNativeLoads(tester, 1);
+      expect(f.decisions.single['directPlay'], '0');
+      expect(f.player.kinds, [LoadKind.plexSession]);
+      expect(f.player.loadPlexTokens, [null]);
+      expect(f.player.playlists, [null]);
+      // The adapter reports AVPlayer's timeline as the part's own timeline.
+      f.player.observe(
+        live,
+        state: PlayerState.paused,
+        adjustment: const Duration(seconds: -10),
+      );
+      await tester.pump();
+      expect(await tune, isTrue);
+      expect(f.player.alignments, isEmpty);
+      expect(f.coordinator.position, live);
+      await f.close(tester);
+    });
 
     testWidgets(
       'desktop admits a token-free variant and uses the per-load clock',
@@ -1215,6 +1243,85 @@ void main() {
         await f.close(tester);
       },
     );
+
+    testWidgets('the lock screen follows the channel and its buttons work', (
+      tester,
+    ) async {
+      const channel = MethodChannel('lineup/now_playing');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final shown = <Object?>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expectSync(call.method, 'show');
+        shown.add(call.arguments);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      Future<void> press(String button) => messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(MethodCall(button)),
+        null,
+      );
+
+      final f = _SessionFixture(android: false);
+      await f.setUp();
+      final nowPlaying = NowPlaying(f.coordinator);
+      f.expectSession();
+      expect(await f.tune(tester), isTrue);
+      final playing = shown.last! as Map<Object?, Object?>;
+      expect(
+        playing['title'],
+        f.coordinator.currentProgram!.scheduled.item.title,
+      );
+      expect(playing['channel'], '1 Fixture 1');
+      expect(playing['playing'], isTrue);
+
+      await press('pause');
+      f.player.observe(f.coordinator.position, state: PlayerState.paused);
+      await tester.pump();
+      expect((shown.last! as Map<Object?, Object?>)['playing'], isFalse);
+
+      f.expectSession();
+      final next = press('nextChannel');
+      await tester.pump(const Duration(seconds: 1));
+      await next;
+      expect(f.coordinator.currentChannel!.id, 'two');
+      expect((shown.last! as Map<Object?, Object?>)['channel'], '2 Fixture 2');
+
+      await f.close(tester);
+      expect(shown.last, isNull);
+      nowPlaying.dispose();
+    });
+
+    testWidgets('Picture in Picture plays on until it closes while away', (
+      tester,
+    ) async {
+      final f = _SessionFixture(android: false, suspendInBackground: true);
+      await f.setUp(resumeOnInactive: true);
+      f.expectSession();
+      expect(await f.tune(tester), isTrue);
+      final binding = tester.binding;
+      addTearDown(() {
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      });
+      f.player.backgroundPlayback.value = true;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.idle();
+      expect(f.player.stops, 0);
+
+      // Coming back to the app closes it too, and nothing restarts.
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      f.player.backgroundPlayback.value = false;
+      await tester.idle();
+      expect(f.player.stops, 0);
+
+      f.player.backgroundPlayback.value = true;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      f.player.backgroundPlayback.value = false;
+      await tester.idle();
+      expect(f.player.stops, 1);
+      expect(f.coordinator.hasPlaybackIntent, isFalse);
+      await f.close(tester);
+    });
 
     for (final replacing in [false, true]) {
       for (final action in [
@@ -15928,7 +16035,9 @@ class _SessionFixture {
 }
 
 class _SessionNative extends FakeNativePlayer
-    implements SessionAlignmentPlayer {
+    implements SessionAlignmentPlayer, BackgroundPlaybackPlayer {
+  @override
+  final ValueNotifier<bool> backgroundPlayback = ValueNotifier(false);
   final _sessionEvents = StreamController<PlayerEvent>.broadcast(sync: true);
   final kinds = <LoadKind>[];
   final playlists = <NativeSessionPlaylist?>[];
@@ -15951,6 +16060,7 @@ class _SessionNative extends FakeNativePlayer
   Stream<PlayerEvent> get events => _sessionEvents.stream;
 
   bool unknownCapabilities = false;
+  List<String> containers = const ['mp4', 'mkv'];
 
   @override
   Future<MediaCapabilities> mediaCapabilities() async => unknownCapabilities
@@ -15969,7 +16079,7 @@ class _SessionNative extends FakeNativePlayer
           ],
           'audioDecoders': ['aac'],
           'audioPassthrough': <String>[],
-          'containers': ['mp4', 'mkv'],
+          'containers': containers,
         });
 
   @override

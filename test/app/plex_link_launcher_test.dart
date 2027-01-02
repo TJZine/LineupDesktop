@@ -41,6 +41,7 @@ void main() {
     TargetPlatform.windows,
     TargetPlatform.macOS,
     TargetPlatform.android,
+    TargetPlatform.iOS,
   ]) {
     test(
       '$platform asks native code to open the fixed link with no arguments',

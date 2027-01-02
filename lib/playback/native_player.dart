@@ -116,6 +116,11 @@ abstract interface class NativePlayer {
   Future<void> dispose();
 }
 
+/// Hosts whose native player opens every format and maps sessions with the
+/// desktop clock. Android and iOS report real decoder limits instead.
+bool usesDesktopPlayback(TargetPlatform host) =>
+    host != TargetPlatform.android && host != TargetPlatform.iOS;
+
 enum PlayerFullscreenMode { window, systemBars, fixed }
 
 @immutable
@@ -443,6 +448,12 @@ typedef SessionSeekLanding = ({Duration position, Duration demuxerStart});
 /// confirms a rendered frame without a separate clock snapshot.
 abstract interface class SessionAlignmentPlayer {
   Future<SessionSeekLanding?> alignSession(Duration position);
+}
+
+/// A player whose picture can stay on after the viewer leaves the app, in
+/// Picture in Picture or on a TV over AirPlay.
+abstract interface class BackgroundPlaybackPlayer {
+  ValueListenable<bool> get backgroundPlayback;
 }
 
 class PlayerEvent {

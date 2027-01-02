@@ -9,13 +9,14 @@ const _platformChannel = MethodChannel('lineup/platform');
 Future<void> openPlexLink() async {
   if (defaultTargetPlatform == TargetPlatform.windows ||
       defaultTargetPlatform == TargetPlatform.macOS ||
-      defaultTargetPlatform == TargetPlatform.android) {
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS) {
     return _openPlexLinkNative();
   }
   throw UnsupportedError('Browser linking is unavailable.');
 }
 
-/// Native code owns the fixed URL on Windows, macOS and Android; Dart supplies no URL.
+/// Native code owns the fixed URL on every supported host; Dart supplies no URL.
 Future<void> _openPlexLinkNative() async {
   final bool opened;
   try {

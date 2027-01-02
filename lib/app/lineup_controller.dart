@@ -2652,7 +2652,10 @@ class LineupController extends ChangeNotifier {
         audioCodec: selectedAudio?.codec,
       ),
     );
-    final forceSession = mode != PlexPartMode.automatic;
+    // A player that opens no file directly needs a session from the start.
+    final forceSession =
+        mode != PlexPartMode.automatic ||
+        (capabilities.known && capabilities.containers.isEmpty);
     final local = plexConnectionKind(route) == PlexConnectionKind.directLocal;
     final reason = switch (mode) {
       PlexPartMode.reactiveFallback => 'decodeFailure',

@@ -60,6 +60,7 @@ void main(List<String> arguments) {
             isWindows: Platform.isWindows,
             isMacOS: Platform.isMacOS,
             isAndroid: Platform.isAndroid,
+            isIOS: Platform.isIOS,
           ),
           initialMediaPath: mediaArgument,
         );

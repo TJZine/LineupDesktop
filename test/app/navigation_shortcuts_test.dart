@@ -259,17 +259,21 @@ void main() {
     // The binding verifies the override before tearDown callbacks run, so each
     // test resets it in a finally block.
 
-    testWidgets('is Command on macOS and Ctrl does not trigger', (
+    const commandHosts = [TargetPlatform.macOS, TargetPlatform.iOS];
+
+    testWidgets('is Command on Apple hosts and Ctrl does not trigger', (
       tester,
     ) async {
       try {
-        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-        await expectChord(
-          tester,
-          triggers: meta,
-          rejected: control,
-          reason: 'macOS',
-        );
+        for (final platform in commandHosts) {
+          debugDefaultTargetPlatformOverride = platform;
+          await expectChord(
+            tester,
+            triggers: meta,
+            rejected: control,
+            reason: '$platform',
+          );
+        }
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
@@ -280,7 +284,7 @@ void main() {
     ) async {
       try {
         for (final platform in TargetPlatform.values) {
-          if (platform == TargetPlatform.macOS) continue;
+          if (commandHosts.contains(platform)) continue;
           debugDefaultTargetPlatformOverride = platform;
           await expectChord(
             tester,
